@@ -14,6 +14,8 @@ import * as grpc from '@grpc/grpc-js'
 import { GoogleAuth } from 'google-auth-library'
 import { createLogger } from '@/lib/logger'
 import { appTitle } from '@/lib/config'
+import { registerTelemetryFlusher } from '@/lib/telemetry'
+import packageJson from './package.json'
 
 const GCP_OTLP_ENDPOINT = 'https://telemetry.googleapis.com:443'
 
@@ -93,6 +95,9 @@ if (!isCloudRun && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
   const spanProcessor = new BatchSpanProcessor({
     exporter: traceExporter,
     exportTimeoutMillis: 8_000,
+    // Tighten batch delay on Cloud Run (cpu_idle = true) so multi-second
+    // requests flush proactively before CPU throttling kicks in.
+    ...(isCloudRun ? { scheduledDelayMillis: 1_500 } : {}),
   })
 
   const metricReaders = isCloudRun
@@ -107,14 +112,13 @@ if (!isCloudRun && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
   // gcpDetector populates cloud.account.id but not gcp.project_id, which the
   // native GCP Telemetry OTLP endpoint requires to route spans to the project.
   const gcpProjectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT
-  const resource =
-    isCloudRun && gcpProjectId
-      ? defaultResource().merge(
-          resourceFromAttributes({
-            'gcp.project_id': gcpProjectId,
-          })
-        )
-      : undefined
+  const serviceVersion = process.env.K_REVISION || packageJson.version
+  const resource = defaultResource().merge(
+    resourceFromAttributes({
+      'service.version': serviceVersion,
+      ...(isCloudRun && gcpProjectId ? { 'gcp.project_id': gcpProjectId } : {}),
+    })
+  )
 
   const sdk = new NodeSDK({
     serviceName,
@@ -148,6 +152,7 @@ if (!isCloudRun && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
     ],
   })
   sdk.start()
+  registerTelemetryFlusher(() => spanProcessor.forceFlush())
 
   if (isCloudRun) {
     logger.info(

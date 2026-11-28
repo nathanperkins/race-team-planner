@@ -11,9 +11,6 @@ export async function GET() {
     return NextResponse.json({ status: 'ok', database: 'connected' })
   } catch (error) {
     logger.error({ err: error }, 'Database connection failed')
-    return NextResponse.json(
-      { status: 'error', database: 'disconnected', error: String(error) },
-      { status: 500 }
-    )
+    return NextResponse.json({ status: 'error', database: 'disconnected' }, { status: 500 })
   }
 }

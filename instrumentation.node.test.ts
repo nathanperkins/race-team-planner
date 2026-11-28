@@ -16,8 +16,10 @@ const mockOtlpProtoTraceExporterCtor = vi.fn()
 const mockOtlpMetricExporterCtor = vi.fn()
 const mockSimpleSpanProcessorCtor = vi.fn()
 const mockBatchSpanProcessorCtor = vi.fn()
+const mockBatchSpanProcessorForceFlush = vi.fn().mockResolvedValue(undefined)
 const mockPeriodicMetricReaderCtor = vi.fn()
 const mockDiagSetLogger = vi.fn()
+const mockRegisterTelemetryFlusher = vi.fn()
 const mockGoogleAuthCtor = vi.fn()
 const mockGetAccessToken = vi.fn()
 const mockCreateSsl = vi.fn()
@@ -113,6 +115,7 @@ vi.mock('@opentelemetry/sdk-trace', () => ({
     constructor(opts: unknown) {
       mockBatchSpanProcessorCtor(opts)
     }
+    forceFlush = mockBatchSpanProcessorForceFlush
   },
 }))
 
@@ -155,6 +158,12 @@ vi.mock('@/lib/config', () => ({
   appTitle: 'SRG Team Planner (test)',
 }))
 
+vi.mock('@/lib/telemetry', () => ({
+  registerTelemetryFlusher: (flusher: unknown) => mockRegisterTelemetryFlusher(flusher),
+}))
+
+import packageJson from './package.json'
+
 describe('instrumentation.node', () => {
   const originalSigtermListeners = process.listeners('SIGTERM')
   const originalSigintListeners = process.listeners('SIGINT')
@@ -163,6 +172,7 @@ describe('instrumentation.node', () => {
     vi.resetModules()
     vi.clearAllMocks()
     vi.stubEnv('K_SERVICE', '')
+    vi.stubEnv('K_REVISION', '')
     vi.stubEnv('OTEL_EXPORTER_OTLP_ENDPOINT', '')
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', '')
     vi.stubEnv('GCLOUD_PROJECT', '')
@@ -214,6 +224,7 @@ describe('instrumentation.node', () => {
 
   it('uses GCP native OTLP gRPC exporter with BatchSpanProcessor and disables periodic metrics on Cloud Run', async () => {
     vi.stubEnv('K_SERVICE', 'iracing-team-planner')
+    vi.stubEnv('K_REVISION', 'iracing-team-planner-00042')
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'race-team-planner-prod')
 
     await import('./instrumentation.node')
@@ -235,6 +246,7 @@ describe('instrumentation.node', () => {
     expect(mockBatchSpanProcessorCtor).toHaveBeenCalledWith({
       exporter: expect.objectContaining({ kind: 'otlp-grpc-trace-exporter' }),
       exportTimeoutMillis: 8_000,
+      scheduledDelayMillis: 1_500,
     })
     expect(mockSimpleSpanProcessorCtor).not.toHaveBeenCalled()
     expect(mockPeriodicMetricReaderCtor).not.toHaveBeenCalled()
@@ -242,11 +254,15 @@ describe('instrumentation.node', () => {
     expect(mockOtlpMetricExporterCtor).not.toHaveBeenCalled()
 
     expect(mockResourceFromAttributes).toHaveBeenCalledWith({
+      'service.version': 'iracing-team-planner-00042',
       'gcp.project_id': 'race-team-planner-prod',
     })
     expect(mockDefaultResourceMerge).toHaveBeenCalledWith({
       kind: 'custom-resource',
-      attributes: { 'gcp.project_id': 'race-team-planner-prod' },
+      attributes: {
+        'service.version': 'iracing-team-planner-00042',
+        'gcp.project_id': 'race-team-planner-prod',
+      },
     })
 
     expect(mockNodeSdkCtor).toHaveBeenCalledWith(
@@ -256,7 +272,10 @@ describe('instrumentation.node', () => {
           kind: 'merged-resource',
           mergedWith: {
             kind: 'custom-resource',
-            attributes: { 'gcp.project_id': 'race-team-planner-prod' },
+            attributes: {
+              'service.version': 'iracing-team-planner-00042',
+              'gcp.project_id': 'race-team-planner-prod',
+            },
           },
         },
         resourceDetectors: [{ kind: 'gcp-detector' }],
@@ -266,6 +285,10 @@ describe('instrumentation.node', () => {
       })
     )
     expect(mockSdkStart).toHaveBeenCalledTimes(1)
+    expect(mockRegisterTelemetryFlusher).toHaveBeenCalledTimes(1)
+    const flusher = mockRegisterTelemetryFlusher.mock.calls[0][0] as () => Promise<void>
+    await flusher()
+    expect(mockBatchSpanProcessorForceFlush).toHaveBeenCalledTimes(1)
     expect(mockLogger.info).toHaveBeenCalledWith(
       'OpenTelemetry SDK started (service: SRG Team Planner (test), exporter: Google Cloud Telemetry OTLP (telemetry.googleapis.com))'
     )
@@ -320,13 +343,14 @@ describe('instrumentation.node', () => {
     expect(rejectedString.err?.message).toBe('unexpected failure')
   })
 
-  it('falls back to GCLOUD_PROJECT for gcp.project_id and omits custom resource when neither project env var is set', async () => {
+  it('falls back to GCLOUD_PROJECT for gcp.project_id and omits gcp.project_id when neither project env var is set', async () => {
     vi.stubEnv('K_SERVICE', 'iracing-team-planner')
     vi.stubEnv('GCLOUD_PROJECT', 'fallback-project')
 
     await import('./instrumentation.node')
 
     expect(mockResourceFromAttributes).toHaveBeenCalledWith({
+      'service.version': packageJson.version,
       'gcp.project_id': 'fallback-project',
     })
 
@@ -339,10 +363,11 @@ describe('instrumentation.node', () => {
 
     await import('./instrumentation.node')
 
-    expect(mockResourceFromAttributes).not.toHaveBeenCalled()
+    expect(mockResourceFromAttributes).toHaveBeenCalledWith({
+      'service.version': packageJson.version,
+    })
     expect(mockNodeSdkCtor).toHaveBeenCalledWith(
       expect.objectContaining({
-        resource: undefined,
         resourceDetectors: [{ kind: 'gcp-detector' }],
       })
     )
@@ -367,10 +392,12 @@ describe('instrumentation.node', () => {
     expect(mockOtlpGrpcTraceExporterCtor).not.toHaveBeenCalled()
     expect(mockGoogleAuthCtor).not.toHaveBeenCalled()
 
+    expect(mockResourceFromAttributes).toHaveBeenCalledWith({
+      'service.version': packageJson.version,
+    })
     expect(mockNodeSdkCtor).toHaveBeenCalledWith(
       expect.objectContaining({
         serviceName: 'SRG Team Planner (test)',
-        resource: undefined,
         resourceDetectors: [],
         spanProcessors: [expect.objectContaining({ kind: 'batch-span-processor' })],
         metricReaders: [expect.objectContaining({ kind: 'periodic-metric-reader' })],

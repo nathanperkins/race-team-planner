@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { sendWeeklyScheduleNotification } from '@/lib/discord'
 import { createLogger } from '@/lib/logger'
+import { flushTelemetry } from '@/lib/telemetry'
 
 const logger = createLogger('api-cron-weekly-notification')
 
@@ -118,5 +119,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     logger.error({ err: error }, '[WeeklyNotification] Error')
     return new NextResponse('Internal Server Error', { status: 500 })
+  } finally {
+    await flushTelemetry()
   }
 }

@@ -1,9 +1,81 @@
 import pino from 'pino'
+import { trace, TraceFlags } from '@opentelemetry/api'
+import packageJson from '../package.json'
 
 // Use pretty output everywhere except production
 const isProduction = process.env.NODE_ENV === 'production'
 const isBrowser = typeof window !== 'undefined'
 const usePretty = !isProduction && !isBrowser
+
+const INVALID_TRACE_ID = '00000000000000000000000000000000'
+
+const GCP_SEVERITY_BY_PINO_LEVEL: Record<string, string> = {
+  trace: 'DEBUG',
+  debug: 'DEBUG',
+  info: 'INFO',
+  warn: 'WARNING',
+  error: 'ERROR',
+  fatal: 'CRITICAL',
+}
+
+/**
+ * Maps Pino level labels to Google Cloud Logging LogSeverity enum values.
+ * Cloud Logging rejects "WARN", "TRACE", and "FATAL" (falling back to DEFAULT).
+ */
+export function mapPinoLevelToGcpSeverity(label: string): string {
+  return GCP_SEVERITY_BY_PINO_LEVEL[label.toLowerCase()] ?? 'INFO'
+}
+
+function extractStackTrace(err: unknown): string | undefined {
+  if (err instanceof Error && typeof err.stack === 'string' && err.stack.length > 0) {
+    return err.stack
+  }
+  if (
+    typeof err === 'object' &&
+    err !== null &&
+    'stack' in err &&
+    typeof (err as { stack?: unknown }).stack === 'string' &&
+    (err as { stack: string }).stack.length > 0
+  ) {
+    return (err as { stack: string }).stack
+  }
+  return undefined
+}
+
+/**
+ * Builds Google Cloud Logging trace-correlation and Error Reporting fields
+ * dynamically for each production server log record.
+ */
+export function buildGcpLogMixin(mergeObject: object, level: number): Record<string, unknown> {
+  const fields: Record<string, unknown> = {}
+
+  const projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT
+  if (projectId) {
+    const activeSpan = trace.getActiveSpan()
+    const spanContext = activeSpan?.spanContext()
+    if (spanContext && spanContext.traceId && spanContext.traceId !== INVALID_TRACE_ID) {
+      fields['logging.googleapis.com/trace'] = `projects/${projectId}/traces/${spanContext.traceId}`
+      fields['logging.googleapis.com/spanId'] = spanContext.spanId
+      fields['logging.googleapis.com/trace_sampled'] =
+        (spanContext.traceFlags & TraceFlags.SAMPLED) === TraceFlags.SAMPLED
+    }
+  }
+
+  // Pino error = 50, fatal = 60. Populate stack_trace + serviceContext so
+  // Google Cloud Error Reporting automatically groups structured error logs.
+  if (level >= 50) {
+    const stackTrace = extractStackTrace((mergeObject as Record<string, unknown>).err)
+    if (stackTrace) {
+      fields.stack_trace = stackTrace
+      fields.serviceContext = {
+        service: process.env.K_SERVICE || 'race-team-planner',
+        version: process.env.K_REVISION || packageJson.version,
+      }
+    }
+  }
+
+  return fields
+}
 
 // Browser-compatible formatter for development
 const browserLog = (level: string, module: string | undefined, msg: string, ...args: unknown[]) => {
@@ -35,15 +107,17 @@ const browserLog = (level: string, module: string | undefined, msg: string, ...a
 export const logger = pino({
   level: process.env.LOG_LEVEL || (isProduction ? 'info' : 'debug'),
   timestamp: pino.stdTimeFunctions.isoTime,
-  // GCP Cloud Logging compatibility - only in production
-  ...(isProduction && {
-    messageKey: 'message',
-    formatters: {
-      level: (label) => {
-        return { severity: label.toUpperCase() }
+  // GCP Cloud Logging compatibility - server production only
+  ...(isProduction &&
+    !isBrowser && {
+      messageKey: 'message',
+      mixin: (mergeObject, level) => buildGcpLogMixin(mergeObject, level),
+      formatters: {
+        level: (label) => {
+          return { severity: mapPinoLevelToGcpSeverity(label) }
+        },
       },
-    },
-  }),
+    }),
   // Browser-compatible formatter for client components
   ...(isBrowser &&
     !isProduction && {
