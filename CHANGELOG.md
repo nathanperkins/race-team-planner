@@ -6,16 +6,17 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-11-28">November 28, 2026</time>**
 
-[1 issue completed][Milestone 7] by **[Nathan]**.
+[2 issues completed][Milestone 7] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.6.1 is a maintenance and security release upgrading the ORM from EOL Prisma 6 to Prisma 7 with the PostgreSQL driver adapter, removing `prisma-field-encryption` and unused crypto dependencies, and dropping the unused `Account` OAuth token columns cleared in Version 1.6.
+Version 1.6.1 is a maintenance and security release upgrading the ORM from EOL Prisma 6 to Prisma 7 with the PostgreSQL driver adapter, removing `prisma-field-encryption` and unused crypto dependencies, dropping the unused `Account` OAuth token columns cleared in Version 1.6, and upgrading runtime and dev dependencies to their latest compatible versions.
 
 ### Infrastructure & Security
 
 - **Prisma 7 upgrade & `@prisma/adapter-pg`** - Upgraded Prisma from EOL `6.19.3` to `7.10.1` with `@prisma/adapter-pg`, enforced TLS by default for remote PostgreSQL hosts, moved client generation to `lib/generated/prisma`, hardened `Dockerfile.migrate` as non-root `USER node`, and grouped Prisma packages in Dependabot ([#217](https://github.com/nathanperkins/race-team-planner/issues/217) by [Nathan])
 - **Drop `prisma-field-encryption` & unused OAuth columns** - Removed `prisma-field-encryption`, `crypto-js`, `@47ng/cloak` usage, and `PRISMA_FIELD_ENCRYPTION_KEY` across app, Docker, and Terraform configs, and dropped the unused `Account.access_token`, `refresh_token`, and `id_token` columns via migration ([#217](https://github.com/nathanperkins/race-team-planner/issues/217) by [Nathan])
+- **Dependency upgrades & cleanup** - Upgraded `lucide-react` (`1.83`), `p-retry` (`9.0`), `vitest` + `@vitest/*` (`5.1`), `@vitejs/plugin-react` (`6.3`), `@testing-library/jest-dom` (`8.0`), `jsdom` (`31.0`), `eslint` (`10.16`), `typescript` (`6.x`), `@types/node` (`26.x`), and `dotenv` (`18.0`), removed 3 unused OpenTelemetry packages, and reconciled Dependabot PRs ([#235](https://github.com/nathanperkins/race-team-planner/issues/235) by [Nathan])
 
 ## Version 1.6 {#version-1.6}
 

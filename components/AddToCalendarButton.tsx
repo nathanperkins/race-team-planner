@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarPlus, Chrome, Mail, Download } from 'lucide-react'
+import { Calendar, CalendarPlus, Mail, Download } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -144,7 +144,7 @@ export default function AddToCalendarButton({
       {open && (
         <div className={styles.dropdown} role="menu">
           <button type="button" role="menuitem" className={styles.menuItem} onClick={handleGoogle}>
-            <Chrome size={14} /> Google Calendar
+            <Calendar size={14} /> Google Calendar
           </button>
           <button type="button" role="menuitem" className={styles.menuItem} onClick={handleOutlook}>
             <Mail size={14} /> Outlook
