@@ -1,6 +1,6 @@
 import NextAuth from 'next-auth'
-import { PrismaAdapter } from '@auth/prisma-adapter'
 import prisma from './prisma'
+import { createAuthAdapter } from './auth-adapter'
 import { authConfig } from './auth.config'
 import Credentials from 'next-auth/providers/credentials'
 import { features, SESSION_VERSION } from '@/lib/config'
@@ -56,29 +56,7 @@ const mockAuthProvider = Credentials({
   },
 })
 
-const baseAdapter = PrismaAdapter(prisma)
-type AdapterAccountInput = Parameters<NonNullable<typeof baseAdapter.linkAccount>>[0]
-const STRIPPED_ACCOUNT_FIELDS = new Set([
-  'access_token',
-  'refresh_token',
-  'id_token',
-  'expires_at',
-  'token_type',
-  'scope',
-  'session_state',
-])
-
-function stripOAuthTokens(account: AdapterAccountInput): AdapterAccountInput {
-  return Object.fromEntries(
-    Object.entries(account).filter(([key]) => !STRIPPED_ACCOUNT_FIELDS.has(key))
-  ) as AdapterAccountInput
-}
-
-const adapter = {
-  ...baseAdapter,
-  // Defense-in-depth: never persist unused OAuth token/metadata fields for any provider (#237)
-  linkAccount: (data: AdapterAccountInput) => baseAdapter.linkAccount!(stripOAuthTokens(data)),
-}
+const adapter = createAuthAdapter(prisma)
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,

@@ -11,10 +11,9 @@ resource "google_secret_manager_secret_version" "app_env" {
   secret      = google_secret_manager_secret.app_env.id
   secret_data = <<EOT
 DATABASE_URL="postgresql://postgres.${supabase_project.main.id}:${urlencode(var.supabase_db_password)}@aws-0-${var.supabase_region}.pooler.supabase.com:6543/postgres?pgbouncer=true"
-DIRECT_URL="postgresql://postgres:${urlencode(var.supabase_db_password)}@db.${supabase_project.main.id}.supabase.co:5432/postgres"
+DIRECT_URL="postgresql://postgres:${urlencode(var.supabase_db_password)}@db.${supabase_project.main.id}.supabase.co:5432/postgres?sslmode=require"
 AUTH_SECRET="${var.nextauth_secret}"
 NEXTAUTH_SECRET="${var.nextauth_secret}"
-PRISMA_FIELD_ENCRYPTION_KEY="${var.prisma_encryption_key}"
 AUTH_DISCORD_ID="${var.discord_id}"
 AUTH_DISCORD_SECRET="${var.discord_secret}"
 IRACING_USERNAME="${var.iracing_username}"

@@ -26,12 +26,6 @@ variable "nextauth_secret" {
   sensitive   = true
 }
 
-variable "prisma_encryption_key" {
-  description = "Prisma Field Encryption Key (32 bytes base64)"
-  type        = string
-  sensitive   = true
-}
-
 variable "discord_id" {
   description = "Discord Application ID"
   type        = string

@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma'
-import { UserRole } from '@prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import {
   ACCESS_TOKEN_MAX_AGE_MS,
   CURRENT_EXPECTATIONS_VERSION,

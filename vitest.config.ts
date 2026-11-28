@@ -8,7 +8,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './vitest.setup.ts',
-    exclude: ['node_modules/**', '.next/**', '**/*.integration.test.ts'],
+    exclude: ['node_modules/**', '.next/**', 'lib/generated/prisma/**', '**/*.integration.test.ts'],
     env: {
       TZ: 'America/Los_Angeles',
     },
@@ -18,6 +18,7 @@ export default defineConfig({
       exclude: [
         'node_modules/**',
         '.next/**',
+        'lib/generated/prisma/**',
         '*.config.{js,ts}',
         'instrumentation.ts',
         'prisma/**',

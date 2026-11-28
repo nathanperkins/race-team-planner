@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import EventDetailModal from './EventDetailModal'
-import { Prisma } from '@prisma/client'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import styles from '../events/events.module.css'
 import {
   getLicenseBadgeInfo,

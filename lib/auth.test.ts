@@ -7,7 +7,7 @@ import {
   shouldRefreshUser,
   refreshUserData,
 } from './services/auth-service'
-import { UserRole } from '@prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
 
 let capturedConfig: any
 

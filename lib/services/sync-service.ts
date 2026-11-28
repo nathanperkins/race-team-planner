@@ -6,7 +6,7 @@ import {
 } from '@/lib/iracing'
 import prisma from '@/lib/prisma'
 import { features } from '@/lib/config'
-import { SyncStatus, SyncSource } from '@prisma/client'
+import { SyncStatus, SyncSource } from '@/lib/generated/prisma/enums'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/logger'
 

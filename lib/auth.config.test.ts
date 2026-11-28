@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { authConfig } from './auth.config'
 import { SESSION_VERSION } from '@/lib/config'
-import { UserRole } from '@prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
 
 describe('auth.config', () => {
   describe('callbacks', () => {

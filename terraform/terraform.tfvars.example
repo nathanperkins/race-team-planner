@@ -12,8 +12,7 @@ supabase_region          = "us-west-1"
 nextauth_secret          = ""  # generate with 'npm run generate-secret'
 nextauth_url             = ""  # Optional, usually inferred or set to custom domain
 
-# Prisma
-prisma_encryption_key    = ""  # generate with 'npx cloak generate'
+# Discord
 discord_id               = "your-discord-client-id"
 discord_secret           = "your-discord-client-secret"
 discord_bot_token        = "your-discord-bot-token"

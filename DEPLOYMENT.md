@@ -101,7 +101,7 @@ To minimize GCP billing when a non-production environment (like `staging`) is no
   - Restricts Cloud Run service ingress to `internal` (and ensures `min-instances=0`) so external traffic/crawlers cannot wake container instances.
 - **Preserved intact (no tedious re-setup required)**:
   - Cloud Run service definition and custom domain mapping (DNS records and managed TLS certificate stay intact).
-  - Secret Manager secrets (Discord OAuth/bot tokens, iRacing credentials, NextAuth, Prisma encryption key).
+  - Secret Manager secrets (Discord OAuth/bot tokens, iRacing credentials, NextAuth, backup encryption key).
   - GCS backup bucket, Artifact Registry `:latest` images, and Supabase database.
 
 > **Notes**:

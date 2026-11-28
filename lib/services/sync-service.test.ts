@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { SyncSource, SyncStatus } from '@prisma/client'
+import { SyncSource, SyncStatus } from '@/lib/generated/prisma/enums'
 import prisma from '@/lib/prisma'
 import {
   fetchCarClasses,
