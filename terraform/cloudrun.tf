@@ -54,6 +54,21 @@ resource "google_cloud_run_v2_service" "default" {
         name       = "secrets"
         mount_path = "/secrets"
       }
+
+      # Verify HTTP + DB readiness after instrumentation register() completes before
+      # routing traffic. Deliberately omit a DB-dependent liveness_probe so transient
+      # Supabase pooler hiccups do not crash-loop healthy containers.
+      # Omit `port` inside http_get for hashicorp/google v8 compatibility.
+      startup_probe {
+        initial_delay_seconds = 5
+        timeout_seconds       = 5
+        period_seconds        = 10
+        failure_threshold     = 6
+
+        http_get {
+          path = "/api/health"
+        }
+      }
     }
 
     volumes {

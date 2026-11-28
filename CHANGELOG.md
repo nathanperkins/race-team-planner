@@ -6,17 +6,20 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-11-28">November 28, 2026</time>**
 
-[2 issues completed][Milestone 7] by **[Nathan]**.
+[5 issues completed][Milestone 7] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.6.1 is a maintenance and security release upgrading the ORM from EOL Prisma 6 to Prisma 7 with the PostgreSQL driver adapter, removing `prisma-field-encryption` and unused crypto dependencies, dropping the unused `Account` OAuth token columns cleared in Version 1.6, and upgrading runtime and dev dependencies to their latest compatible versions.
+Version 1.6.1 is a maintenance, observability, and security release upgrading the ORM from EOL Prisma 6 to Prisma 7 with the PostgreSQL driver adapter, dropping `prisma-field-encryption` and unused `Account` OAuth token columns, migrating Cloud Run tracing to OpenTelemetry v3 + GCP's native OTLP Telemetry API with log-trace correlation and Cloud Monitoring alerts, and upgrading runtime, dev, Docker, and Terraform dependencies.
 
 ### Infrastructure & Security
 
 - **Prisma 7 upgrade & `@prisma/adapter-pg`** - Upgraded Prisma from EOL `6.19.3` to `7.10.1` with `@prisma/adapter-pg`, enforced TLS by default for remote PostgreSQL hosts, moved client generation to `lib/generated/prisma`, hardened `Dockerfile.migrate` as non-root `USER node`, and grouped Prisma packages in Dependabot ([#217](https://github.com/nathanperkins/race-team-planner/issues/217) by [Nathan])
 - **Drop `prisma-field-encryption` & unused OAuth columns** - Removed `prisma-field-encryption`, `crypto-js`, `@47ng/cloak` usage, and `PRISMA_FIELD_ENCRYPTION_KEY` across app, Docker, and Terraform configs, and dropped the unused `Account.access_token`, `refresh_token`, and `id_token` columns via migration ([#217](https://github.com/nathanperkins/race-team-planner/issues/217) by [Nathan])
 - **Dependency upgrades & cleanup** - Upgraded `lucide-react` (`1.83`), `p-retry` (`9.0`), `vitest` + `@vitest/*` (`5.1`), `@vitejs/plugin-react` (`6.3`), `@testing-library/jest-dom` (`8.0`), `jsdom` (`31.0`), `eslint` (`10.16`), `typescript` (`6.x`), `@types/node` (`26.x`), and `dotenv` (`18.0`), removed 3 unused OpenTelemetry packages, and reconciled Dependabot PRs ([#235](https://github.com/nathanperkins/race-team-planner/issues/235) by [Nathan])
+- **OpenTelemetry v3 & native GCP OTLP tracing** - Removed the archived `@google-cloud/opentelemetry-cloud-trace-exporter`, upgraded `@opentelemetry/*` to v3, migrated Cloud Run trace export to GCP's native OTLP gRPC endpoint (`telemetry.googleapis.com:443`) with per-RPC ADC token refresh, enabled `telemetry.googleapis.com` and `roles/telemetry.tracesWriter`, and passed `GOOGLE_CLOUD_PROJECT` in Terraform ([#249](https://github.com/nathanperkins/race-team-planner/issues/249) by [Nathan])
+- **Terraform v8, Postgres 17 Compose & Dependabot expansion** - Upgraded `hashicorp/google` (`7.15` → `8.12`) and `supabase/supabase` (`1.6` → `1.11`), aligned local `docker-compose.yml` Postgres to `17-alpine`, and added `vitest`, `opentelemetry`, `next`, `react`, and `terraform` groups to `.github/dependabot.yml` ([#251](https://github.com/nathanperkins/race-team-planner/issues/251) by [Nathan])
+- **Cloud Run observability hardening** - Fixed Cloud Logging `severity` mapping (`WARNING`/`CRITICAL`), added OpenTelemetry log-to-trace correlation and Cloud Error Reporting formatting in Pino, tightened `BatchSpanProcessor` flush delay with explicit cron trace flushing and `service.version`, hardened `/api/health` + added a Cloud Run `startup_probe`, removed unused `roles/monitoring.metricWriter`, and added Cloud Monitoring alert policies for Cloud Run 5xx, Cloud Scheduler, and Cloud Run Jobs ([#254](https://github.com/nathanperkins/race-team-planner/issues/254) by [Nathan])
 
 ## Version 1.6 {#version-1.6}
 

@@ -1,0 +1,81 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+
+const mockRunIRacingSync = vi.fn()
+const mockFlushTelemetry = vi.fn().mockResolvedValue(undefined)
+
+vi.mock('@/lib/services/sync-service', () => ({
+  runIRacingSync: (...args: unknown[]) => mockRunIRacingSync(...args),
+}))
+
+vi.mock('@/lib/telemetry', () => ({
+  flushTelemetry: () => mockFlushTelemetry(),
+}))
+
+vi.mock('@/lib/logger', () => ({
+  createLogger: () => ({
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  }),
+}))
+
+import { GET } from './route'
+
+describe('GET /api/cron/sync', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('CRON_SECRET', 'test-secret')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('returns 401 without flushing telemetry when authorization fails', async () => {
+    const req = new NextRequest('http://localhost/api/cron/sync', {
+      headers: { authorization: 'Bearer wrong' },
+    })
+
+    const res = await GET(req)
+
+    expect(res.status).toBe(401)
+    expect(mockRunIRacingSync).not.toHaveBeenCalled()
+    expect(mockFlushTelemetry).not.toHaveBeenCalled()
+  })
+
+  it('flushes telemetry after a successful sync', async () => {
+    mockRunIRacingSync.mockResolvedValue({
+      success: true,
+      eventsCount: 3,
+      carClassesCount: 2,
+      usersCount: 10,
+      teamsCount: 4,
+    })
+
+    const req = new NextRequest('http://localhost/api/cron/sync', {
+      headers: { authorization: 'Bearer test-secret' },
+    })
+
+    const res = await GET(req)
+
+    expect(res.status).toBe(200)
+    expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('flushes telemetry even when sync fails', async () => {
+    mockRunIRacingSync.mockResolvedValue({
+      success: false,
+      error: 'API timeout',
+    })
+
+    const req = new NextRequest('http://localhost/api/cron/sync', {
+      headers: { authorization: 'Bearer test-secret' },
+    })
+
+    const res = await GET(req)
+
+    expect(res.status).toBe(500)
+    expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
+  })
+})

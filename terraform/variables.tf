@@ -176,3 +176,9 @@ variable "log_level" {
   type        = string
   default     = ""
 }
+
+variable "alert_notification_email" {
+  description = "Optional email address to receive Cloud Monitoring alert notifications (leave empty to record incidents in Cloud Monitoring console only)."
+  type        = string
+  default     = ""
+}
