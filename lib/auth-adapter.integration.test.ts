@@ -26,7 +26,7 @@ afterAll(async () => {
 })
 
 describe('Prisma 7 + Auth.js Account schema integration (#217)', () => {
-  it('drops access_token, refresh_token, and id_token columns from Account via migration', async () => {
+  it('drops unused OAuth token and metadata columns from Account via migration', async () => {
     const columns = await testPrisma.$queryRaw<{ column_name: string }[]>`
       SELECT column_name
       FROM information_schema.columns
@@ -38,6 +38,10 @@ describe('Prisma 7 + Auth.js Account schema integration (#217)', () => {
     expect(columnNames).not.toContain('access_token')
     expect(columnNames).not.toContain('refresh_token')
     expect(columnNames).not.toContain('id_token')
+    expect(columnNames).not.toContain('expires_at')
+    expect(columnNames).not.toContain('token_type')
+    expect(columnNames).not.toContain('scope')
+    expect(columnNames).not.toContain('session_state')
     expect(columnNames).toEqual(
       expect.arrayContaining(['id', 'userId', 'type', 'provider', 'providerAccountId'])
     )
@@ -78,10 +82,8 @@ describe('Prisma 7 + Auth.js Account schema integration (#217)', () => {
 
     expect(persisted).not.toBeNull()
     expect(persisted?.userId).toBe(user.id)
-    expect(persisted?.expires_at).toBeNull()
-    expect(persisted?.token_type).toBeNull()
-    expect(persisted?.scope).toBeNull()
-    expect(persisted?.session_state).toBeNull()
+    expect(persisted?.provider).toBe('discord')
+    expect(persisted?.providerAccountId).toBe('discord-999888')
 
     const resolvedUser = await adapter.getUserByAccount!({
       provider: 'discord',
