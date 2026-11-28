@@ -13,6 +13,24 @@ updates:
         patterns:
           - 'prisma'
           - '@prisma/*'
+      vitest:
+        patterns:
+          - 'vitest'
+          - '@vitest/*'
+      opentelemetry:
+        patterns:
+          - '@opentelemetry/*'
+          - '@google-cloud/opentelemetry-*'
+      next:
+        patterns:
+          - 'next'
+          - 'eslint-config-next'
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
+          - '@types/react'
+          - '@types/react-dom'
       production-minor-and-patch:
         dependency-type: 'production'
         update-types:
