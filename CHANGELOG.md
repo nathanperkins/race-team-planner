@@ -2,6 +2,21 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.6.1 {#version-1.6.1}
+
+**Released on <time datetime="2026-11-28">November 28, 2026</time>**
+
+[1 issue completed][Milestone 7] by **[Nathan]**.
+
+### Highlights
+
+Version 1.6.1 is a maintenance and security release upgrading the ORM from EOL Prisma 6 to Prisma 7 with the PostgreSQL driver adapter, removing `prisma-field-encryption` and unused crypto dependencies, and dropping the unused `Account` OAuth token columns cleared in Version 1.6.
+
+### Infrastructure & Security
+
+- **Prisma 7 upgrade & `@prisma/adapter-pg`** - Upgraded Prisma from EOL `6.19.3` to `7.10.1` with `@prisma/adapter-pg`, enforced TLS by default for remote PostgreSQL hosts, moved client generation to `lib/generated/prisma`, hardened `Dockerfile.migrate` as non-root `USER node`, and grouped Prisma packages in Dependabot ([#217](https://github.com/nathanperkins/race-team-planner/issues/217) by [Nathan])
+- **Drop `prisma-field-encryption` & unused OAuth columns** - Removed `prisma-field-encryption`, `crypto-js`, `@47ng/cloak` usage, and `PRISMA_FIELD_ENCRYPTION_KEY` across app, Docker, and Terraform configs, and dropped the unused `Account.access_token`, `refresh_token`, and `id_token` columns via migration ([#217](https://github.com/nathanperkins/race-team-planner/issues/217) by [Nathan])
+
 ## Version 1.6 {#version-1.6}
 
 **Released on <time datetime="2026-11-27">November 27, 2026</time>**
@@ -334,5 +349,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 4]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.4%20is%3Aclosed%20reason%3Acompleted
 [Milestone 5]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.5%20is%3Aclosed%20reason%3Acompleted
 [Milestone 6]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 7]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
