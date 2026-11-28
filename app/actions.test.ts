@@ -2,12 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   adminRegisterDriver,
   deleteRegistration,
-  loadRaceAssignmentData,
   registerForRace,
   saveRaceEdits,
   sendTeamsAssignmentNotification,
   updateRegistrationCarClass,
 } from './actions'
+import { loadRaceAssignmentData } from '@/lib/services/team-notification-service'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import {

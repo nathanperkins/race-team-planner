@@ -3,14 +3,16 @@ import { runIRacingSync } from '@/lib/services/sync-service'
 import { SyncSource } from '@/lib/generated/prisma/enums'
 import { createLogger } from '@/lib/logger'
 import { flushTelemetry } from '@/lib/telemetry'
+import { verifyCronAuthorization } from '@/lib/cron-auth'
 
 const logger = createLogger('api-cron-sync')
 
 export async function GET(request: NextRequest) {
-  const authHeader = request.headers.get('authorization')
-  const cronSecret = process.env.CRON_SECRET
-
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+  const authResult = verifyCronAuthorization(request.headers.get('authorization'))
+  if (!authResult.authorized) {
+    if (authResult.reason === 'missing_secret') {
+      logger.error('CRON_SECRET is not configured; rejecting cron sync request')
+    }
     return new NextResponse('Unauthorized', { status: 401 })
   }
 

@@ -95,7 +95,9 @@ createdb -p $PGPORT -U postgres restore_test
 # 3. Call the restore script with temp database connection
 echo ""
 
-# Set environment for restore script
+# Set environment for restore script (never allow restore-db.sh to reload prod secrets)
+unset DATABASE_URL
+export SKIP_SECRET_LOAD=true
 export BACKUP_PATH="$LATEST_BACKUP"
 export DIRECT_URL="postgresql://postgres@localhost:${PGPORT}/restore_test"
 export ON_ERROR_STOP=1

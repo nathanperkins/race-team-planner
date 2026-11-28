@@ -6,14 +6,43 @@
 #   BACKUP_PATH - GCS path to the backup file (e.g., gs://bucket/daily/backup-xxx.sql.gz.gpg)
 #   BACKUP_ENCRYPTION_KEY - GPG passphrase for decryption
 #   DATABASE_URL or DIRECT_URL - Database connection string
+#
+# Optional environment variables:
+#   SKIP_SECRET_LOAD=true - Skip loading .env / /secrets/.env and enforce localhost-only DB_URL (used by test-restore.sh)
 
 set -eo pipefail
 
-# Load environment variables from mounted secrets (Cloud Run) or local .env
-if [ -f /secrets/.env ]; then
-  export $(grep -E '^(DATABASE_URL|DIRECT_URL|BACKUP_ENCRYPTION_KEY)=' /secrets/.env | xargs)
-elif [ -f .env ]; then
-  export $(grep -E '^(DATABASE_URL|DIRECT_URL|BACKUP_ENCRYPTION_KEY|ON_ERROR_STOP)=' .env | xargs)
+load_missing_env_vars() {
+  local env_file="$1"
+  shift
+  local allowed_keys="$*"
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" != *=* ]] && continue
+    local key="${line%%=*}"
+    local value="${line#*=}"
+    # Strip optional matching surrounding quotes
+    if [[ "$value" == \"*\" && "$value" == *\" ]]; then
+      value="${value:1:${#value}-2}"
+    elif [[ "$value" == \'*\' && "$value" == *\' ]]; then
+      value="${value:1:${#value}-2}"
+    fi
+    for allowed in $allowed_keys; do
+      if [ "$key" = "$allowed" ] && [ -z "${!key:-}" ]; then
+        export "${key}=${value}"
+      fi
+    done
+  done < "$env_file"
+}
+
+# Load only unset environment variables from mounted secrets (Cloud Run) or local .env.
+# Never overwrite caller-supplied DIRECT_URL / DATABASE_URL / BACKUP_ENCRYPTION_KEY.
+if [ "${SKIP_SECRET_LOAD:-false}" != "true" ]; then
+  if [ -f /secrets/.env ]; then
+    load_missing_env_vars /secrets/.env DATABASE_URL DIRECT_URL BACKUP_ENCRYPTION_KEY
+  elif [ -f .env ]; then
+    load_missing_env_vars .env DATABASE_URL DIRECT_URL BACKUP_ENCRYPTION_KEY ON_ERROR_STOP
+  fi
 fi
 
 # Configuration
@@ -24,6 +53,12 @@ DB_URL="${DIRECT_URL:-$DATABASE_URL}"
 
 if [ -z "$DB_URL" ]; then
   echo "Error: DATABASE_URL or DIRECT_URL not set"
+  exit 1
+fi
+
+# Guardrail: when invoked from test-restore.sh (SKIP_SECRET_LOAD=true), refuse any non-localhost target
+if [ "${SKIP_SECRET_LOAD:-false}" = "true" ] && [[ ! "$DB_URL" =~ @(localhost|127\.0\.0\.1)(:|/) ]]; then
+  echo "Error: SKIP_SECRET_LOAD=true requires a localhost database URL; refusing to restore to remote host." >&2
   exit 1
 fi
 
@@ -41,12 +76,14 @@ fi
 
 BACKUP_FILENAME=$(basename "$BACKUP_PATH")
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H-%M-%SZ")
+# Strip protocol and credentials so passwords are never printed to Cloud Logging
+SAFE_DB_HOST="${DB_URL##*@}"
 
 echo "============================================"
 echo "Database Restore - ${TIMESTAMP}"
 echo "============================================"
 echo "Backup file: ${BACKUP_PATH}"
-echo "Database: ${DB_URL%%@*}@..."
+echo "Database host: ${SAFE_DB_HOST}"
 echo ""
 
 # Download the backup

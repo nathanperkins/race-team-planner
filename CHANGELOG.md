@@ -6,7 +6,7 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-11-28">November 28, 2026</time>**
 
-[6 issues completed][Milestone 7] by **[Nathan]**.
+[7 issues completed][Milestone 7] by **[Nathan]**.
 
 ### Highlights
 
@@ -20,6 +20,7 @@ Version 1.6.1 is a maintenance, observability, and security release upgrading th
 - **OpenTelemetry v3 & native GCP OTLP tracing** - Removed the archived `@google-cloud/opentelemetry-cloud-trace-exporter`, upgraded `@opentelemetry/*` to v3, migrated Cloud Run trace export to GCP's native OTLP gRPC endpoint (`telemetry.googleapis.com:443`) with per-RPC ADC token refresh, enabled `telemetry.googleapis.com` and `roles/telemetry.tracesWriter`, and passed `GOOGLE_CLOUD_PROJECT` in Terraform ([#249](https://github.com/nathanperkins/race-team-planner/issues/249) by [Nathan])
 - **Terraform v8, Postgres 17 Compose & Dependabot expansion** - Upgraded `hashicorp/google` (`7.15` → `8.12`) and `supabase/supabase` (`1.6` → `1.11`), aligned local `docker-compose.yml` Postgres to `17-alpine`, and added `vitest`, `opentelemetry`, `next`, `react`, and `terraform` groups to `.github/dependabot.yml` ([#251](https://github.com/nathanperkins/race-team-planner/issues/251) by [Nathan])
 - **Cloud Run observability hardening** - Fixed Cloud Logging `severity` mapping (`WARNING`/`CRITICAL`), added OpenTelemetry log-to-trace correlation and Cloud Error Reporting formatting in Pino, tightened `BatchSpanProcessor` flush delay with explicit cron trace flushing and `service.version`, hardened `/api/health` + added a Cloud Run `startup_probe`, and removed unused `roles/monitoring.metricWriter` ([#254](https://github.com/nathanperkins/race-team-planner/issues/254) by [Nathan])
+- **Critical security hotfix** - Prevented weekly `test-restore.sh` from overwriting the live DB via `restore-db.sh` and fixed plaintext DB password logging in `restore-db.sh`/`wipe-db.sh`, extracted unauthenticated `'use server'` helpers (`sendTeamsAssignmentNotificationWithData` and `loadRaceAssignmentData`) out of `app/actions.ts`, and made cron endpoints fail closed with constant-time `CRON_SECRET` verification ([#260](https://github.com/nathanperkins/race-team-planner/issues/260) by [Nathan])
 
 ## Version 1.6 {#version-1.6}
 
