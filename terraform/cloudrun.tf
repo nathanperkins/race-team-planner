@@ -37,6 +37,10 @@ resource "google_cloud_run_v2_service" "default" {
         name  = "AUTH_TRUST_HOST"
         value = "true"
       }
+      env {
+        name  = "GOOGLE_CLOUD_PROJECT"
+        value = var.project_id
+      }
       resources {
         limits = {
           cpu    = "1000m"

@@ -39,7 +39,8 @@ resource "google_project_service" "apis" {
     "secretmanager.googleapis.com",
     "cloudscheduler.googleapis.com",
     "cloudtrace.googleapis.com",
-    "monitoring.googleapis.com"
+    "monitoring.googleapis.com",
+    "telemetry.googleapis.com"
   ])
 
   project = var.project_id
