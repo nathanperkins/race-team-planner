@@ -51,10 +51,6 @@ model Account {
   type              String
   provider          String
   providerAccountId String
-  expires_at        Int?
-  token_type        String?
-  scope             String?
-  session_state     String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   id                String   @id @default(cuid())
