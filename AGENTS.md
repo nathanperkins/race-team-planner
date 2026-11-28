@@ -72,6 +72,10 @@ git push                # Push the changes to git
 
 - **Auth & Middleware**: This project uses **`proxy.ts`** at the root instead of `middleware.ts`. It handles base authentication and enforces the onboarding tunnel.
 - **Onboarding Enforcement**: Redirection logic is centralized in **`proxy.ts`**. To prevent the "Stale Edge Cookie" issue after saving profile data, the client-side forms call `update(data)` with the new values. This refreshes the Edge cookie immediately so the Middleware sees the updated status without needing a database check.
+- **Prisma 7 Imports & Generation**: Prisma generates to `lib/generated/prisma` (gitignored) instead of `@prisma/client`. Never import from `@prisma/client` in app, test, script, or `types/` files. Import enums (`UserRole`, `SyncSource`, `SyncStatus`, `TeamAssignmentStrategy`) from `@/lib/generated/prisma/enums` (Edge/client-safe), use `import type { Prisma } from '@/lib/generated/prisma/client'` in `'use client'` components, and run `npx prisma generate` manually after `prisma/schema.prisma` changes (`migrate dev` no longer auto-generates in Prisma 7).
+- **Database Driver & Integration Tests**: `lib/prisma.ts` uses `@prisma/adapter-pg` (`pg`) with `buildPrismaPgConfig()` (enforcing TLS for non-local hosts like Supabase since `pg` defaults to `ssl: false`), while `prisma.config.ts` uses `DIRECT_URL || DATABASE_URL` for migrations. Run `npm run db:test && npm run test:integration` when changing schema, Prisma, or auth adapter code.
+- **Auth & OAuth Tokens**: Discord OAuth tokens are never stored (`lib/auth.config.ts` `account() { return {} }` + `lib/auth-adapter.ts` `stripOAuthTokens`; `access_token`, `refresh_token`, and `id_token` columns are dropped from `Account`).
+- **iRacing Team IDs**: Real iRacing team IDs from `/data/team/get` are **negative integers** (e.g. `-330963`), so never filter real teams by `iracingTeamId > 0` — unlinked manual placeholder teams have `iracingTeamId < 0` and zero `teamMembers`.
 
 @./README.md
 
