@@ -32,6 +32,17 @@ describe('GET /api/cron/sync', () => {
     vi.unstubAllEnvs()
   })
 
+  it('fails closed (401) when CRON_SECRET is unset or empty', async () => {
+    vi.stubEnv('CRON_SECRET', '')
+    const req = new NextRequest('http://localhost/api/cron/sync')
+
+    const res = await GET(req)
+
+    expect(res.status).toBe(401)
+    expect(mockRunIRacingSync).not.toHaveBeenCalled()
+    expect(mockFlushTelemetry).not.toHaveBeenCalled()
+  })
+
   it('returns 401 without flushing telemetry when authorization fails', async () => {
     const req = new NextRequest('http://localhost/api/cron/sync', {
       headers: { authorization: 'Bearer wrong' },

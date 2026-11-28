@@ -10,7 +10,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/lib/generated/prisma/client'
 import { createTestPrisma, truncateAll } from './test-db'
-import { loadRaceAssignmentData, sendTeamsAssignmentNotificationWithData } from '@/app/actions'
+import {
+  loadRaceAssignmentData,
+  sendTeamsAssignmentNotificationWithData,
+} from '@/lib/services/team-notification-service'
 
 // ---------------------------------------------------------------------------
 // Module mocks

@@ -19,8 +19,9 @@ if [ -z "$DB_URL" ]; then
   exit 1
 fi
 
+SAFE_DB_HOST="${DB_URL##*@}"
 echo "⚠️  WARNING: This will DESTRUCTIVELY WIPE the 'public' schema in your database!"
-echo "Database: ${DB_URL%%@*}@..."
+echo "Database host: ${SAFE_DB_HOST}"
 echo ""
 
 if [ "$FORCE" != "true" ]; then

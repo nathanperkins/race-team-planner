@@ -3,13 +3,17 @@ import prisma from '@/lib/prisma'
 import { sendWeeklyScheduleNotification } from '@/lib/discord'
 import { createLogger } from '@/lib/logger'
 import { flushTelemetry } from '@/lib/telemetry'
+import { verifyCronAuthorization } from '@/lib/cron-auth'
 
 const logger = createLogger('api-cron-weekly-notification')
 
 export async function GET(request: NextRequest) {
-  // Authorization check (Cron Secret)
-  const authHeader = request.headers.get('authorization')
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Authorization check (Cron Secret - fail closed)
+  const authResult = verifyCronAuthorization(request.headers.get('authorization'))
+  if (!authResult.authorized) {
+    if (authResult.reason === 'missing_secret') {
+      logger.error('CRON_SECRET is not configured; rejecting weekly notification request')
+    }
     return new NextResponse('Unauthorized', { status: 401 })
   }
 
