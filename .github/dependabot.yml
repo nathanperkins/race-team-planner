@@ -13,6 +13,24 @@ updates:
         patterns:
           - 'prisma'
           - '@prisma/*'
+      vitest:
+        patterns:
+          - 'vitest'
+          - '@vitest/*'
+      opentelemetry:
+        patterns:
+          - '@opentelemetry/*'
+      next:
+        patterns:
+          - 'next'
+          - 'eslint-config-next'
+          - '@next/*'
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
+          - '@types/react'
+          - '@types/react-dom'
       production-minor-and-patch:
         dependency-type: 'production'
         update-types:
@@ -48,5 +66,18 @@ updates:
       - 'deployment'
     groups:
       docker-images:
+        patterns:
+          - '*'
+
+  - package-ecosystem: 'terraform'
+    directory: '/terraform'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    open-pull-requests-limit: 5
+    labels:
+      - 'chore'
+    groups:
+      terraform-providers:
         patterns:
           - '*'

@@ -27,9 +27,9 @@ resource "google_storage_bucket" "db_backups" {
   # Weekly backups: keep 16 weeks (112 days)
   lifecycle_rule {
     condition {
-      age                   = 112
-      matches_prefix        = ["weekly/"]
-      with_state            = "ANY"
+      age            = 112
+      matches_prefix = ["weekly/"]
+      with_state     = "ANY"
     }
     action {
       type = "Delete"
@@ -61,8 +61,8 @@ resource "google_storage_bucket_iam_member" "backup_writer" {
 
 # Cloud Run Job for database backup
 resource "google_cloud_run_v2_job" "db_backup" {
-  name     = "${var.app_name}-db-backup"
-  location = var.region
+  name                = "${var.app_name}-db-backup"
+  location            = var.region
   deletion_protection = false
 
   labels = {
@@ -156,8 +156,8 @@ resource "google_cloud_run_v2_job_iam_member" "db_backup_invoker" {
 # Usage: gcloud run jobs execute ${var.app_name}-db-restore \
 #          --update-env-vars BACKUP_PATH=gs://bucket/daily/backup-xxx.sql.gz.gpg
 resource "google_cloud_run_v2_job" "db_restore" {
-  name     = "${var.app_name}-db-restore"
-  location = var.region
+  name                = "${var.app_name}-db-restore"
+  location            = var.region
   deletion_protection = false
 
   labels = {
@@ -168,8 +168,8 @@ resource "google_cloud_run_v2_job" "db_restore" {
     task_count = 1
 
     template {
-      max_retries     = 0  # No retries for restore - must be intentional
-      timeout         = "600s"  # 10 minutes for large restores
+      max_retries     = 0      # No retries for restore - must be intentional
+      timeout         = "600s" # 10 minutes for large restores
       service_account = google_service_account.cloud_run_sa.email
 
       containers {
@@ -179,7 +179,7 @@ resource "google_cloud_run_v2_job" "db_restore" {
         # BACKUP_PATH must be provided when executing the job
         env {
           name  = "BACKUP_PATH"
-          value = "OVERRIDE_ME"  # Override this when executing
+          value = "OVERRIDE_ME" # Override this when executing
         }
 
         # Mount secrets for DATABASE_URL and BACKUP_ENCRYPTION_KEY
@@ -205,7 +205,7 @@ resource "google_cloud_run_v2_job" "db_restore" {
   lifecycle {
     ignore_changes = [
       template[0].template[0].containers[0].image,
-      template[0].template[0].containers[0].env,  # Ignore env changes from job executions
+      template[0].template[0].containers[0].env, # Ignore env changes from job executions
       client,
       client_version
     ]
@@ -219,8 +219,8 @@ resource "google_cloud_run_v2_job" "db_restore" {
 
 # Cloud Run Job for weekly backup restore test
 resource "google_cloud_run_v2_job" "db_restore_test" {
-  name     = "${var.app_name}-db-restore-test"
-  location = var.region
+  name                = "${var.app_name}-db-restore-test"
+  location            = var.region
   deletion_protection = false
 
   labels = {
@@ -232,7 +232,7 @@ resource "google_cloud_run_v2_job" "db_restore_test" {
 
     template {
       max_retries     = 0
-      timeout         = "900s"  # 15 minutes for full restore test
+      timeout         = "900s" # 15 minutes for full restore test
       service_account = google_service_account.cloud_run_sa.email
 
       containers {
@@ -289,7 +289,7 @@ resource "google_cloud_run_v2_job" "db_restore_test" {
 resource "google_cloud_scheduler_job" "db_restore_test_job" {
   name             = "${var.app_name}-db-restore-test-weekly"
   description      = "Triggers backup restore test every Sunday"
-  schedule         = "0 3 * * 0"  # 3am UTC on Sundays
+  schedule         = "0 3 * * 0" # 3am UTC on Sundays
   time_zone        = "UTC"
   attempt_deadline = "600s"
 
@@ -319,8 +319,8 @@ resource "google_cloud_run_v2_job_iam_member" "db_restore_test_invoker" {
 
 # Cloud Run Job for database wipe (manual trigger only)
 resource "google_cloud_run_v2_job" "db_wipe" {
-  name     = "${var.app_name}-db-wipe"
-  location = var.region
+  name                = "${var.app_name}-db-wipe"
+  location            = var.region
   deletion_protection = false
 
   labels = {

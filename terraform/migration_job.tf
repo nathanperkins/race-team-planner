@@ -1,6 +1,6 @@
 resource "google_cloud_run_v2_job" "migrate" {
-  name     = "${var.app_name}-migrate"
-  location = var.region
+  name                = "${var.app_name}-migrate"
+  location            = var.region
   deletion_protection = false
 
   labels = {
@@ -8,10 +8,10 @@ resource "google_cloud_run_v2_job" "migrate" {
   }
 
   template {
-    task_count  = 1
+    task_count = 1
 
     template {
-      max_retries = 0
+      max_retries     = 0
       service_account = google_service_account.cloud_run_sa.email
 
       containers {
