@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: race-team-planner-db
     environment:
       POSTGRES_USER: postgres
@@ -52,7 +52,7 @@ services:
       - './otel-collector-config.yaml:/etc/otelcol/config.yaml:Z'
 
   db-test:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: race-team-planner-db-test
     environment:
       POSTGRES_USER: postgres

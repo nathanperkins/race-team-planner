@@ -1,8 +1,8 @@
 # Cloud Run Service
 resource "google_cloud_run_v2_service" "default" {
-  name     = var.app_name
-  location = var.region
-  ingress  = "INGRESS_TRAFFIC_ALL"
+  name                = var.app_name
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = false
 
   labels = {
@@ -71,9 +71,9 @@ resource "google_cloud_run_v2_service" "default" {
 
   lifecycle {
     ignore_changes = [
-        template[0].containers[0].image, # Ignore image changes as Cloud Build updates it
-        client,
-        client_version
+      template[0].containers[0].image, # Ignore image changes as Cloud Build updates it
+      client,
+      client_version
     ]
   }
 }
