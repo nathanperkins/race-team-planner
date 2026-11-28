@@ -12,8 +12,8 @@ vi.mock('@/lib/calendar-utils', () => ({
 }))
 
 vi.mock('lucide-react', () => ({
+  Calendar: () => <svg data-testid="icon-calendar" />,
   CalendarPlus: () => <svg data-testid="icon-calendar-plus" />,
-  Chrome: () => <svg data-testid="icon-chrome" />,
   Mail: () => <svg data-testid="icon-mail" />,
   Download: () => <svg data-testid="icon-download" />,
 }))
