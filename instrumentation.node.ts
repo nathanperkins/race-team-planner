@@ -1,16 +1,21 @@
 import { diag, DiagLogLevel, type DiagLogger } from '@opentelemetry/api'
 import { NodeSDK } from '@opentelemetry/sdk-node'
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
+import { OTLPTraceExporter as OTLPGrpcTraceExporter } from '@opentelemetry/exporter-trace-otlp-grpc'
+import { OTLPTraceExporter as OTLPProtoTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto'
-import { TraceExporter } from '@google-cloud/opentelemetry-cloud-trace-exporter'
 import { gcpDetector } from '@opentelemetry/resource-detector-gcp'
+import { defaultResource, resourceFromAttributes } from '@opentelemetry/resources'
 import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
-import { PrismaInstrumentation } from '@prisma/instrumentation'
-import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-node'
+import { BatchSpanProcessor } from '@opentelemetry/sdk-trace'
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http'
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici'
+import { PrismaInstrumentation } from '@prisma/instrumentation'
+import * as grpc from '@grpc/grpc-js'
+import { GoogleAuth } from 'google-auth-library'
 import { createLogger } from '@/lib/logger'
 import { appTitle } from '@/lib/config'
+
+const GCP_OTLP_ENDPOINT = 'https://telemetry.googleapis.com:443'
 
 const logger = createLogger('otel')
 
@@ -26,6 +31,41 @@ const otelDiagLogger: DiagLogger = {
 }
 diag.setLogger(otelDiagLogger, DiagLogLevel.WARN)
 
+function createGcpOtlpTraceExporter(): OTLPGrpcTraceExporter {
+  const auth = new GoogleAuth({
+    scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+  })
+
+  // Fetch an ADC access token on every RPC via a gRPC metadata generator
+  // (GoogleAuth caches and automatically refreshes tokens before their 1-hour expiry).
+  const callCredentials = grpc.credentials.createFromMetadataGenerator((_params, callback) => {
+    auth
+      .getAccessToken()
+      .then((token) => {
+        if (!token) {
+          callback(new Error('Failed to obtain Google Cloud ADC access token'))
+          return
+        }
+        const metadata = new grpc.Metadata()
+        metadata.set('authorization', `Bearer ${token}`)
+        callback(null, metadata)
+      })
+      .catch((err: unknown) => {
+        callback(err instanceof Error ? err : new Error(String(err)))
+      })
+  })
+
+  const credentials = grpc.credentials.combineChannelCredentials(
+    grpc.credentials.createSsl(),
+    callCredentials
+  )
+
+  return new OTLPGrpcTraceExporter({
+    url: GCP_OTLP_ENDPOINT,
+    credentials,
+  })
+}
+
 // K_SERVICE is set automatically by the Cloud Run runtime.
 const isCloudRun = !!process.env.K_SERVICE
 
@@ -37,9 +77,10 @@ if (!isCloudRun && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
   // On Cloud Run with request-based billing (cpu_idle = true), Cloud Run
   // throttles container CPU immediately between HTTP requests:
   //
-  // - Traces use BatchSpanProcessor everywhere so high-volume requests like the
-  //   4-hour iRacing sync (500+ Prisma spans) pack into 1–2 BatchWriteSpans RPCs
-  //   instead of exhausting Cloud Trace's free per-minute write-request quota.
+  // - Traces export over gRPC to GCP's native OTLP endpoint (telemetry.googleapis.com)
+  //   using BatchSpanProcessor everywhere so high-volume requests like the
+  //   4-hour iRacing sync (500+ Prisma spans) pack into 1–2 RPCs instead of
+  //   exhausting Cloud Trace's free per-minute write-request quota.
   //   Keep exportTimeoutMillis under Cloud Run's 10 s SIGTERM→SIGKILL window.
   // - Metrics on Cloud Run are omitted because PeriodicExportingMetricReader's
   //   60 s background timer stalls while throttled (causing timeouts and
@@ -47,9 +88,10 @@ if (!isCloudRun && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
   //   request count, and latency natively to Cloud Monitoring.
   // - Locally (docker-compose OTel stack), keep PeriodicExportingMetricReader
   //   with OTLP proto exporters.
-  const traceExporter = isCloudRun ? new TraceExporter() : new OTLPTraceExporter({})
+  const traceExporter = isCloudRun ? createGcpOtlpTraceExporter() : new OTLPProtoTraceExporter({})
 
-  const spanProcessor = new BatchSpanProcessor(traceExporter, {
+  const spanProcessor = new BatchSpanProcessor({
+    exporter: traceExporter,
     exportTimeoutMillis: 8_000,
   })
 
@@ -62,14 +104,30 @@ if (!isCloudRun && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
         }),
       ]
 
+  // gcpDetector populates cloud.account.id but not gcp.project_id, which the
+  // native GCP Telemetry OTLP endpoint requires to route spans to the project.
+  const gcpProjectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT
+  const resource =
+    isCloudRun && gcpProjectId
+      ? defaultResource().merge(
+          resourceFromAttributes({
+            'gcp.project_id': gcpProjectId,
+          })
+        )
+      : undefined
+
   const sdk = new NodeSDK({
     serviceName,
+    resource,
     // On Cloud Run, detect the GCP monitored resource (cloud_run_revision) so
     // Cloud Trace Explorer can surface the service name, revision, and region
     // in its Service filter rather than falling back to a generic resource type.
     resourceDetectors: isCloudRun ? [gcpDetector] : [],
     spanProcessors: [spanProcessor],
     metricReaders,
+    // Logging goes through pino stdout -> Cloud Logging; avoid OTel v3's default
+    // OTLPLogExporter targeting localhost:4318.
+    logRecordProcessors: [],
     // Selective instrumentations only — avoids loading unused packages (AWS,
     // Cassandra, gRPC, Kafka, MongoDB, etc.) that increase cold start time.
     instrumentations: [
@@ -92,7 +150,9 @@ if (!isCloudRun && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
   sdk.start()
 
   if (isCloudRun) {
-    logger.info(`OpenTelemetry SDK started (service: ${serviceName}, exporter: Google Cloud Trace)`)
+    logger.info(
+      `OpenTelemetry SDK started (service: ${serviceName}, exporter: Google Cloud Telemetry OTLP (telemetry.googleapis.com))`
+    )
   } else {
     logger.info(
       `OpenTelemetry SDK started (service: ${serviceName}, endpoint: ${process.env.OTEL_EXPORTER_OTLP_ENDPOINT})`
