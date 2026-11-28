@@ -18,7 +18,7 @@ import Image from 'next/image'
 import { buildDiscordLink } from '@/lib/discord-utils'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
-import { Prisma } from '@prisma/client'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import {
   type DragEvent,
   useCallback,

@@ -1,9 +1,8 @@
 'use server'
 
 import { auth } from '@/lib/auth'
-import { UserRole } from '@prisma/client'
+import { UserRole, SyncSource } from '@/lib/generated/prisma/enums'
 import { runIRacingSync, syncUserStats } from '@/lib/services/sync-service'
-import { SyncSource } from '@prisma/client'
 import { createLogger } from '@/lib/logger'
 
 const logger = createLogger('sync')

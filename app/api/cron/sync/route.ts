@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { runIRacingSync } from '@/lib/services/sync-service'
-import { SyncSource } from '@prisma/client'
+import { SyncSource } from '@/lib/generated/prisma/enums'
 import { createLogger } from '@/lib/logger'
 
 const logger = createLogger('api-cron-sync')

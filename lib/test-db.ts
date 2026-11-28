@@ -1,4 +1,5 @@
-import { PrismaClient } from '@prisma/client'
+import { PrismaPg } from '@prisma/adapter-pg'
+import { PrismaClient } from '@/lib/generated/prisma/client'
 
 const testDatabaseUrl = process.env.DATABASE_URL_TEST
 
@@ -14,8 +15,9 @@ if (!testDatabaseUrl) {
  * The test database URL comes from DATABASE_URL_TEST.
  */
 export function createTestPrisma(): PrismaClient {
+  const adapter = new PrismaPg({ connectionString: testDatabaseUrl })
   return new PrismaClient({
-    datasources: { db: { url: testDatabaseUrl } },
+    adapter,
     log: [],
   })
 }

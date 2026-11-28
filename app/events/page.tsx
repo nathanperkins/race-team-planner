@@ -6,7 +6,7 @@ import EventFilters from '../components/EventFilters'
 import LastSyncStatus from '@/components/LastSyncStatus'
 import TimeZoneSelector from '@/components/TimeZoneSelector'
 import EventsClient from '../components/EventsClient'
-import { Prisma } from '@prisma/client'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { getLicenseLevelFromName, getLicenseForGroup, isLicenseEligible } from '@/lib/utils'
 import { getEvent } from '@/lib/queries'
 import {

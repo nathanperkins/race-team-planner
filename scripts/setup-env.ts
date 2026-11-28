@@ -1,7 +1,6 @@
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
-import { generateKey } from '@47ng/cloak'
 import { logger } from '../lib/logger'
 
 const envPath = path.join(process.cwd(), '.env')
@@ -27,10 +26,6 @@ logger.info('Generating secure keys...')
     const authSecret = crypto.randomBytes(32).toString('base64')
     logger.info('✅ Generated AUTH_SECRET')
 
-    // Generate PRISMA_FIELD_ENCRYPTION_KEY using cloak library directly
-    const cloakKey = await generateKey()
-    logger.info('✅ Generated PRISMA_FIELD_ENCRYPTION_KEY')
-
     // Generate CRON_SECRET (32 bytes base64)
     const cronSecret = crypto.randomBytes(32).toString('base64')
     logger.info('✅ Generated CRON_SECRET')
@@ -43,10 +38,6 @@ logger.info('Generating secure keys...')
     let content = fs.readFileSync(examplePath, 'utf8')
 
     content = content.replace(/^AUTH_SECRET=""/m, `AUTH_SECRET="${authSecret}"`)
-    content = content.replace(
-      /^PRISMA_FIELD_ENCRYPTION_KEY=""/m,
-      `PRISMA_FIELD_ENCRYPTION_KEY="${cloakKey}"`
-    )
     content = content.replace(/^CRON_SECRET=""/m, `CRON_SECRET="${cronSecret}"`)
     content = content.replace(/^BACKUP_ENCRYPTION_KEY=""/m, `BACKUP_ENCRYPTION_KEY="${backupKey}"`)
 

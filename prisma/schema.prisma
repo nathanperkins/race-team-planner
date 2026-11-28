@@ -1,11 +1,10 @@
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "postgresql"
 }
 
 model User {
@@ -52,15 +51,9 @@ model Account {
   type              String
   provider          String
   providerAccountId String
-  /// @encrypted
-  refresh_token     String?
-  /// @encrypted
-  access_token      String?
   expires_at        Int?
   token_type        String?
   scope             String?
-  /// @encrypted
-  id_token          String?
   session_state     String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt

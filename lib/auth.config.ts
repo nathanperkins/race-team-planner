@@ -1,7 +1,7 @@
 import type { NextAuthConfig } from 'next-auth'
 import Discord from 'next-auth/providers/discord'
 import { features, SESSION_VERSION } from '@/lib/config'
-import { UserRole } from '@prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
 
 export const authConfig = {
   providers: [

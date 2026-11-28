@@ -2,23 +2,29 @@ FROM node:26-alpine
 
 WORKDIR /app
 
-# Install system dependencies for Prisma
+# Install OpenSSL/libc6-compat for Prisma CLI's native schema-engine
 RUN apk add --no-cache openssl libc6-compat
 
-# Install global prisma CLI matching package.json so versions cannot drift
+# Install local prisma CLI + dotenv matching package.json so versions cannot
+# drift and prisma.config.ts can resolve both "prisma/config" and "dotenv/config".
 COPY package.json ./package.json
 RUN PRISMA_VERSION="$(node -p "(require('./package.json').devDependencies?.prisma || require('./package.json').dependencies?.prisma || '').replace(/^[^0-9]*/, '')")" && \
+    DOTENV_VERSION="$(node -p "(require('./package.json').devDependencies?.dotenv || require('./package.json').dependencies?.dotenv || '').replace(/^[^0-9]*/, '')")" && \
     test -n "$PRISMA_VERSION" && \
-    npm install -g "prisma@${PRISMA_VERSION}" && \
-    rm package.json
+    test -n "$DOTENV_VERSION" && \
+    rm package.json && \
+    npm install --no-save --no-package-lock "prisma@${PRISMA_VERSION}" "dotenv@${DOTENV_VERSION}"
 
-# Copy schema and migrations
+# Copy Prisma config, schema, and migrations
+COPY prisma.config.ts ./prisma.config.ts
 COPY prisma ./prisma
 
 # Copy start script for loading secrets
 COPY scripts/start.sh ./start.sh
-RUN chmod +x ./start.sh
+RUN chmod +x ./start.sh && chown -R node:node /app
+
+USER node
 
 # Entrypoint loads secrets then runs CMD
 ENTRYPOINT ["./start.sh"]
-CMD ["prisma", "migrate", "deploy"]
+CMD ["./node_modules/.bin/prisma", "migrate", "deploy"]

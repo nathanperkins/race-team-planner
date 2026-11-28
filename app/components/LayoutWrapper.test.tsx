@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, waitFor } from '@testing-library/react'
 import LayoutWrapper from './LayoutWrapper'
-import { UserRole } from '@prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import type { Session } from 'next-auth'
 
 const mockReplace = vi.fn()

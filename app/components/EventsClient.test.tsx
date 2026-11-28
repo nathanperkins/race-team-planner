@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import EventsClient from './EventsClient'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
 import TimeZoneSelector from '@/components/TimeZoneSelector'
-import type { Prisma } from '@prisma/client'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { LicenseLevel } from '@/lib/utils'
 
 vi.mock('next/navigation', () => ({

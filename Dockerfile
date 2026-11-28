@@ -4,18 +4,14 @@ FROM base AS deps
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
-COPY prisma ./prisma
-RUN npm ci --ignore-scripts && npm rebuild @prisma/engines && npx prisma generate
+RUN npm ci --ignore-scripts
 
 FROM base AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Provide a cloak key for the build process only. It will be replaced at runtime.
-RUN \
-    PRISMA_FIELD_ENCRYPTION_KEY="k1.aesgcm256.yKonbLb0dxoz-FWSKu6menHRgKA-s5i07p6jWMU6L8Q=" \
-    npm run build
+RUN npx prisma generate && npm run build
 
 FROM base AS runner
 WORKDIR /app

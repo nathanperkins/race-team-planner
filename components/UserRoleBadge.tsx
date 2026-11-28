@@ -1,4 +1,4 @@
-import { UserRole } from '@prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import { ShieldCheck, User } from 'lucide-react'
 import styles from './UserRoleBadge.module.css'
 

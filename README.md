@@ -134,9 +134,10 @@ If you modify `prisma/schema.prisma`, you MUST create a migration to apply the c
 
 ```bash
 npx prisma migrate dev --name <descriptive_migration_name>
+npx prisma generate
 ```
 
-> **Note**: This command automatically regenerates the Prisma Client. You may need to restart your development server (`npm run dev`) for the changes to take effect.
+> **Note**: In Prisma 7, `prisma migrate dev` no longer automatically runs `prisma generate`. Run `npx prisma generate` to regenerate the client into `lib/generated/prisma`, and restart your development server (`npm run dev`) for the changes to take effect.
 
 ### Database Management Tools
 

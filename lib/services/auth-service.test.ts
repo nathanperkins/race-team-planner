@@ -16,7 +16,7 @@ import {
   features,
 } from '@/lib/config'
 import prisma from '@/lib/prisma'
-import { UserRole } from '@prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
 
 vi.mock('@/lib/prisma', () => ({
   default: {

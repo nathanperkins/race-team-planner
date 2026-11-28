@@ -16,6 +16,7 @@ export default defineConfig({
     environment: 'node',
     globalSetup: './vitest.integration.setup.ts',
     include: ['**/*.integration.test.ts'],
+    fileParallelism: false,
     env: {
       TZ: 'America/Los_Angeles',
     },

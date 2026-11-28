@@ -9,6 +9,10 @@ updates:
     labels:
       - 'chore'
     groups:
+      prisma:
+        patterns:
+          - 'prisma'
+          - '@prisma/*'
       production-minor-and-patch:
         dependency-type: 'production'
         update-types:

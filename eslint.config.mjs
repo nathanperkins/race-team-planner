@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     'build/**',
     'coverage/**',
     'next-env.d.ts',
+    'lib/generated/prisma/**',
   ]),
   {
     // Global rules for all files

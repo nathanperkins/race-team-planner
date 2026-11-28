@@ -18,9 +18,9 @@ The project includes a self-contained script to fetch raw data from iRacing and 
 ### How to use:
 
 1.  **Ensure environment variables are set** in `.env`.
-2.  **Run the script** using `ts-node`:
+2.  **Run the script** using `tsx`:
     ```bash
-    npx ts-node scripts/pull-iracing-data.ts
+    npx tsx scripts/pull-iracing-data.ts
     ```
 
 This script will:

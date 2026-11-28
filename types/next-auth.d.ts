@@ -1,4 +1,4 @@
-import { UserRole } from '@prisma/client'
+import type { UserRole } from '@/lib/generated/prisma/enums'
 
 declare module 'next-auth' {
   interface Session {

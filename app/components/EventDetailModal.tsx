@@ -26,7 +26,7 @@ import {
   isLicenseEligible,
   LicenseLevel,
 } from '@/lib/utils'
-import { Prisma } from '@prisma/client'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { getIracingSeasonInfo } from '@/lib/season-utils'
 import AddToCalendarButton from '@/components/AddToCalendarButton'
 import { useTimeZone } from '@/components/TimeZoneProvider'

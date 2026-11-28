@@ -8,7 +8,7 @@
  * Run with: npm run test:integration
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PrismaClient } from '@prisma/client'
+import type { PrismaClient } from '@/lib/generated/prisma/client'
 import { createTestPrisma, truncateAll } from './test-db'
 import { loadRaceAssignmentData, sendTeamsAssignmentNotificationWithData } from '@/app/actions'
 
