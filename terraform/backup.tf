@@ -54,13 +54,21 @@ resource "google_storage_bucket" "db_backups" {
 }
 
 # Least-privilege GCS IAM bindings:
-# - db_backup_sa: append-only (objectCreator; cannot delete or overwrite existing backups)
+# - db_backup_sa: objectCreator + objectViewer (gcloud storage cp checks destination
+#   metadata via storage.objects.get before uploading, while omitting storage.objects.delete
+#   still prevents deleting or overwriting existing backups)
 # - db_restore_test_sa: read-only (objectViewer)
 # - db_admin_sa: read-only (objectViewer for manual restores)
 # - cloud_run_sa (public web app): NO access to backup bucket
 resource "google_storage_bucket_iam_member" "backup_creator" {
   bucket = google_storage_bucket.db_backups.name
   role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${google_service_account.db_backup_sa.email}"
+}
+
+resource "google_storage_bucket_iam_member" "backup_viewer" {
+  bucket = google_storage_bucket.db_backups.name
+  role   = "roles/storage.objectViewer"
   member = "serviceAccount:${google_service_account.db_backup_sa.email}"
 }
 
