@@ -28,7 +28,10 @@ RUN chown nextjs:nodejs .next
 
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+COPY --from=builder /app/certs ./certs
 COPY scripts/start.sh ./start.sh
+
+ENV NODE_EXTRA_CA_CERTS="/app/certs/supabase-prod-ca-2021.crt"
 
 USER nextjs
 

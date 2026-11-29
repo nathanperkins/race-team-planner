@@ -11,8 +11,14 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends postgresql-17 postgresql-client-17 && \
     rm -rf /var/lib/apt/lists/*
 
-# Add PostgreSQL 17 bin to PATH
+# Trust the Supabase Root 2021 CA for sslmode=verify-full pg_dump/psql connections
+COPY certs/supabase-prod-ca-2021.crt /usr/local/share/ca-certificates/supabase-prod-ca-2021.crt
+RUN update-ca-certificates
+
+# Add PostgreSQL 17 bin to PATH and point libpq/OpenSSL at the updated CA bundle
 ENV PATH="/usr/lib/postgresql/17/bin:$PATH"
+ENV PGSSLROOTCERT="/etc/ssl/certs/ca-certificates.crt"
+ENV SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt"
 
 # Copy all database scripts as read/execute-only (root-owned, non-writable by runtime user)
 COPY --chmod=0555 scripts/backup-db.sh /scripts/backup-db.sh
