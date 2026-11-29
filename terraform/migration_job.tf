@@ -12,25 +12,19 @@ resource "google_cloud_run_v2_job" "migrate" {
 
     template {
       max_retries     = 0
-      service_account = google_service_account.cloud_run_sa.email
+      service_account = google_service_account.db_migrate_sa.email
 
       containers {
         image = "us-docker.pkg.dev/cloudrun/container/hello"
 
-        # We need the secrets for DATABASE_URL
-        volume_mounts {
-          name       = "secrets"
-          mount_path = "/secrets"
-        }
-      }
-
-      volumes {
-        name = "secrets"
-        secret {
-          secret = google_secret_manager_secret.app_env.secret_id
-          items {
-            version = "latest"
-            path    = ".env"
+        # Inject only DIRECT_URL for Prisma migrations (no app/Discord/iRacing secrets)
+        env {
+          name = "DIRECT_URL"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.db_direct_url.secret_id
+              version = "latest"
+            }
           }
         }
       }
@@ -45,5 +39,9 @@ resource "google_cloud_run_v2_job" "migrate" {
     ]
   }
 
-  depends_on = [google_project_service.apis]
+  depends_on = [
+    google_project_service.apis,
+    google_secret_manager_secret_version.db_direct_url,
+    google_secret_manager_secret_iam_member.migrate_access_db_direct_url
+  ]
 }

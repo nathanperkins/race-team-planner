@@ -176,3 +176,14 @@ variable "log_level" {
   type        = string
   default     = ""
 }
+
+variable "secrets_version" {
+  description = "Monotonic positive integer version for write-only Secret Manager payloads; increment when rotating or updating secret values in tfvars."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.secrets_version >= 1 && floor(var.secrets_version) == var.secrets_version
+    error_message = "secrets_version must be a positive integer (>= 1)."
+  }
+}

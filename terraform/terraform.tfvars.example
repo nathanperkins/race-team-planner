@@ -33,3 +33,4 @@ discord_events_forum_id          = "your-discord-forum-id"
  domain_name              = ""  # e.g. planner.example.com (optional)
  feedback_url             = ""  # URL for feedback and bugs (optional)
  log_level                = ""  # Log level: debug, info, warn, error (optional, defaults to info in production)
+ secrets_version          = 1   # Increment whenever rotating or changing secret values (write-only Secret Manager versions)
