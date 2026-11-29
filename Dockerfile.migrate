@@ -2,8 +2,16 @@ FROM node:26-alpine
 
 WORKDIR /app
 
-# Install OpenSSL/libc6-compat for Prisma CLI's native schema-engine
-RUN apk add --no-cache openssl libc6-compat
+# Install OpenSSL, libc6-compat, and CA certificates for Prisma CLI's native schema-engine
+RUN apk add --no-cache openssl libc6-compat ca-certificates
+
+# Trust the Supabase Root 2021 CA for sslmode=verify-full migrations
+COPY certs/supabase-prod-ca-2021.crt /usr/local/share/ca-certificates/supabase-prod-ca-2021.crt
+RUN update-ca-certificates
+
+ENV SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt"
+ENV PGSSLROOTCERT="/etc/ssl/certs/ca-certificates.crt"
+ENV NODE_EXTRA_CA_CERTS="/usr/local/share/ca-certificates/supabase-prod-ca-2021.crt"
 
 # Install local prisma CLI + dotenv matching package.json so versions cannot
 # drift and prisma.config.ts can resolve both "prisma/config" and "dotenv/config".

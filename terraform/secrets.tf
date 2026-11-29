@@ -64,7 +64,7 @@ resource "google_secret_manager_secret" "db_direct_url" {
 resource "google_secret_manager_secret_version" "db_direct_url" {
   secret                 = google_secret_manager_secret.db_direct_url.id
   secret_data_wo_version = tostring(var.secrets_version)
-  secret_data_wo         = "postgresql://postgres:${urlencode(var.supabase_db_password)}@db.${supabase_project.main.id}.supabase.co:5432/postgres?sslmode=require"
+  secret_data_wo         = "postgresql://postgres:${urlencode(var.supabase_db_password)}@db.${supabase_project.main.id}.supabase.co:5432/postgres?sslmode=verify-full"
 
   lifecycle {
     create_before_destroy = true
