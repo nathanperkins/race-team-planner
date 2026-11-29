@@ -169,7 +169,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           token.version = SESSION_VERSION
           token.lastChecked = Date.now()
         } else {
-          logger.warn(`Failed to find user in DB during refresh: ${userId}`)
+          logger.warn(`Failed to find user in DB during refresh: ${userId}; revoking session`)
+          return null
         }
       }
 

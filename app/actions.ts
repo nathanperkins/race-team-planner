@@ -1143,6 +1143,7 @@ export async function updateRegistrationRaceTime(prevState: State, formData: For
         startTime: true,
         endTime: true,
         eventId: true,
+        teamsAssigned: true,
         maxDriversPerTeam: true,
         teamAssignmentStrategy: true,
       },
@@ -1152,29 +1153,44 @@ export async function updateRegistrationRaceTime(prevState: State, formData: For
       return { message: 'Race not found', timestamp: Date.now() }
     }
 
+    if (targetRace.eventId !== registration.race.eventId) {
+      return { message: 'Target race must belong to the same event', timestamp: Date.now() }
+    }
+
+    if (!isAdmin && targetRace.teamsAssigned) {
+      return { message: 'Teams are already assigned for the target race', timestamp: Date.now() }
+    }
+
     if (new Date() > targetRace.endTime) {
       return { message: 'Cannot update a completed race', timestamp: Date.now() }
     }
 
-    const resolvedMaxDrivers =
-      targetRace.maxDriversPerTeam ??
-      getAutoMaxDriversPerTeam(getRaceDurationMinutes(targetRace.startTime, targetRace.endTime))
-    const teamId = await getAutoTeamId(raceId, registration.carClassId, {
-      excludeRegistrationId: registrationId,
-      maxDriversPerTeam: resolvedMaxDrivers,
-    })
+    if (targetRace.teamsAssigned) {
+      const resolvedMaxDrivers =
+        targetRace.maxDriversPerTeam ??
+        getAutoMaxDriversPerTeam(getRaceDurationMinutes(targetRace.startTime, targetRace.endTime))
+      const teamId = await getAutoTeamId(raceId, registration.carClassId, {
+        excludeRegistrationId: registrationId,
+        maxDriversPerTeam: resolvedMaxDrivers,
+      })
 
-    await prisma.registration.update({
-      where: { id: registrationId },
-      data: { raceId, teamId },
-    })
+      await prisma.registration.update({
+        where: { id: registrationId },
+        data: { raceId, teamId },
+      })
 
-    await rebalanceTeamsForClass(
-      raceId,
-      registration.carClassId,
-      resolvedMaxDrivers,
-      targetRace.teamAssignmentStrategy
-    )
+      await rebalanceTeamsForClass(
+        raceId,
+        registration.carClassId,
+        resolvedMaxDrivers,
+        targetRace.teamAssignmentStrategy
+      )
+    } else {
+      await prisma.registration.update({
+        where: { id: registrationId },
+        data: { raceId, teamId: null },
+      })
+    }
 
     revalidatePath(`/events/${registration.race.eventId}`)
     revalidatePath(`/events/${targetRace.eventId}`)
@@ -1547,7 +1563,8 @@ async function processRegistrationEdits(
     teamId: string | null
   }>,
   updates: Array<{ id: string; carClassId: string; teamId: string | null }>,
-  tempTeamMap: Map<string, string> = new Map()
+  tempTeamMap: Map<string, string> = new Map(),
+  allowedCarClassIds?: Set<string>
 ): Promise<{
   teamsWereAssigned: boolean
   droppedRegistrations: DroppedRegistrationSnapshot[]
@@ -1696,8 +1713,21 @@ async function processRegistrationEdits(
       if (!reg || reg.raceId !== raceId) continue
       if (!isAdmin && reg.userId !== session.user.id) continue
 
-      const resolvedTeamId = resolveTeamId(update.teamId)
-      if (resolvedTeamId) teamsWereAssigned = true
+      if (!isAdmin) {
+        if (update.teamId !== reg.teamId) {
+          throw new Error('Only admins can modify team assignments')
+        }
+        if (
+          allowedCarClassIds &&
+          allowedCarClassIds.size > 0 &&
+          !allowedCarClassIds.has(update.carClassId)
+        ) {
+          throw new Error('Invalid car class for this event')
+        }
+      }
+
+      const resolvedTeamId = isAdmin ? resolveTeamId(update.teamId) : reg.teamId
+      if (isAdmin && resolvedTeamId) teamsWereAssigned = true
 
       allRegistrationOperations.push(
         prisma.registration.update({
@@ -1810,12 +1840,24 @@ export async function saveRaceEdits(formData: FormData) {
         discordTeamsThreadId: true,
         discordTeamsSnapshot: true,
         discordTeamThreads: true,
+        event: {
+          select: {
+            carClasses: {
+              select: { id: true },
+            },
+          },
+        },
       },
     })
 
     if (!race) return { message: 'Race not found' }
     if (new Date() > race.endTime) {
       return { message: 'Cannot update a completed race' }
+    }
+
+    const isAdmin = session.user.role === 'ADMIN'
+    if (!isAdmin && race.teamsAssigned) {
+      return { message: 'Teams are already assigned for this race' }
     }
 
     let maxDriversPerTeam: number | null = null
@@ -1884,8 +1926,6 @@ export async function saveRaceEdits(formData: FormData) {
       return { message: 'Invalid pending drops' }
     }
 
-    const isAdmin = session.user.role === 'ADMIN'
-
     // Process team edits (name overrides and new teams)
     let tempTeamMap: Map<string, string> = new Map()
     try {
@@ -1896,6 +1936,10 @@ export async function saveRaceEdits(formData: FormData) {
       }
       return { message: 'Failed to process team edits' }
     }
+
+    const allowedCarClassIds = race.event?.carClasses
+      ? new Set(race.event.carClasses.map((c) => c.id))
+      : undefined
 
     // Process registration edits (drops, additions, updates)
     let teamsWereAssigned = false
@@ -1908,7 +1952,8 @@ export async function saveRaceEdits(formData: FormData) {
         pendingDrops,
         pendingAdditions,
         updates,
-        tempTeamMap
+        tempTeamMap,
+        allowedCarClassIds
       )
       teamsWereAssigned = result.teamsWereAssigned
       droppedRegistrations = result.droppedRegistrations

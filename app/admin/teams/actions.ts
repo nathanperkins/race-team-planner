@@ -10,6 +10,11 @@ import { createLogger } from '@/lib/logger'
 const logger = createLogger('admin-teams-actions')
 
 export async function getTeams() {
+  const session = await auth()
+  if (!session?.user?.id || session.user.role !== 'ADMIN') {
+    throw new Error('Unauthorized')
+  }
+
   const teams = await prisma.team.findMany({
     orderBy: { createdAt: 'asc' },
     include: {

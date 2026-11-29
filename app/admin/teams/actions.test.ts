@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { batchAssignTeams, syncTeamMembers } from './actions'
+import { batchAssignTeams, getTeams, syncTeamMembers } from './actions'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { sendTeamsAssignmentNotification } from '@/app/actions'
@@ -15,6 +15,7 @@ vi.mock('@/lib/prisma', () => ({
     },
     team: {
       findUnique: vi.fn(),
+      findMany: vi.fn(),
     },
   },
 }))
@@ -375,5 +376,55 @@ describe('syncTeamMembers', () => {
     await expect(syncTeamMembers('team-1')).rejects.toThrow(
       'Could not fetch team members from iRacing'
     )
+  })
+})
+
+describe('getTeams', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('rejects unauthenticated callers', async () => {
+    vi.mocked(auth).mockResolvedValue(null as any)
+
+    await expect(getTeams()).rejects.toThrow('Unauthorized')
+    expect(prisma.team.findMany).not.toHaveBeenCalled()
+  })
+
+  it('rejects non-admin callers', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
+
+    await expect(getTeams()).rejects.toThrow('Unauthorized')
+    expect(prisma.team.findMany).not.toHaveBeenCalled()
+  })
+
+  it('returns teams with member counts for admins', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    const now = new Date('2026-01-01T00:00:00Z')
+    vi.mocked(prisma.team.findMany).mockResolvedValue([
+      {
+        id: 'team-1',
+        name: 'SRG GT3',
+        alias: null,
+        iracingTeamId: -12345,
+        createdAt: now,
+        updatedAt: now,
+        teamMembers: [{ id: 'm1' }, { id: 'm2' }],
+      },
+    ] as any)
+
+    const result = await getTeams()
+
+    expect(result).toEqual([
+      {
+        id: 'team-1',
+        name: 'SRG GT3',
+        alias: null,
+        iracingTeamId: -12345,
+        createdAt: now,
+        updatedAt: now,
+        memberCount: 2,
+      },
+    ])
   })
 })

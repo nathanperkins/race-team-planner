@@ -6,6 +6,7 @@ import {
   saveRaceEdits,
   sendTeamsAssignmentNotification,
   updateRegistrationCarClass,
+  updateRegistrationRaceTime,
 } from './actions'
 import { loadRaceAssignmentData } from '@/lib/services/team-notification-service'
 import prisma from '@/lib/prisma'
@@ -3459,5 +3460,180 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
       }),
       expect.objectContaining({ title: '🏁 Teams Updated' })
     )
+  })
+})
+
+describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('blocks non-admin from changing teamId in saveRaceEdits', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'user-1', role: 'USER' },
+      expires: '2099-12-31T23:59:59.999Z',
+    } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: null,
+      teamsAssigned: false,
+      discordTeamsThreadId: null,
+      discordTeamsSnapshot: null,
+      discordTeamThreads: null,
+      event: { carClasses: [{ id: 'class-1' }] },
+    } as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      { id: 'reg-1', userId: 'user-1', raceId: 'race-1', teamId: null },
+    ] as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+    fd.set(
+      'registrationUpdates',
+      JSON.stringify([{ id: 'reg-1', carClassId: 'class-1', teamId: 'team-secret' }])
+    )
+
+    const result = await saveRaceEdits(fd)
+
+    expect(result.message).toBe('Only admins can modify team assignments')
+    expect(prisma.registration.update).not.toHaveBeenCalled()
+  })
+
+  it('blocks non-admin from editing a race where teamsAssigned is true in saveRaceEdits', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'user-1', role: 'USER' },
+      expires: '2099-12-31T23:59:59.999Z',
+    } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: null,
+      teamsAssigned: true,
+      discordTeamsThreadId: null,
+      discordTeamsSnapshot: null,
+      discordTeamThreads: null,
+      event: { carClasses: [{ id: 'class-1' }] },
+    } as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+    fd.set(
+      'registrationUpdates',
+      JSON.stringify([{ id: 'reg-1', carClassId: 'class-1', teamId: null }])
+    )
+
+    const result = await saveRaceEdits(fd)
+
+    expect(result.message).toBe('Teams are already assigned for this race')
+    expect(prisma.registration.update).not.toHaveBeenCalled()
+  })
+
+  it('blocks non-admin from assigning an out-of-event carClassId in saveRaceEdits', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'user-1', role: 'USER' },
+      expires: '2099-12-31T23:59:59.999Z',
+    } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: null,
+      teamsAssigned: false,
+      discordTeamsThreadId: null,
+      discordTeamsSnapshot: null,
+      discordTeamThreads: null,
+      event: { carClasses: [{ id: 'class-1' }] },
+    } as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      { id: 'reg-1', userId: 'user-1', raceId: 'race-1', teamId: null },
+    ] as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+    fd.set(
+      'registrationUpdates',
+      JSON.stringify([{ id: 'reg-1', carClassId: 'class-other-event', teamId: null }])
+    )
+
+    const result = await saveRaceEdits(fd)
+
+    expect(result.message).toBe('Invalid car class for this event')
+    expect(prisma.registration.update).not.toHaveBeenCalled()
+  })
+
+  it('blocks moving a registration to a race in a different event in updateRegistrationRaceTime', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'user-1', role: 'USER' },
+      expires: '2099-12-31T23:59:59.999Z',
+    } as any)
+    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+      id: 'reg-1',
+      userId: 'user-1',
+      carClassId: 'class-1',
+      race: {
+        id: 'race-1',
+        eventId: 'event-1',
+        teamsAssigned: false,
+        endTime: new Date('2099-03-01T22:00:00Z'),
+      },
+    } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      startTime: new Date('2099-03-02T20:00:00Z'),
+      endTime: new Date('2099-03-02T22:00:00Z'),
+      eventId: 'event-OTHER',
+      teamsAssigned: false,
+      maxDriversPerTeam: null,
+      teamAssignmentStrategy: 'BALANCED_IRATING',
+    } as any)
+
+    const fd = new FormData()
+    fd.set('registrationId', 'reg-1')
+    fd.set('raceId', 'race-other-event')
+
+    const result = await updateRegistrationRaceTime({ message: '' }, fd)
+
+    expect(result.message).toBe('Target race must belong to the same event')
+    expect(prisma.registration.update).not.toHaveBeenCalled()
+  })
+
+  it('blocks non-admin from moving into a target race with teamsAssigned = true', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'user-1', role: 'USER' },
+      expires: '2099-12-31T23:59:59.999Z',
+    } as any)
+    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+      id: 'reg-1',
+      userId: 'user-1',
+      carClassId: 'class-1',
+      race: {
+        id: 'race-1',
+        eventId: 'event-1',
+        teamsAssigned: false,
+        endTime: new Date('2099-03-01T22:00:00Z'),
+      },
+    } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      startTime: new Date('2099-03-01T23:00:00Z'),
+      endTime: new Date('2099-03-02T01:00:00Z'),
+      eventId: 'event-1',
+      teamsAssigned: true,
+      maxDriversPerTeam: null,
+      teamAssignmentStrategy: 'BALANCED_IRATING',
+    } as any)
+
+    const fd = new FormData()
+    fd.set('registrationId', 'reg-1')
+    fd.set('raceId', 'race-locked')
+
+    const result = await updateRegistrationRaceTime({ message: '' }, fd)
+
+    expect(result.message).toBe('Teams are already assigned for the target race')
+    expect(prisma.registration.update).not.toHaveBeenCalled()
   })
 })
