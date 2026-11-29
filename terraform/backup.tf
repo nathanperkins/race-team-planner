@@ -1,8 +1,9 @@
 # GCS Bucket for database backups
 resource "google_storage_bucket" "db_backups" {
-  name          = "${var.project_id}-db-backups"
-  location      = var.region
-  force_destroy = false
+  name                     = "${var.project_id}-db-backups"
+  location                 = var.region
+  force_destroy            = false
+  public_access_prevention = "enforced"
 
   # Enable versioning for extra safety
   versioning {
@@ -10,7 +11,7 @@ resource "google_storage_bucket" "db_backups" {
   }
 
   # Lifecycle rules for backup retention
-  # Files are organized by prefix: hourly/, daily/, weekly/, monthly/, yearly/
+  # Files are organized by prefix: hourly/, weekly/
 
   # Hourly backups: keep 7 days
   lifecycle_rule {
@@ -36,10 +37,10 @@ resource "google_storage_bucket" "db_backups" {
     }
   }
 
-  # Delete noncurrent versions after 1 days
+  # Retain noncurrent versions for 7 days for incident recovery
   lifecycle_rule {
     condition {
-      days_since_noncurrent_time = 1
+      days_since_noncurrent_time = 7
       with_state                 = "ARCHIVED"
     }
     action {
@@ -52,11 +53,27 @@ resource "google_storage_bucket" "db_backups" {
   depends_on = [google_project_service.apis]
 }
 
-# Grant the Cloud Run service account access to write to the bucket
-resource "google_storage_bucket_iam_member" "backup_writer" {
+# Least-privilege GCS IAM bindings:
+# - db_backup_sa: append-only (objectCreator; cannot delete or overwrite existing backups)
+# - db_restore_test_sa: read-only (objectViewer)
+# - db_admin_sa: read-only (objectViewer for manual restores)
+# - cloud_run_sa (public web app): NO access to backup bucket
+resource "google_storage_bucket_iam_member" "backup_creator" {
   bucket = google_storage_bucket.db_backups.name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.cloud_run_sa.email}"
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${google_service_account.db_backup_sa.email}"
+}
+
+resource "google_storage_bucket_iam_member" "restore_test_viewer" {
+  bucket = google_storage_bucket.db_backups.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.db_restore_test_sa.email}"
+}
+
+resource "google_storage_bucket_iam_member" "db_admin_viewer" {
+  bucket = google_storage_bucket.db_backups.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.db_admin_sa.email}"
 }
 
 # Cloud Run Job for database backup
@@ -75,7 +92,7 @@ resource "google_cloud_run_v2_job" "db_backup" {
     template {
       max_retries     = 1
       timeout         = "300s"
-      service_account = google_service_account.cloud_run_sa.email
+      service_account = google_service_account.db_backup_sa.email
 
       containers {
         image   = "us-docker.pkg.dev/cloudrun/container/hello"
@@ -85,21 +102,22 @@ resource "google_cloud_run_v2_job" "db_backup" {
           name  = "BACKUP_BUCKET"
           value = google_storage_bucket.db_backups.name
         }
-
-        # Mount secrets for DATABASE_URL
-        volume_mounts {
-          name       = "secrets"
-          mount_path = "/secrets"
+        env {
+          name = "DIRECT_URL"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.db_direct_url.secret_id
+              version = "latest"
+            }
+          }
         }
-      }
-
-      volumes {
-        name = "secrets"
-        secret {
-          secret = google_secret_manager_secret.app_env.secret_id
-          items {
-            version = "latest"
-            path    = ".env"
+        env {
+          name = "BACKUP_ENCRYPTION_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.backup_encryption_key.secret_id
+              version = "latest"
+            }
           }
         }
       }
@@ -116,7 +134,11 @@ resource "google_cloud_run_v2_job" "db_backup" {
 
   depends_on = [
     google_project_service.apis,
-    google_storage_bucket.db_backups
+    google_storage_bucket.db_backups,
+    google_secret_manager_secret_version.db_direct_url,
+    google_secret_manager_secret_version.backup_encryption_key,
+    google_secret_manager_secret_iam_member.backup_access_db_direct_url,
+    google_secret_manager_secret_iam_member.backup_access_encryption_key
   ]
 }
 
@@ -133,28 +155,29 @@ resource "google_cloud_scheduler_job" "db_backup_job" {
     uri         = "https://${var.region}-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/${var.project_id}/jobs/${google_cloud_run_v2_job.db_backup.name}:run"
 
     oauth_token {
-      service_account_email = google_service_account.cloud_run_sa.email
+      service_account_email = google_service_account.scheduler_sa.email
     }
   }
 
   depends_on = [
     google_project_service.apis,
-    google_cloud_run_v2_job.db_backup
+    google_cloud_run_v2_job.db_backup,
+    google_cloud_run_v2_job_iam_member.db_backup_invoker
   ]
 }
 
-# Allow the service account to invoke the backup job
+# Allow only the dedicated scheduler service account to invoke the backup job
 resource "google_cloud_run_v2_job_iam_member" "db_backup_invoker" {
   project  = google_cloud_run_v2_job.db_backup.project
   location = google_cloud_run_v2_job.db_backup.location
   name     = google_cloud_run_v2_job.db_backup.name
   role     = "roles/run.invoker"
-  member   = "serviceAccount:${google_service_account.cloud_run_sa.email}"
+  member   = "serviceAccount:${google_service_account.scheduler_sa.email}"
 }
 
 # Cloud Run Job for database restore (manual trigger only)
 # Usage: gcloud run jobs execute ${var.app_name}-db-restore \
-#          --update-env-vars BACKUP_PATH=gs://bucket/daily/backup-xxx.sql.gz.gpg
+#          --update-env-vars BACKUP_PATH=gs://bucket/hourly/backup-xxx.sql.gz.gpg
 resource "google_cloud_run_v2_job" "db_restore" {
   name                = "${var.app_name}-db-restore"
   location            = var.region
@@ -170,32 +193,33 @@ resource "google_cloud_run_v2_job" "db_restore" {
     template {
       max_retries     = 0      # No retries for restore - must be intentional
       timeout         = "600s" # 10 minutes for large restores
-      service_account = google_service_account.cloud_run_sa.email
+      service_account = google_service_account.db_admin_sa.email
 
       containers {
         image   = "us-docker.pkg.dev/cloudrun/container/hello"
         command = ["/scripts/restore-db.sh"]
 
-        # BACKUP_PATH must be provided when executing the job
+        # BACKUP_PATH must be overridden at execution time via --update-env-vars
         env {
           name  = "BACKUP_PATH"
-          value = "OVERRIDE_ME" # Override this when executing
+          value = "OVERRIDE_ME"
         }
-
-        # Mount secrets for DATABASE_URL and BACKUP_ENCRYPTION_KEY
-        volume_mounts {
-          name       = "secrets"
-          mount_path = "/secrets"
+        env {
+          name = "DIRECT_URL"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.db_direct_url.secret_id
+              version = "latest"
+            }
+          }
         }
-      }
-
-      volumes {
-        name = "secrets"
-        secret {
-          secret = google_secret_manager_secret.app_env.secret_id
-          items {
-            version = "latest"
-            path    = ".env"
+        env {
+          name = "BACKUP_ENCRYPTION_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.backup_encryption_key.secret_id
+              version = "latest"
+            }
           }
         }
       }
@@ -205,7 +229,6 @@ resource "google_cloud_run_v2_job" "db_restore" {
   lifecycle {
     ignore_changes = [
       template[0].template[0].containers[0].image,
-      template[0].template[0].containers[0].env, # Ignore env changes from job executions
       client,
       client_version
     ]
@@ -213,11 +236,15 @@ resource "google_cloud_run_v2_job" "db_restore" {
 
   depends_on = [
     google_project_service.apis,
-    google_storage_bucket.db_backups
+    google_storage_bucket.db_backups,
+    google_secret_manager_secret_version.db_direct_url,
+    google_secret_manager_secret_version.backup_encryption_key,
+    google_secret_manager_secret_iam_member.db_admin_access_db_direct_url,
+    google_secret_manager_secret_iam_member.db_admin_access_encryption_key
   ]
 }
 
-# Cloud Run Job for weekly backup restore test
+# Cloud Run Job for weekly backup restore test (isolated: NO database credentials mounted)
 resource "google_cloud_run_v2_job" "db_restore_test" {
   name                = "${var.app_name}-db-restore-test"
   location            = var.region
@@ -233,7 +260,7 @@ resource "google_cloud_run_v2_job" "db_restore_test" {
     template {
       max_retries     = 0
       timeout         = "900s" # 15 minutes for full restore test
-      service_account = google_service_account.cloud_run_sa.email
+      service_account = google_service_account.db_restore_test_sa.email
 
       containers {
         image   = "us-docker.pkg.dev/cloudrun/container/hello"
@@ -243,28 +270,20 @@ resource "google_cloud_run_v2_job" "db_restore_test" {
           name  = "BACKUP_BUCKET"
           value = google_storage_bucket.db_backups.name
         }
+        env {
+          name = "BACKUP_ENCRYPTION_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.backup_encryption_key.secret_id
+              version = "latest"
+            }
+          }
+        }
 
         resources {
           limits = {
             cpu    = "2"
             memory = "2Gi"
-          }
-        }
-
-        # Mount secrets for BACKUP_ENCRYPTION_KEY
-        volume_mounts {
-          name       = "secrets"
-          mount_path = "/secrets"
-        }
-      }
-
-      volumes {
-        name = "secrets"
-        secret {
-          secret = google_secret_manager_secret.app_env.secret_id
-          items {
-            version = "latest"
-            path    = ".env"
           }
         }
       }
@@ -281,7 +300,9 @@ resource "google_cloud_run_v2_job" "db_restore_test" {
 
   depends_on = [
     google_project_service.apis,
-    google_storage_bucket.db_backups
+    google_storage_bucket.db_backups,
+    google_secret_manager_secret_version.backup_encryption_key,
+    google_secret_manager_secret_iam_member.restore_test_access_encryption_key
   ]
 }
 
@@ -298,27 +319,31 @@ resource "google_cloud_scheduler_job" "db_restore_test_job" {
     uri         = "https://${var.region}-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/${var.project_id}/jobs/${google_cloud_run_v2_job.db_restore_test.name}:run"
 
     oauth_token {
-      service_account_email = google_service_account.cloud_run_sa.email
+      service_account_email = google_service_account.scheduler_sa.email
     }
   }
 
   depends_on = [
     google_project_service.apis,
-    google_cloud_run_v2_job.db_restore_test
+    google_cloud_run_v2_job.db_restore_test,
+    google_cloud_run_v2_job_iam_member.db_restore_test_invoker
   ]
 }
 
-# Allow the service account to invoke the restore test job
+# Allow only the dedicated scheduler service account to invoke the restore test job
 resource "google_cloud_run_v2_job_iam_member" "db_restore_test_invoker" {
   project  = google_cloud_run_v2_job.db_restore_test.project
   location = google_cloud_run_v2_job.db_restore_test.location
   name     = google_cloud_run_v2_job.db_restore_test.name
   role     = "roles/run.invoker"
-  member   = "serviceAccount:${google_service_account.cloud_run_sa.email}"
+  member   = "serviceAccount:${google_service_account.scheduler_sa.email}"
 }
 
-# Cloud Run Job for database wipe (manual trigger only)
+# Cloud Run Job for database wipe (non-production environments only; manual trigger with explicit CONFIRM_WIPE_PROJECT)
+# Usage: gcloud run jobs execute ${var.app_name}-db-wipe \
+#          --update-env-vars CONFIRM_WIPE_PROJECT=${var.project_id}
 resource "google_cloud_run_v2_job" "db_wipe" {
+  count               = lower(var.environment) != "prod" && lower(var.environment) != "production" ? 1 : 0
   name                = "${var.app_name}-db-wipe"
   location            = var.region
   deletion_protection = false
@@ -333,29 +358,27 @@ resource "google_cloud_run_v2_job" "db_wipe" {
     template {
       max_retries     = 0
       timeout         = "300s"
-      service_account = google_service_account.cloud_run_sa.email
+      service_account = google_service_account.db_admin_sa.email
 
       containers {
         image   = "us-docker.pkg.dev/cloudrun/container/hello"
         command = ["/scripts/wipe-db.sh"]
-        env {
-          name  = "FORCE"
-          value = "true"
-        }
-        # Mount secrets for DATABASE_URL
-        volume_mounts {
-          name       = "secrets"
-          mount_path = "/secrets"
-        }
-      }
 
-      volumes {
-        name = "secrets"
-        secret {
-          secret = google_secret_manager_secret.app_env.secret_id
-          items {
-            version = "latest"
-            path    = ".env"
+        env {
+          name  = "ENVIRONMENT"
+          value = var.environment
+        }
+        env {
+          name  = "PROJECT_ID"
+          value = var.project_id
+        }
+        env {
+          name = "DIRECT_URL"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.db_direct_url.secret_id
+              version = "latest"
+            }
           }
         }
       }
@@ -371,6 +394,8 @@ resource "google_cloud_run_v2_job" "db_wipe" {
   }
 
   depends_on = [
-    google_project_service.apis
+    google_project_service.apis,
+    google_secret_manager_secret_version.db_direct_url,
+    google_secret_manager_secret_iam_member.db_admin_access_db_direct_url
   ]
 }

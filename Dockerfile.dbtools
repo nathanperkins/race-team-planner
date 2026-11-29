@@ -1,26 +1,31 @@
 # Dockerfile for database tools (backup, restore, test-restore)
 FROM google/cloud-sdk:slim
 
-# Install PostgreSQL 17 from official repository
+# Install PostgreSQL 17 from official repository over HTTPS with a scoped keyring
 RUN apt-get update && \
-    apt-get install -y curl gnupg lsb-release && \
-    # Add PostgreSQL repository for version 17
-    echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
-    curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg && \
-    # Install PostgreSQL 17 (full server for restore testing) and client
+    apt-get install -y --no-install-recommends curl gnupg lsb-release ca-certificates && \
+    install -d -m 0755 /usr/share/keyrings && \
+    curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
     apt-get update && \
-    apt-get install -y postgresql-17 postgresql-client-17 && \
+    apt-get install -y --no-install-recommends postgresql-17 postgresql-client-17 && \
     rm -rf /var/lib/apt/lists/*
 
 # Add PostgreSQL 17 bin to PATH
 ENV PATH="/usr/lib/postgresql/17/bin:$PATH"
 
-# Copy all database scripts (keep original names)
-COPY scripts/backup-db.sh /scripts/backup-db.sh
-COPY scripts/restore-db.sh /scripts/restore-db.sh
-COPY scripts/test-restore.sh /scripts/test-restore.sh
-COPY scripts/wipe-db.sh /scripts/wipe-db.sh
-RUN chmod +x /scripts/*.sh
+# Copy all database scripts as read/execute-only (root-owned, non-writable by runtime user)
+COPY --chmod=0555 scripts/backup-db.sh /scripts/backup-db.sh
+COPY --chmod=0555 scripts/restore-db.sh /scripts/restore-db.sh
+COPY --chmod=0555 scripts/test-restore.sh /scripts/test-restore.sh
+COPY --chmod=0555 scripts/wipe-db.sh /scripts/wipe-db.sh
+
+# Ensure HOME and gcloud config directory are writable by the non-root postgres user
+ENV HOME=/var/lib/postgresql
+ENV CLOUDSDK_CONFIG=/tmp/.config/gcloud
+RUN mkdir -p /tmp/.config/gcloud && chown -R postgres:postgres /tmp/.config
+
+USER postgres
 
 # Default to backup (override with CMD when running)
 CMD ["/scripts/backup-db.sh"]

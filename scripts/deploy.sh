@@ -26,8 +26,20 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   exit 1
 fi
 
+# Extract project_id, region, environment, and optional app_name from tfvars if not provided as env vars
+extract_tfvar() {
+  local key="$1"
+  local file="$2"
+  grep -E "^[[:space:]]*${key}[[:space:]]*=" "$file" 2>/dev/null \
+    | head -1 \
+    | sed -E 's/^[^=]*=[[:space:]]*"([^"]*)".*/\1/' || true
+}
+
+EXTRACTED_ENV=$(extract_tfvar "environment" "$TFVARS_FILE")
+RESOLVED_ENV=$(printf '%s' "${EXTRACTED_ENV:-$ENV}" | tr '[:upper:]' '[:lower:]')
+
 GIT_STATUS=$(git status --porcelain)
-if [[ "$ENV" == "prod" || "$ENV" == "production" ]]; then
+if [[ "$RESOLVED_ENV" == "prod" || "$RESOLVED_ENV" == "production" ]]; then
   if [[ -n "$GIT_STATUS" ]]; then
     echo "Error: Working tree has uncommitted or untracked changes."
     echo "Commit or stash all changes before deploying to $ENV."
@@ -37,15 +49,6 @@ if [[ "$ENV" == "prod" || "$ENV" == "production" ]]; then
 fi
 
 echo "🚀 Deploying to environment: $ENV"
-
-# Extract project_id, region, and optional app_name from tfvars if not provided as env vars
-extract_tfvar() {
-  local key="$1"
-  local file="$2"
-  grep -E "^[[:space:]]*${key}[[:space:]]*=" "$file" 2>/dev/null \
-    | head -1 \
-    | sed -E 's/^[^=]*=[[:space:]]*"([^"]*)".*/\1/' || true
-}
 
 EXTRACTED_PROJECT_ID=$(extract_tfvar "project_id" "$TFVARS_FILE")
 EXTRACTED_REGION=$(extract_tfvar "region" "$TFVARS_FILE")
@@ -151,11 +154,13 @@ gcloud run jobs update "${APP_NAME}-db-restore-test" \
   --region "$REGION" \
   --project "$PROJECT_ID"
 
-echo "Updating wipe job with new image..."
-gcloud run jobs update "${APP_NAME}-db-wipe" \
-  --image "$DBTOOLS_IMAGE_URI" \
-  --region "$REGION" \
-  --project "$PROJECT_ID"
+if [[ "$RESOLVED_ENV" != "prod" && "$RESOLVED_ENV" != "production" ]]; then
+  echo "Updating wipe job with new image..."
+  gcloud run jobs update "${APP_NAME}-db-wipe" \
+    --image "$DBTOOLS_IMAGE_URI" \
+    --region "$REGION" \
+    --project "$PROJECT_ID"
+fi
 
 echo "Running database migrations..."
 echo "Monitor migration job here: https://console.cloud.google.com/run/jobs/details/${REGION}/${APP_NAME}-migrate/executions?project=${PROJECT_ID}"

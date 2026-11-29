@@ -85,6 +85,7 @@ resource "google_cloud_run_v2_service" "default" {
 
   depends_on = [
     google_artifact_registry_repository.app_repo,
+    google_secret_manager_secret_version.app_env,
     google_secret_manager_secret_iam_member.runner_access_env
   ]
 
