@@ -1,10 +1,20 @@
 import { NextResponse } from 'next/server'
+import { auth } from '@/lib/auth'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import prisma from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 
 const logger = createLogger('api-drivers')
 
 export async function GET() {
+  const session = await auth()
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  if (session.user.role !== UserRole.ADMIN) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  }
+
   try {
     const [users, manualDrivers] = await Promise.all([
       prisma.user.findMany({
@@ -28,7 +38,9 @@ export async function GET() {
       ...users.map((u) => ({
         id: u.id,
         name: u.name,
-        image: u.image || `https://api.dicebear.com/9.x/avataaars/png?seed=${u.name}`,
+        image:
+          u.image ||
+          `https://api.dicebear.com/9.x/avataaars/png?seed=${encodeURIComponent(u.name ?? '')}`,
         iracingCustomerId: u.iracingCustomerId,
       })),
       ...manualDrivers.map((d) => ({

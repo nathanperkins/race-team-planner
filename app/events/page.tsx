@@ -55,7 +55,15 @@ type EventWithRaces = Prisma.EventGetPayload<{
       include: {
         registrations: {
           include: {
-            user: { select: { name: true; id: true; image: true; racerStats: true } }
+            user: {
+              select: {
+                name: true
+                id: true
+                image: true
+                iracingCustomerId: true
+                racerStats: true
+              }
+            }
             carClass: true
             team: true
             manualDriver: true
@@ -232,7 +240,11 @@ export default async function EventsPage({ searchParams }: PageProps) {
           registrations: {
             include: {
               user: {
-                include: {
+                select: {
+                  id: true,
+                  name: true,
+                  image: true,
+                  iracingCustomerId: true,
                   racerStats: true,
                 },
               },

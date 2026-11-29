@@ -35,13 +35,51 @@ describe('proxy', () => {
     })
   })
 
-  it('returns nothing for public routes', () => {
+  it('returns nothing for public routes and explicit public static assets', () => {
     const req = {
-      nextUrl: { pathname: '/login' },
+      nextUrl: new URL('http://localhost/login'),
       auth: null,
     } as any
-    const result = handleProxy(req)
-    expect(result).toBeUndefined()
+    expect(handleProxy(req)).toBeUndefined()
+
+    const logoReq = {
+      nextUrl: new URL('http://localhost/logo.png'),
+      auth: null,
+    } as any
+    expect(handleProxy(logoReq)).toBeUndefined()
+  })
+
+  it('redirects unauthenticated users on protected routes to /login with callbackUrl', () => {
+    const req = {
+      nextUrl: new URL('http://localhost/events?tab=upcoming'),
+      auth: null,
+    } as any
+    handleProxy(req)
+    expect(mockRedirect).toHaveBeenCalledTimes(1)
+    const target = mockRedirect.mock.calls[0][0] as URL
+    expect(target.pathname).toBe('/login')
+    expect(target.searchParams.get('callbackUrl')).toBe('/events?tab=upcoming')
+  })
+
+  it('does not bypass auth or onboarding when a protected pathname contains a dot', () => {
+    const unauthReq = {
+      nextUrl: new URL('http://localhost/events/foo.bar'),
+      auth: null,
+    } as any
+    handleProxy(unauthReq)
+    expect(mockRedirect).toHaveBeenCalledTimes(1)
+    expect((mockRedirect.mock.calls[0][0] as URL).pathname).toBe('/login')
+
+    mockRedirect.mockClear()
+    const onboardingReq = {
+      nextUrl: new URL('http://localhost/users/foo.bar/registrations'),
+      auth: { user: { id: '123' } },
+    } as any
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.NO_EXPECTATIONS)
+    handleProxy(onboardingReq)
+    expect(mockRedirect).toHaveBeenCalledWith(
+      expect.objectContaining({ pathname: '/expectations' })
+    )
   })
 
   it('returns nothing for API routes', () => {
