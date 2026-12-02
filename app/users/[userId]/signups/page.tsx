@@ -1,5 +1,10 @@
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
+import { isValidRouteId } from '@/lib/validation'
+
 export default async function Page({ params }: { params: Promise<{ userId: string }> }) {
   const { userId } = await params
-  redirect('/users/' + userId + '/registrations')
+  if (!isValidRouteId(userId)) {
+    notFound()
+  }
+  redirect(`/users/${encodeURIComponent(userId)}/registrations`)
 }

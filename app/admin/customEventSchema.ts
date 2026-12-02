@@ -2,14 +2,35 @@ import { z } from 'zod'
 import { DEFAULT_TIMEZONE, isValidTimeZone, parseDateTimeInTimeZone } from '@/lib/timezone-utils'
 
 export const customEventSchema = z.object({
-  id: z.string().optional(),
-  name: z.string().min(1, 'Event Name is required'),
-  track: z.string().min(1, 'Track is required'),
-  trackConfig: z.string().nullable().optional(),
-  description: z.string().nullable().optional(),
-  carClasses: z.string().min(1, 'Car Classes are required'),
+  id: z.string().max(64).optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Event Name is required')
+    .max(200, 'Event Name must be 200 characters or less'),
+  track: z
+    .string()
+    .trim()
+    .min(1, 'Track is required')
+    .max(200, 'Track must be 200 characters or less'),
+  trackConfig: z
+    .string()
+    .max(200, 'Track Config must be 200 characters or less')
+    .nullable()
+    .optional(),
+  description: z
+    .string()
+    .max(5000, 'Description must be 5000 characters or less')
+    .nullable()
+    .optional(),
+  carClasses: z
+    .string()
+    .trim()
+    .min(1, 'Car Classes are required')
+    .max(500, 'Car Classes must be 500 characters or less'),
   timeZone: z
     .string()
+    .max(100)
     .default(DEFAULT_TIMEZONE)
     .refine((tz) => isValidTimeZone(tz), {
       message: 'Invalid time zone selected.',
@@ -20,15 +41,22 @@ export const customEventSchema = z.object({
         message: 'Invalid date format in one of the start times.',
       })
     )
-    .min(1, 'At least one timeslot is required'),
-  raceIds: z.array(z.string()).optional(),
-  durationMins: z.number().positive().nullable().optional(),
-  licenseGroup: z.number().positive().nullable().optional(),
-  tempValue: z.number().nullable().optional(),
-  tempUnits: z.number().nullable().optional(),
-  relHumidity: z.number().min(0).max(100).nullable().optional(),
-  skies: z.number().nullable().optional(),
-  precipChance: z.number().min(0).max(100).nullable().optional(),
+    .min(1, 'At least one timeslot is required')
+    .max(50, 'At most 50 timeslots are allowed'),
+  raceIds: z.array(z.string().max(64)).max(50, 'At most 50 race IDs are allowed').optional(),
+  durationMins: z
+    .number()
+    .int('Duration must be a whole number')
+    .min(1, 'Duration must be at least 1 minute')
+    .max(10080, 'Duration must be at most 10080 minutes (7 days)')
+    .nullable()
+    .optional(),
+  licenseGroup: z.number().int().min(1).max(7).nullable().optional(),
+  tempValue: z.number().int().min(-100).max(200).nullable().optional(),
+  tempUnits: z.number().int().min(0).max(1).nullable().optional(),
+  relHumidity: z.number().int().min(0).max(100).nullable().optional(),
+  skies: z.number().int().min(0).max(10).nullable().optional(),
+  precipChance: z.number().int().min(0).max(100).nullable().optional(),
 })
 
 export type ParsedCustomEventData = z.infer<typeof customEventSchema>

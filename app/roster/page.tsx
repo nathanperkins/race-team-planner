@@ -23,31 +23,29 @@ export default async function RosterPage({ searchParams }: Props) {
   const sort = typeof params.sort === 'string' ? params.sort : 'name'
   const view = typeof params.view === 'string' ? params.view : 'grid'
 
-  // Fetch users with their registrations and event times
+  // Fetch users with explicit non-PII fields and registration end times
   const usersData = await prisma.user.findMany({
-    include: {
-      racerStats: true,
+    select: {
+      id: true,
+      name: true,
+      image: true,
+      role: true,
+      iracingCustomerId: true,
+      racerStats: {
+        select: {
+          categoryId: true,
+          groupName: true,
+          safetyRating: true,
+          irating: true,
+        },
+      },
       registrations: {
-        include: {
+        select: {
           race: {
             select: {
               endTime: true,
-              event: {
-                select: { name: true },
-              },
             },
           },
-          carClass: {
-            select: { name: true },
-          },
-        },
-      },
-      teams: {
-        select: {
-          id: true,
-          name: true,
-          alias: true,
-          iracingTeamId: true,
         },
       },
     },
@@ -56,16 +54,13 @@ export default async function RosterPage({ searchParams }: Props) {
   // Process counts and sort
   const now = new Date()
   const users = usersData.map((user) => {
-    const upcomingRegs = user.registrations.filter((r) => r.race.endTime > now)
-    const completedRegs = user.registrations
-      .filter((r) => r.race.endTime <= now)
-      .sort((a, b) => b.race.endTime.getTime() - a.race.endTime.getTime())
+    const upcomingCount = user.registrations.filter((r) => r.race.endTime > now).length
+    const completedCount = user.registrations.length - upcomingCount
 
     return {
       ...user,
-      upcoming: upcomingRegs.length,
-      completed: completedRegs.length,
-      completedRegs,
+      upcoming: upcomingCount,
+      completed: completedCount,
     }
   })
 
@@ -108,7 +103,10 @@ export default async function RosterPage({ searchParams }: Props) {
             >
               <div className={styles.header}>
                 <Image
-                  src={user.image || `https://api.dicebear.com/9.x/avataaars/svg?seed=${user.name}`}
+                  src={
+                    user.image ||
+                    `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(user.name ?? '')}`
+                  }
                   alt={user.name || 'User'}
                   className={styles.avatar}
                   width={40}
@@ -150,7 +148,7 @@ export default async function RosterPage({ searchParams }: Props) {
                     </span>
                   </Link>
                   <CompletedEventsButton
-                    registrations={user.completedRegs}
+                    completedCount={user.completed}
                     className={styles.completedPill}
                   />
                 </div>
@@ -186,7 +184,7 @@ export default async function RosterPage({ searchParams }: Props) {
                     </span>
                   </Link>
                   <CompletedEventsButton
-                    registrations={user.completedRegs}
+                    completedCount={user.completed}
                     className={styles.completedPill}
                   />
                 </div>

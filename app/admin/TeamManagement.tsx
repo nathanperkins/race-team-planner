@@ -46,7 +46,6 @@ interface TeamMember {
   isEnrolled?: boolean
   userId?: string
   appName?: string | null
-  appEmail?: string
 }
 
 interface TeamMembersData {
