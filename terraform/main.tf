@@ -4,11 +4,11 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = ">= 8.12"
+      version = "~> 8.12"
     }
     supabase = {
       source  = "supabase/supabase"
-      version = ">= 1.11"
+      version = "~> 1.11"
     }
   }
 

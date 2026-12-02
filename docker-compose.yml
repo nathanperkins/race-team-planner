@@ -10,6 +10,11 @@ services:
       - '127.0.0.1:5432:5432'
     volumes:
       - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d race-team-planner']
+      interval: 2s
+      timeout: 5s
+      retries: 10
 
   app:
     build:
@@ -19,11 +24,13 @@ services:
     profiles:
       - app
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     ports:
       - '127.0.0.1:3000:3000'
     environment:
-      - DATABASE_URL=postgresql://postgres:password@db:5432/race_team_planner
+      - DATABASE_URL=postgresql://postgres:password@db:5432/race-team-planner
+      - AUTH_SECRET=supersecret
       - NEXTAUTH_SECRET=supersecret
       - NEXTAUTH_URL=http://localhost:3000
       - AUTH_TRUST_HOST=true
@@ -62,6 +69,11 @@ services:
       - '127.0.0.1:5433:5432'
     volumes:
       - db-test-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d race-team-planner-test']
+      interval: 2s
+      timeout: 5s
+      retries: 10
 
 volumes:
   db-data:

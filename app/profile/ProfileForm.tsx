@@ -47,6 +47,7 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
             })
             // Hard navigate to events - because the cookie is fresh,
             // the proxy.ts middleware will allow the request.
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Intentional full navigation so proxy.ts sees the freshly updated session cookie
             window.location.href = '/events'
           } else {
             router.refresh()
