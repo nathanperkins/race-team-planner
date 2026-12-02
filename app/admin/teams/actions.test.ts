@@ -17,6 +17,9 @@ vi.mock('@/lib/prisma', () => ({
       findUnique: vi.fn(),
       findMany: vi.fn(),
     },
+    user: {
+      findUnique: vi.fn(),
+    },
   },
 }))
 
@@ -44,6 +47,7 @@ describe('batchAssignTeams', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(auth).mockResolvedValue(mockSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.stubGlobal('fetch', vi.fn())
   })
 
@@ -350,6 +354,7 @@ describe('syncTeamMembers', () => {
 
   it('delegates to syncSingleTeamMembers and revalidates admin, roster, and events paths', async () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.mocked(prisma.team.findUnique).mockResolvedValue({
       id: 'team-1',
       iracingTeamId: 77777,
@@ -367,6 +372,7 @@ describe('syncTeamMembers', () => {
 
   it('throws a descriptive error when syncSingleTeamMembers skips wiping on an empty/failed response', async () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.mocked(prisma.team.findUnique).mockResolvedValue({
       id: 'team-1',
       iracingTeamId: 77777,
@@ -398,8 +404,17 @@ describe('getTeams', () => {
     expect(prisma.team.findMany).not.toHaveBeenCalled()
   })
 
+  it('rejects callers whose admin role was revoked in DB', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+
+    await expect(getTeams()).rejects.toThrow('Unauthorized')
+    expect(prisma.team.findMany).not.toHaveBeenCalled()
+  })
+
   it('returns teams with member counts for admins', async () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     const now = new Date('2026-01-01T00:00:00Z')
     vi.mocked(prisma.team.findMany).mockResolvedValue([
       {

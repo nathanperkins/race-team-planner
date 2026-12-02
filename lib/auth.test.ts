@@ -28,8 +28,12 @@ vi.mock('@auth/prisma-adapter', () => ({
 
 vi.mock('@/lib/prisma', () => ({ default: {} }))
 
+const mockFeatures = { mockAuth: false, discordAuth: true }
+
 vi.mock('@/lib/config', () => ({
-  features: { mockAuth: false, discordAuth: true },
+  get features() {
+    return mockFeatures
+  },
   SESSION_VERSION: 1,
 }))
 
@@ -65,6 +69,16 @@ describe('auth', () => {
   afterEach(() => {
     vi.clearAllMocks()
     vi.useRealTimers()
+    mockFeatures.mockAuth = false
+  })
+
+  describe('session configuration', () => {
+    it('configures JWT session strategy with 7-day maxAge', () => {
+      expect(capturedConfig.session).toEqual({
+        strategy: 'jwt',
+        maxAge: 7 * 24 * 60 * 60,
+      })
+    })
   })
 
   describe('adapter.linkAccount OAuth token stripping (#237)', () => {
@@ -113,13 +127,37 @@ describe('auth', () => {
   })
 
   describe('signIn callback', () => {
-    it('allows credentials provider through without a Discord check', async () => {
+    it('blocks credentials provider when mockAuth is disabled', async () => {
+      mockFeatures.mockAuth = false
+      const result = await capturedConfig.callbacks.signIn({
+        account: { provider: 'credentials' },
+        profile: null,
+      })
+      expect(result).toBe(false)
+      expect(verifyGuildMembership).not.toHaveBeenCalled()
+    })
+
+    it('allows credentials provider when mockAuth is enabled', async () => {
+      mockFeatures.mockAuth = true
       const result = await capturedConfig.callbacks.signIn({
         account: { provider: 'credentials' },
         profile: null,
       })
       expect(result).toBe(true)
       expect(verifyGuildMembership).not.toHaveBeenCalled()
+    })
+
+    it('fails closed for unexpected or missing providers', async () => {
+      const unknownResult = await capturedConfig.callbacks.signIn({
+        account: { provider: 'github' },
+        profile: { id: 'gh-1' },
+      })
+      const missingResult = await capturedConfig.callbacks.signIn({
+        account: null,
+        profile: null,
+      })
+      expect(unknownResult).toBe(false)
+      expect(missingResult).toBe(false)
     })
 
     it('blocks discord sign-in when profile ID is missing', async () => {
@@ -298,6 +336,43 @@ describe('auth', () => {
         undefined
       )
     })
+
+    it('bounds pendingMemberships map size by evicting oldest entries beyond cap', async () => {
+      vi.mocked(verifyGuildMembership).mockImplementation(async (discordId) => ({
+        granted: true,
+        data: { status: 'member', roles: [], nick: `Nick-${discordId}` } as any,
+      }))
+
+      // Push 101 entries; the oldest (discord-cap-0) should be evicted
+      for (let i = 0; i <= 100; i++) {
+        await capturedConfig.callbacks.signIn({
+          account: { provider: 'discord' },
+          profile: { id: `discord-cap-${i}`, email: 'a@b.com', verified: true },
+        })
+      }
+
+      await capturedConfig.events.signIn({
+        user: { id: 'user-0', email: 'a@b.com' },
+        account: { provider: 'discord' },
+        profile: { id: 'discord-cap-0' },
+      })
+      expect(syncDiscordProfile).toHaveBeenCalledWith(
+        'user-0',
+        expect.objectContaining({ id: 'discord-cap-0' }),
+        undefined
+      )
+
+      await capturedConfig.events.signIn({
+        user: { id: 'user-100', email: 'a@b.com' },
+        account: { provider: 'discord' },
+        profile: { id: 'discord-cap-100' },
+      })
+      expect(syncDiscordProfile).toHaveBeenLastCalledWith(
+        'user-100',
+        expect.objectContaining({ id: 'discord-cap-100' }),
+        expect.objectContaining({ nick: 'Nick-discord-cap-100' })
+      )
+    })
   })
 
   describe('jwt callback access revalidation (#156)', () => {
@@ -427,6 +502,43 @@ describe('auth', () => {
         accessVerifiedAt: 1_700_000_000_000,
         needsCookieRefresh: true,
       })
+    })
+
+    it('reloads onboarding and role fields from DB on update trigger when not revalidating Discord', async () => {
+      vi.mocked(shouldRevalidateAccess).mockReturnValue(false)
+      vi.mocked(shouldRefreshUser).mockReturnValue(true)
+      vi.mocked(refreshUserData).mockResolvedValue({
+        role: UserRole.USER,
+        iracingCustomerId: 123456,
+        expectationsVersion: 1,
+      })
+
+      const result = await capturedConfig.callbacks.jwt({
+        token: { id: 'user-1', role: UserRole.ADMIN, iracingCustomerId: null },
+        trigger: 'update',
+        session: { iracingCustomerId: 999999, expectationsVersion: 99 },
+      })
+
+      expect(refreshUserData).toHaveBeenCalledWith('user-1')
+      expect(result).toMatchObject({
+        id: 'user-1',
+        role: UserRole.USER,
+        iracingCustomerId: 123456,
+        expectationsVersion: 1,
+      })
+    })
+
+    it('revokes session when DB user is deleted during refresh', async () => {
+      vi.mocked(shouldRevalidateAccess).mockReturnValue(false)
+      vi.mocked(shouldRefreshUser).mockReturnValue(true)
+      vi.mocked(refreshUserData).mockResolvedValue(null)
+
+      const result = await capturedConfig.callbacks.jwt({
+        token: { id: 'deleted-user', role: UserRole.ADMIN },
+        trigger: 'update',
+      })
+
+      expect(result).toBeNull()
     })
   })
 })

@@ -49,25 +49,45 @@ describe('GET /api/drivers/[id]', () => {
     expect(mockUserFindUnique).not.toHaveBeenCalled()
   })
 
+  it('returns 403 when admin JWT is stale after DB demotion', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'a1', role: UserRole.ADMIN } })
+    mockUserFindUnique.mockResolvedValueOnce({ role: UserRole.USER })
+
+    const res = await GET(new Request('http://localhost/api/drivers/u2'), {
+      params: Promise.resolve({ id: 'u2' }),
+    })
+
+    expect(res.status).toBe(403)
+    expect(mockUserFindUnique).toHaveBeenCalledTimes(1)
+  })
+
   it('returns 400 for malformed driver id', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'a1', role: UserRole.ADMIN } })
+    mockUserFindUnique.mockResolvedValueOnce({ role: UserRole.ADMIN })
 
     const res = await GET(new Request('http://localhost/api/drivers/bad'), {
       params: Promise.resolve({ id: '../invalid?id' }),
     })
 
     expect(res.status).toBe(400)
-    expect(mockUserFindUnique).not.toHaveBeenCalled()
+    // Only called once for verifyAdminSession, never with the malformed ID
+    expect(mockUserFindUnique).toHaveBeenCalledTimes(1)
   })
 
   it('returns driver details with encoded DiceBear URL for admins', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'a1', role: UserRole.ADMIN } })
-    mockUserFindUnique.mockResolvedValue({
+    mockUserFindUnique.mockResolvedValueOnce({ role: UserRole.ADMIN }).mockResolvedValueOnce({
       id: 'u1',
       name: 'Driver #1',
       image: null,
       racerStats: [
-        { category: 'Sports Car', categoryId: 5, irating: 2500, safetyRating: 3.5, groupName: 'A' },
+        {
+          category: 'Sports Car',
+          categoryId: 5,
+          irating: 2500,
+          safetyRating: 3.5,
+          groupName: 'A',
+        },
       ],
     })
 

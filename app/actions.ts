@@ -1,6 +1,7 @@
 'use server'
 
 import { auth } from '@/lib/auth'
+import { isVerifiedAdmin } from '@/lib/auth-guards'
 import prisma from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
@@ -741,7 +742,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
       return
     }
 
-    const isAdmin = session.user.role === 'ADMIN'
+    const isAdmin = await isVerifiedAdmin(session)
     const isOwner = registration.userId === session.user.id
 
     if (!isAdmin && !isOwner) {
@@ -1002,7 +1003,7 @@ export async function updateRegistrationCarClass(prevState: State, formData: For
 
     if (!registration) return { message: 'Registration not found', timestamp: Date.now() }
 
-    const isAdmin = session.user.role === 'ADMIN'
+    const isAdmin = await isVerifiedAdmin(session)
     const isOwner = registration.userId === session.user.id
 
     if (!isAdmin && !isOwner) {
@@ -1122,7 +1123,7 @@ export async function updateRegistrationRaceTime(prevState: State, formData: For
 
     if (!registration) return { message: 'Registration not found', timestamp: Date.now() }
 
-    const isAdmin = session.user.role === 'ADMIN'
+    const isAdmin = await isVerifiedAdmin(session)
     const isOwner = registration.userId === session.user.id
 
     if (!isAdmin && !isOwner) {
@@ -1213,7 +1214,7 @@ export async function updateRaceTeamSettings(formData: FormData) {
     return { message: 'Unauthorized' }
   }
 
-  if (session.user.role !== 'ADMIN') {
+  if (!(await isVerifiedAdmin(session))) {
     return { message: 'Only admins can update max drivers' }
   }
 
@@ -1855,7 +1856,7 @@ export async function saveRaceEdits(formData: FormData) {
       return { message: 'Cannot update a completed race' }
     }
 
-    const isAdmin = session.user.role === 'ADMIN'
+    const isAdmin = await isVerifiedAdmin(session)
     if (!isAdmin && race.teamsAssigned) {
       return { message: 'Teams are already assigned for this race' }
     }
@@ -2233,7 +2234,7 @@ export async function sendTeamsAssignmentNotification(
     return { message: 'Unauthorized' }
   }
 
-  if (session.user.role !== 'ADMIN') {
+  if (!(await isVerifiedAdmin(session))) {
     return { message: 'Only admins can send notifications' }
   }
 
@@ -2289,7 +2290,7 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
   }
 
   // Admin only
-  if (session.user.role !== 'ADMIN') {
+  if (!(await isVerifiedAdmin(session))) {
     return { message: 'Only admins can use this function', timestamp: Date.now() }
   }
 

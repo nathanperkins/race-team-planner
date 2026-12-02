@@ -133,6 +133,7 @@ describe('sendTeamsAssignmentNotification', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(auth).mockResolvedValue(mockSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.mocked(prisma.race.update).mockResolvedValue({} as any)
     vi.mocked(prisma.race.updateMany).mockResolvedValue({ count: 1 } as any)
     vi.mocked(prisma.race.findFirst).mockResolvedValue(null)
@@ -2154,6 +2155,7 @@ describe('adminRegisterDriver', () => {
     vi.clearAllMocks()
     vi.setSystemTime(FIXED_TIME)
     vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.mocked(prisma.race.findFirst).mockResolvedValue(null)
     vi.mocked(prisma.race.findMany).mockResolvedValue([
       { id: 'race-123', startTime: new Date('2026-02-11T20:00:00Z'), registrations: [] },
@@ -2221,7 +2223,9 @@ describe('adminRegisterDriver', () => {
         },
       } as any)
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'user-2' } as any)
+    vi.mocked(prisma.user.findUnique)
+      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
+      .mockResolvedValueOnce({ id: 'user-2' } as any)
     vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
     vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
     vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
@@ -2290,7 +2294,9 @@ describe('adminRegisterDriver', () => {
       teamAssignmentStrategy: 'BALANCED_IRATING',
     } as any)
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'user-2' } as any)
+    vi.mocked(prisma.user.findUnique)
+      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
+      .mockResolvedValueOnce({ id: 'user-2' } as any)
     vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
     vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
     vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
@@ -2361,7 +2367,9 @@ describe('adminRegisterDriver', () => {
       teamAssignmentStrategy: 'BALANCED_IRATING',
     } as any)
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'user-2' } as any)
+    vi.mocked(prisma.user.findUnique)
+      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
+      .mockResolvedValueOnce({ id: 'user-2' } as any)
     vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
     vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
     vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
@@ -2435,7 +2443,9 @@ describe('adminRegisterDriver', () => {
       teamAssignmentStrategy: 'BALANCED_IRATING',
     } as any)
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'user-2' } as any)
+    vi.mocked(prisma.user.findUnique)
+      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
+      .mockResolvedValueOnce({ id: 'user-2' } as any)
     vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
     vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
     vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
@@ -2560,6 +2570,7 @@ describe('saveRaceEdits - Discord thread validation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') })
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
   })
 
   afterEach(() => {
@@ -2830,6 +2841,7 @@ describe('saveRaceEdits - Discord thread validation', () => {
 describe('saveRaceEdits - event thread for unassigned-only races', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     process.env.NEXTAUTH_URL = 'http://localhost:3000'
     process.env.DISCORD_GUILD_ID = 'guild-123'
   })
@@ -2956,6 +2968,7 @@ describe('saveRaceEdits - registration operations', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(auth).mockResolvedValue(adminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
     vi.mocked(prisma.race.update).mockResolvedValue({} as any)
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
@@ -3165,6 +3178,7 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
     process.env.DISCORD_GUILD_ID = 'guild-123'
     process.env.DISCORD_BOT_TOKEN = 'bot-token-123'
     vi.mocked(auth).mockResolvedValue(adminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.mocked(prisma.team.findMany).mockResolvedValue([])
     vi.mocked(prisma.race.findFirst).mockResolvedValue({
       discordTeamsThreadId: 'event-thread-1',
@@ -3635,5 +3649,33 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
 
     expect(result.message).toBe('Teams are already assigned for the target race')
     expect(prisma.registration.update).not.toHaveBeenCalled()
+  })
+
+  it('rejects stale ADMIN JWT in saveRaceEdits when admin role was revoked in DB', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'demoted-admin', role: 'ADMIN' },
+      expires: '2099-12-31T23:59:59.999Z',
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: null,
+      teamsAssigned: true,
+      discordTeamsThreadId: null,
+      discordTeamsSnapshot: null,
+      discordTeamThreads: null,
+      event: { carClasses: [{ id: 'class-1' }] },
+    } as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+
+    const result = await saveRaceEdits(fd)
+
+    expect(result.message).toBe('Teams are already assigned for this race')
+    expect(prisma.race.update).not.toHaveBeenCalled()
   })
 })

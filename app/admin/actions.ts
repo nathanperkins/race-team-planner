@@ -1,6 +1,6 @@
 'use server'
 
-import { auth } from '@/lib/auth'
+import { verifyAdminSession } from '@/lib/auth-guards'
 import prisma from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/logger'
@@ -14,9 +14,9 @@ interface State {
 
 export async function createCustomEvent(prevState: State, formData: FormData): Promise<State> {
   try {
-    const session = await auth()
+    const guard = await verifyAdminSession()
 
-    if (!session?.user || session.user.role !== 'ADMIN') {
+    if (!guard.authorized) {
       return { message: 'Unauthorized. Admin access required.' }
     }
 
@@ -138,9 +138,9 @@ export async function createCustomEvent(prevState: State, formData: FormData): P
 
 export async function updateCustomEvent(prevState: State, formData: FormData): Promise<State> {
   try {
-    const session = await auth()
+    const guard = await verifyAdminSession()
 
-    if (!session?.user || session.user.role !== 'ADMIN') {
+    if (!guard.authorized) {
       return { message: 'Unauthorized. Admin access required.' }
     }
 
@@ -328,9 +328,9 @@ export async function deleteCustomEvent(
   eventId: string
 ): Promise<{ success: boolean; message: string }> {
   try {
-    const session = await auth()
+    const guard = await verifyAdminSession()
 
-    if (!session?.user || session.user.role !== 'ADMIN') {
+    if (!guard.authorized) {
       return { success: false, message: 'Unauthorized. Admin access required.' }
     }
 
@@ -365,8 +365,8 @@ export async function deleteCustomEvent(
 
 export async function triggerWeeklyReportAction() {
   try {
-    const session = await auth()
-    if (!session?.user || session.user.role !== 'ADMIN') {
+    const guard = await verifyAdminSession()
+    if (!guard.authorized) {
       return { success: false, message: 'Unauthorized' }
     }
 
@@ -478,8 +478,8 @@ export async function triggerWeeklyReportAction() {
 
 export async function backfillDiscordNicknamesAction() {
   try {
-    const session = await auth()
-    if (!session?.user || session.user.role !== 'ADMIN') {
+    const guard = await verifyAdminSession()
+    if (!guard.authorized) {
       return { success: false, message: 'Unauthorized' }
     }
 

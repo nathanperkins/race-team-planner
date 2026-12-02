@@ -1,6 +1,6 @@
 'use server'
 
-import { auth } from '@/lib/auth'
+import { verifyAdminSession } from '@/lib/auth-guards'
 import prisma from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { fetchTeamInfo, fetchTeamMembers } from '@/lib/iracing'
@@ -10,8 +10,8 @@ import { createLogger } from '@/lib/logger'
 const logger = createLogger('admin-teams-actions')
 
 export async function getTeams() {
-  const session = await auth()
-  if (!session?.user?.id || session.user.role !== 'ADMIN') {
+  const guard = await verifyAdminSession()
+  if (!guard.authorized) {
     throw new Error('Unauthorized')
   }
 
@@ -39,8 +39,8 @@ export async function getTeams() {
 }
 
 export async function syncTeamMembers(teamId: string) {
-  const session = await auth()
-  if (!session?.user || session.user.role !== 'ADMIN') {
+  const guard = await verifyAdminSession()
+  if (!guard.authorized) {
     throw new Error('Unauthorized')
   }
 
@@ -67,8 +67,8 @@ export async function syncTeamMembers(teamId: string) {
 }
 
 export async function getTeamMembers(teamId: string) {
-  const session = await auth()
-  if (!session?.user || session.user.role !== 'ADMIN') {
+  const guard = await verifyAdminSession()
+  if (!guard.authorized) {
     throw new Error('Unauthorized')
   }
 
@@ -148,8 +148,8 @@ export async function getTeamMembers(teamId: string) {
 }
 
 export async function createTeam(iracingTeamId: number) {
-  const session = await auth()
-  if (!session?.user || session.user.role !== 'ADMIN') {
+  const guard = await verifyAdminSession()
+  if (!guard.authorized) {
     throw new Error('Unauthorized')
   }
 
@@ -269,8 +269,8 @@ export async function createTeam(iracingTeamId: number) {
 }
 
 export async function updateTeam(id: string, iracingTeamId: number, alias?: string | null) {
-  const session = await auth()
-  if (!session?.user || session.user.role !== 'ADMIN') {
+  const guard = await verifyAdminSession()
+  if (!guard.authorized) {
     throw new Error('Unauthorized')
   }
 
@@ -313,8 +313,8 @@ export async function updateTeam(id: string, iracingTeamId: number, alias?: stri
 }
 
 export async function deleteTeam(id: string) {
-  const session = await auth()
-  if (!session?.user || session.user.role !== 'ADMIN') {
+  const guard = await verifyAdminSession()
+  if (!guard.authorized) {
     throw new Error('Unauthorized')
   }
 
@@ -346,8 +346,8 @@ export async function batchAssignTeams(
   raceId: string,
   carClassId: string
 ) {
-  const session = await auth()
-  if (!session?.user || session.user.role !== 'ADMIN') {
+  const guard = await verifyAdminSession()
+  if (!guard.authorized) {
     throw new Error('Unauthorized')
   }
 

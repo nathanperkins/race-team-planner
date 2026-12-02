@@ -1,8 +1,18 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+
+const mockFeatures = { mockAuth: false }
+
+vi.mock('./config', () => ({
+  get features() {
+    return mockFeatures
+  },
+}))
+
 import {
   getLicenseBadgeInfo,
   getLicenseColor,
   getLicenseForGroup,
+  isMockUser,
   LicenseLevel,
   OPEN_LICENSE_COLOR,
   OPEN_LICENSE_LABEL,
@@ -88,5 +98,24 @@ describe('getLicenseBadgeInfo', () => {
       isOpenToAll: false,
     })
     expect(getLicenseColor(OPEN_LICENSE_LABEL)).toBe(OPEN_LICENSE_COLOR)
+  })
+})
+
+describe('isMockUser', () => {
+  afterEach(() => {
+    mockFeatures.mockAuth = false
+  })
+
+  it('always returns false when mockAuth is disabled even for mock-like email or name', () => {
+    mockFeatures.mockAuth = false
+    expect(isMockUser({ email: 'driver@example.com', name: 'Mock Driver' })).toBe(false)
+  })
+
+  it('matches mock users only when mockAuth is enabled', () => {
+    mockFeatures.mockAuth = true
+    expect(isMockUser({ email: 'driver@example.com', name: 'Regular Name' })).toBe(true)
+    expect(isMockUser({ email: 'driver@gmail.com', name: 'Mock Admin' })).toBe(true)
+    expect(isMockUser({ email: 'driver@gmail.com', name: 'Real Driver' })).toBe(false)
+    expect(isMockUser(null)).toBe(false)
   })
 })

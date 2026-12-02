@@ -1,7 +1,8 @@
 'use server'
 
 import { auth } from '@/lib/auth'
-import { UserRole, SyncSource } from '@/lib/generated/prisma/enums'
+import { verifyAdminSession } from '@/lib/auth-guards'
+import { SyncSource } from '@/lib/generated/prisma/enums'
 import { runIRacingSync, syncUserStats } from '@/lib/services/sync-service'
 import { createLogger } from '@/lib/logger'
 
@@ -12,8 +13,8 @@ const logger = createLogger('sync')
  * Restricted to ADMIN role.
  */
 export async function syncGlobalDataAction() {
-  const session = await auth()
-  if (session?.user?.role !== UserRole.ADMIN) {
+  const guard = await verifyAdminSession()
+  if (!guard.authorized) {
     return { success: false as const, error: 'Unauthorized: Admin role required' }
   }
 

@@ -3,6 +3,18 @@ import Discord from 'next-auth/providers/discord'
 import { features, SESSION_VERSION } from '@/lib/config'
 import { UserRole } from '@/lib/generated/prisma/enums'
 
+// Explicit root-level static assets served from public/ (avoid broad pathname.includes('.'))
+export const PUBLIC_STATIC_PATHS = new Set([
+  '/favicon.ico',
+  '/robots.txt',
+  '/logo.png',
+  '/file.svg',
+  '/globe.svg',
+  '/next.svg',
+  '/vercel.svg',
+  '/window.svg',
+])
+
 export const authConfig = {
   providers: [
     ...(features.discordAuth
@@ -32,7 +44,7 @@ export const authConfig = {
         nextUrl.pathname === '/login' ||
         nextUrl.pathname === '/not-found' ||
         nextUrl.pathname.startsWith('/_next') ||
-        nextUrl.pathname.includes('.') // for favicon, etc.
+        PUBLIC_STATIC_PATHS.has(nextUrl.pathname)
 
       if (isPublicRoute || isApiRoute) {
         return true
@@ -44,7 +56,7 @@ export const authConfig = {
 
       return true
     },
-    async jwt({ token, user, account, profile, trigger, session }) {
+    async jwt({ token, user, account, profile }) {
       // 1. Initial login: copy persistent fields to token
       if (user) {
         token.id = user.id
@@ -62,17 +74,9 @@ export const authConfig = {
         }
       }
 
-      // 2. Handle updates from useSession().update(data)
-      // This allows the Edge runtime (Middleware) to see new data immediately
-      if (trigger === 'update' && session) {
-        if (session.iracingCustomerId !== undefined) {
-          token.iracingCustomerId = session.iracingCustomerId
-        }
-        if (session.expectationsVersion !== undefined) {
-          token.expectationsVersion = session.expectationsVersion
-        }
-      }
-
+      // Note: Do NOT trust client-supplied `session` payloads on `trigger === 'update'`.
+      // Session updates run via POST /api/auth/session in the Node.js runtime (`lib/auth.ts`),
+      // which authoritatively reloads role, iracingCustomerId, and expectationsVersion from DB.
       return token
     },
     async session({ session, token }) {

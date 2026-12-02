@@ -1,22 +1,10 @@
 import NextAuth, { type Session } from 'next-auth'
 import type { NextRequest } from 'next/server'
-import { authConfig } from '@/lib/auth.config'
+import { authConfig, PUBLIC_STATIC_PATHS } from '@/lib/auth.config'
 import { getOnboardingStatus, ONBOARDING_PATHS } from '@/lib/onboarding'
 import { createLogger } from '@/lib/logger'
 
 const logger = createLogger('proxy')
-
-// Explicit root-level static assets served from public/ (avoid broad pathname.includes('.'))
-const PUBLIC_STATIC_PATHS = new Set([
-  '/favicon.ico',
-  '/robots.txt',
-  '/logo.png',
-  '/file.svg',
-  '/globe.svg',
-  '/next.svg',
-  '/vercel.svg',
-  '/window.svg',
-])
 
 // Use the base auth for middleware
 const { auth } = NextAuth(authConfig)

@@ -1,3 +1,5 @@
+import { features } from './config'
+
 export enum LicenseLevel {
   ROOKIE = 1,
   D = 2,
@@ -90,7 +92,7 @@ export function getLicenseLevelFromName(name?: string | null): LicenseLevel | nu
 }
 
 export function isMockUser(user?: { email?: string | null; name?: string | null } | null): boolean {
-  if (!user) return false
+  if (!features.mockAuth || !user) return false
   const email = user.email?.toLowerCase() || ''
   const name = user.name?.toLowerCase() || ''
   return email.endsWith('@example.com') || name.startsWith('mock ')

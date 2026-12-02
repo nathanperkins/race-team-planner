@@ -23,10 +23,26 @@ const logger = createLogger('auth')
 // Avoids a second Discord API call and ensures that if an account is created,
 // the profile sync always has a confirmed MEMBER result to work with.
 const PENDING_MEMBERSHIP_TTL = 60_000
+const MAX_PENDING_MEMBERSHIPS = 100
+const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60 // 7 days
 const pendingMemberships = new Map<string, { data: GuildMembershipResult; ts: number }>()
 
 function setPendingMembership(discordId: string, data: GuildMembershipResult): void {
-  pendingMemberships.set(discordId, { data, ts: Date.now() })
+  const now = Date.now()
+  // Evict expired entries first so abandoned sign-ins never grow the map unboundedly
+  for (const [key, entry] of pendingMemberships) {
+    if (now - entry.ts >= PENDING_MEMBERSHIP_TTL) {
+      pendingMemberships.delete(key)
+    }
+  }
+  pendingMemberships.delete(discordId)
+  if (pendingMemberships.size >= MAX_PENDING_MEMBERSHIPS) {
+    const oldestKey = pendingMemberships.keys().next().value
+    if (oldestKey !== undefined) {
+      pendingMemberships.delete(oldestKey)
+    }
+  }
+  pendingMemberships.set(discordId, { data, ts: now })
 }
 
 function takePendingMembership(discordId: string): GuildMembershipResult | undefined {
@@ -63,14 +79,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter,
   session: {
     strategy: 'jwt',
+    maxAge: SESSION_MAX_AGE_SECONDS,
   },
   providers: [...authConfig.providers, ...(features.mockAuth ? [mockAuthProvider] : [])],
   callbacks: {
     ...authConfig.callbacks,
     async signIn({ account, profile }) {
-      // 1. Allow Mock Auth to bypass checks
+      // 1. Allow Mock Auth to bypass checks only when dev mock auth is enabled
       if (account?.provider === 'credentials') {
-        return true
+        return features.mockAuth
       }
 
       // 2. Perform Confirmed Email & Guild Membership Checks for Discord
@@ -100,7 +117,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return true
       }
 
-      return true
+      // Fail closed for any unexpected/unconfigured provider
+      logger.warn({ provider: account?.provider }, 'Sign-in denied for unsupported provider')
+      return false
     },
     async jwt({ token, user, account, profile, trigger, session }) {
       // 1. Run base mapping from authConfig
@@ -181,7 +200,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   events: {
     async signIn({ user, account, profile }) {
       if (account?.provider === 'discord' && profile && user.id) {
-        logger.info(`Syncing profile for ${user.email}`)
+        logger.info({ userId: user.id }, 'Syncing Discord profile')
         const discordId = profile.id as string
         const membership = takePendingMembership(discordId)
         try {
