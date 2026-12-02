@@ -8,10 +8,13 @@ import { verifyCronAuthorization } from '@/lib/cron-auth'
 const logger = createLogger('api-cron-sync')
 
 export async function GET(request: NextRequest) {
-  const authResult = verifyCronAuthorization(request.headers.get('authorization'))
+  const authResult = await verifyCronAuthorization(request.headers.get('authorization'))
   if (!authResult.authorized) {
-    if (authResult.reason === 'missing_secret') {
-      logger.error('CRON_SECRET is not configured; rejecting cron sync request')
+    if (authResult.reason === 'missing_secret' || authResult.reason === 'missing_oidc_config') {
+      logger.error(
+        { reason: authResult.reason },
+        'Cron authorization is not configured; rejecting cron sync request'
+      )
     }
     return new NextResponse('Unauthorized', { status: 401 })
   }

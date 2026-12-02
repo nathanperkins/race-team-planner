@@ -93,8 +93,9 @@ variable "iracing_client_secret" {
 }
 
 variable "cron_secret" {
-  description = "A secret token to authorize the cron API route"
+  description = "Optional legacy secret token for cron API routes (Cloud Scheduler now authenticates via OIDC)"
   type        = string
+  default     = ""
   sensitive   = true
 }
 

@@ -10,14 +10,19 @@ resource "google_cloud_scheduler_job" "sync_job" {
     uri         = "${google_cloud_run_v2_service.default.uri}/api/cron/sync"
 
     headers = {
-      "Authorization" = "Bearer ${var.cron_secret}"
-      "Content-Type"  = "application/json"
+      "Content-Type" = "application/json"
+    }
+
+    oidc_token {
+      service_account_email = google_service_account.scheduler_sa.email
+      audience              = local.cron_oidc_audience
     }
   }
 
   depends_on = [
     google_project_service.apis,
-    google_cloud_run_v2_service.default
+    google_cloud_run_v2_service.default,
+    google_service_account.scheduler_sa
   ]
 }
 
@@ -33,13 +38,18 @@ resource "google_cloud_scheduler_job" "weekly_notification_job" {
     uri         = "${google_cloud_run_v2_service.default.uri}/api/cron/weekly-notification"
 
     headers = {
-      "Authorization" = "Bearer ${var.cron_secret}"
-      "Content-Type"  = "application/json"
+      "Content-Type" = "application/json"
+    }
+
+    oidc_token {
+      service_account_email = google_service_account.scheduler_sa.email
+      audience              = local.cron_oidc_audience
     }
   }
 
   depends_on = [
     google_project_service.apis,
-    google_cloud_run_v2_service.default
+    google_cloud_run_v2_service.default,
+    google_service_account.scheduler_sa
   ]
 }
