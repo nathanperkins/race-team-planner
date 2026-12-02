@@ -1,3 +1,7 @@
+locals {
+  cron_oidc_audience = "https://${var.app_name}-${data.google_project.project.number}.${var.region}.run.app"
+}
+
 # Cloud Run Service
 resource "google_cloud_run_v2_service" "default" {
   name                = var.app_name
@@ -40,6 +44,14 @@ resource "google_cloud_run_v2_service" "default" {
       env {
         name  = "GOOGLE_CLOUD_PROJECT"
         value = var.project_id
+      }
+      env {
+        name  = "CRON_OIDC_SERVICE_ACCOUNT_EMAIL"
+        value = google_service_account.scheduler_sa.email
+      }
+      env {
+        name  = "CRON_OIDC_AUDIENCE"
+        value = local.cron_oidc_audience
       }
       resources {
         limits = {

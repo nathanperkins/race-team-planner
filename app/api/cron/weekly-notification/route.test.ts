@@ -34,6 +34,8 @@ import { GET } from './route'
 describe('GET /api/cron/weekly-notification', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubEnv('CRON_OIDC_SERVICE_ACCOUNT_EMAIL', '')
+    vi.stubEnv('CRON_OIDC_AUDIENCE', '')
     vi.stubEnv('CRON_SECRET', 'weekly-secret')
   })
 

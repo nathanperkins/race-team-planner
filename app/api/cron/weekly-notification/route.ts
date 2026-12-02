@@ -8,11 +8,14 @@ import { verifyCronAuthorization } from '@/lib/cron-auth'
 const logger = createLogger('api-cron-weekly-notification')
 
 export async function GET(request: NextRequest) {
-  // Authorization check (Cron Secret - fail closed)
-  const authResult = verifyCronAuthorization(request.headers.get('authorization'))
+  // Authorization check (Cloud Scheduler OIDC JWT or local CRON_SECRET - fail closed)
+  const authResult = await verifyCronAuthorization(request.headers.get('authorization'))
   if (!authResult.authorized) {
-    if (authResult.reason === 'missing_secret') {
-      logger.error('CRON_SECRET is not configured; rejecting weekly notification request')
+    if (authResult.reason === 'missing_secret' || authResult.reason === 'missing_oidc_config') {
+      logger.error(
+        { reason: authResult.reason },
+        'Cron authorization is not configured; rejecting weekly notification request'
+      )
     }
     return new NextResponse('Unauthorized', { status: 401 })
   }
