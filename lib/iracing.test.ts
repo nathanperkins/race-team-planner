@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { transformSeasonsToEvents } from './iracing'
+import { transformSeasonsToEvents, validateIRacingDataLink } from './iracing'
 
 // Helper to build a minimal season that matches the "team endurance" criteria
 function makeSeason(overrides: Record<string, unknown> = {}) {
@@ -150,5 +150,39 @@ describe('transformSeasonsToEvents', () => {
 
       expect(new Date(events[0].endTime).getTime()).toBe(expectedEnd.getTime())
     })
+  })
+})
+
+describe('validateIRacingDataLink', () => {
+  it('accepts HTTPS links hosted on iracing.com or AWS S3 amazonaws.com domains', () => {
+    expect(
+      validateIRacingDataLink('https://members-ng.iracing.com/data/chunk?sig=abc').hostname
+    ).toBe('members-ng.iracing.com')
+    expect(validateIRacingDataLink('https://iracing.com/data').hostname).toBe('iracing.com')
+    expect(
+      validateIRacingDataLink('https://members-data-chunks.s3.us-east-1.amazonaws.com/file.json')
+        .hostname
+    ).toBe('members-data-chunks.s3.us-east-1.amazonaws.com')
+  })
+
+  it('rejects non-HTTPS schemes, embedded credentials, metadata IPs, and untrusted hosts', () => {
+    const disallowed = [
+      'http://members-ng.iracing.com/data/chunk',
+      'https://members-ng.iracing.com:8443/data/chunk',
+      'https://.iracing.com/data',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://127.0.0.1/admin',
+      'https://[::1]/admin',
+      'https://localhost/internal',
+      'https://ec2-1-2-3-4.compute-1.amazonaws.com/evil',
+      'https://evil.example.com/iracing.com',
+      'https://notiracing.com/data',
+      'https://user:pass@members-ng.iracing.com/data',
+      'not-a-url',
+    ]
+
+    for (const url of disallowed) {
+      expect(() => validateIRacingDataLink(url)).toThrow()
+    }
   })
 })

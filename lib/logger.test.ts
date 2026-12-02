@@ -14,7 +14,8 @@ vi.mock('@opentelemetry/api', async (importOriginal) => {
   }
 })
 
-import { buildGcpLogMixin, mapPinoLevelToGcpSeverity } from './logger'
+import { buildGcpLogMixin, LOG_REDACT_PATHS, mapPinoLevelToGcpSeverity } from './logger'
+import pino from 'pino'
 import packageJson from '../package.json'
 
 describe('lib/logger GCP Cloud Logging helpers', () => {
@@ -143,6 +144,39 @@ describe('lib/logger GCP Cloud Logging helpers', () => {
       expect(buildGcpLogMixin({ err: new Error('warned') }, 40)).toEqual({})
       expect(buildGcpLogMixin({ err: 'plain string error' }, 50)).toEqual({})
       expect(buildGcpLogMixin({}, 50)).toEqual({})
+    })
+  })
+
+  describe('LOG_REDACT_PATHS', () => {
+    it('redacts sensitive credentials and auth headers from serialized Pino logs', () => {
+      const chunks: string[] = []
+      const testLogger = pino(
+        {
+          redact: { paths: LOG_REDACT_PATHS, censor: '[REDACTED]' },
+        },
+        {
+          write: (chunk: string) => {
+            chunks.push(chunk)
+          },
+        }
+      )
+
+      testLogger.info(
+        {
+          password: 'super-secret-password',
+          req: { headers: { authorization: 'Bearer secret-token', cookie: 'session=abc' } },
+          nested: { client_secret: 'client-secret-value' },
+          safeField: 'visible',
+        },
+        'test log'
+      )
+
+      const parsed = JSON.parse(chunks[0])
+      expect(parsed.password).toBe('[REDACTED]')
+      expect(parsed.req.headers.authorization).toBe('[REDACTED]')
+      expect(parsed.req.headers.cookie).toBe('[REDACTED]')
+      expect(parsed.nested.client_secret).toBe('[REDACTED]')
+      expect(parsed.safeField).toBe('visible')
     })
   })
 })

@@ -12,15 +12,50 @@ import { createLogger } from '@/lib/logger'
 
 const logger = createLogger('sync-service')
 
+export type IRacingSyncResult =
+  | {
+      success: true
+      eventsCount: number
+      carClassesCount: number
+      usersCount: number
+      teamsCount: number
+    }
+  | {
+      success: false
+      error: string
+    }
+
+let inFlightSyncPromise: Promise<IRacingSyncResult> | null = null
+
 /**
  * Orchestrates the synchronization of car classes, special events, and driver stats from iRacing.
  * Can be triggered manually by an admin or automatically via a cron job.
+ * Coalesces overlapping triggers in-process so concurrent cron/manual requests cannot
+ * run duplicate high-volume syncs simultaneously.
  */
-export async function runIRacingSync(source: SyncSource = SyncSource.MANUAL) {
+export async function runIRacingSync(
+  source: SyncSource = SyncSource.MANUAL
+): Promise<IRacingSyncResult> {
   if (!features.iracingSync) {
     return { success: false as const, error: 'iRacing integration is not enabled' }
   }
 
+  if (inFlightSyncPromise) {
+    logger.info({ source }, 'iRacing sync already in progress; reusing in-flight sync')
+    return inFlightSyncPromise
+  }
+
+  const syncPromise = executeIRacingSync(source).finally(() => {
+    if (inFlightSyncPromise === syncPromise) {
+      inFlightSyncPromise = null
+    }
+  })
+
+  inFlightSyncPromise = syncPromise
+  return syncPromise
+}
+
+async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult> {
   // 1. Initialize Sync Log
   const log = await prisma.syncLog.create({
     data: {

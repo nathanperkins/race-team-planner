@@ -192,6 +192,53 @@ function maskCredential(plain: string, salt: string): string {
 }
 
 // Token cache to avoid hitting rate limits
+export const IRACING_FETCH_TIMEOUT_MS = 15_000
+
+const AWS_S3_HOST_PATTERN =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.s3(?:\.[a-z0-9-]+)?\.amazonaws\.com$/
+
+/**
+ * Validates signed data-link URLs returned by the iRacing Data API before
+ * fetching them, enforcing HTTPS on the default port and restricting hostnames
+ * to iRacing and AWS S3 endpoints to prevent SSRF.
+ */
+export function validateIRacingDataLink(link: string): URL {
+  let parsed: URL
+  try {
+    parsed = new URL(link)
+  } catch {
+    throw new Error('Invalid iRacing data link URL')
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`Disallowed iRacing data link protocol: ${parsed.protocol}`)
+  }
+
+  if (parsed.port) {
+    throw new Error(`Disallowed iRacing data link port: ${parsed.port}`)
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new Error('Disallowed credentials in iRacing data link URL')
+  }
+
+  const hostname = parsed.hostname.toLowerCase()
+  if (!hostname || hostname.startsWith('.') || hostname.endsWith('.')) {
+    throw new Error(`Disallowed iRacing data link host: ${hostname}`)
+  }
+
+  const isAllowedHost =
+    hostname === 'iracing.com' ||
+    hostname.endsWith('.iracing.com') ||
+    AWS_S3_HOST_PATTERN.test(hostname)
+
+  if (!isAllowedHost) {
+    throw new Error(`Disallowed iRacing data link host: ${hostname}`)
+  }
+
+  return parsed
+}
+
 let cachedToken: string | null = null
 let tokenExpiry: number = 0
 
@@ -223,6 +270,7 @@ async function getAccessToken(): Promise<string | null> {
       method: 'POST',
       body: params,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS),
     })
 
     if (!response.ok) {
@@ -262,6 +310,7 @@ async function getAccessToken(): Promise<string | null> {
 async function fetchFromIRacing(endpoint: string, token: string) {
   const response = await fetch(`https://members-ng.iracing.com${endpoint}`, {
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS),
   })
 
   if (!response.ok) {
@@ -270,7 +319,11 @@ async function fetchFromIRacing(endpoint: string, token: string) {
 
   const data = await response.json()
   if (data.link) {
-    const dataResponse = await fetch(data.link)
+    const validatedLink = validateIRacingDataLink(String(data.link))
+    const dataResponse = await fetch(validatedLink.toString(), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS),
+    })
     if (!dataResponse.ok) {
       throw new Error(
         `iRacing Link Request Failed: ${dataResponse.status} ${dataResponse.statusText}`
@@ -357,10 +410,16 @@ export async function fetchTeamInfo(teamId: number): Promise<IRacingTeam | null>
   }
 
   try {
-    const response = await fetchFromIRacing(`/data/team/get?team_id=${teamId}`, token)
+    const response = await fetchFromIRacing(
+      `/data/team/get?team_id=${encodeURIComponent(String(teamId))}`,
+      token
+    )
     if (!response) return null
 
-    logger.info({ response }, 'iRacing API Response')
+    logger.debug(
+      { teamId: response.team_id, teamName: response.team_name },
+      'Fetched iRacing team info'
+    )
 
     return {
       teamId: response.team_id,
@@ -391,7 +450,7 @@ export async function fetchTeamMembers(teamId: number): Promise<IRacingTeamMembe
 
   try {
     const response = await fetchFromIRacing(
-      `/data/team/get?team_id=${teamId}&include_licenses=true`,
+      `/data/team/get?team_id=${encodeURIComponent(String(teamId))}&include_licenses=true`,
       token
     )
     if (!response || !response.roster) return []
@@ -433,7 +492,7 @@ export async function fetchDriverStats(custId: number): Promise<IRacingMemberInf
 
   // Fetch member profile
   const response = await fetchFromIRacing(
-    `/data/member/get?cust_ids=${custId}&include_licenses=true`,
+    `/data/member/get?cust_ids=${encodeURIComponent(String(custId))}&include_licenses=true`,
     token
   )
   if (!response || !response.members || !response.members[0]) return null
@@ -619,7 +678,7 @@ export function transformSeasonsToEvents(seasons: any[], now: Date = new Date())
 async function fetchRealEvents(token: string): Promise<IRacingEvent[]> {
   const seasons = await fetchFromIRacing('/data/series/seasons', token)
   if (!seasons || !Array.isArray(seasons)) return []
-  if (process.env.IRACING_DEBUG_SEASONS === 'true') {
+  if (process.env.NODE_ENV === 'development' && process.env.IRACING_DEBUG_SEASONS === 'true') {
     const dump = JSON.stringify(seasons, null, 2)
     const outPath = path.join(process.cwd(), 'iracing-seasons.json')
     await writeFile(outPath, dump, 'utf-8')
