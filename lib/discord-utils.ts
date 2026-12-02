@@ -178,16 +178,29 @@ export function buildDiscordLink(options: {
   return buildDiscordAppLink({ guildId: options.guildId, threadId: options.threadId })
 }
 
+const ALLOWED_EXTERNAL_HREF_PROTOCOLS = new Set(['https:', 'http:', 'discord:'])
+
 /** Convert a `discord://` deep link to an `https://discord.com` URL on mobile,
  * leaving it unchanged on desktop. Handles both `discord://-/...` and
- * `discord://discord.com/...` formats. Non-discord URLs are returned as-is.
- * Use this for arbitrary discord:// hrefs where guildId/threadId are not
- * known separately (e.g. environment variable URLs). */
+ * `discord://discord.com/...` formats. Rejects disallowed URI schemes (e.g.
+ * `javascript:`, `data:`) by falling back to `#`. */
 export function resolveDiscordHref(href: string, userAgent: string): string {
-  if (href.startsWith('discord://') && isMobileUserAgent(userAgent)) {
-    return href.replace(/^discord:\/\/(?:-\/|discord\.com\/)/, 'https://discord.com/')
+  const trimmed = href.trim()
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return '#'
   }
-  return href
+
+  if (!ALLOWED_EXTERNAL_HREF_PROTOCOLS.has(parsed.protocol)) {
+    return '#'
+  }
+
+  if (parsed.protocol === 'discord:' && isMobileUserAgent(userAgent)) {
+    return trimmed.replace(/^discord:\/\/(?:-\/|discord\.com\/)/i, 'https://discord.com/')
+  }
+  return trimmed
 }
 
 export function normalizeSeriesName(name: string) {

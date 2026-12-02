@@ -137,6 +137,12 @@ describe('Discord Utils', () => {
         'https://example.com/feedback'
       )
     })
+
+    it('rejects disallowed URI schemes and malformed URLs', () => {
+      expect(resolveDiscordHref('javascript:alert(1)', desktopUA)).toBe('#')
+      expect(resolveDiscordHref('data:text/html,<script>alert(1)</script>', androidUA)).toBe('#')
+      expect(resolveDiscordHref('not a valid url', desktopUA)).toBe('#')
+    })
   })
 
   describe('normalizeSeriesName', () => {

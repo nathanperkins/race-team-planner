@@ -29,10 +29,10 @@ export async function GET(request: NextRequest) {
         teamsCount: result.teamsCount,
       })
     } else {
+      logger.error({ error: result.error }, 'Automated iRacing synchronization failed')
       return NextResponse.json(
         {
           message: 'Synchronization failed',
-          error: result.error,
         },
         { status: 500 }
       )

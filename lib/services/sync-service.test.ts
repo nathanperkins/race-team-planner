@@ -235,4 +235,42 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
     expect(revalidatePath).toHaveBeenCalledWith('/roster')
     expect(revalidatePath).toHaveBeenCalledWith('/admin')
   })
+
+  it('coalesces overlapping runIRacingSync calls and releases the lock once finished', async () => {
+    vi.mocked(prisma.team.findMany).mockResolvedValue([])
+    let resolveEvents!: (value: unknown[]) => void
+    const eventsDeferred = new Promise<unknown[]>((resolve) => {
+      resolveEvents = resolve
+    })
+    vi.mocked(fetchSpecialEvents).mockImplementationOnce(() => eventsDeferred as never)
+
+    const p1 = runIRacingSync(SyncSource.CRON)
+    const p2 = runIRacingSync(SyncSource.MANUAL)
+
+    resolveEvents([])
+    const [r1, r2] = await Promise.all([p1, p2])
+
+    expect(r1).toEqual(r2)
+    expect(r1.success).toBe(true)
+    expect(prisma.syncLog.create).toHaveBeenCalledTimes(1)
+    expect(fetchSpecialEvents).toHaveBeenCalledTimes(1)
+
+    // Subsequent call after completion starts a fresh sync
+    vi.mocked(fetchSpecialEvents).mockResolvedValueOnce([])
+    const r3 = await runIRacingSync(SyncSource.MANUAL)
+    expect(r3.success).toBe(true)
+    expect(prisma.syncLog.create).toHaveBeenCalledTimes(2)
+  })
+
+  it('releases the in-flight sync lock if syncLog.create rejects', async () => {
+    vi.mocked(prisma.syncLog.create).mockRejectedValueOnce(new Error('DB write error'))
+
+    await expect(runIRacingSync(SyncSource.CRON)).rejects.toThrow('DB write error')
+
+    // Subsequent sync proceeds cleanly instead of hanging on the failed promise
+    vi.mocked(prisma.team.findMany).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockResolvedValueOnce([])
+    const recovery = await runIRacingSync(SyncSource.MANUAL)
+    expect(recovery.success).toBe(true)
+  })
 })

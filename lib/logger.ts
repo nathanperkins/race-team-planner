@@ -9,6 +9,31 @@ const usePretty = !isProduction && !isBrowser
 
 const INVALID_TRACE_ID = '00000000000000000000000000000000'
 
+export const LOG_REDACT_PATHS = [
+  'password',
+  'token',
+  'secret',
+  'authorization',
+  'cookie',
+  'access_token',
+  'refresh_token',
+  'id_token',
+  'client_secret',
+  '*.password',
+  '*.token',
+  '*.secret',
+  '*.authorization',
+  '*.cookie',
+  '*.access_token',
+  '*.refresh_token',
+  '*.id_token',
+  '*.client_secret',
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'headers.authorization',
+  'headers.cookie',
+]
+
 const GCP_SEVERITY_BY_PINO_LEVEL: Record<string, string> = {
   trace: 'DEBUG',
   debug: 'DEBUG',
@@ -107,6 +132,10 @@ const browserLog = (level: string, module: string | undefined, msg: string, ...a
 export const logger = pino({
   level: process.env.LOG_LEVEL || (isProduction ? 'info' : 'debug'),
   timestamp: pino.stdTimeFunctions.isoTime,
+  redact: {
+    paths: LOG_REDACT_PATHS,
+    censor: '[REDACTED]',
+  },
   // GCP Cloud Logging compatibility - server production only
   ...(isProduction &&
     !isBrowser && {

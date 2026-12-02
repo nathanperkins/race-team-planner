@@ -74,10 +74,10 @@ describe('GET /api/cron/sync', () => {
     expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
   })
 
-  it('flushes telemetry even when sync fails', async () => {
+  it('flushes telemetry and returns generic 500 error without leaking raw failure details when sync fails', async () => {
     mockRunIRacingSync.mockResolvedValue({
       success: false,
-      error: 'API timeout',
+      error: 'Sensitive upstream token or DB detail',
     })
 
     const req = new NextRequest('http://localhost/api/cron/sync', {
@@ -85,8 +85,11 @@ describe('GET /api/cron/sync', () => {
     })
 
     const res = await GET(req)
+    const body = await res.json()
 
     expect(res.status).toBe(500)
+    expect(body).toEqual({ message: 'Synchronization failed' })
+    expect(JSON.stringify(body)).not.toContain('Sensitive')
     expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
   })
 })
