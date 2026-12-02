@@ -1,4 +1,4 @@
-import { auth } from '@/lib/auth'
+import { verifyAdminSession } from '@/lib/auth-guards'
 import { redirect } from 'next/navigation'
 import styles from './admin.module.css'
 import AddEventButton from './AddEventButton'
@@ -8,14 +8,10 @@ import TeamManagement from './TeamManagement'
 import BackfillNicknamesButton from './BackfillNicknamesButton'
 
 export default async function AdminPage() {
-  const session = await auth()
+  const guard = await verifyAdminSession()
 
-  if (!session?.user) {
-    redirect('/login')
-  }
-
-  if (session.user.role !== 'ADMIN') {
-    redirect('/events')
+  if (!guard.authorized) {
+    redirect(guard.status === 401 ? '/login' : '/events')
   }
 
   return (

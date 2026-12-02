@@ -24,6 +24,24 @@ describe('auth.config', () => {
         expect(result).toBe(true)
       })
 
+      it('returns true for explicit public static assets', () => {
+        const nextUrl = { pathname: '/favicon.ico' } as any
+        const result = (authConfig.callbacks as any).authorized({
+          auth: null,
+          request: { nextUrl },
+        })
+        expect(result).toBe(true)
+      })
+
+      it('returns false for protected routes containing a dot when not logged in', () => {
+        const nextUrl = { pathname: '/events/foo.bar' } as any
+        const result = (authConfig.callbacks as any).authorized({
+          auth: null,
+          request: { nextUrl },
+        })
+        expect(result).toBe(false)
+      })
+
       it('returns false for protected route if not logged in', () => {
         const nextUrl = { pathname: '/admin' } as any
         const result = (authConfig.callbacks as any).authorized({
@@ -88,17 +106,18 @@ describe('auth.config', () => {
         expect(result.discordId).toBeUndefined()
       })
 
-      it('updates token fields on update trigger', async () => {
-        const token = { id: 'user-123', iracingCustomerId: 1 } as any
-        const session = { iracingCustomerId: 999, expectationsVersion: 2 }
+      it('ignores client-supplied session payload on update trigger (relies on DB refresh in lib/auth.ts)', async () => {
+        const token = { id: 'user-123', iracingCustomerId: 1, expectationsVersion: 0 } as any
+        const session = { iracingCustomerId: 999, expectationsVersion: 2, role: UserRole.ADMIN }
         const result = await (authConfig.callbacks as any).jwt({
           token,
           trigger: 'update',
           session,
         })
 
-        expect(result.iracingCustomerId).toBe(999)
-        expect(result.expectationsVersion).toBe(2)
+        expect(result.iracingCustomerId).toBe(1)
+        expect(result.expectationsVersion).toBe(0)
+        expect(result.role).toBeUndefined()
       })
     })
 

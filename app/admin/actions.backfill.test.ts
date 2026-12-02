@@ -9,6 +9,7 @@ vi.mock('@/lib/prisma', () => ({
       findMany: vi.fn(),
     },
     user: {
+      findUnique: vi.fn(),
       update: vi.fn(),
     },
     $transaction: vi.fn(),
@@ -33,6 +34,7 @@ describe('backfillDiscordNicknamesAction', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(auth).mockResolvedValue(mockAdminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     // $transaction receives an array of promises and resolves them
     vi.mocked(prisma.$transaction).mockImplementation((ops: any) => Promise.all(ops))
   })
@@ -52,6 +54,15 @@ describe('backfillDiscordNicknamesAction', () => {
     const result = await backfillDiscordNicknamesAction()
 
     expect(result).toEqual({ success: false, message: 'Unauthorized' })
+  })
+
+  it('returns unauthorized if admin was demoted in DB', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+
+    const result = await backfillDiscordNicknamesAction()
+
+    expect(result).toEqual({ success: false, message: 'Unauthorized' })
+    expect(prisma.account.findMany).not.toHaveBeenCalled()
   })
 
   it('batches DB updates in a single transaction for users with outdated names', async () => {

@@ -45,7 +45,7 @@ import Image from 'next/image'
 
 export default async function LoginPage() {
   const session = await auth()
-  if (session) {
+  if (session?.user?.id) {
     redirect('/')
   }
 

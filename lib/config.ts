@@ -4,7 +4,7 @@ export const ACCESS_TOKEN_MAX_AGE_MS = 60 * 60 * 1000 // 1 hour
 
 export const features = {
   discordAuth: !!process.env.AUTH_DISCORD_ID,
-  mockAuth: process.env.NODE_ENV === 'development',
+  mockAuth: process.env.NODE_ENV === 'development' && !process.env.K_SERVICE,
   iracingSync: !!process.env.IRACING_CLIENT_ID,
   discordMembership: !!process.env.DISCORD_GUILD_ID && !!process.env.DISCORD_BOT_TOKEN,
   feedback: !!process.env.FEEDBACK_URL,

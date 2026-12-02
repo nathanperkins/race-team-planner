@@ -39,8 +39,8 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
         const result = await updateProfile(formData)
         if (result.success && result.data) {
           if (isOnboarding) {
-            // Push the new data directly to the Edge cookie.
-            // This is matched by the update handler in auth.config.ts.
+            // Trigger POST /api/auth/session (trigger === 'update') so lib/auth.ts
+            // reloads the newly saved onboarding fields from PostgreSQL into the cookie.
             await update({
               iracingCustomerId: result.data.iracingCustomerId,
               expectationsVersion: result.data.expectationsVersion,

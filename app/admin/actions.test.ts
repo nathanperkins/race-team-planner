@@ -22,6 +22,9 @@ vi.mock('@/lib/prisma', () => ({
       updateMany: vi.fn(),
       deleteMany: vi.fn(),
     },
+    user: {
+      findUnique: vi.fn(),
+    },
     $transaction: vi.fn(),
   },
 }))
@@ -40,6 +43,7 @@ describe('admin actions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(auth).mockResolvedValue(mockAdminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.mocked(prisma.$transaction).mockImplementation(async (cbOrOps: any) => {
       if (typeof cbOrOps === 'function') {
         return cbOrOps(prisma)

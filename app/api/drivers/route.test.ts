@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { UserRole } from '@/lib/generated/prisma/enums'
 
 const mockAuth = vi.fn()
+const mockUserFindUnique = vi.fn()
 const mockUserFindMany = vi.fn()
 const mockManualDriverFindMany = vi.fn()
 
@@ -11,7 +12,10 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@/lib/prisma', () => ({
   default: {
-    user: { findMany: (...args: unknown[]) => mockUserFindMany(...args) },
+    user: {
+      findUnique: (...args: unknown[]) => mockUserFindUnique(...args),
+      findMany: (...args: unknown[]) => mockUserFindMany(...args),
+    },
     manualDriver: { findMany: (...args: unknown[]) => mockManualDriverFindMany(...args) },
   },
 }))
@@ -47,8 +51,20 @@ describe('GET /api/drivers', () => {
     expect(mockManualDriverFindMany).not.toHaveBeenCalled()
   })
 
+  it('returns 403 when admin JWT is stale after DB demotion', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'a1', role: UserRole.ADMIN } })
+    mockUserFindUnique.mockResolvedValue({ role: UserRole.USER })
+
+    const res = await GET()
+
+    expect(res.status).toBe(403)
+    expect(mockUserFindMany).not.toHaveBeenCalled()
+    expect(mockManualDriverFindMany).not.toHaveBeenCalled()
+  })
+
   it('returns sorted drivers with URL-encoded DiceBear fallback for admins', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'a1', role: UserRole.ADMIN } })
+    mockUserFindUnique.mockResolvedValue({ role: UserRole.ADMIN })
     mockUserFindMany.mockResolvedValue([
       { id: 'u1', name: 'Alice & Bob', image: null, iracingCustomerId: 12345 },
     ])
