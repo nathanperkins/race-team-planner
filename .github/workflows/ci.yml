@@ -13,6 +13,8 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# NOTE: If you add, rename, or remove a job (or docker-build matrix entry) below,
+# update the `main branch` repository ruleset's required status checks to match.
 jobs:
   format:
     runs-on: ubuntu-latest
