@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
+import { isValidRouteId } from '@/lib/validation'
 import DropRegistrationButton from '@/components/DropRegistrationButton'
 import EditableCarClass from '@/components/EditableCarClass'
 import EditableRaceTime from '@/components/EditableRaceTime'
@@ -19,6 +20,9 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
   if (!session) redirect('/login')
 
   const { userId } = await params
+  if (!isValidRouteId(userId)) {
+    notFound()
+  }
   const { showCompleted } = (await searchParams) || {}
   const appBaseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
   const discordGuildId = process.env.DISCORD_GUILD_ID
@@ -26,6 +30,10 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
+    select: {
+      id: true,
+      name: true,
+    },
   })
 
   // For now, any user is allowed to view anybody's sign-ups. We just want to

@@ -115,7 +115,6 @@ export async function getTeamMembers(teamId: string) {
       id: true,
       iracingCustomerId: true,
       name: true,
-      email: true,
     },
   })
 
@@ -132,7 +131,6 @@ export async function getTeamMembers(teamId: string) {
       isEnrolled: !!enrolledUser,
       userId: enrolledUser?.id,
       appName: enrolledUser?.name,
-      appEmail: enrolledUser?.email,
     }
   })
 
@@ -362,14 +360,18 @@ export async function batchAssignTeams(
   await prisma.$transaction(async (tx) => {
     for (const a of assignments) {
       if (a.registrationId && !a.registrationId.startsWith('M-')) {
-        // Check if current team has a Discord thread before updating
+        // Verify registration belongs to this race and check Discord thread before updating
         const currentReg = await tx.registration.findUnique({
           where: { id: a.registrationId },
-          select: { teamId: true },
+          select: { teamId: true, raceId: true },
         })
 
+        if (!currentReg || currentReg.raceId !== raceId) {
+          throw new Error('Registration does not belong to this race')
+        }
+
         if (
-          currentReg?.teamId &&
+          currentReg.teamId &&
           currentReg.teamId !== a.teamId &&
           threadMap &&
           threadMap[currentReg.teamId]
@@ -388,17 +390,20 @@ export async function batchAssignTeams(
           },
         })
       } else if (a.manualName) {
+        const trimmedName = a.manualName.trim().slice(0, 100)
+        if (!trimmedName) continue
+
         // Find or create manual driver
         let manualDriver = await tx.manualDriver.findFirst({
-          where: { name: a.manualName },
+          where: { name: trimmedName },
         })
 
         if (!manualDriver) {
           manualDriver = await tx.manualDriver.create({
             data: {
-              name: a.manualName,
+              name: trimmedName,
               irating: a.manualIR || 1350,
-              image: `https://api.dicebear.com/9.x/avataaars/png?seed=${a.manualName}`,
+              image: `https://api.dicebear.com/9.x/avataaars/png?seed=${encodeURIComponent(trimmedName)}`,
             },
           })
         } else if (a.manualIR !== undefined && manualDriver.irating !== a.manualIR) {

@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
 import { verifyAdminSession } from '@/lib/auth-guards'
+import { isValidRouteId } from '@/lib/validation'
 import prisma from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 
 const logger = createLogger('api-drivers-id')
-const DRIVER_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -14,7 +14,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     }
 
     const { id } = await context.params
-    if (!id || !DRIVER_ID_PATTERN.test(id)) {
+    if (!isValidRouteId(id)) {
       return NextResponse.json({ error: 'Invalid driver id' }, { status: 400 })
     }
 

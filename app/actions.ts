@@ -6,7 +6,7 @@ import prisma from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { CURRENT_EXPECTATIONS_VERSION } from '@/lib/config'
-import { getAutoMaxDriversPerTeam, getRaceDurationMinutes } from '@/lib/utils'
+import { getAutoMaxDriversPerTeam, getRaceDurationMinutes, isMockUser } from '@/lib/utils'
 import { Prisma } from '@/lib/generated/prisma/client'
 import { TeamAssignmentStrategy } from '@/lib/generated/prisma/enums'
 import { createLogger } from '@/lib/logger'
@@ -23,9 +23,46 @@ export type { DroppedRegistrationSnapshot }
 const logger = createLogger('actions')
 
 const RegistrationSchema = z.object({
-  raceId: z.string(),
-  carClassId: z.string().min(1, 'Car class is required'),
+  raceId: z.string().min(1).max(64),
+  carClassId: z.string().min(1, 'Car class is required').max(64),
 })
+
+const SaveRaceRegistrationUpdateSchema = z
+  .array(
+    z.object({
+      id: z.string().min(1).max(64),
+      carClassId: z.string().min(1).max(64),
+      teamId: z.string().min(1).max(64).nullable(),
+    })
+  )
+  .max(500)
+
+const SaveRaceNewTeamsSchema = z
+  .array(
+    z.object({
+      id: z.string().min(1).max(64),
+      name: z.string().trim().min(1).max(100),
+    })
+  )
+  .max(100)
+
+const SaveRaceTeamNameOverridesSchema = z
+  .record(z.string().min(1).max(64), z.string().trim().max(100))
+  .refine((overrides) => Object.keys(overrides).length <= 100, 'Too many team name overrides')
+
+const SaveRacePendingAdditionsSchema = z
+  .array(
+    z.object({
+      tempId: z.string().max(64).optional(),
+      userId: z.string().min(1).max(64).nullable().optional(),
+      manualDriverId: z.string().min(1).max(64).nullable().optional(),
+      carClassId: z.string().min(1).max(64),
+      teamId: z.string().min(1).max(64).nullable(),
+    })
+  )
+  .max(500)
+
+const SaveRacePendingDropsSchema = z.array(z.string().min(1).max(64)).max(500)
 
 type State = {
   message: string
@@ -529,12 +566,22 @@ export async function registerForRace(prevState: State, formData: FormData) {
     return { message: 'Unauthorized' }
   }
 
-  // Check race exists and is not completed
-  const requestedRaceId = formData.get('raceId') as string
-  if (!requestedRaceId) return { message: 'Race ID required' }
+  const rawRaceId = formData.get('raceId')
+  if (!rawRaceId) return { message: 'Race ID required' }
+
+  const validatedFields = RegistrationSchema.safeParse({
+    raceId: rawRaceId,
+    carClassId: formData.get('carClassId'),
+  })
+
+  if (!validatedFields.success) {
+    return { message: 'Invalid fields', errors: validatedFields.error.flatten().fieldErrors }
+  }
+
+  const { raceId, carClassId } = validatedFields.data
 
   const racePromise = prisma.race.findUnique({
-    where: { id: requestedRaceId },
+    where: { id: raceId },
     select: {
       startTime: true,
       endTime: true,
@@ -551,6 +598,9 @@ export async function registerForRace(prevState: State, formData: FormData) {
           trackConfig: true,
           tempValue: true,
           precipChance: true,
+          carClasses: {
+            select: { id: true },
+          },
         },
       },
     },
@@ -560,7 +610,9 @@ export async function registerForRace(prevState: State, formData: FormData) {
     where: { id: session.user.id },
     select: {
       expectationsVersion: true,
+      iracingCustomerId: true,
       name: true,
+      email: true,
       image: true,
       accounts: {
         where: { provider: 'discord' },
@@ -580,16 +632,18 @@ export async function registerForRace(prevState: State, formData: FormData) {
     return { message: 'You must agree to the team expectations before signing up.' }
   }
 
-  const validatedFields = RegistrationSchema.safeParse({
-    raceId: formData.get('raceId'),
-    carClassId: formData.get('carClassId'),
-  })
-
-  if (!validatedFields.success) {
-    return { message: 'Invalid fields', errors: validatedFields.error.flatten().fieldErrors }
+  if (!user.iracingCustomerId && !isMockUser(user)) {
+    return { message: 'You must link your iRacing Customer ID in your profile before signing up.' }
   }
 
-  const { raceId, carClassId } = validatedFields.data
+  const allowedCarClassIds = race.event.carClasses?.map((c) => c.id).filter(Boolean)
+  if (
+    allowedCarClassIds &&
+    allowedCarClassIds.length > 0 &&
+    !allowedCarClassIds.includes(carClassId)
+  ) {
+    return { message: 'Invalid car class for this event' }
+  }
 
   try {
     const teamId = null
@@ -985,15 +1039,25 @@ export async function updateRegistrationCarClass(prevState: State, formData: For
   const registrationId = formData.get('registrationId') as string
   const carClassId = formData.get('carClassId') as string
 
-  if (!registrationId) {
-    return { message: 'Registration ID required', timestamp: Date.now() }
+  if (!registrationId || !carClassId) {
+    return { message: 'Registration ID and Car Class ID required', timestamp: Date.now() }
   }
 
   try {
     const registration = await prisma.registration.findUnique({
       where: { id: registrationId },
       include: {
-        race: true,
+        race: {
+          include: {
+            event: {
+              select: {
+                carClasses: {
+                  select: { id: true },
+                },
+              },
+            },
+          },
+        },
         team: true,
         user: true,
         manualDriver: true,
@@ -1017,6 +1081,15 @@ export async function updateRegistrationCarClass(prevState: State, formData: For
 
     if (new Date() > registration.race.endTime) {
       return { message: 'Cannot update a completed race', timestamp: Date.now() }
+    }
+
+    const allowedCarClassIds = registration.race.event?.carClasses?.map((c) => c.id).filter(Boolean)
+    if (
+      allowedCarClassIds &&
+      allowedCarClassIds.length > 0 &&
+      !allowedCarClassIds.includes(carClassId)
+    ) {
+      return { message: 'Invalid car class for this event', timestamp: Date.now() }
     }
 
     const resolvedMaxDrivers =
@@ -1230,7 +1303,7 @@ export async function updateRaceTeamSettings(formData: FormData) {
   const trimmed = rawValue.trim()
   if (trimmed.length > 0) {
     const parsed = Number(trimmed)
-    if (!Number.isFinite(parsed) || parsed < 1) {
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 100) {
       return { message: 'Max drivers must be a positive number' }
     }
     maxDriversPerTeam = Math.floor(parsed)
@@ -1865,7 +1938,7 @@ export async function saveRaceEdits(formData: FormData) {
     const trimmed = rawMaxDrivers.trim()
     if (trimmed.length > 0) {
       const parsed = Number(trimmed)
-      if (!Number.isFinite(parsed) || parsed < 1) {
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 100) {
         return { message: 'Max drivers must be a positive number' }
       }
       maxDriversPerTeam = Math.floor(parsed)
@@ -1876,53 +1949,61 @@ export async function saveRaceEdits(formData: FormData) {
         ? TeamAssignmentStrategy.BALANCED_IRATING
         : TeamAssignmentStrategy.BALANCED_IRATING
 
-    let updates: Array<{ id: string; carClassId: string; teamId: string | null }> = []
+    let updates: z.infer<typeof SaveRaceRegistrationUpdateSchema> = []
     try {
-      updates = JSON.parse(rawUpdates) as Array<{
-        id: string
-        carClassId: string
-        teamId: string | null
-      }>
+      const parsedUpdates = SaveRaceRegistrationUpdateSchema.safeParse(JSON.parse(rawUpdates))
+      if (!parsedUpdates.success) {
+        return { message: 'Invalid registration updates' }
+      }
+      updates = parsedUpdates.data
     } catch {
       return { message: 'Invalid registration updates' }
     }
 
-    let newTeams: Array<{ id: string; name: string }> = []
+    let newTeams: z.infer<typeof SaveRaceNewTeamsSchema> = []
     try {
-      newTeams = JSON.parse(rawNewTeams) as Array<{ id: string; name: string }>
+      const parsedNewTeams = SaveRaceNewTeamsSchema.safeParse(JSON.parse(rawNewTeams))
+      if (!parsedNewTeams.success) {
+        return { message: 'Invalid team updates' }
+      }
+      newTeams = parsedNewTeams.data
     } catch {
       return { message: 'Invalid team updates' }
     }
 
-    let teamNameOverrides: Record<string, string> = {}
+    let teamNameOverrides: z.infer<typeof SaveRaceTeamNameOverridesSchema> = {}
     try {
-      teamNameOverrides = JSON.parse(rawTeamNameOverrides) as Record<string, string>
+      const parsedOverrides = SaveRaceTeamNameOverridesSchema.safeParse(
+        JSON.parse(rawTeamNameOverrides)
+      )
+      if (!parsedOverrides.success) {
+        return { message: 'Invalid team name overrides' }
+      }
+      teamNameOverrides = parsedOverrides.data
     } catch {
       return { message: 'Invalid team name overrides' }
     }
 
-    let pendingAdditions: Array<{
-      tempId?: string
-      userId?: string | null
-      manualDriverId?: string | null
-      carClassId: string
-      teamId: string | null
-    }> = []
+    let pendingAdditions: z.infer<typeof SaveRacePendingAdditionsSchema> = []
     try {
-      pendingAdditions = JSON.parse(rawPendingAdditions) as Array<{
-        tempId?: string
-        userId?: string | null
-        manualDriverId?: string | null
-        carClassId: string
-        teamId: string | null
-      }>
+      const parsedAdditions = SaveRacePendingAdditionsSchema.safeParse(
+        JSON.parse(rawPendingAdditions)
+      )
+      if (!parsedAdditions.success) {
+        return { message: 'Invalid pending additions' }
+      }
+      pendingAdditions = parsedAdditions.data
     } catch {
       return { message: 'Invalid pending additions' }
     }
 
-    let pendingDrops: string[] = []
+    let pendingDrops: z.infer<typeof SaveRacePendingDropsSchema> = []
     try {
-      pendingDrops = JSON.parse(rawPendingDrops) as string[]
+      const parsedDrops = SaveRacePendingDropsSchema.safeParse(JSON.parse(rawPendingDrops))
+      if (!parsedDrops.success) {
+        return { message: 'Invalid pending drops' }
+      }
+      pendingDrops = parsedDrops.data
     } catch {
       return { message: 'Invalid pending drops' }
     }
@@ -2313,12 +2394,28 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
         maxDriversPerTeam: true,
         teamsAssigned: true,
         teamAssignmentStrategy: true,
+        event: {
+          select: {
+            carClasses: {
+              select: { id: true },
+            },
+          },
+        },
       },
     })
 
     if (!race) return { message: 'Race not found', timestamp: Date.now() }
     if (new Date() > race.endTime) {
       return { message: 'Cannot register for a completed race', timestamp: Date.now() }
+    }
+
+    const allowedCarClassIds = race.event?.carClasses?.map((c) => c.id).filter(Boolean)
+    if (
+      allowedCarClassIds &&
+      allowedCarClassIds.length > 0 &&
+      !allowedCarClassIds.includes(carClassId)
+    ) {
+      return { message: 'Invalid car class for this event', timestamp: Date.now() }
     }
 
     const teamId = null

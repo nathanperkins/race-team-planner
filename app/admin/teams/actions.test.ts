@@ -77,7 +77,7 @@ describe('batchAssignTeams', () => {
     // Mock the update to succeed
     vi.mocked(prisma as any).registration = {
       update: vi.fn().mockResolvedValue({}),
-      findUnique: vi.fn().mockResolvedValue({ teamId: null }),
+      findUnique: vi.fn().mockResolvedValue({ teamId: null, raceId }),
     }
     vi.mocked(prisma.race as any).update = vi.fn().mockResolvedValue({})
 
@@ -106,7 +106,7 @@ describe('batchAssignTeams', () => {
     })
 
     const mockUpdate = vi.fn().mockResolvedValue({})
-    const mockFindUnique = vi.fn().mockResolvedValue({ teamId: null })
+    const mockFindUnique = vi.fn().mockResolvedValue({ teamId: null, raceId })
     vi.mocked(prisma as any).registration = {
       update: mockUpdate,
       findUnique: mockFindUnique,
@@ -250,7 +250,7 @@ describe('batchAssignTeams', () => {
 
     const mockUpdate = vi.fn().mockResolvedValue({})
     const mockCreate = vi.fn().mockResolvedValue({})
-    const mockFindUnique = vi.fn().mockResolvedValue({ teamId: null })
+    const mockFindUnique = vi.fn().mockResolvedValue({ teamId: null, raceId })
     const mockFindFirst = vi
       .fn()
       // First call: find manual driver (returns null, will create)
@@ -324,7 +324,7 @@ describe('batchAssignTeams', () => {
 
     vi.mocked(prisma as any).registration = {
       update: mockUpdate,
-      findUnique: vi.fn().mockResolvedValue({ teamId: null }),
+      findUnique: vi.fn().mockResolvedValue({ teamId: null, raceId }),
     }
     vi.mocked(prisma.race as any).update = mockRaceUpdate
 
@@ -336,6 +336,60 @@ describe('batchAssignTeams', () => {
     expect(mockRaceUpdate).toHaveBeenCalledWith({
       where: { id: raceId },
       data: { teamsAssigned: true },
+    })
+  })
+
+  it('rejects cross-race registration IDs without updating them', async () => {
+    const raceId = 'race-123'
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: raceId,
+      discordTeamThreads: null,
+    } as any)
+    vi.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(prisma as any))
+
+    const mockUpdate = vi.fn()
+    vi.mocked(prisma as any).registration = {
+      update: mockUpdate,
+      findUnique: vi.fn().mockResolvedValue({ teamId: null, raceId: 'other-race' }),
+    }
+
+    await expect(
+      batchAssignTeams([{ registrationId: 'reg-other', teamId: 'team-1' }], raceId, 'class-gt3')
+    ).rejects.toThrow('Registration does not belong to this race')
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('URL-encodes manual driver names in DiceBear avatar URLs', async () => {
+    const raceId = 'race-123'
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: raceId,
+      discordTeamThreads: null,
+    } as any)
+    vi.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(prisma as any))
+
+    const mockManualCreate = vi.fn().mockResolvedValue({ id: 'manual-1' })
+    vi.mocked(prisma as any).manualDriver = {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: mockManualCreate,
+    }
+    vi.mocked(prisma as any).registration = {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({}),
+    }
+    vi.mocked(prisma.race as any).update = vi.fn().mockResolvedValue({})
+
+    await batchAssignTeams(
+      [{ manualName: 'Alice & Bob#1', manualIR: 1600, teamId: 'team-1' }],
+      raceId,
+      'class-gt3'
+    )
+
+    expect(mockManualCreate).toHaveBeenCalledWith({
+      data: {
+        name: 'Alice & Bob#1',
+        irating: 1600,
+        image: 'https://api.dicebear.com/9.x/avataaars/png?seed=Alice%20%26%20Bob%231',
+      },
     })
   })
 })

@@ -1844,7 +1844,9 @@ describe('registerForRace', () => {
     vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       expectationsVersion: 1,
+      iracingCustomerId: 123456,
       name: 'User 1',
+      email: 'user1@discord.test',
       image: null,
       accounts: [{ provider: 'discord', providerAccountId: 'discord-1' }],
     } as any)
@@ -3677,5 +3679,129 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
 
     expect(result.message).toBe('Teams are already assigned for this race')
     expect(prisma.race.update).not.toHaveBeenCalled()
+  })
+
+  it('blocks registerForRace when user has not linked an iRacing Customer ID', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      expectationsVersion: 1,
+      iracingCustomerId: null,
+      name: 'No Cust ID',
+      email: 'real@discord.test',
+      image: null,
+      accounts: [],
+    } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      discordTeamsThreadId: null,
+      maxDriversPerTeam: null,
+      teamsAssigned: false,
+      teamAssignmentStrategy: 'BALANCED_IRATING',
+      event: { id: 'event-1', name: 'Event', carClasses: [{ id: 'class-1' }] },
+    } as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+    fd.set('carClassId', 'class-1')
+
+    const result = await registerForRace({ message: '' }, fd)
+
+    expect(result.message).toContain('iRacing Customer ID')
+    expect(prisma.registration.create).not.toHaveBeenCalled()
+  })
+
+  it('rejects carClassId that does not belong to the event in registerForRace, updateRegistrationCarClass, and adminRegisterDriver', async () => {
+    // 1. registerForRace
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      expectationsVersion: 1,
+      iracingCustomerId: 123456,
+      name: 'User 1',
+      email: 'u1@discord.test',
+      image: null,
+      accounts: [],
+    } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      discordTeamsThreadId: null,
+      maxDriversPerTeam: null,
+      teamsAssigned: false,
+      teamAssignmentStrategy: 'BALANCED_IRATING',
+      event: { id: 'event-1', name: 'Event', carClasses: [{ id: 'class-gt3' }] },
+    } as any)
+
+    const regFd = new FormData()
+    regFd.set('raceId', 'race-1')
+    regFd.set('carClassId', 'class-foreign')
+    expect(await registerForRace({ message: '' }, regFd)).toEqual({
+      message: 'Invalid car class for this event',
+    })
+
+    // 2. updateRegistrationCarClass
+    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+      id: 'reg-1',
+      userId: 'user-1',
+      teamId: null,
+      raceId: 'race-1',
+      race: {
+        teamsAssigned: false,
+        startTime: new Date('2099-03-01T20:00:00Z'),
+        endTime: new Date('2099-03-01T22:00:00Z'),
+        eventId: 'event-1',
+        event: { carClasses: [{ id: 'class-gt3' }] },
+      },
+    } as any)
+    const updateFd = new FormData()
+    updateFd.set('registrationId', 'reg-1')
+    updateFd.set('carClassId', 'class-foreign')
+    const updateRes = await updateRegistrationCarClass({ message: '', timestamp: 0 }, updateFd)
+    expect(updateRes.message).toBe('Invalid car class for this event')
+
+    // 3. adminRegisterDriver
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      event: { carClasses: [{ id: 'class-gt3' }] },
+    } as any)
+    const adminFd = new FormData()
+    adminFd.set('raceId', 'race-1')
+    adminFd.set('userId', 'user-2')
+    adminFd.set('carClassId', 'class-foreign')
+    const adminRes = await adminRegisterDriver({ message: '' }, adminFd)
+    expect(adminRes.message).toBe('Invalid car class for this event')
+  })
+
+  it('rejects malformed Zod payloads in saveRaceEdits', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: null,
+      teamsAssigned: false,
+      discordTeamsThreadId: null,
+      discordTeamsSnapshot: null,
+      discordTeamThreads: null,
+      event: { carClasses: [{ id: 'class-1' }] },
+    } as any)
+
+    const badUpdatesFd = new FormData()
+    badUpdatesFd.set('raceId', 'race-1')
+    badUpdatesFd.set('registrationUpdates', JSON.stringify([{ id: 123, carClassId: '' }]))
+    expect(await saveRaceEdits(badUpdatesFd)).toEqual({ message: 'Invalid registration updates' })
+
+    const badDropsFd = new FormData()
+    badDropsFd.set('raceId', 'race-1')
+    badDropsFd.set('pendingDrops', JSON.stringify({ notAnArray: true }))
+    expect(await saveRaceEdits(badDropsFd)).toEqual({ message: 'Invalid pending drops' })
   })
 })

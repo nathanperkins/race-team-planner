@@ -2,28 +2,15 @@
 import { CheckCircle2 } from 'lucide-react'
 import styles from '../app/roster/roster.module.css'
 
-interface Registration {
-  id: string
-  race: {
-    endTime: Date
-    event: {
-      name: string
-    }
-  }
-  carClass: {
-    name: string
-  }
-}
-
 interface Props {
-  registrations: Registration[]
+  completedCount: number
   className?: string
 }
 
-export default function CompletedEventsButton({ registrations, className }: Props) {
+export default function CompletedEventsButton({ completedCount, className }: Props) {
   return (
     <div className={`${styles.statItem}${className ? ` ${className}` : ''}`}>
-      <span className={styles.statValue}>{registrations.length}</span>
+      <span className={styles.statValue}>{completedCount}</span>
       <div className={styles.statLabel}>
         <CheckCircle2 size={14} />
         Completed

@@ -122,4 +122,27 @@ describe('validateCustomEventForm', () => {
       expect(result.error).toContain('Invalid date format')
     }
   })
+
+  it('rejects oversized text fields, too many timeslots, and out-of-range numeric fields', () => {
+    const formData = new FormData()
+    formData.append('name', 'A'.repeat(201))
+    formData.append('track', 'B'.repeat(201))
+    formData.append('description', 'C'.repeat(5001))
+    formData.append('carClasses', 'GTP')
+    formData.append('durationMins', '99999')
+    formData.append('licenseGroup', '99')
+    formData.append('tempUnits', '5')
+    for (let i = 0; i < 51; i++) {
+      formData.append('startTimes', '2027-06-01T10:00:00')
+    }
+
+    const result = validateCustomEventForm(formData)
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error).toContain('200 characters or less')
+      expect(result.error).toContain('5000 characters or less')
+      expect(result.error).toContain('At most 50 timeslots are allowed')
+      expect(result.error).toContain('10080')
+    }
+  })
 })

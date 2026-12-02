@@ -5,6 +5,7 @@ import { auth } from '@/lib/auth'
 import { revalidatePath } from 'next/cache'
 import { syncUserStats } from '@/lib/services/sync-service'
 import { createLogger } from '@/lib/logger'
+import { parseValidIRacingCustomerId } from '@/lib/validation'
 
 const logger = createLogger('update-profile')
 
@@ -14,11 +15,18 @@ export async function updateProfile(formData: FormData) {
     return { success: false, error: 'Not authenticated' }
   }
 
-  const customerIdStr = (formData.get('customerId') as string)?.trim() || null
-  const customerId = customerIdStr ? parseInt(customerIdStr, 10) : null
+  const rawCustomerId = formData.get('customerId')
+  if (rawCustomerId !== null && typeof rawCustomerId !== 'string') {
+    return { success: false, error: 'Invalid iRacing Customer ID. Must be a positive integer.' }
+  }
 
-  if (customerIdStr && isNaN(customerId as number)) {
-    return { success: false, error: 'Invalid iRacing Customer ID. Must be a number.' }
+  const customerIdStr = rawCustomerId?.trim() || null
+  let customerId: number | null = null
+  if (customerIdStr !== null) {
+    customerId = parseValidIRacingCustomerId(customerIdStr)
+    if (customerId === null) {
+      return { success: false, error: 'Invalid iRacing Customer ID. Must be a positive integer.' }
+    }
   }
 
   try {
@@ -27,44 +35,61 @@ export async function updateProfile(formData: FormData) {
       select: { iracingCustomerId: true },
     })
 
-    // If changing the ID and it's not null, try to sync first to validate it
-    if (customerId !== null && customerId !== user?.iracingCustomerId) {
-      const syncResult = await syncUserStats(session.user.id, customerId)
-      if (!syncResult.success) {
-        return { success: false, error: 'Failed to validate iRacing Customer ID.' }
+    const isChangingId = customerId !== (user?.iracingCustomerId ?? null)
+    let resolvedIracingName: string | null | undefined = undefined
+    let teamsUpdate: { set: Array<{ id: string }> } | undefined = undefined
+
+    if (isChangingId && customerId !== null) {
+      // 1. Check uniqueness BEFORE any external fetch or profile/team mutation
+      const existingOwner = await prisma.user.findFirst({
+        where: {
+          iracingCustomerId: customerId,
+          id: { not: session.user.id },
+        },
+        select: { id: true },
+      })
+
+      if (existingOwner) {
+        return {
+          success: false,
+          error: 'That iRacing Customer ID is already linked to another account.',
+        }
       }
 
-      // Check if user is part of any existing teams
-      const teams = await prisma.team.findMany({
-        include: {
+      // 2. Read-only validation against iRacing API before writing to DB
+      const { fetchDriverStats } = await import('@/lib/iracing')
+      const memberInfo = await fetchDriverStats(customerId)
+      if (!memberInfo) {
+        return { success: false, error: 'Failed to validate iRacing Customer ID.' }
+      }
+      resolvedIracingName = memberInfo.displayName
+
+      // 3. Resolve exact teams matching the new customer ID (replaces stale team links)
+      const matchingTeams = await prisma.team.findMany({
+        where: {
           teamMembers: {
-            where: {
+            some: {
               custId: customerId,
             },
           },
         },
+        select: { id: true },
       })
-
-      // Connect user to teams where they are a member
-      const teamsToConnect = teams.filter((team) => team.teamMembers.length > 0)
-
-      if (teamsToConnect.length > 0) {
-        await prisma.user.update({
-          where: { id: session.user.id },
-          data: {
-            teams: {
-              connect: teamsToConnect.map((team) => ({ id: team.id })),
-            },
-          },
-        })
+      teamsUpdate = {
+        set: matchingTeams.map((team) => ({ id: team.id })),
       }
+    } else if (isChangingId && customerId === null) {
+      resolvedIracingName = null
+      teamsUpdate = { set: [] }
     }
 
+    // 4. Atomically claim iracingCustomerId (DB unique constraint enforces race safety)
     const updatedUser = await prisma.user.update({
       where: { id: session.user.id },
       data: {
         iracingCustomerId: customerId,
-        iracingName: customerId !== null ? undefined : null,
+        ...(resolvedIracingName !== undefined ? { iracingName: resolvedIracingName } : {}),
+        ...(teamsUpdate !== undefined ? { teams: teamsUpdate } : {}),
       },
       select: {
         id: true,
@@ -80,6 +105,18 @@ export async function updateProfile(formData: FormData) {
         },
       },
     })
+
+    // 5. Sync detailed RacerStats ONLY after iracingCustomerId is safely claimed
+    if (isChangingId && customerId !== null) {
+      try {
+        await syncUserStats(session.user.id, customerId)
+      } catch (syncError) {
+        logger.error(
+          { err: syncError, userId: session.user.id },
+          'Failed to sync stats after profile update'
+        )
+      }
+    }
 
     // Notify of onboarding completion if this was the last step and hasn't been announced
     if (updatedUser.iracingCustomerId && !updatedUser.onboardedAnnounced) {
@@ -133,8 +170,7 @@ export async function updateProfile(formData: FormData) {
         error: 'That iRacing Customer ID is already linked to another account.',
       }
     }
-    const message = error instanceof Error ? error.message : 'Failed to update profile'
-    return { success: false, error: message }
+    return { success: false, error: 'Failed to update profile' }
   }
 }
 
@@ -144,9 +180,14 @@ export async function validateCustomerId(customerId: number) {
     return { success: false, error: 'Not authenticated' }
   }
 
+  const validCustomerId = parseValidIRacingCustomerId(customerId)
+  if (validCustomerId === null) {
+    return { success: false, error: 'Invalid iRacing Customer ID. Must be a positive integer.' }
+  }
+
   try {
     const { fetchDriverStats } = await import('@/lib/iracing')
-    const memberInfo = await fetchDriverStats(customerId)
+    const memberInfo = await fetchDriverStats(validCustomerId)
 
     if (!memberInfo) {
       return { success: false, error: 'Customer ID not found in iRacing.' }
