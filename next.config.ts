@@ -11,6 +11,15 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
+  // Keep gRPC and the OTel OTLP gRPC exporter external so Turbopack does not
+  // bundle @grpc/grpc-js separately from @opentelemetry/otlp-grpc-exporter-base's
+  // dynamic require('@grpc/grpc-js'), and Next.js standalone tracing copies the
+  // full packages into .next/standalone/node_modules.
+  serverExternalPackages: [
+    '@grpc/grpc-js',
+    '@opentelemetry/exporter-trace-otlp-grpc',
+    '@opentelemetry/otlp-grpc-exporter-base',
+  ],
   turbopack: {
     root: __dirname,
   },

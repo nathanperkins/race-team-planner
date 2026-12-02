@@ -17,14 +17,17 @@ gh pr create --title="..." --body="..." --assignee nathanperkins --milestone "<v
 - Work on dedicated branches off `main` (`feat/...`, `fix/...`, `chore/...`, `docs/...`).
 - Assign issues and PRs to `nathanperkins` and attach the active milestone.
 - Link commits and PRs to issues with `Closes #<num>` so issues close automatically on merge.
-- Keep `CHANGELOG.md` and `package.json` / `package-lock.json` versions in sync for releases.
+- **Proactive Versioning & Changelog**: Manage version numbers and `CHANGELOG.md` continuously as work lands instead of batching them at release time:
+  - On the first PR targeting a new milestone version, bump `package.json` and `package-lock.json` to that milestone version and add its section to `CHANGELOG.md` (marked `**Unreleased**` with the milestone link at the bottom).
+  - On every feature/fix PR in the milestone, add a concise bullet to `CHANGELOG.md` as part of the PR (keep security-related entries high-level without disclosing vulnerability details).
+  - At release time, simply finalize the release date and issue count in `CHANGELOG.md` before cutting the release branch/tag.
 - Release conventions: release branches are named `v1.x`, tags are annotated `v1.x.y`, and releases are published via `gh release create`.
 
 ## Development Workflow
 
 1. **Focus**: Work on **one epic or feature at a time**.
 2. **Start**: Check open GitHub Issues (`gh issue list`) and branch from an up-to-date `main`.
-3. **Tests (TDD)**: Design architecture with testing in mind; add tests before implementing where possible (otherwise immediately after).
+3. **Tests (TDD) & Changelog**: Design architecture with testing in mind; add tests before implementing where possible (otherwise immediately after). Update `CHANGELOG.md` (and bump `package.json` / `package-lock.json` on the first PR of a new milestone) as part of the PR.
 4. **Code Review**: Run a comprehensive code review before committing (`/prepare-commit` or specialized review subagents for quality, security, performance, and tests). Fix any critical issues before proceeding.
 5. **Quality Checks**: Auto-fix formatting and run all quality checks (format check, lint, build, unit tests) in one command:
    ```bash
@@ -64,7 +67,7 @@ gh pr create --title="..." --body="..." --assignee nathanperkins --milestone "<v
 - **Database Driver & Integration Tests**: `lib/prisma.ts` uses `@prisma/adapter-pg` (`pg`) with `buildPrismaPgConfig()` (enforcing TLS for non-local hosts like Supabase since `pg` defaults to `ssl: false`), while `prisma.config.ts` uses `DIRECT_URL || DATABASE_URL` for migrations. Run `npm run db:test && npm run test:integration` when changing schema, Prisma, or auth adapter code.
 - **Auth & OAuth Tokens**: Discord OAuth tokens and metadata are never stored (`lib/auth.config.ts` `account() { return {} }` + `lib/auth-adapter.ts` `stripOAuthTokens`; `access_token`, `refresh_token`, `id_token`, `expires_at`, `token_type`, `scope`, and `session_state` columns are dropped from `Account`).
 - **iRacing Team IDs**: Real iRacing team IDs from `/data/team/get` are **negative integers** (e.g. `-330963`), so never filter real teams by `iracingTeamId > 0` — unlinked manual placeholder teams have `iracingTeamId < 0` and zero `teamMembers`.
-- **Cloud Run & OpenTelemetry**: Cloud Run runs with `cpu_idle = true` (request-based billing) and `max_instance_count = 1`. Because idle CPU is throttled between requests, `instrumentation.node.ts` exports traces to GCP's native OTLP gRPC endpoint (`telemetry.googleapis.com:443`, `roles/telemetry.tracesWriter`, per-RPC ADC metadata credentials, `gcp.project_id` from `GOOGLE_CLOUD_PROJECT`), omits `PeriodicExportingMetricReader` on Cloud Run (`K_SERVICE`), and uses OTel v3 `BatchSpanProcessor` (`exportTimeoutMillis: 8_000`) so high-volume syncs (500+ Prisma spans) stay within Cloud Trace's free per-minute write-request quota.
+- **Cloud Run & OpenTelemetry**: Cloud Run runs with `cpu_idle = true` (request-based billing) and `max_instance_count = 1`. Because idle CPU is throttled between requests, `instrumentation.node.ts` exports traces to GCP's native OTLP gRPC endpoint (`telemetry.googleapis.com:443`, `roles/telemetry.tracesWriter`, per-RPC ADC metadata credentials, `gcp.project_id` from `GOOGLE_CLOUD_PROJECT`), omits `PeriodicExportingMetricReader` on Cloud Run (`K_SERVICE`), and uses OTel v3 `BatchSpanProcessor` (`exportTimeoutMillis: 8_000`) so high-volume syncs (500+ Prisma spans) stay within Cloud Trace's free per-minute write-request quota. Keep `@grpc/grpc-js`, `@opentelemetry/exporter-trace-otlp-grpc`, and `@opentelemetry/otlp-grpc-exporter-base` in `next.config.ts` `serverExternalPackages` so Next.js standalone tracing includes the full `@grpc/grpc-js` package alongside OTel's dynamic `require()`.
 - **Deploy, Staging Toggle & Logging**: `./scripts/deploy.sh <env>` extracts `project_id`, `region`, and `app_name` (`iracing-team-planner`) from `terraform/<env>.tfvars` and deploys immutable git SHA tags. `./scripts/toggle-env.sh staging pause|resume|status` toggles Cloud Run ingress and Cloud Scheduler jobs across both `us-west1` and `us-central1` without touching DNS, TLS, Discord, or Supabase. Production Pino logs use `messageKey: 'message'` (filter Cloud Logging by `jsonPayload.message`, not `.msg`), and ESLint enforces `no-console` (use `createLogger()`).
 
 @./README.md

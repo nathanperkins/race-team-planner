@@ -2,6 +2,14 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.6.2 {#version-1.6.2}
+
+**Unreleased** — [Milestone 1.6.2][Milestone 9]
+
+### Infrastructure & Maintenance
+
+- **Fix: Cloud Trace OTLP gRPC export in standalone builds** - Added `@grpc/grpc-js`, `@opentelemetry/exporter-trace-otlp-grpc`, and `@opentelemetry/otlp-grpc-exporter-base` to `serverExternalPackages` in `next.config.ts` so Next.js standalone builds include the complete `@grpc/grpc-js` package for Cloud Run trace export ([#266](https://github.com/nathanperkins/race-team-planner/issues/266) by [Nathan])
+
 ## Version 1.6.1 {#version-1.6.1}
 
 **Released on <time datetime="2026-11-29">November 29, 2026</time>**
@@ -355,5 +363,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 5]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.5%20is%3Aclosed%20reason%3Acompleted
 [Milestone 6]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 7]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 9]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
