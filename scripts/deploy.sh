@@ -15,6 +15,11 @@ if [[ -z "$ENV" ]]; then
   exit 1
 fi
 
+if [[ ! "$ENV" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+  echo "Error: Invalid environment name '$ENV'. Use only letters, numbers, hyphens, and underscores." >&2
+  exit 1
+fi
+
 TFVARS_FILE="terraform/${ENV}.tfvars"
 if [[ ! -f "$TFVARS_FILE" ]]; then
   echo "Error: Variable file $TFVARS_FILE not found."
@@ -170,11 +175,10 @@ gcloud run jobs execute "${APP_NAME}-migrate" \
   --wait
 
 echo "Deploying to Cloud Run..."
-gcloud run deploy "$APP_NAME" \
+# Update only the service image so Terraform retains ownership of IAM (roles/run.invoker) and ingress settings
+gcloud run services update "$APP_NAME" \
   --image "$IMAGE_URI" \
   --region "$REGION" \
-  --project "$PROJECT_ID" \
-  --platform managed \
-  --allow-unauthenticated
+  --project "$PROJECT_ID"
 
 echo "✅ Deployment to $ENV complete (image tag: $IMAGE_TAG)!"

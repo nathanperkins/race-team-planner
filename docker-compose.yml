@@ -1,13 +1,13 @@
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     container_name: race-team-planner-db
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password
       POSTGRES_DB: race-team-planner
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - db-data:/var/lib/postgresql/data
 
@@ -21,7 +21,7 @@ services:
     depends_on:
       - db
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
     environment:
       - DATABASE_URL=postgresql://postgres:password@db:5432/race_team_planner
       - NEXTAUTH_SECRET=supersecret
@@ -32,13 +32,13 @@ services:
     image: jaegertracing/jaeger:latest
     restart: always
     ports:
-      - '16686:16686'
+      - '127.0.0.1:16686:16686'
 
   prometheus:
     image: prom/prometheus:latest
     restart: always
     ports:
-      - '9090:9090'
+      - '127.0.0.1:9090:9090'
     volumes:
       - './prometheus-config.yaml:/etc/prometheus/prometheus.yml:Z'
 
@@ -46,20 +46,20 @@ services:
     image: otel/opentelemetry-collector
     restart: always
     ports:
-      - '4317:4317'
-      - '4318:4318'
+      - '127.0.0.1:4317:4317'
+      - '127.0.0.1:4318:4318'
     volumes:
       - './otel-collector-config.yaml:/etc/otelcol/config.yaml:Z'
 
   db-test:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     container_name: race-team-planner-db-test
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password
       POSTGRES_DB: race-team-planner-test
     ports:
-      - '5433:5432'
+      - '127.0.0.1:5433:5432'
     volumes:
       - db-test-data:/var/lib/postgresql/data
 

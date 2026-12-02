@@ -17,6 +17,11 @@ if [[ -z "$ENV" ]]; then
     exit 1
 fi
 
+if [[ ! "$ENV" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+    echo "Error: Invalid environment name '$ENV'. Use only letters, numbers, hyphens, and underscores." >&2
+    exit 1
+fi
+
 # Check if logged in
 if ! gcloud auth list --format="value(account)" | grep -q "@"; then
     echo "Please login first:"

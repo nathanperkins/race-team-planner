@@ -1,7 +1,7 @@
 resource "google_cloud_run_v2_job" "migrate" {
   name                = "${var.app_name}-migrate"
   location            = var.region
-  deletion_protection = false
+  deletion_protection = contains(["prod", "production"], lower(var.environment))
 
   labels = {
     name = "${var.app_name}-migrate-job"
