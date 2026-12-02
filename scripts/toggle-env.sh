@@ -116,6 +116,11 @@ extract_tfvar() {
     | sed -E 's/^[^=]*=[[:space:]]*"([^"]*)".*/\1/' || true
 }
 
+if [[ ! "$ENV" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+  echo "Error: Invalid environment name '$ENV'. Use only letters, numbers, hyphens, and underscores." >&2
+  exit 1
+fi
+
 TFVARS_FILE="${TFVARS_DIR}/${ENV}.tfvars"
 if [[ -f "$TFVARS_FILE" ]]; then
   EXTRACTED_PROJECT_ID=$(extract_tfvar "project_id" "$TFVARS_FILE")

@@ -9,6 +9,13 @@ Dockerfile.*
 .env*
 !.env.example
 raw_data/
+**/*.pem
+**/*.key
+/*.sql
+**/*.sql.gz
+**/*.gpg
+**/*.tfplan
+**/iracing-seasons.json
 node_modules
 npm-debug.log
 README.md

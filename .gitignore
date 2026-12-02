@@ -23,6 +23,11 @@
 # misc
 .DS_Store
 *.pem
+*.key
+/*.sql
+*.sql.gz
+*.gpg
+iracing-seasons.json
 iracing-team-planner.code-workspace
 
 # debug
@@ -42,6 +47,7 @@ raw_data/
 *.tfstate
 *.tfstate.*
 *.tfvars
+*.tfplan
 
 # vercel
 .vercel

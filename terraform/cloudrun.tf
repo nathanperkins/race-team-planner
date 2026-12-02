@@ -3,7 +3,7 @@ resource "google_cloud_run_v2_service" "default" {
   name                = var.app_name
   location            = var.region
   ingress             = "INGRESS_TRAFFIC_ALL"
-  deletion_protection = false
+  deletion_protection = contains(["prod", "production"], lower(var.environment))
 
   labels = {
     name = "${var.app_name}-service"
