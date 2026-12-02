@@ -78,6 +78,12 @@ updates:
     labels:
       - 'chore'
       - 'deployment'
+    ignore:
+      # Keep aligned with Supabase (PostgreSQL 17, EOL Nov 2029).
+      # When upgrading, bump docker-compose.yml (update volume mount for PG 18+),
+      # .github/workflows/ci.yml, and Dockerfile.dbtools together.
+      - dependency-name: 'postgres'
+        versions: ['>= 18']
     groups:
       docker-compose-images:
         patterns:
