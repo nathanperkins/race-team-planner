@@ -2,6 +2,7 @@
 .codex
 .claude
 .gemini
+.github
 Dockerfile
 Dockerfile.*
 .dockerignore
@@ -11,6 +12,13 @@ raw_data/
 node_modules
 npm-debug.log
 README.md
+AGENTS.md
+CLAUDE.md
+PRODUCT.md
+DEPLOYMENT.md
+docker-compose.yml
+prometheus-config.yaml
+otel-collector-config.yaml
 .next
 .git
 terraform/
@@ -23,3 +31,9 @@ vitest.config.ts
 vitest.setup.ts
 vitest.integration.config.ts
 vitest.integration.setup.ts
+scripts/*
+!scripts/start.sh
+!scripts/backup-db.sh
+!scripts/restore-db.sh
+!scripts/test-restore.sh
+!scripts/wipe-db.sh

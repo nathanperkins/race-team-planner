@@ -9,6 +9,7 @@ The most notable changes to this project are documented here.
 ### Infrastructure & Maintenance
 
 - **Fix: Cloud Trace OTLP gRPC export in standalone builds** - Added `@grpc/grpc-js`, `@opentelemetry/exporter-trace-otlp-grpc`, and `@opentelemetry/otlp-grpc-exporter-base` to `serverExternalPackages` in `next.config.ts` so Next.js standalone builds include the complete `@grpc/grpc-js` package for Cloud Run trace export ([#266](https://github.com/nathanperkins/race-team-planner/issues/266) by [Nathan])
+- **Faster parallel CI & Docker builds** - Split CI into concurrent `format`, `lint`, `unit-tests`, `build`, `integration-tests`, and matrix `docker-build` (`app`, `migrate`, `dbtools`) jobs, scoped Next.js and Docker BuildKit cache writes to `main` (staying well within GitHub's 10 GB cache cap while giving PRs warm reads), added BuildKit cache mounts and earlier Prisma generation in Dockerfiles, and trimmed `.dockerignore` ([Nathan])
 
 ## Version 1.6.1 {#version-1.6.1}
 

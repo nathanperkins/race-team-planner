@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM node:26-alpine
 
 WORKDIR /app
@@ -16,7 +17,8 @@ ENV NODE_EXTRA_CA_CERTS="/usr/local/share/ca-certificates/supabase-prod-ca-2021.
 # Install local prisma CLI + dotenv matching package.json so versions cannot
 # drift and prisma.config.ts can resolve both "prisma/config" and "dotenv/config".
 COPY package.json ./package.json
-RUN PRISMA_VERSION="$(node -p "(require('./package.json').devDependencies?.prisma || require('./package.json').dependencies?.prisma || '').replace(/^[^0-9]*/, '')")" && \
+RUN --mount=type=cache,target=/root/.npm \
+    PRISMA_VERSION="$(node -p "(require('./package.json').devDependencies?.prisma || require('./package.json').dependencies?.prisma || '').replace(/^[^0-9]*/, '')")" && \
     DOTENV_VERSION="$(node -p "(require('./package.json').devDependencies?.dotenv || require('./package.json').dependencies?.dotenv || '').replace(/^[^0-9]*/, '')")" && \
     test -n "$PRISMA_VERSION" && \
     test -n "$DOTENV_VERSION" && \
