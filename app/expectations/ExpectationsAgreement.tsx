@@ -36,6 +36,7 @@ export default function ExpectationsAgreement() {
                 // Push the new data directly to the Edge cookie.
                 await update({ expectationsVersion: result.data.expectationsVersion })
                 // Now navigate - the cookie is already updated
+                // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Intentional full navigation so proxy.ts sees the freshly updated session cookie
                 window.location.href = '/profile'
               }
             })

@@ -2,10 +2,11 @@ import pino from 'pino'
 import { trace, TraceFlags } from '@opentelemetry/api'
 import packageJson from '../package.json'
 
-// Use pretty output everywhere except production
+// Use pretty output in local server development only (not production, browser, or tests)
 const isProduction = process.env.NODE_ENV === 'production'
+const isTest = process.env.NODE_ENV === 'test' || process.env.VITEST === 'true'
 const isBrowser = typeof window !== 'undefined'
-const usePretty = !isProduction && !isBrowser
+const usePretty = !isProduction && !isTest && !isBrowser
 
 const INVALID_TRACE_ID = '00000000000000000000000000000000'
 

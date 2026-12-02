@@ -3,7 +3,7 @@
 
 provider "registry.terraform.io/hashicorp/google" {
   version     = "8.12.0"
-  constraints = ">= 8.12.0"
+  constraints = "~> 8.12"
   hashes = [
     "h1:9d+FdGigXECjhHgs8RcW5JhsTTXVNga0X1Pd4O4QHjY=",
     "h1:es4kOf5hndCahoF3bLHmsLKX93JpkeuThvKQ4Pnm6m8=",
@@ -24,7 +24,7 @@ provider "registry.terraform.io/hashicorp/google" {
 
 provider "registry.terraform.io/supabase/supabase" {
   version     = "1.11.1"
-  constraints = ">= 1.11.0"
+  constraints = "~> 1.11"
   hashes = [
     "h1:4D+Su3rdgmTHX9v8CmH0UJ1o0lZYfUryBYsTbr/ExpM=",
     "h1:tbCH1DIF2+drTt6/YUqu6/I1/5li2LAuFJL4rSoQ0s8=",
