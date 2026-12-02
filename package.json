@@ -16,7 +16,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "format": "prettier --write .",
+    "format": "prettier --write . && if command -v terraform >/dev/null 2>&1; then terraform fmt terraform/*.tf; fi",
     "prepare": "prisma generate",
     "generate-secret": "node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\"",
     "setup-env": "npx tsx scripts/setup-env.ts",
