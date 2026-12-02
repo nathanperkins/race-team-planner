@@ -9,6 +9,7 @@ import { features } from '@/lib/config'
 import { SyncStatus, SyncSource } from '@/lib/generated/prisma/enums'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/logger'
+import { UserFacingError } from '@/lib/errors'
 
 const logger = createLogger('sync-service')
 
@@ -277,16 +278,16 @@ export async function syncUserStats(userId: string, overrideCustomerId?: number)
     )?.iracingCustomerId
 
   if (!customerId) {
-    throw new Error('User does not have an iRacing Customer ID set.')
+    throw new UserFacingError('User does not have an iRacing Customer ID set.')
   }
 
   if (isNaN(customerId)) {
-    throw new Error('Invalid iRacing Customer ID.')
+    throw new UserFacingError('Invalid iRacing Customer ID.')
   }
 
   const memberInfo = await fetchDriverStats(customerId)
   if (!memberInfo) {
-    throw new Error('Failed to fetch stats from iRacing.')
+    throw new UserFacingError('Failed to fetch stats from iRacing.')
   }
 
   // Update iracing name if changed

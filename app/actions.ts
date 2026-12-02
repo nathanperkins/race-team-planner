@@ -10,6 +10,7 @@ import { getAutoMaxDriversPerTeam, getRaceDurationMinutes, isMockUser } from '@/
 import { Prisma } from '@/lib/generated/prisma/client'
 import { TeamAssignmentStrategy } from '@/lib/generated/prisma/enums'
 import { createLogger } from '@/lib/logger'
+import { UserFacingError } from '@/lib/errors'
 import { postRosterChangeNotifications } from '@/lib/discord'
 import {
   isPlainRecord,
@@ -1520,7 +1521,7 @@ async function processTeamEdits(
     if (threadMap) {
       for (const update of renameUpdates) {
         if (threadMap[update.id]) {
-          throw new Error(
+          throw new UserFacingError(
             'Cannot rename team: Discord thread already exists for this team. Team names are immutable after thread creation to prevent confusion.'
           )
         }
@@ -1706,12 +1707,12 @@ async function processRegistrationEdits(
     // Check for non-existent users/drivers
     for (const addition of pendingAdditions) {
       if (addition.userId && !existingUserIds.has(addition.userId)) {
-        throw new Error(
+        throw new UserFacingError(
           'One of the selected drivers no longer exists. Please refresh and try again.'
         )
       }
       if (addition.manualDriverId && !existingManualDriverIds.has(addition.manualDriverId)) {
-        throw new Error(
+        throw new UserFacingError(
           'One of the selected manual drivers no longer exists. Please refresh and try again.'
         )
       }
@@ -1789,14 +1790,14 @@ async function processRegistrationEdits(
 
       if (!isAdmin) {
         if (update.teamId !== reg.teamId) {
-          throw new Error('Only admins can modify team assignments')
+          throw new UserFacingError('Only admins can modify team assignments')
         }
         if (
           allowedCarClassIds &&
           allowedCarClassIds.size > 0 &&
           !allowedCarClassIds.has(update.carClassId)
         ) {
-          throw new Error('Invalid car class for this event')
+          throw new UserFacingError('Invalid car class for this event')
         }
       }
 
@@ -1888,19 +1889,41 @@ export async function saveRaceEdits(formData: FormData) {
     if (!session || !session.user?.id) {
       return { message: 'Unauthorized' }
     }
-    const raceId = formData.get('raceId') as string
-    const rawMaxDrivers = (formData.get('maxDriversPerTeam') as string | null) ?? ''
-    const rawStrategy = (formData.get('teamAssignmentStrategy') as string | null) ?? ''
-    const rawApplyRebalance = (formData.get('applyRebalance') as string | null) ?? 'false'
-    const rawUpdates = (formData.get('registrationUpdates') as string | null) ?? '[]'
-    const rawNewTeams = (formData.get('newTeams') as string | null) ?? '[]'
-    const rawPendingAdditions = (formData.get('pendingAdditions') as string | null) ?? '[]'
-    const rawPendingDrops = (formData.get('pendingDrops') as string | null) ?? '[]'
-    const rawTeamNameOverrides = (formData.get('teamNameOverrides') as string | null) ?? '{}'
-
-    if (!raceId) {
+    const rawRaceId = formData.get('raceId')
+    if (typeof rawRaceId !== 'string' || !rawRaceId.trim()) {
       return { message: 'Race ID required' }
     }
+    const raceId = rawRaceId.trim()
+    const rawMaxDrivers =
+      typeof formData.get('maxDriversPerTeam') === 'string'
+        ? (formData.get('maxDriversPerTeam') as string)
+        : ''
+    const rawStrategy =
+      typeof formData.get('teamAssignmentStrategy') === 'string'
+        ? (formData.get('teamAssignmentStrategy') as string)
+        : ''
+    const rawApplyRebalance =
+      typeof formData.get('applyRebalance') === 'string'
+        ? (formData.get('applyRebalance') as string)
+        : 'false'
+    const rawUpdates =
+      typeof formData.get('registrationUpdates') === 'string'
+        ? (formData.get('registrationUpdates') as string)
+        : '[]'
+    const rawNewTeams =
+      typeof formData.get('newTeams') === 'string' ? (formData.get('newTeams') as string) : '[]'
+    const rawPendingAdditions =
+      typeof formData.get('pendingAdditions') === 'string'
+        ? (formData.get('pendingAdditions') as string)
+        : '[]'
+    const rawPendingDrops =
+      typeof formData.get('pendingDrops') === 'string'
+        ? (formData.get('pendingDrops') as string)
+        : '[]'
+    const rawTeamNameOverrides =
+      typeof formData.get('teamNameOverrides') === 'string'
+        ? (formData.get('teamNameOverrides') as string)
+        : '{}'
 
     const race = await prisma.race.findUnique({
       where: { id: raceId },
@@ -2013,10 +2036,10 @@ export async function saveRaceEdits(formData: FormData) {
     try {
       tempTeamMap = await processTeamEdits(isAdmin, newTeams, teamNameOverrides, race)
     } catch (error) {
-      if (error instanceof Error) {
+      if (error instanceof UserFacingError) {
         return { message: error.message }
       }
-      return { message: 'Failed to process team edits' }
+      throw error
     }
 
     const allowedCarClassIds = race.event?.carClasses
@@ -2040,10 +2063,10 @@ export async function saveRaceEdits(formData: FormData) {
       teamsWereAssigned = result.teamsWereAssigned
       droppedRegistrations = result.droppedRegistrations
     } catch (error) {
-      if (error instanceof Error) {
+      if (error instanceof UserFacingError) {
         return { message: error.message }
       }
-      return { message: 'Failed to process registration edits' }
+      throw error
     }
 
     if (isAdmin) {
@@ -2089,9 +2112,10 @@ export async function saveRaceEdits(formData: FormData) {
         }
       }
     }
-    const message =
-      error instanceof Error && error.message ? error.message : 'Failed to save changes'
-    return { message }
+    if (error instanceof UserFacingError) {
+      return { message: error.message }
+    }
+    return { message: 'Failed to save changes' }
   }
 }
 

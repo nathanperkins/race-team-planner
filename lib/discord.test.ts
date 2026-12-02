@@ -1823,30 +1823,33 @@ describe('addUsersToThread', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
     expect(fetch).toHaveBeenCalledWith(
       `https://discord.com/api/v10/channels/${threadId}/thread-members/user-1`,
-      {
+      expect.objectContaining({
         method: 'PUT',
         headers: {
           Authorization: `Bot ${botToken}`,
         },
-      }
+        signal: expect.any(AbortSignal),
+      })
     )
     expect(fetch).toHaveBeenCalledWith(
       `https://discord.com/api/v10/channels/${threadId}/thread-members/user-2`,
-      {
+      expect.objectContaining({
         method: 'PUT',
         headers: {
           Authorization: `Bot ${botToken}`,
         },
-      }
+        signal: expect.any(AbortSignal),
+      })
     )
     expect(fetch).toHaveBeenCalledWith(
       `https://discord.com/api/v10/channels/${threadId}/thread-members/user-3`,
-      {
+      expect.objectContaining({
         method: 'PUT',
         headers: {
           Authorization: `Bot ${botToken}`,
         },
-      }
+        signal: expect.any(AbortSignal),
+      })
     )
   })
 

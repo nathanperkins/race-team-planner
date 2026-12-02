@@ -8,6 +8,7 @@ import TimeZoneSelector from '@/components/TimeZoneSelector'
 import EventsClient from '../components/EventsClient'
 import type { Prisma } from '@/lib/generated/prisma/client'
 import { getLicenseLevelFromName, getLicenseForGroup, isLicenseEligible } from '@/lib/utils'
+import { isValidRouteId } from '@/lib/validation'
 import { getEvent } from '@/lib/queries'
 import {
   DEFAULT_TIMEZONE,
@@ -20,16 +21,27 @@ import {
 import styles from './events.module.css'
 import { getIracingSeasonInfo } from '@/lib/season-utils'
 
+type RawSearchParam = string | string[] | undefined
+
+function firstParam(value: RawSearchParam): string | undefined {
+  return Array.isArray(value) ? value[0] : value
+}
+
+function joinParam(value: RawSearchParam): string | undefined {
+  if (Array.isArray(value)) return value.join(',')
+  return value
+}
+
 interface PageProps {
   searchParams: Promise<{
-    registrations?: string
-    carClass?: string
-    racer?: string
-    from?: string
-    to?: string
-    name?: string
-    eligible?: string
-    eventId?: string
+    registrations?: RawSearchParam
+    carClass?: RawSearchParam
+    racer?: RawSearchParam
+    from?: RawSearchParam
+    to?: RawSearchParam
+    name?: RawSearchParam
+    eligible?: RawSearchParam
+    eventId?: RawSearchParam
   }>
 }
 
@@ -78,7 +90,17 @@ export default async function EventsPage({ searchParams }: PageProps) {
   const session = await auth()
   if (!session) redirect('/login')
 
-  const params = await searchParams
+  const rawParams = await searchParams
+  const params = {
+    registrations: firstParam(rawParams.registrations),
+    carClass: firstParam(rawParams.carClass),
+    racer: joinParam(rawParams.racer),
+    from: firstParam(rawParams.from),
+    to: firstParam(rawParams.to),
+    name: firstParam(rawParams.name),
+    eligible: firstParam(rawParams.eligible),
+    eventId: firstParam(rawParams.eventId),
+  }
 
   const userProfilePromise = prisma.user.findUnique({
     where: { id: session.user.id },
@@ -155,11 +177,17 @@ export default async function EventsPage({ searchParams }: PageProps) {
   }
 
   if (params.racer) {
-    const racerIds = params.racer.split(',')
-    const andConditions: Prisma.EventWhereInput[] = []
+    const racerIds = Array.from(
+      new Set(
+        params.racer
+          .split(',')
+          .map((id) => id.trim())
+          .filter(isValidRouteId)
+      )
+    ).slice(0, 20)
 
-    racerIds.forEach((id) => {
-      andConditions.push({
+    if (racerIds.length > 0) {
+      where.AND = racerIds.map((id) => ({
         races: {
           some: {
             registrations: {
@@ -169,10 +197,8 @@ export default async function EventsPage({ searchParams }: PageProps) {
             },
           },
         },
-      })
-    })
-
-    where.AND = andConditions
+      }))
+    }
   }
 
   // Time filtering (anchored in the viewer's selected timezone cookie, falling back to UTC)
@@ -206,10 +232,13 @@ export default async function EventsPage({ searchParams }: PageProps) {
   where.startTime = startTimeFilter
 
   if (params.name) {
-    where.OR = [
-      { name: { contains: params.name, mode: 'insensitive' } },
-      { track: { contains: params.name, mode: 'insensitive' } },
-    ]
+    const searchName = params.name.trim().slice(0, 200)
+    if (searchName.length > 0) {
+      where.OR = [
+        { name: { contains: searchName, mode: 'insensitive' } },
+        { track: { contains: searchName, mode: 'insensitive' } },
+      ]
+    }
   }
 
   // Fetch unique car classes for the filter dropdown based on current filters

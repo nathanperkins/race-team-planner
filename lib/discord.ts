@@ -22,6 +22,17 @@ const logger = createLogger('discord')
 
 const DISCORD_API_BASE = 'https://discord.com/api/v10'
 
+const DISCORD_FETCH_TIMEOUT_MS = 10_000
+
+function discordFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const timeoutSignal = AbortSignal.timeout(DISCORD_FETCH_TIMEOUT_MS)
+  const signal = init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
+  return fetch(url, {
+    ...init,
+    signal,
+  })
+}
+
 const DISCORD_RETRY_CONFIG = { retries: 3, minTimeout: 100, maxTimeout: 2000, factor: 2 }
 
 /** Auto-archive duration for Discord threads in minutes (1 day = 1440). */
@@ -47,7 +58,7 @@ function resolveTeamThreadLabel(options: {
 
 async function getDiscordThreadParentInfo(options: { threadId: string; botToken: string }) {
   return pRetry(async () => {
-    const response = await fetch(`${DISCORD_API_BASE}/channels/${options.threadId}`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${options.threadId}`, {
       headers: {
         Authorization: `Bot ${options.botToken}`,
       },
@@ -104,7 +115,7 @@ export async function checkGuildMembership(userId: string): Promise<GuildMembers
   }
 
   try {
-    const response = await fetch(`${DISCORD_API_BASE}/guilds/${guildId}/members/${userId}`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/guilds/${guildId}/members/${userId}`, {
       headers: {
         Authorization: `Bot ${botToken}`,
       },
@@ -141,7 +152,7 @@ export async function verifyBotToken(): Promise<{ name: string; id: string } | n
   if (!botToken) return null
 
   try {
-    const response = await fetch(`${DISCORD_API_BASE}/users/@me`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/users/@me`, {
       headers: {
         Authorization: `Bot ${botToken}`,
       },
@@ -174,7 +185,7 @@ export async function verifyGuildAccess(): Promise<{ name: string } | null> {
   if (!botToken || !guildId) return null
 
   try {
-    const response = await fetch(`${DISCORD_API_BASE}/guilds/${guildId}`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/guilds/${guildId}`, {
       headers: {
         Authorization: `Bot ${botToken}`,
       },
@@ -212,7 +223,7 @@ export async function findBotMessageInThread(
 ): Promise<string | null> {
   return pRetry(async () => {
     // Get bot's own user ID
-    const botInfo = await fetch(`${DISCORD_API_BASE}/users/@me`, {
+    const botInfo = await discordFetch(`${DISCORD_API_BASE}/users/@me`, {
       headers: {
         Authorization: `Bot ${botToken}`,
       },
@@ -233,7 +244,7 @@ export async function findBotMessageInThread(
     // In Discord forum threads, the starter message has ID === threadId.
     // Discord's GET /messages endpoint does NOT include the thread starter message
     // in its results (forum thread limitation), so we must check for it directly first.
-    const starterResponse = await fetch(
+    const starterResponse = await discordFetch(
       `${DISCORD_API_BASE}/channels/${threadId}/messages/${threadId}`,
       {
         headers: {
@@ -259,7 +270,7 @@ export async function findBotMessageInThread(
     // The bot's roster message is always one of the first messages posted, so
     // fetching from the beginning is more reliable than fetching recent messages,
     // which may no longer contain the roster message once the thread is active.
-    const messagesResponse = await fetch(
+    const messagesResponse = await discordFetch(
       `${DISCORD_API_BASE}/channels/${threadId}/messages?limit=5&after=0`,
       {
         headers: {
@@ -317,7 +328,7 @@ export async function upsertThreadMessage(
     // Try to edit existing message, with retry for network errors and transient HTTP errors
     try {
       const editResponse = await pRetry(async () => {
-        const response = await fetch(
+        const response = await discordFetch(
           `${DISCORD_API_BASE}/channels/${threadId}/messages/${existingMessageId}`,
           {
             method: 'PATCH',
@@ -363,7 +374,7 @@ export async function upsertThreadMessage(
   // Post new message if no existing message or edit failed
   // pRetry will only retry network errors (fetch throws) not HTTP errors (response.ok = false)
   const resp = await pRetry(async () => {
-    return await fetch(`${DISCORD_API_BASE}/channels/${threadId}/messages`, {
+    return await discordFetch(`${DISCORD_API_BASE}/channels/${threadId}/messages`, {
       method: 'POST',
       headers: {
         Authorization: `Bot ${botToken}`,
@@ -396,7 +407,7 @@ export async function verifyAdminRoles(): Promise<string[]> {
   const adminRoleIds = adminRoleIdsStr.split(',').map((id) => id.trim())
 
   try {
-    const response = await fetch(`${DISCORD_API_BASE}/guilds/${guildId}/roles`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/guilds/${guildId}/roles`, {
       headers: {
         Authorization: `Bot ${botToken}`,
       },
@@ -426,7 +437,7 @@ export async function verifyNotificationsChannel(): Promise<{ name: string } | n
   if (!botToken || !channelId) return null
 
   try {
-    const response = await fetch(`${DISCORD_API_BASE}/channels/${channelId}`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${channelId}`, {
       headers: {
         Authorization: `Bot ${botToken}`,
       },
@@ -459,7 +470,7 @@ export async function verifyEventsForum(): Promise<{ name: string } | null> {
   if (!botToken || !forumId) return null
 
   try {
-    const response = await fetch(`${DISCORD_API_BASE}/channels/${forumId}`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${forumId}`, {
       headers: {
         Authorization: `Bot ${botToken}`,
       },
@@ -509,7 +520,7 @@ export async function sendRegistrationNotification(
       includeDiscussionLink: false,
     })
 
-    const response = await fetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
       method: 'POST',
       headers: {
         Authorization: `Bot ${botToken}`,
@@ -552,17 +563,20 @@ export async function sendRegistrationNotification(
     }
 
     if (data.threadId && data.threadId !== channelId) {
-      const threadResponse = await fetch(`${DISCORD_API_BASE}/channels/${data.threadId}/messages`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bot ${botToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          embeds: [threadEmbed],
-          flags: 4096, // Suppress notifications (silent)
-        }),
-      })
+      const threadResponse = await discordFetch(
+        `${DISCORD_API_BASE}/channels/${data.threadId}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bot ${botToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            embeds: [threadEmbed],
+            flags: 4096, // Suppress notifications (silent)
+          }),
+        }
+      )
 
       if (!threadResponse.ok) {
         const threadErrorText = await threadResponse.text()
@@ -607,7 +621,7 @@ export async function sendOnboardingNotification(
   try {
     const embed = buildOnboardingEmbed(data, appTitle)
 
-    const response = await fetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
       method: 'POST',
       headers: {
         Authorization: `Bot ${botToken}`,
@@ -669,7 +683,7 @@ export async function sendWeeklyScheduleNotification(
     let allSucceeded = true
     for (const chunk of chunks) {
       const chunkIndex = chunks.indexOf(chunk) + 1
-      const resp = await fetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
+      const resp = await discordFetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
         method: 'POST',
         headers: {
           Authorization: `Bot ${botToken}`,
@@ -735,7 +749,7 @@ export async function postRosterChangeNotifications(
   ) => {
     try {
       const users = Array.from(new Set(mentionDiscordIds ?? [])).filter(Boolean)
-      const response = await fetch(`${DISCORD_API_BASE}/channels/${threadId}/messages`, {
+      const response = await discordFetch(`${DISCORD_API_BASE}/channels/${threadId}/messages`, {
         method: 'POST',
         headers: {
           Authorization: `Bot ${botToken}`,
@@ -894,7 +908,7 @@ export async function sendTeamsAssignedNotification(
         data.adminName
       )
 
-      const chatResp = await fetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
+      const chatResp = await discordFetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
         method: 'POST',
         headers: {
           Authorization: `Bot ${botToken}`,
@@ -954,7 +968,7 @@ export async function addUsersToThread(threadId: string, discordUserIds: string[
   await Promise.all(
     uniqueIds.map(async (userId) => {
       try {
-        const response = await fetch(
+        const response = await discordFetch(
           `${DISCORD_API_BASE}/channels/${threadId}/thread-members/${userId}`,
           {
             method: 'PUT',
@@ -988,7 +1002,7 @@ async function pinThreadStarterMessage(threadId: string, botToken: string): Prom
   try {
     await pRetry(
       async () => {
-        const starterPinResponse = await fetch(
+        const starterPinResponse = await discordFetch(
           `${DISCORD_API_BASE}/channels/${threadId}/pins/${threadId}`,
           {
             method: 'PUT',
@@ -1123,23 +1137,26 @@ export async function createOrUpdateEventThread(data: {
 
     /** Creates a new thread and returns its ID, or null on failure. */
     const createNewThread = async (): Promise<string | null> => {
-      const threadResponse = await fetch(`${DISCORD_API_BASE}/channels/${threadParentId}/threads`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bot ${botToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: threadName,
-          auto_archive_duration: THREAD_AUTO_ARCHIVE_DURATION,
-          message: {
-            content: undefined,
-            embeds,
-            allowed_mentions: { users: [], parse: [] },
-            components: [{ type: 1, components: [buildJoinEventButton(data.raceUrl)] }],
+      const threadResponse = await discordFetch(
+        `${DISCORD_API_BASE}/channels/${threadParentId}/threads`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bot ${botToken}`,
+            'Content-Type': 'application/json',
           },
-        }),
-      })
+          body: JSON.stringify({
+            name: threadName,
+            auto_archive_duration: THREAD_AUTO_ARCHIVE_DURATION,
+            message: {
+              content: undefined,
+              embeds,
+              allowed_mentions: { users: [], parse: [] },
+              components: [{ type: 1, components: [buildJoinEventButton(data.raceUrl)] }],
+            },
+          }),
+        }
+      )
 
       if (!threadResponse.ok) {
         const errorBody = await parseDiscordErrorBody(threadResponse)
@@ -1246,61 +1263,64 @@ export async function createEventDiscussionThread(options: {
     timeZone: appTimeZone,
   })
 
-  const threadResponse = await fetch(`${DISCORD_API_BASE}/channels/${threadParentId}/threads`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bot ${botToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      name: threadName,
-      auto_archive_duration: THREAD_AUTO_ARCHIVE_DURATION,
-      message: {
-        embeds: [
-          {
-            title: '🏁 Event Discussion',
-            description: `General discussion thread for **${options.eventName}**. Use team threads for timeslot-specific planning.`,
-            color: 0x5865f2,
-            url: options.eventUrl,
-            fields: [
-              {
-                name: '🏎️ Event',
-                value: options.eventName,
-                inline: true,
-              },
-              ...(options.track
-                ? [
-                    {
-                      name: '🏟️ Track',
-                      value: options.trackConfig
-                        ? `${options.track} (${options.trackConfig})`
-                        : options.track,
-                      inline: true,
-                    },
-                  ]
-                : []),
-              ...(typeof options.tempValue === 'number'
-                ? [
-                    {
-                      name: '🌤️ Weather',
-                      value:
-                        typeof options.precipChance === 'number'
-                          ? `${options.tempValue}°F, ${options.precipChance}% Rain`
-                          : `${options.tempValue}°F`,
-                      inline: true,
-                    },
-                  ]
-                : []),
-            ],
-            timestamp: new Date().toISOString(),
-            footer: {
-              text: appTitle,
-            },
-          },
-        ],
+  const threadResponse = await discordFetch(
+    `${DISCORD_API_BASE}/channels/${threadParentId}/threads`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bot ${botToken}`,
+        'Content-Type': 'application/json',
       },
-    }),
-  })
+      body: JSON.stringify({
+        name: threadName,
+        auto_archive_duration: THREAD_AUTO_ARCHIVE_DURATION,
+        message: {
+          embeds: [
+            {
+              title: '🏁 Event Discussion',
+              description: `General discussion thread for **${options.eventName}**. Use team threads for timeslot-specific planning.`,
+              color: 0x5865f2,
+              url: options.eventUrl,
+              fields: [
+                {
+                  name: '🏎️ Event',
+                  value: options.eventName,
+                  inline: true,
+                },
+                ...(options.track
+                  ? [
+                      {
+                        name: '🏟️ Track',
+                        value: options.trackConfig
+                          ? `${options.track} (${options.trackConfig})`
+                          : options.track,
+                        inline: true,
+                      },
+                    ]
+                  : []),
+                ...(typeof options.tempValue === 'number'
+                  ? [
+                      {
+                        name: '🌤️ Weather',
+                        value:
+                          typeof options.precipChance === 'number'
+                            ? `${options.tempValue}°F, ${options.precipChance}% Rain`
+                            : `${options.tempValue}°F`,
+                        inline: true,
+                      },
+                    ]
+                  : []),
+              ],
+              timestamp: new Date().toISOString(),
+              footer: {
+                text: appTitle,
+              },
+            },
+          ],
+        },
+      }),
+    }
+  )
 
   if (!threadResponse.ok) {
     const errorBody = await parseDiscordErrorBody(threadResponse)
@@ -1364,7 +1384,7 @@ export async function createOrUpdateTeamThread(options: {
     threadId: string
   ): Promise<string | null> => {
     try {
-      const botInfo = await fetch(`${DISCORD_API_BASE}/users/@me`, {
+      const botInfo = await discordFetch(`${DISCORD_API_BASE}/users/@me`, {
         headers: {
           Authorization: `Bot ${botToken}`,
         },
@@ -1373,7 +1393,7 @@ export async function createOrUpdateTeamThread(options: {
       const botUserId = (await botInfo.json()).id as string | undefined
       if (!botUserId) return null
 
-      const messagesResponse = await fetch(
+      const messagesResponse = await discordFetch(
         `${DISCORD_API_BASE}/channels/${threadId}/messages?limit=25`,
         {
           headers: {
@@ -1575,30 +1595,33 @@ export async function createOrUpdateTeamThread(options: {
   }).format(options.raceStartTime)
   const threadName = `${teamThreadLabel} • ${cleanName} (${dateLabel} ${timeLabel})`
 
-  const threadResponse = await fetch(`${DISCORD_API_BASE}/channels/${threadParentId}/threads`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bot ${botToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      name: threadName,
-      auto_archive_duration: THREAD_AUTO_ARCHIVE_DURATION,
-      message: {
-        embeds: [buildTeamEmbed()],
-        ...(options.mainEventThreadUrl
-          ? {
-              components: [
-                {
-                  type: 1,
-                  components: [buildMainEventThreadButton(options.mainEventThreadUrl)],
-                },
-              ],
-            }
-          : {}),
+  const threadResponse = await discordFetch(
+    `${DISCORD_API_BASE}/channels/${threadParentId}/threads`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bot ${botToken}`,
+        'Content-Type': 'application/json',
       },
-    }),
-  })
+      body: JSON.stringify({
+        name: threadName,
+        auto_archive_duration: THREAD_AUTO_ARCHIVE_DURATION,
+        message: {
+          embeds: [buildTeamEmbed()],
+          ...(options.mainEventThreadUrl
+            ? {
+                components: [
+                  {
+                    type: 1,
+                    components: [buildMainEventThreadButton(options.mainEventThreadUrl)],
+                  },
+                ],
+              }
+            : {}),
+        },
+      }),
+    }
+  )
 
   if (!threadResponse.ok) {
     const errorBody = await parseDiscordErrorBody(threadResponse)

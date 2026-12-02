@@ -3804,4 +3804,19 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
     badDropsFd.set('pendingDrops', JSON.stringify({ notAnArray: true }))
     expect(await saveRaceEdits(badDropsFd)).toEqual({ message: 'Invalid pending drops' })
   })
+
+  it('redacts raw internal errors in saveRaceEdits instead of leaking them to callers', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'user-1', role: 'USER' },
+      expires: '2099-12-31T23:59:59.999Z',
+    } as any)
+    vi.mocked(prisma.race.findUnique).mockRejectedValue(
+      new Error('Invalid prisma.race.findUnique() invocation: internal detail')
+    )
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+
+    expect(await saveRaceEdits(fd)).toEqual({ message: 'Failed to save changes' })
+  })
 })

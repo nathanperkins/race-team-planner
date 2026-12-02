@@ -3,9 +3,21 @@
 
 set -eo pipefail
 
-# Load CRON_SECRET from .env file
+# Load CRON_SECRET from .env file safely without shell expansion
 if [ -f .env ]; then
-  export $(grep -E '^CRON_SECRET=' .env | xargs)
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      CRON_SECRET=*)
+        val="${line#CRON_SECRET=}"
+        case "$val" in
+          \"*\") val="${val#\"}"; val="${val%\"}" ;;
+          \'*\') val="${val#\'}"; val="${val%\'}" ;;
+        esac
+        CRON_SECRET="$val"
+        ;;
+    esac
+  done < .env
 fi
 
 if [ -z "$CRON_SECRET" ]; then
