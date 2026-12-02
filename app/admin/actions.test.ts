@@ -179,5 +179,51 @@ describe('admin actions', () => {
       expect(raceUpdateArgs.data.startTime.toISOString()).toBe('2027-03-20T12:00:00.000Z')
       expect(raceUpdateArgs.data.endTime.toISOString()).toBe('2027-03-21T00:00:00.000Z')
     })
+
+    it('redacts unexpected database errors on updateCustomEvent', async () => {
+      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+        id: 'event-1',
+        races: [{ id: 'race-1' }],
+      } as any)
+      vi.mocked(prisma.$transaction).mockRejectedValue(
+        new Error('Prisma P2025: internal constraint failure on column secret')
+      )
+
+      const formData = new FormData()
+      formData.append('eventId', 'event-1')
+      formData.append('name', 'Updated Special')
+      formData.append('track', 'Sebring')
+      formData.append('durationMinutes', '720')
+      formData.append('carClasses', 'GTP')
+      formData.append('timeZone', 'UTC')
+      formData.append('startTimes', '2027-03-20T12:00')
+      formData.append('raceIds', 'race-1')
+
+      const result = await updateCustomEvent({ message: '' }, formData)
+      expect(result).toEqual({
+        message: 'Failed to update event. Please try again.',
+      })
+    })
+  })
+
+  describe('error redaction on createCustomEvent', () => {
+    it('redacts unexpected database errors', async () => {
+      vi.mocked(prisma.event.create).mockRejectedValue(
+        new Error('Connection failed to host db.internal:5432')
+      )
+
+      const formData = new FormData()
+      formData.append('name', 'Test Custom Event')
+      formData.append('track', 'Daytona')
+      formData.append('durationMinutes', '1440')
+      formData.append('carClasses', 'GT3')
+      formData.append('timeZone', 'UTC')
+      formData.append('startTimes', '2027-01-17T12:00')
+
+      const result = await createCustomEvent({ message: '' }, formData)
+      expect(result).toEqual({
+        message: 'Failed to create event. Please try again.',
+      })
+    })
   })
 })

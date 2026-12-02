@@ -80,6 +80,21 @@ describe('buildIcsString', () => {
     expect(ics).toContain('race-abc123@race-team-planner')
   })
 
+  it('normalizes CRLF and bare CR in text fields and strips newlines from UID', () => {
+    const ics = buildIcsString({
+      ...sampleEvent,
+      uid: 'race-1\r\nSUMMARY:Injected',
+      title: 'Line1\r\nLine2\rLine3',
+      description: 'Desc1\r\nDesc2\rDesc3',
+    })
+    const unfolded = ics.replace(/\r\n /g, '')
+    expect(unfolded).toContain('UID:race-1SUMMARY:Injected@race-team-planner\r\n')
+    expect(unfolded).toContain('SUMMARY:Line1\\nLine2\\nLine3\r\n')
+    expect(unfolded).toContain('DESCRIPTION:Desc1\\nDesc2\\nDesc3\r\n')
+    // Ensure no bare CR remains anywhere outside CRLF line endings
+    expect(ics.replace(/\r\n/g, '')).not.toContain('\r')
+  })
+
   it('includes start and end times', () => {
     const ics = buildIcsString(sampleEvent)
     expect(ics).toContain('DTSTART:20260613T120000Z')

@@ -130,9 +130,7 @@ export async function createCustomEvent(prevState: State, formData: FormData): P
     return { message: 'Success' }
   } catch (error: unknown) {
     logger.error({ err: error }, 'Error creating custom event')
-    const errorMessage =
-      error instanceof Error ? error.message : 'Failed to create event. Please try again.'
-    return { message: `Error: ${errorMessage}` }
+    return { message: 'Failed to create event. Please try again.' }
   }
 }
 
@@ -318,9 +316,7 @@ export async function updateCustomEvent(prevState: State, formData: FormData): P
     return { message: 'Success' }
   } catch (error: unknown) {
     logger.error({ err: error }, 'Error updating custom event')
-    const errorMessage =
-      error instanceof Error ? error.message : 'Failed to update event. Please try again.'
-    return { message: `Error: ${errorMessage}` }
+    return { message: 'Failed to update event. Please try again.' }
   }
 }
 

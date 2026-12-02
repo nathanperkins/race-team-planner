@@ -27,7 +27,8 @@ vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }),
 }))
 
-import { syncGlobalDataAction } from './sync'
+import { syncCurrentUserAction, syncGlobalDataAction } from './sync'
+import { UserFacingError } from '@/lib/errors'
 
 describe('syncGlobalDataAction', () => {
   beforeEach(() => {
@@ -68,5 +69,36 @@ describe('syncGlobalDataAction', () => {
 
     expect(mockRunIRacingSync).toHaveBeenCalledWith(SyncSource.MANUAL)
     expect(result).toMatchObject({ success: true })
+  })
+})
+
+describe('syncCurrentUserAction', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockAuth.mockResolvedValue({ user: { id: 'user-1', role: UserRole.USER } })
+  })
+
+  it('surfaces explicit UserFacingError messages to the caller', async () => {
+    mockSyncUserStats.mockRejectedValue(
+      new UserFacingError('User does not have an iRacing Customer ID set.')
+    )
+
+    const result = await syncCurrentUserAction()
+
+    expect(result).toEqual({
+      success: false,
+      error: 'User does not have an iRacing Customer ID set.',
+    })
+  })
+
+  it('redacts raw unexpected errors to a generic failure message', async () => {
+    mockSyncUserStats.mockRejectedValue(new Error('FATAL: password authentication failed'))
+
+    const result = await syncCurrentUserAction()
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Failed to sync iRacing stats.',
+    })
   })
 })

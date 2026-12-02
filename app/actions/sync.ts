@@ -5,6 +5,7 @@ import { verifyAdminSession } from '@/lib/auth-guards'
 import { SyncSource } from '@/lib/generated/prisma/enums'
 import { runIRacingSync, syncUserStats } from '@/lib/services/sync-service'
 import { createLogger } from '@/lib/logger'
+import { UserFacingError } from '@/lib/errors'
 
 const logger = createLogger('sync')
 
@@ -34,11 +35,10 @@ export async function syncCurrentUserAction() {
     const result = await syncUserStats(session.user.id)
     return result
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Unknown error'
     logger.error({ err: error }, 'Failed to sync user stats')
     return {
       success: false,
-      error: message,
+      error: error instanceof UserFacingError ? error.message : 'Failed to sync iRacing stats.',
     }
   }
 }

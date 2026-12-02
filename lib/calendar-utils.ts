@@ -98,6 +98,8 @@ export function foldLine(line: string): string {
 
 function escapeText(value: string): string {
   return value
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
@@ -107,6 +109,7 @@ function escapeText(value: string): string {
 export function buildIcsString(event: CalendarEventInput): string {
   const now = formatIcsDate(new Date())
   const endTime = ceilTo15Minutes(event.endTime)
+  const safeUid = event.uid.replace(/[\r\n]+/g, '')
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -114,7 +117,7 @@ export function buildIcsString(event: CalendarEventInput): string {
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
-    foldLine(`UID:${event.uid}@race-team-planner`),
+    foldLine(`UID:${safeUid}@race-team-planner`),
     foldLine(`DTSTAMP:${now}`),
     foldLine(`DTSTART:${formatIcsDate(event.startTime)}`),
     foldLine(`DTEND:${formatIcsDate(endTime)}`),
