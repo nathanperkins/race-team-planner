@@ -4,7 +4,13 @@ The most notable changes to this project are documented here.
 
 ## Version 1.6.2 {#version-1.6.2}
 
-**Unreleased** — [Milestone 1.6.2][Milestone 9]
+**Released on <time datetime="2026-12-02">December 2, 2026</time>**
+
+[2 issues completed][Milestone 9] by **[Nathan]**.
+
+### Highlights
+
+Version 1.6.2 fixes Cloud Trace OTLP gRPC trace exports in Next.js standalone builds, completes a comprehensive application, API, supply-chain, and Cloud Scheduler OIDC hardening pass, and accelerates local development and CI with parallel jobs, Trivy image scanning, Terraform validation, and split Vitest projects.
 
 ### Infrastructure & Maintenance
 
