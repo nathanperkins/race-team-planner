@@ -151,19 +151,26 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
               Car Class
             </label>
           </Tooltip>
-          <select
-            id="carClass"
-            className={styles.filterSelect}
-            value={currentFilters.carClass || ''}
-            onChange={(e) => handleFilterChange('carClass', e.target.value)}
+          <Tooltip
+            content="No car classes available to filter."
+            disabled={carClasses.length > 0}
+            className={styles.controlTooltip}
           >
-            <option value="">All Classes</option>
-            {carClasses.map((cc) => (
-              <option key={cc.id} value={cc.id}>
-                {cc.shortName || cc.name}
-              </option>
-            ))}
-          </select>
+            <select
+              id="carClass"
+              className={styles.filterSelect}
+              value={currentFilters.carClass || ''}
+              disabled={carClasses.length === 0}
+              onChange={(e) => handleFilterChange('carClass', e.target.value)}
+            >
+              <option value="">{carClasses.length === 0 ? 'No Classes' : 'All Classes'}</option>
+              {carClasses.map((cc) => (
+                <option key={cc.id} value={cc.id}>
+                  {cc.shortName || cc.name}
+                </option>
+              ))}
+            </select>
+          </Tooltip>
         </div>
 
         <div className={styles.filterGroup}>
@@ -173,25 +180,39 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
             </label>
           </Tooltip>
           <div className={styles.relative} ref={dropdownRef}>
-            <button
-              id="racer"
-              className={styles.filterSelect}
-              onClick={() => setIsRacerDropdownOpen(!isRacerDropdownOpen)}
-              style={{
-                minWidth: '150px',
-                textAlign: 'left',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
+            <Tooltip
+              content="No registered racers available to filter."
+              disabled={racers.length > 0}
+              className={styles.controlTooltip}
             >
-              {currentFilters.racer
-                ? `${currentFilters.racer.split(',').length} Selected`
-                : 'All Racers'}
-              <ChevronDown size={14} style={{ opacity: 0.5 }} />
-            </button>
+              <button
+                id="racer"
+                type="button"
+                className={styles.filterSelect}
+                disabled={racers.length === 0}
+                onClick={() => {
+                  if (racers.length > 0) {
+                    setIsRacerDropdownOpen(!isRacerDropdownOpen)
+                  }
+                }}
+                style={{
+                  minWidth: '150px',
+                  textAlign: 'left',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                {currentFilters.racer
+                  ? `${currentFilters.racer.split(',').length} Selected`
+                  : racers.length === 0
+                    ? 'No Racers'
+                    : 'All Racers'}
+                <ChevronDown size={14} style={{ opacity: 0.5 }} />
+              </button>
+            </Tooltip>
 
-            {isRacerDropdownOpen && (
+            {racers.length > 0 && isRacerDropdownOpen && (
               <div className={styles.multiSelectDropdown}>
                 {racers.map((racer) => {
                   const selectedRacers = currentFilters.racer ? currentFilters.racer.split(',') : []

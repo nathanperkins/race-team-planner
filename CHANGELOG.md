@@ -12,6 +12,7 @@ The most notable changes to this project are documented here.
 - **Clickable roster "Completed" button & registrations filter** - Made the "Completed" pill on roster cards navigate directly to the driver's completed registrations (`?filter=completed`), linked "Upcoming" to `?filter=upcoming`, and added `completed` / `upcoming` database query filtering to the registrations page ([#141](https://github.com/nathanperkins/race-team-planner/issues/141) by [Nathan])
 - **Standardized tooltip component** - Consolidated all custom CSS/pseudo-element tooltips (`.instant-tooltip`, `data-tooltip`, and per-component locked/disabled tooltip bubbles) onto a single accessible shared `Tooltip` component with consistent styling, arrow placement, and keyboard focus support ([#59](https://github.com/nathanperkins/race-team-planner/issues/59) by [Nathan])
 - **Fix: Actual iRacing series week numbers on event details** - Stored the 1-based iRacing series `raceWeekNum` on synced events (with automatic backfill for existing synced events) and displayed it in the event detail modal while preserving calendar week numbers on the events list view ([#40](https://github.com/nathanperkins/race-team-planner/issues/40) by [Nathan])
+- **Disable empty filter dropdowns on events list** - Disabled the Car Class and Racers filter dropdowns in the events filter bar when no options are available, with explanatory tooltips ([#223](https://github.com/nathanperkins/race-team-planner/issues/223) by [Nathan])
 
 ### Events & Admin
 

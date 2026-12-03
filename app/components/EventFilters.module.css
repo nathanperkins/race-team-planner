@@ -332,6 +332,10 @@
     width: 100%;
   }
 
+  .controlTooltip {
+    width: 100%;
+  }
+
   .filterSelect,
   .filterInput {
     width: 100%;
@@ -401,6 +405,12 @@
   padding: 0.5rem;
   border-radius: 0.25rem;
   font-size: 0.875rem;
+}
+
+.filterSelect:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  color: #9ca3af;
 }
 
 .filterSelect:focus,
