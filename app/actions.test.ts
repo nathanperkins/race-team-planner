@@ -2607,6 +2607,73 @@ describe('adminRegisterDriver', () => {
     })
     expect(embed.description).toContain('<@discord-new>')
     expect(embed.description).toContain('<@discord-team>')
+    expect(prisma.registration.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'user-2',
+        raceId: 'race-123',
+        carClassId: 'class-1',
+        teamId: null,
+      },
+    })
+    expect(prisma.registration.update).not.toHaveBeenCalled()
+  })
+
+  it('registers a manual driver with teamId: null without issuing a redundant registration.update', async () => {
+    vi.mocked(prisma.race.findUnique).mockResolvedValueOnce({
+      startTime: new Date('2026-02-11T20:00:00Z'),
+      endTime: new Date('2026-02-12T20:00:00Z'),
+      eventId: 'event-123',
+      maxDriversPerTeam: null,
+      teamsAssigned: false,
+      teamAssignmentStrategy: 'BALANCED_IRATING',
+      event: {
+        carClasses: [{ id: 'class-1' }],
+      },
+    } as any)
+
+    vi.mocked(prisma.user.findUnique)
+      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
+      .mockResolvedValueOnce(null)
+    vi.mocked(prisma.manualDriver.findUnique).mockResolvedValue({ id: 'manual-1' } as any)
+    vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
+    vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-manual-1' } as any)
+    vi.mocked(prisma.registration.findFirst).mockResolvedValue({
+      id: 'reg-manual-1',
+      user: null,
+      manualDriver: { name: 'Guest Driver', image: '', irating: 1800 },
+      carClass: { id: 'class-1', name: 'GT3', shortName: 'GT3' },
+      team: null,
+      race: {
+        startTime: new Date('2026-02-11T20:00:00Z'),
+        event: {
+          id: 'event-123',
+          name: 'GT3 Challenge',
+          track: 'Spa',
+          trackConfig: 'Endurance',
+          tempValue: 75,
+          precipChance: 10,
+        },
+      },
+    } as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+
+    const formData = new FormData()
+    formData.set('raceId', 'race-123')
+    formData.set('userId', 'manual-1')
+    formData.set('carClassId', 'class-1')
+
+    const result = await adminRegisterDriver({ message: '' }, formData)
+
+    expect(result.message).toBe('Success')
+    expect(prisma.registration.create).toHaveBeenCalledWith({
+      data: {
+        manualDriverId: 'manual-1',
+        raceId: 'race-123',
+        carClassId: 'class-1',
+        teamId: null,
+      },
+    })
+    expect(prisma.registration.update).not.toHaveBeenCalled()
   })
 })
 
