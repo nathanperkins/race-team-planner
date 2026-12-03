@@ -49,6 +49,7 @@ describe('SyncButton', () => {
     vi.mocked(syncGlobalDataAction).mockResolvedValue({
       success: true,
       eventsCount: 12,
+      newEventsCount: 2,
       carClassesCount: 6,
       usersCount: 48,
       teamsCount: 4,
@@ -100,6 +101,7 @@ describe('SyncButton', () => {
     vi.mocked(syncGlobalDataAction).mockResolvedValue({
       success: true,
       eventsCount: 0,
+      newEventsCount: 0,
       carClassesCount: 0,
       usersCount: 0,
       teamsCount: 0,

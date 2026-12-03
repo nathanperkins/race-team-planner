@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         message: 'Synchronization successful',
         eventsCount: result.eventsCount,
+        newEventsCount: result.newEventsCount,
         carClassesCount: result.carClassesCount,
         usersCount: result.usersCount,
         teamsCount: result.teamsCount,

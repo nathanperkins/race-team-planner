@@ -19,10 +19,12 @@ The most notable changes to this project are documented here.
 
 - **Event-level Discord thread storage** - Moved `discordTeamsThreadId` and `discordTeamThreads` from `Race` to `Event` (scoping per-timeslot team thread mappings by race ID) with an automatic data migration, eliminating cross-race thread mirroring hacks ([#117](https://github.com/nathanperkins/race-team-planner/issues/117) by [Nathan])
 - **Removed main-channel "Teams Assigned" notifications** - Stopped posting redundant "Teams Assigned" messages to the main notifications channel while preserving event discussion threads, team threads, and roster change thread updates ([#148](https://github.com/nathanperkins/race-team-planner/issues/148) by [Nathan])
+- **New iRacing event discovery notifications** - Automatically posts silent Discord notifications when newly scheduled upcoming iRacing special events are discovered during sync, using detailed embeds for 1–5 events and compact digests for larger season rollouts while suppressing initial database bootstrap spam ([#225](https://github.com/nathanperkins/race-team-planner/issues/225) by [Nathan])
 
 ### Infrastructure & Maintenance
 
 - **Notification & team picker simplification** - Removed unused legacy `TeamPickerModal`, `batchAssignTeams`, and dead Discord notification helpers, consolidated event discussion thread rebuild logic into `team-notification-service.ts`, and replaced redundant dynamic imports with static imports ([#188](https://github.com/nathanperkins/race-team-planner/issues/188) by [Nathan])
+- **Zero-cost consecutive sync failure alerting** - Detects consecutive scheduled iRacing cron sync failures with stateless exponential backoff (logging transient 1–2 blips at `warn`), escalates to structured `ConsecutiveSyncFailureError` error logs for GCP Cloud Error Reporting Error Groups (\$0, independent of Discord), and logs recovery when the streak clears ([#226](https://github.com/nathanperkins/race-team-planner/issues/226) by [Nathan])
 
 ## Version 1.6.2 {#version-1.6.2}
 

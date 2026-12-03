@@ -996,3 +996,168 @@ export function buildOnboardingEmbed(data: OnboardingNotificationData, appTitle:
 
   return embed
 }
+
+export interface NewEventNotificationData {
+  name: string
+  track: string
+  trackConfig?: string | null
+  startTime: Date
+  endTime: Date
+  raceTimes: Date[]
+  durationMins?: number | null
+  tempValue?: number | null
+  precipChance?: number | null
+  carClasses: string[]
+  eventUrl: string
+}
+
+const MAX_DETAILED_NEW_EVENTS = 5
+const MAX_DISPLAYED_RACE_TIMES = 6
+const DISCORD_MAX_EMBED_TITLE_LENGTH = 256
+const DISCORD_MAX_EMBED_DESCRIPTION_LENGTH = 4096
+
+export interface DiscordEmbedLike {
+  title?: string
+  description?: string
+  footer?: { text?: string }
+  author?: { name?: string }
+  fields?: Array<{ name?: string; value?: string }>
+}
+
+/**
+ * Computes Discord's counted character length for a single embed
+ * (title, description, footer text, author name, and field names/values).
+ */
+export function getDiscordEmbedCharCount(embed: DiscordEmbedLike): number {
+  let total = 0
+  if (embed.title) total += embed.title.length
+  if (embed.description) total += embed.description.length
+  if (embed.footer?.text) total += embed.footer.text.length
+  if (embed.author?.name) total += embed.author.name.length
+  if (embed.fields) {
+    for (const field of embed.fields) {
+      if (field.name) total += field.name.length
+      if (field.value) total += field.value.length
+    }
+  }
+  return total
+}
+
+function clampDiscordText(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text
+  return `${text.slice(0, maxLength - 3)}...`
+}
+
+function formatEventDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60)
+  const mins = minutes % 60
+  if (hours > 0 && mins > 0) return `${hours}h ${mins}m`
+  if (hours > 0) return `${hours}h`
+  return `${mins}m`
+}
+
+/**
+ * Builds Discord embed(s) announcing newly discovered iRacing special events.
+ * Uses detailed per-event embeds for 1–5 events and compact chunked digest
+ * embed(s) for >5 events so season rollouts do not flood the channel.
+ */
+export function buildNewEventEmbeds(
+  events: NewEventNotificationData[],
+  appTitle: string
+): Array<{
+  title: string
+  url?: string
+  description: string
+  color: number
+  footer: { text: string }
+  timestamp: string
+}> {
+  if (events.length === 0) {
+    return []
+  }
+
+  const timestamp = new Date().toISOString()
+
+  if (events.length <= MAX_DETAILED_NEW_EVENTS) {
+    return events.map((event) => {
+      const trackLabel = event.trackConfig ? `${event.track} (${event.trackConfig})` : event.track
+      const lines: string[] = [`🏟️ **Track:** ${trackLabel}`]
+
+      if (typeof event.durationMins === 'number' && event.durationMins > 0) {
+        lines.push(`⏱️ **Duration:** ${formatEventDuration(event.durationMins)}`)
+      }
+
+      if (typeof event.tempValue === 'number') {
+        let weather = `${event.tempValue}°F`
+        if (typeof event.precipChance === 'number') {
+          weather += `, ${event.precipChance}% Rain`
+        }
+        lines.push(`🌤️ **Weather:** ${weather}`)
+      }
+
+      const rawTimes = event.raceTimes.length > 0 ? event.raceTimes : [event.startTime]
+      const sortedTimes = [...rawTimes].sort((a, b) => a.getTime() - b.getTime())
+      const displayedTimes = sortedTimes.slice(0, MAX_DISPLAYED_RACE_TIMES)
+      const hiddenCount = sortedTimes.length - displayedTimes.length
+
+      lines.push('')
+      lines.push('🕐 **Race Times:**')
+      for (const time of displayedTimes) {
+        const unix = Math.floor(time.getTime() / 1000)
+        lines.push(`• <t:${unix}:F>`)
+      }
+      if (hiddenCount > 0) {
+        lines.push(`• ...and ${hiddenCount} more`)
+      }
+
+      const sortedClasses = [...event.carClasses].sort()
+      if (sortedClasses.length > 0) {
+        lines.push('')
+        lines.push('🏎️ **Classes:**')
+        for (const carClass of sortedClasses) {
+          lines.push(`• ${carClass}`)
+        }
+      }
+
+      return {
+        title: clampDiscordText(`🆕 ${event.name}`, DISCORD_MAX_EMBED_TITLE_LENGTH),
+        url: event.eventUrl,
+        description: clampDiscordText(lines.join('\n'), DISCORD_MAX_EMBED_DESCRIPTION_LENGTH),
+        color: 0x2ecc71, // Green
+        footer: { text: appTitle },
+        timestamp,
+      }
+    })
+  }
+
+  // >5 events: compact digest chunked to stay well under Discord's 4096-char description limit
+  const digestLines = events.map((event) => {
+    const trackLabel = event.trackConfig ? `${event.track} (${event.trackConfig})` : event.track
+    const rawTimes = event.raceTimes.length > 0 ? event.raceTimes : [event.startTime]
+    const earliest = [...rawTimes].sort((a, b) => a.getTime() - b.getTime())[0]
+    const unix = Math.floor(earliest.getTime() / 1000)
+    const parts = [`• **[${event.name}](${event.eventUrl})**`, trackLabel, `<t:${unix}:F>`]
+    if (typeof event.durationMins === 'number' && event.durationMins > 0) {
+      parts.push(formatEventDuration(event.durationMins))
+    }
+    const sortedClasses = [...event.carClasses].sort()
+    if (sortedClasses.length > 0) {
+      parts.push(sortedClasses.join(', '))
+    }
+    return parts.join(' • ')
+  })
+
+  const chunks = chunkLines(digestLines, 3800)
+  return chunks.map((chunk, index) => ({
+    title: clampDiscordText(
+      index === 0
+        ? `🆕 ${events.length} New Events Discovered`
+        : `🆕 ${events.length} New Events Discovered (cont.)`,
+      DISCORD_MAX_EMBED_TITLE_LENGTH
+    ),
+    description: clampDiscordText(chunk, DISCORD_MAX_EMBED_DESCRIPTION_LENGTH),
+    color: 0x2ecc71, // Green
+    footer: { text: appTitle },
+    timestamp,
+  }))
+}

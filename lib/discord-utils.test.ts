@@ -22,6 +22,9 @@ import {
   buildJoinEventButton,
   buildMainEventThreadButton,
   parseDiscordErrorBody,
+  buildNewEventEmbeds,
+  getDiscordEmbedCharCount,
+  type NewEventNotificationData,
 } from './discord-utils'
 
 describe('Discord Utils', () => {
@@ -1316,6 +1319,130 @@ describe('Discord Utils', () => {
         timeZone: 'America/Los_Angeles',
       })
       expect(result).toBe('Blue • 2026 Daytona 24 (1/17 9:00 AM)')
+    })
+  })
+
+  describe('buildNewEventEmbeds', () => {
+    const makeEvent = (
+      overrides: Partial<NewEventNotificationData> = {}
+    ): NewEventNotificationData => ({
+      name: '24 Hours of Daytona',
+      track: 'Daytona International Speedway',
+      trackConfig: 'Road Course',
+      startTime: new Date('2027-01-16T13:00:00Z'),
+      endTime: new Date('2027-01-17T13:00:00Z'),
+      raceTimes: [new Date('2027-01-16T13:00:00Z'), new Date('2027-01-16T01:00:00Z')],
+      durationMins: 1440,
+      tempValue: 74,
+      precipChance: 10,
+      carClasses: ['LMP2', 'GT3'],
+      eventUrl: 'https://planner.example.com/events?eventId=ev-1',
+      ...overrides,
+    })
+
+    it('returns an empty array for empty input', () => {
+      expect(buildNewEventEmbeds([], 'Test App')).toEqual([])
+    })
+
+    it('builds detailed green embeds for 1-5 events with sorted classes, weather, duration, and capped race times', () => {
+      const manyTimes = Array.from({ length: 8 }, (_, i) => new Date(Date.UTC(2027, 0, 16, i * 2)))
+      const embeds = buildNewEventEmbeds(
+        [
+          makeEvent({
+            raceTimes: manyTimes,
+            durationMins: 150,
+          }),
+        ],
+        'Race Team Planner'
+      )
+
+      expect(embeds).toHaveLength(1)
+      expect(embeds[0].title).toBe('🆕 24 Hours of Daytona')
+      expect(embeds[0].url).toBe('https://planner.example.com/events?eventId=ev-1')
+      expect(embeds[0].color).toBe(0x2ecc71)
+      expect(embeds[0].footer).toEqual({ text: 'Race Team Planner' })
+      expect(embeds[0].timestamp).toBeDefined()
+      expect(embeds[0].description).toContain('Daytona International Speedway (Road Course)')
+      expect(embeds[0].description).toContain('2h 30m')
+      expect(embeds[0].description).toContain('74°F, 10% Rain')
+      expect(embeds[0].description).toContain('...and 2 more')
+      // Classes sorted alphabetically
+      const gt3Idx = embeds[0].description.indexOf('• GT3')
+      const lmp2Idx = embeds[0].description.indexOf('• LMP2')
+      expect(gt3Idx).toBeGreaterThan(-1)
+      expect(lmp2Idx).toBeGreaterThan(gt3Idx)
+    })
+
+    it('builds compact chunked digest embeds when more than 5 events are discovered', () => {
+      const events = Array.from({ length: 6 }, (_, i) =>
+        makeEvent({
+          name: `Special Event ${i + 1}`,
+          eventUrl: `https://planner.example.com/events?eventId=ev-${i + 1}`,
+        })
+      )
+      const embeds = buildNewEventEmbeds(events, 'Race Team Planner')
+
+      expect(embeds).toHaveLength(1)
+      expect(embeds[0].title).toBe('🆕 6 New Events Discovered')
+      expect(embeds[0].color).toBe(0x2ecc71)
+      expect(embeds[0].description).toContain(
+        '**[Special Event 1](https://planner.example.com/events?eventId=ev-1)**'
+      )
+      expect(embeds[0].description).toContain(
+        '**[Special Event 6](https://planner.example.com/events?eventId=ev-6)**'
+      )
+
+      // Large season rollout triggers chunkLines(..., 3800)
+      const largeRollout = Array.from({ length: 40 }, (_, i) =>
+        makeEvent({
+          name: `Long Season Rollout Endurance Championship Event Number ${i + 1}`,
+          track: 'Circuit de Spa-Francorchamps Grand Prix Endurance Layout',
+          eventUrl: `https://planner.example.com/events?eventId=season-ev-${i + 1}`,
+        })
+      )
+      const chunkedEmbeds = buildNewEventEmbeds(largeRollout, 'Race Team Planner')
+      expect(chunkedEmbeds.length).toBeGreaterThan(1)
+      expect(chunkedEmbeds[0].title).toBe('🆕 40 New Events Discovered')
+      expect(chunkedEmbeds[1].title).toBe('🆕 40 New Events Discovered (cont.)')
+      for (const embed of chunkedEmbeds) {
+        expect(embed.description.length).toBeLessThanOrEqual(3800)
+      }
+    })
+
+    it('clamps detailed embed title to <= 256 chars and description to <= 4096 chars', () => {
+      const embeds = buildNewEventEmbeds(
+        [
+          makeEvent({
+            name: 'N'.repeat(400),
+            track: 'T'.repeat(500),
+            carClasses: Array.from({ length: 120 }, (_, i) => `Car Class ${i} ${'X'.repeat(50)}`),
+          }),
+        ],
+        'Race Team Planner'
+      )
+
+      expect(embeds).toHaveLength(1)
+      expect(embeds[0].title.length).toBeLessThanOrEqual(256)
+      expect(embeds[0].title.endsWith('...')).toBe(true)
+      expect(embeds[0].description.length).toBeLessThanOrEqual(4096)
+      expect(embeds[0].description.endsWith('...')).toBe(true)
+    })
+  })
+
+  describe('getDiscordEmbedCharCount', () => {
+    it('sums title, description, footer text, author name, and field names/values', () => {
+      expect(
+        getDiscordEmbedCharCount({
+          title: 'Hello', // 5
+          description: 'World!', // 6
+          footer: { text: 'Footer' }, // 6
+          author: { name: 'Author' }, // 6
+          fields: [
+            { name: 'F1', value: 'Val1' }, // 2 + 4
+            { name: 'F2', value: 'Value2' }, // 2 + 6
+          ],
+        })
+      ).toBe(5 + 6 + 6 + 6 + 6 + 8)
     })
   })
 })

@@ -10,6 +10,12 @@ import { SyncStatus, SyncSource } from '@/lib/generated/prisma/enums'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/logger'
 import { UserFacingError } from '@/lib/errors'
+import { sendNewEventsNotification } from '@/lib/discord'
+import type { NewEventNotificationData } from '@/lib/discord-utils'
+import {
+  handleCronSyncFailureAlert,
+  handleCronSyncRecoveryAlert,
+} from '@/lib/services/sync-alerting'
 
 const logger = createLogger('sync-service')
 
@@ -17,6 +23,7 @@ export type IRacingSyncResult =
   | {
       success: true
       eventsCount: number
+      newEventsCount: number
       carClassesCount: number
       usersCount: number
       teamsCount: number
@@ -77,6 +84,7 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
 
     // 3. Sync Car Classes First
     const carClassMap = new Map<number, string>()
+    const carClassNameByExternalId = new Map<number, string>()
     for (const carClass of externalCarClasses) {
       const upserted = await prisma.carClass.upsert({
         where: { externalId: carClass.carClassId },
@@ -91,10 +99,34 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
         },
       })
       carClassMap.set(carClass.carClassId, upserted.id)
+      carClassNameByExternalId.set(carClass.carClassId, carClass.name)
     }
     logger.info(`[${source}] Upserted ${carClassMap.size} car classes.`)
 
     // 4. Sync Special Events
+    const externalEventIds = externalEvents
+      .map((e) => e.externalId)
+      .filter((id): id is string => Boolean(id))
+
+    const [existingSyncedEventCount, existingEvents] = await Promise.all([
+      prisma.event.count({ where: { externalId: { not: null } } }),
+      externalEventIds.length > 0
+        ? prisma.event.findMany({
+            where: { externalId: { in: externalEventIds } },
+            select: { externalId: true },
+          })
+        : Promise.resolve([]),
+    ])
+
+    // Suppress notifications on an empty DB bootstrap while ensuring manual events
+    // (externalId: null) do not disable the guard.
+    const isInitialEventSeed = existingSyncedEventCount === 0
+    const existingExternalIds = new Set(
+      existingEvents.map((e) => e.externalId).filter((id): id is string => typeof id === 'string')
+    )
+    const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+    const newlyDiscoveredEvents: NewEventNotificationData[] = []
+
     for (const event of externalEvents) {
       if (!event.externalId) continue
 
@@ -108,8 +140,10 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
         .map((id) => carClassMap.get(id))
         .filter((id): id is string => !!id)
 
-      await prisma.$transaction(async (tx) => {
-        const upsertedEvent = await tx.event.upsert({
+      const isNewEvent = !isInitialEventSeed && !existingExternalIds.has(event.externalId)
+
+      const upsertedEvent = await prisma.$transaction(async (tx) => {
+        const savedEvent = await tx.event.upsert({
           where: { externalId: event.externalId },
           update: {
             name: event.name,
@@ -156,17 +190,49 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
             update: {
               startTime: new Date(r.startTime),
               endTime: new Date(r.endTime),
-              eventId: upsertedEvent.id,
+              eventId: savedEvent.id,
             },
             create: {
               externalId: r.externalId,
               startTime: new Date(r.startTime),
               endTime: new Date(r.endTime),
-              eventId: upsertedEvent.id,
+              eventId: savedEvent.id,
             },
           })
         }
+
+        return savedEvent
       })
+
+      existingExternalIds.add(event.externalId)
+
+      if (isNewEvent && end > new Date()) {
+        const carClasses = Array.from(
+          new Set(
+            (event.carClassIds || [])
+              .map((id) => carClassNameByExternalId.get(id))
+              .filter((name): name is string => Boolean(name))
+          )
+        ).sort()
+
+        const raceTimes = event.races
+          .map((r) => new Date(r.startTime))
+          .sort((a, b) => a.getTime() - b.getTime())
+
+        newlyDiscoveredEvents.push({
+          name: event.name,
+          track: event.track,
+          trackConfig: event.trackConfig ?? null,
+          startTime: start,
+          endTime: end,
+          raceTimes,
+          durationMins: event.durationMins ?? null,
+          tempValue: event.tempValue ?? null,
+          precipChance: event.precipChance ?? null,
+          carClasses,
+          eventUrl: `${baseUrl}/events?eventId=${upsertedEvent.id}`,
+        })
+      }
     }
     logger.info(`[${source}] Upserted ${externalEvents.length} events.`)
 
@@ -232,6 +298,26 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
       },
     })
 
+    if (newlyDiscoveredEvents.length > 0) {
+      try {
+        await sendNewEventsNotification(newlyDiscoveredEvents)
+      } catch (notifyError) {
+        logger.error(
+          { err: notifyError, source, count: newlyDiscoveredEvents.length },
+          'Failed to send new events Discord notification'
+        )
+      }
+    }
+
+    if (source === SyncSource.CRON) {
+      await handleCronSyncRecoveryAlert(log.id, {
+        eventsCount: externalEvents.length,
+        carClassesCount: externalCarClasses.length,
+        usersCount: usersToSync.length,
+        teamsCount: syncedTeamsCount,
+      })
+    }
+
     revalidatePath('/events')
     revalidatePath('/roster')
     revalidatePath('/admin')
@@ -239,13 +325,21 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
     return {
       success: true as const,
       eventsCount: externalEvents.length,
+      newEventsCount: newlyDiscoveredEvents.length,
       carClassesCount: externalCarClasses.length,
       usersCount: usersToSync.length,
       teamsCount: syncedTeamsCount,
     }
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Unknown error'
-    logger.error({ err: error, source }, 'Failed to sync iRacing data')
+    // Log individual CRON sync failures at warn level so transient 1–2 blips do not
+    // open GCP Cloud Error Reporting groups; sustained outages escalate to error via
+    // ConsecutiveSyncFailureError in handleCronSyncFailureAlert.
+    if (source === SyncSource.CRON) {
+      logger.warn({ err: error, source }, 'Failed to sync iRacing data')
+    } else {
+      logger.error({ err: error, source }, 'Failed to sync iRacing data')
+    }
 
     // 7. Update Log to Failure
     await prisma.syncLog.update({
@@ -256,6 +350,10 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
         error: message,
       },
     })
+
+    if (source === SyncSource.CRON) {
+      await handleCronSyncFailureAlert(message, error)
+    }
 
     return {
       success: false as const,

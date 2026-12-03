@@ -57,10 +57,11 @@ describe('GET /api/cron/sync', () => {
     expect(mockFlushTelemetry).not.toHaveBeenCalled()
   })
 
-  it('flushes telemetry after a successful sync', async () => {
+  it('returns newEventsCount and flushes telemetry after a successful sync', async () => {
     mockRunIRacingSync.mockResolvedValue({
       success: true,
       eventsCount: 3,
+      newEventsCount: 1,
       carClassesCount: 2,
       usersCount: 10,
       teamsCount: 4,
@@ -71,8 +72,17 @@ describe('GET /api/cron/sync', () => {
     })
 
     const res = await GET(req)
+    const body = await res.json()
 
     expect(res.status).toBe(200)
+    expect(body).toEqual({
+      message: 'Synchronization successful',
+      eventsCount: 3,
+      newEventsCount: 1,
+      carClassesCount: 2,
+      usersCount: 10,
+      teamsCount: 4,
+    })
     expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
   })
 
