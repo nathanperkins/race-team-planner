@@ -2,6 +2,14 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.7.1 {#version-1.7.1}
+
+**Unreleased**
+
+### Infrastructure & Maintenance
+
+- **Fix: Ignore `lib/generated/prisma` in `.dockerignore`** - Excluded the gitignored local Prisma 7 generated client directory from the Docker build context so `COPY . .` in `Dockerfile` can never overwrite Docker's freshly generated Prisma Client with a stale host copy ([Nathan])
+
 ## Version 1.7 {#version-1.7}
 
 **Released on <time datetime="2026-12-03">December 3, 2026</time>**
