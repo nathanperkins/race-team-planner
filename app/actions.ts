@@ -2214,17 +2214,13 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
       }
 
       // Create registration
-      const created = await prisma.registration.create({
+      await prisma.registration.create({
         data: {
           userId,
           raceId,
           carClassId,
           teamId,
         },
-      })
-      await prisma.registration.update({
-        where: { id: created.id },
-        data: { teamId: null },
       })
     } else {
       // Check if it's a manual driver
@@ -2245,17 +2241,13 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
       }
 
       // Create registration
-      const created = await prisma.registration.create({
+      await prisma.registration.create({
         data: {
           manualDriverId: userId,
           raceId,
           carClassId,
           teamId,
         },
-      })
-      await prisma.registration.update({
-        where: { id: created.id },
-        data: { teamId: null },
       })
     }
 

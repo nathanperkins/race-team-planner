@@ -824,6 +824,10 @@ export async function sendNewEventsNotification(
  * Posts roster change notifications as separate messages in the thread.
  * These are smaller, specific notifications like "Added X to Team Y" or "X Dropped".
  * Posts to both the event thread and affected team threads.
+ *
+ * Intentionally fire-and-forget: resolves to `void` and catches/logs Discord API
+ * errors internally per thread so notification failures never abort or roll back
+ * database roster mutations in calling server actions.
  */
 export async function postRosterChangeNotifications(
   eventThreadId: string,
