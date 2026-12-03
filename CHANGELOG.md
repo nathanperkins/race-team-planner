@@ -13,6 +13,7 @@ The most notable changes to this project are documented here.
 - **Standardized tooltip component** - Consolidated all custom CSS/pseudo-element tooltips (`.instant-tooltip`, `data-tooltip`, and per-component locked/disabled tooltip bubbles) onto a single accessible shared `Tooltip` component with consistent styling, arrow placement, and keyboard focus support ([#59](https://github.com/nathanperkins/race-team-planner/issues/59) by [Nathan])
 - **Fix: Actual iRacing series week numbers on event details** - Stored the 1-based iRacing series `raceWeekNum` on synced events (with automatic backfill for existing synced events) and displayed it in the event detail modal while preserving calendar week numbers on the events list view ([#40](https://github.com/nathanperkins/race-team-planner/issues/40) by [Nathan])
 - **Disable empty filter dropdowns on events list** - Disabled the Car Class and Racers filter dropdowns in the events filter bar when no options are available, with explanatory tooltips ([#223](https://github.com/nathanperkins/race-team-planner/issues/223) by [Nathan])
+- **Car class overflow indicator & hover tooltip on events list** - Added a `+N` overflow badge and hover tooltip displaying the full list of car classes whenever an event has more than 3 classes on `/events` ([#222](https://github.com/nathanperkins/race-team-planner/issues/222) by [Nathan])
 
 ### Events & Admin
 
