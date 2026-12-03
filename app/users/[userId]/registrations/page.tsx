@@ -7,6 +7,7 @@ import DropRegistrationButton from '@/components/DropRegistrationButton'
 import EditableCarClass from '@/components/EditableCarClass'
 import EditableRaceTime from '@/components/EditableRaceTime'
 import AddToCalendarButton from '@/components/AddToCalendarButton'
+import Tooltip from '@/components/Tooltip'
 
 import styles from './registrations.module.css'
 
@@ -194,45 +195,45 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                         </div>
                       </td>
                       <td className={styles.td} data-label="Race Time">
-                        <div
-                          className={`${styles.timePill} ${lockedByTeams ? styles.lockedPillWrap : ''}`}
+                        <Tooltip
+                          content="Teams Assigned, contact an admin to change"
+                          position="bottom"
+                          disabled={!lockedByTeams}
+                          className={lockedByTeams ? styles.lockedPillWrap : undefined}
                         >
-                          <EditableRaceTime
-                            registrationId={reg.id}
-                            currentRaceId={reg.raceId}
-                            currentRaceStartTime={reg.race.startTime}
-                            availableRaces={reg.race.event.races.map((r) => ({
-                              id: r.id,
-                              startTime: r.startTime,
-                            }))}
-                            readOnly={readOnly}
-                          />
-                          {lockedByTeams && (
-                            <span className={styles.lockedTooltip} role="tooltip">
-                              Teams Assigned, contact an admin to change
-                            </span>
-                          )}
-                        </div>
+                          <div className={styles.timePill}>
+                            <EditableRaceTime
+                              registrationId={reg.id}
+                              currentRaceId={reg.raceId}
+                              currentRaceStartTime={reg.race.startTime}
+                              availableRaces={reg.race.event.races.map((r) => ({
+                                id: r.id,
+                                startTime: r.startTime,
+                              }))}
+                              readOnly={readOnly}
+                            />
+                          </div>
+                        </Tooltip>
                       </td>
                       <td className={styles.td} data-label="Car Class">
-                        <div
-                          className={`${styles.classPill} ${lockedByTeams ? styles.lockedPillWrap : ''}`}
+                        <Tooltip
+                          content="Teams Assigned, contact an admin to change"
+                          position="bottom"
+                          disabled={!lockedByTeams}
+                          className={lockedByTeams ? styles.lockedPillWrap : undefined}
                         >
-                          <EditableCarClass
-                            registrationId={reg.id}
-                            currentCarClassId={reg.carClassId}
-                            currentCarClassShortName={reg.carClass.shortName}
-                            carClasses={reg.race.event.carClasses}
-                            readOnly={readOnly}
-                            showLabel={false}
-                            variant="table"
-                          />
-                          {lockedByTeams && (
-                            <span className={styles.lockedTooltip} role="tooltip">
-                              Teams Assigned, contact an admin to change
-                            </span>
-                          )}
-                        </div>
+                          <div className={styles.classPill}>
+                            <EditableCarClass
+                              registrationId={reg.id}
+                              currentCarClassId={reg.carClassId}
+                              currentCarClassShortName={reg.carClass.shortName}
+                              carClasses={reg.race.event.carClasses}
+                              readOnly={readOnly}
+                              showLabel={false}
+                              variant="table"
+                            />
+                          </div>
+                        </Tooltip>
                       </td>
                       <td className={styles.td} data-label="Team">
                         {reg.team ? (

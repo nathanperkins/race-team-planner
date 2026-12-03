@@ -37,6 +37,7 @@ import EditableCarClass from './EditableCarClass'
 import AdminDriverSearch from './AdminDriverSearch'
 import TeamPickerTrigger from './TeamPickerTrigger'
 import AddToCalendarButton from './AddToCalendarButton'
+import Tooltip from './Tooltip'
 import { saveRaceEdits } from '@/app/actions'
 import {
   getAutoMaxDriversPerTeam,
@@ -2226,43 +2227,44 @@ export default function RaceDetails({
                 </div>
               )}
               {teamMembershipWarningText && (
-                <span
-                  className={`instant-tooltip ${styles.teamWarningIcon}`}
-                  role="img"
-                  aria-label={teamMembershipWarningText}
-                  title={teamMembershipWarningText}
-                >
-                  <AlertTriangle size={14} aria-hidden="true" />
-                </span>
+                <Tooltip content={teamMembershipWarningText}>
+                  <span
+                    className={styles.teamWarningIcon}
+                    role="img"
+                    aria-label={teamMembershipWarningText}
+                  >
+                    <AlertTriangle size={14} aria-hidden="true" />
+                  </span>
+                </Tooltip>
               )}
-              <span
-                className={`${styles.statsBadge} ${!hasStats || !isRacerEligible ? `instant-tooltip ${styles.statsBadgeIneligible}` : ''}`}
-                style={
-                  hasStats && isRacerEligible
-                    ? {
-                        borderColor: licenseColor || undefined,
-                        backgroundColor: lightBg,
-                        color: licenseColor || undefined,
-                      }
-                    : undefined
-                }
-                title={
-                  !hasStats || !isRacerEligible
-                    ? 'This racer is ineligible for this race.'
-                    : undefined
-                }
+              <Tooltip
+                content="This racer is ineligible for this race."
+                disabled={hasStats && isRacerEligible}
               >
-                {hasStats ? (
-                  <>
-                    {!isRacerEligible && <ShieldX size={14} color="#ef4444" />} {licenseLabel}{' '}
-                    {safetyRating} {irating}
-                  </>
-                ) : (
-                  <>
-                    <ShieldX size={14} color="#ef4444" /> Unknown
-                  </>
-                )}
-              </span>
+                <span
+                  className={`${styles.statsBadge} ${!hasStats || !isRacerEligible ? styles.statsBadgeIneligible : ''}`}
+                  style={
+                    hasStats && isRacerEligible
+                      ? {
+                          borderColor: licenseColor || undefined,
+                          backgroundColor: lightBg,
+                          color: licenseColor || undefined,
+                        }
+                      : undefined
+                  }
+                >
+                  {hasStats ? (
+                    <>
+                      {!isRacerEligible && <ShieldX size={14} color="#ef4444" />} {licenseLabel}{' '}
+                      {safetyRating} {irating}
+                    </>
+                  ) : (
+                    <>
+                      <ShieldX size={14} color="#ef4444" /> Unknown
+                    </>
+                  )}
+                </span>
+              </Tooltip>
             </div>
             <div className={styles.driverPills}>
               {!showTeamsInCard && !inUnassignedTile && !(allowAdminEdits && isTeamModalOpen) && (
@@ -2445,12 +2447,11 @@ export default function RaceDetails({
               <div className={styles.teamHeaderRow}>
                 {allowAdminEdits && isTeamModalOpen && teamId !== 'unassigned' ? (
                   hasDiscordThread(teamId) ? (
-                    <div className={styles.lockedTeamName}>
-                      <span>{unassignedLabel ?? getTeamLabel(teamId)}</span>
-                      <span className={styles.lockedTooltip} role="tooltip">
-                        Cannot change team - Discord thread exists
-                      </span>
-                    </div>
+                    <Tooltip content="Cannot change team - Discord thread exists" position="bottom">
+                      <div className={styles.lockedTeamName}>
+                        <span>{unassignedLabel ?? getTeamLabel(teamId)}</span>
+                      </div>
+                    </Tooltip>
                   ) : (
                     <div
                       className={styles.teamNamePicker}

@@ -520,10 +520,14 @@ describe('EventsClient LIVE badge', () => {
     const liveBadges = screen.getAllByText('LIVE')
     expect(liveBadges.length).toBeGreaterThan(0)
     expect(liveBadges[0]!.className).toContain('liveBadgeMuted')
-    expect(liveBadges[0]).toHaveAttribute(
-      'title',
-      'Live now — no community racers registered in the active timeslot'
-    )
+    expect(
+      screen
+        .getAllByRole('tooltip', { hidden: true })
+        .some(
+          (t) =>
+            t.textContent === 'Live now — no community racers registered in the active timeslot'
+        )
+    ).toBe(true)
     expect(container.querySelector('[class*="racePillLiveMuted"]')).toBeInTheDocument()
   })
 
@@ -559,10 +563,11 @@ describe('EventsClient LIVE badge', () => {
     const liveBadges = screen.getAllByText('LIVE')
     expect(liveBadges.length).toBeGreaterThan(0)
     expect(liveBadges[0]!.className).not.toContain('liveBadgeMuted')
-    expect(liveBadges[0]).toHaveAttribute(
-      'title',
-      'Community racers are currently racing in this event'
-    )
+    expect(
+      screen
+        .getAllByRole('tooltip', { hidden: true })
+        .some((t) => t.textContent === 'Community racers are currently racing in this event')
+    ).toBe(true)
     expect(container.querySelector('[class*="racePillLive"]')).toBeInTheDocument()
     expect(container.querySelector('[class*="racePillLiveMuted"]')).not.toBeInTheDocument()
   })
@@ -716,7 +721,11 @@ describe('EventsClient license eligibility', () => {
     expect(container.querySelector('[class*="eventRowIneligible"]')).not.toBeInTheDocument()
     const badges = screen.getAllByText('Open to All')
     expect(badges.length).toBeGreaterThan(0)
-    expect(badges[0]).toHaveAttribute('title', 'No license requirement — open to all drivers')
+    expect(
+      screen
+        .getAllByRole('tooltip', { hidden: true })
+        .some((t) => t.textContent === 'No license requirement — open to all drivers')
+    ).toBe(true)
     expect(screen.queryByText('N/A')).not.toBeInTheDocument()
   })
 })

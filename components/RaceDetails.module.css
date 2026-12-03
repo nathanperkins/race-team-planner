@@ -1578,32 +1578,3 @@
   min-width: 0;
   max-width: 100%;
 }
-
-.lockedTooltip {
-  position: absolute;
-  left: 50%;
-  top: calc(100% + 0.5rem);
-  transform: translateX(-50%);
-  background-color: #1e293b;
-  color: #f1f5f9;
-  border-radius: 0.375rem;
-  padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
-  white-space: nowrap;
-  box-shadow:
-    0 4px 6px -1px rgba(0, 0, 0, 0.1),
-    0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  opacity: 0;
-  pointer-events: none;
-  visibility: hidden;
-  transition:
-    opacity 0.2s ease,
-    visibility 0.2s ease;
-  z-index: 100;
-}
-
-.lockedTeamName:hover .lockedTooltip,
-.lockedTeamName:focus-within .lockedTooltip {
-  opacity: 1;
-  visibility: visible;
-}

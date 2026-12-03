@@ -3,6 +3,7 @@
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { useCallback, useState, useRef, useEffect } from 'react'
 import { Filter, ChevronDown, ChevronUp, X } from 'lucide-react'
+import Tooltip from '@/components/Tooltip'
 import styles from './EventFilters.module.css'
 
 interface EventFiltersProps {
@@ -95,13 +96,11 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
 
       <div className={`${styles.filterContent} ${isExpanded ? styles.isExpanded : ''}`}>
         <div className={styles.filterGroup}>
-          <label
-            htmlFor="eligible"
-            className={styles.filterLabel}
-            data-tooltip="Show only events where you meet the license requirements."
-          >
-            Eligible
-          </label>
+          <Tooltip content="Show only events where you meet the license requirements." multiline>
+            <label htmlFor="eligible" className={styles.filterLabel}>
+              Eligible
+            </label>
+          </Tooltip>
           <input
             id="eligible"
             type="checkbox"
@@ -112,13 +111,11 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
         </div>
 
         <div className={styles.filterGroup}>
-          <label
-            htmlFor="name"
-            className={styles.filterLabel}
-            data-tooltip="Filter by event name or track."
-          >
-            Event / Track
-          </label>
+          <Tooltip content="Filter by event name or track." multiline>
+            <label htmlFor="name" className={styles.filterLabel}>
+              Event / Track
+            </label>
+          </Tooltip>
           <input
             id="name"
             type="text"
@@ -130,13 +127,11 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
         </div>
 
         <div className={styles.filterGroup}>
-          <label
-            htmlFor="registrations"
-            className={styles.filterLabel}
-            data-tooltip="Show only events with or without active registrations."
-          >
-            Registrations
-          </label>
+          <Tooltip content="Show only events with or without active registrations." multiline>
+            <label htmlFor="registrations" className={styles.filterLabel}>
+              Registrations
+            </label>
+          </Tooltip>
           <select
             id="registrations"
             className={styles.filterSelect}
@@ -151,13 +146,11 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
         </div>
 
         <div className={styles.filterGroup}>
-          <label
-            htmlFor="carClass"
-            className={styles.filterLabel}
-            data-tooltip="Filter by car class (e.g., GT3, LMP2)."
-          >
-            Car Class
-          </label>
+          <Tooltip content="Filter by car class (e.g., GT3, LMP2)." multiline>
+            <label htmlFor="carClass" className={styles.filterLabel}>
+              Car Class
+            </label>
+          </Tooltip>
           <select
             id="carClass"
             className={styles.filterSelect}
@@ -174,13 +167,11 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
         </div>
 
         <div className={styles.filterGroup}>
-          <label
-            htmlFor="racer"
-            className={styles.filterLabel}
-            data-tooltip="Shows events where ALL selected racers are registered."
-          >
-            Racers
-          </label>
+          <Tooltip content="Shows events where ALL selected racers are registered." multiline>
+            <label htmlFor="racer" className={styles.filterLabel}>
+              Racers
+            </label>
+          </Tooltip>
           <div className={styles.relative} ref={dropdownRef}>
             <button
               id="racer"
@@ -232,13 +223,11 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
         </div>
 
         <div className={styles.filterGroup}>
-          <label
-            htmlFor="from"
-            className={styles.filterLabel}
-            data-tooltip="Show events starting on or after this date."
-          >
-            From
-          </label>
+          <Tooltip content="Show events starting on or after this date." multiline>
+            <label htmlFor="from" className={styles.filterLabel}>
+              From
+            </label>
+          </Tooltip>
           <input
             id="from"
             type="date"
@@ -249,13 +238,11 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
         </div>
 
         <div className={styles.filterGroup}>
-          <label
-            htmlFor="to"
-            className={styles.filterLabel}
-            data-tooltip="Show events starting on or before this date."
-          >
-            To
-          </label>
+          <Tooltip content="Show events starting on or before this date." multiline>
+            <label htmlFor="to" className={styles.filterLabel}>
+              To
+            </label>
+          </Tooltip>
           <input
             id="to"
             type="date"
