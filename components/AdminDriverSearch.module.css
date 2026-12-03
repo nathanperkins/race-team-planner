@@ -22,15 +22,61 @@
   min-height: 40px;
 }
 
-.searchButton:hover:not(:disabled) {
+.searchButton:hover:not(:disabled):not([aria-disabled='true']) {
   background-color: rgba(34, 197, 94, 0.22);
   border-color: rgba(134, 239, 172, 0.75);
   box-shadow: 0 0 12px rgba(34, 197, 94, 0.22);
 }
 
-.searchButton:disabled {
-  opacity: 0.6;
+.searchButton:disabled,
+.searchButton[aria-disabled='true'] {
+  background-color: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #94a3b8;
+  opacity: 0.65;
   cursor: not-allowed;
+}
+
+.searchButton[aria-disabled='true']:focus-visible {
+  outline: 2px solid #94a3b8;
+  outline-offset: 2px;
+}
+
+.disabledContainer {
+  cursor: not-allowed;
+}
+
+.disabledTooltip {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  color: #f1f5f9;
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 2rem));
+  text-align: center;
+  box-shadow:
+    0 4px 6px -1px rgba(0, 0, 0, 0.25),
+    0 2px 4px -1px rgba(0, 0, 0, 0.15);
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 0.15s ease,
+    visibility 0.15s ease;
+  z-index: 100;
+}
+
+.disabledContainer:hover .disabledTooltip,
+.disabledContainer:focus-within .disabledTooltip {
+  opacity: 1;
+  visibility: visible;
 }
 
 .dropdown {
@@ -132,13 +178,6 @@
   font-size: 0.875rem;
 }
 
-.noDrivers {
-  padding: 0.5rem;
-  text-align: center;
-  color: #6b7280;
-  font-size: 0.875rem;
-  font-style: italic;
-}
 .successMessage {
   margin-top: 0.5rem;
   padding: 0.75rem;
