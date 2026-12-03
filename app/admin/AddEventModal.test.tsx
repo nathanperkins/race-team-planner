@@ -10,10 +10,15 @@ vi.mock('./actions', () => ({
 
 const mockOnClose = vi.fn()
 
+const SAMPLE_CAR_CLASSES = [
+  { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', externalId: 4011 },
+  { id: 'cc-gtp', name: 'IMSA GTP', shortName: 'GTP', externalId: 4029 },
+]
+
 const fillRequiredFields = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.type(screen.getByLabelText(/event name/i), 'Sebring 12hr')
   await user.type(screen.getByLabelText(/^track \*/i), 'Sebring International Raceway')
-  await user.type(screen.getByLabelText(/^Car Classes \*/i), 'GTP, LMP2')
+  await user.type(screen.getByLabelText(/^Car Classes \*/i), 'GTP, LMP2{Enter}')
 
   const inputs = document.querySelectorAll('input[name="startTimes"]')
   if (inputs.length > 0) {
@@ -278,6 +283,91 @@ describe('AddEventModal', () => {
       await user.click(screen.getByRole('button', { name: /create event/i }))
       expect(await screen.findByText('Event created successfully!')).toBeInTheDocument()
 
+      await user.click(screen.getByRole('button', { name: /cancel/i }))
+      expect(mockOnClose).toHaveBeenCalledTimes(1)
+      expect(
+        screen.queryByRole('dialog', { name: 'Discard Unsaved Changes?' })
+      ).not.toBeInTheDocument()
+    })
+  })
+
+  describe('car class selector (#284)', () => {
+    it('submits selected synced carClassIds and custom fallback classes', async () => {
+      vi.mocked(createCustomEvent).mockResolvedValue({ message: 'Success' })
+      const user = userEvent.setup()
+
+      render(<AddEventModal onClose={mockOnClose} availableCarClasses={SAMPLE_CAR_CLASSES} />)
+
+      await user.type(screen.getByLabelText(/event name/i), 'Daytona 24h')
+      await user.type(screen.getByLabelText(/^track \*/i), 'Daytona')
+
+      const combobox = screen.getByLabelText(/^Car Classes \*/i)
+      await user.click(combobox)
+      await user.click(screen.getByRole('option', { name: /GT3/i }))
+      await user.type(combobox, 'Custom Proto{Enter}')
+
+      const startInput = document.querySelector('input[name="startTimes"]') as HTMLElement
+      await user.type(startInput, '2027-01-23T13:00')
+
+      await user.click(screen.getByRole('button', { name: /create event/i }))
+
+      expect(createCustomEvent).toHaveBeenCalledTimes(1)
+      const submittedFormData = vi.mocked(createCustomEvent).mock.calls[0][1]
+      expect(submittedFormData.getAll('carClassIds')).toEqual(['cc-gt3'])
+      expect(submittedFormData.get('carClasses')).toBe('Custom Proto')
+    })
+
+    it('closes the car class dropdown on Escape without closing the modal or prompting discard', async () => {
+      const user = userEvent.setup()
+      render(<AddEventModal onClose={mockOnClose} availableCarClasses={SAMPLE_CAR_CLASSES} />)
+
+      const combobox = screen.getByLabelText(/^Car Classes \*/i)
+      await user.type(combobox, 'GT')
+      expect(screen.getByRole('listbox')).toBeInTheDocument()
+
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+      expect(mockOnClose).not.toHaveBeenCalled()
+      expect(
+        screen.queryByRole('dialog', { name: 'Discard Unsaved Changes?' })
+      ).not.toBeInTheDocument()
+
+      // Second Escape closes cleanly because search typing did not dirty the form
+      await user.keyboard('{Escape}')
+      expect(mockOnClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not dirty the form when typing a search query, but dirties it when adding/removing chips', async () => {
+      const user = userEvent.setup()
+      const { unmount: unmountFirst } = render(
+        <AddEventModal onClose={mockOnClose} availableCarClasses={SAMPLE_CAR_CLASSES} />
+      )
+
+      const combobox = screen.getByLabelText(/^Car Classes \*/i)
+      await user.type(combobox, 'IMSA')
+      await user.click(screen.getByRole('button', { name: /cancel/i }))
+      expect(mockOnClose).toHaveBeenCalledTimes(1)
+      expect(
+        screen.queryByRole('dialog', { name: 'Discard Unsaved Changes?' })
+      ).not.toBeInTheDocument()
+
+      unmountFirst()
+      mockOnClose.mockClear()
+
+      // Fresh modal: adding a chip dirties the form -> Cancel must prompt discard
+      render(<AddEventModal onClose={mockOnClose} availableCarClasses={SAMPLE_CAR_CLASSES} />)
+      const secondCombobox = screen.getByLabelText(/^Car Classes \*/i)
+      await user.click(secondCombobox)
+      await user.click(screen.getByRole('option', { name: /GT3/i }))
+
+      await user.click(screen.getByRole('button', { name: /cancel/i }))
+      const dialog = screen.getByRole('dialog', { name: 'Discard Unsaved Changes?' })
+      expect(dialog).toBeInTheDocument()
+      expect(mockOnClose).not.toHaveBeenCalled()
+
+      // Removing the added chip reverts the form back to clean
+      await user.click(within(dialog).getByRole('button', { name: /keep editing/i }))
+      await user.click(screen.getByRole('button', { name: 'Remove GT3' }))
       await user.click(screen.getByRole('button', { name: /cancel/i }))
       expect(mockOnClose).toHaveBeenCalledTimes(1)
       expect(

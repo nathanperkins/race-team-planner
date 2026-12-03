@@ -251,4 +251,72 @@ describe('EditEventModal', () => {
       expect(mockOnClose).not.toHaveBeenCalled()
     })
   })
+
+  describe('car class selector (#284)', () => {
+    const syncedOptions = [
+      { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', externalId: 4011 },
+      { id: 'cc-gtp', name: 'IMSA GTP', shortName: 'GTP', externalId: 4029 },
+    ]
+
+    const eventWithMixedClasses = {
+      ...mockEvent,
+      carClasses: [
+        { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', externalId: 4011 },
+        { id: 'cc-legacy', name: 'Old Custom', shortName: 'Old Custom', externalId: -1 },
+      ],
+    }
+
+    it('renders synced and legacy custom chips and does not dirty form when typing a search query', async () => {
+      const user = userEvent.setup()
+      render(
+        <EditEventModal
+          onClose={mockOnClose}
+          event={eventWithMixedClasses}
+          availableCarClasses={syncedOptions}
+        />
+      )
+
+      expect(screen.getByText('GT3')).toBeInTheDocument()
+      expect(screen.getByText('Old Custom')).toBeInTheDocument()
+      expect(screen.getByText('Custom')).toBeInTheDocument()
+
+      // Typing a search query alone must NOT dirty the form
+      const combobox = screen.getByLabelText(/^Car Classes \*/i)
+      await user.type(combobox, 'GTP')
+      await user.click(screen.getByRole('button', { name: /cancel/i }))
+      expect(mockOnClose).toHaveBeenCalledTimes(1)
+      expect(
+        screen.queryByRole('dialog', { name: 'Discard Unsaved Changes?' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('closes dropdown on Escape without opening discard dialog and dirties form when chips change', async () => {
+      const user = userEvent.setup()
+      render(
+        <EditEventModal
+          onClose={mockOnClose}
+          event={eventWithMixedClasses}
+          availableCarClasses={syncedOptions}
+        />
+      )
+
+      // Remove legacy custom chip and add synced GTP chip
+      await user.click(screen.getByRole('button', { name: 'Remove Old Custom' }))
+      const combobox = screen.getByLabelText(/^Car Classes \*/i)
+      await user.click(combobox)
+      expect(screen.getByRole('listbox')).toBeInTheDocument()
+
+      // First Escape closes dropdown even though form is dirty
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('dialog', { name: 'Discard Unsaved Changes?' })
+      ).not.toBeInTheDocument()
+      expect(mockOnClose).not.toHaveBeenCalled()
+
+      // Second Escape opens discard confirmation because chip removal dirtied the form
+      await user.keyboard('{Escape}')
+      expect(screen.getByRole('dialog', { name: 'Discard Unsaved Changes?' })).toBeInTheDocument()
+    })
+  })
 })

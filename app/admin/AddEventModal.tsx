@@ -9,19 +9,22 @@ import WarningDialog from '@/components/WarningDialog'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import { DEFAULT_TIMEZONE, convertDateTimeLocalTimeZone } from '@/lib/timezone-utils'
 import CustomEventFormFields from './CustomEventFormFields'
+import type { SyncedCarClassOption } from './customEventSchema'
 import { useUnsavedCustomEventGuard } from './useUnsavedCustomEventGuard'
 
 interface AddEventModalProps {
   onClose: () => void
+  availableCarClasses?: SyncedCarClassOption[]
 }
 
-export default function AddEventModal({ onClose }: AddEventModalProps) {
+export default function AddEventModal({ onClose, availableCarClasses = [] }: AddEventModalProps) {
   const [state, formAction, pending] = useActionState(createCustomEvent, { message: '' })
   const { localTimeZone } = useTimeZone()
   const [timeZone, setTimeZone] = useState<string>(DEFAULT_TIMEZONE)
   const [timeslots, setTimeslots] = useState<Array<{ id: string; startTime: string }>>([
     { id: '', startTime: '' },
   ])
+  const [carClassDropdownOpen, setCarClassDropdownOpen] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -54,6 +57,8 @@ export default function AddEventModal({ onClose }: AddEventModalProps) {
       onClose,
       isBusy: pending,
       isSaved: state.message === 'Success',
+      isOtherDialogOpen: carClassDropdownOpen,
+      onOtherDialogEscape: () => setCarClassDropdownOpen(false),
     })
 
   // Close on backdrop click
@@ -95,6 +100,9 @@ export default function AddEventModal({ onClose }: AddEventModalProps) {
               timeZone={timeZone}
               onTimeZoneChange={handleTimeZoneChange}
               localTimeZone={localTimeZone}
+              availableCarClasses={availableCarClasses}
+              isCarClassDropdownOpen={carClassDropdownOpen}
+              onCarClassDropdownOpenChange={setCarClassDropdownOpen}
             />
 
             {state.message && state.message !== 'Success' && (

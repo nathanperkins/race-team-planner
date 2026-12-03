@@ -4,8 +4,13 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import AddEventModal from './AddEventModal'
 import styles from './AddEventButton.module.css'
+import type { SyncedCarClassOption } from './customEventSchema'
 
-export default function AddEventButton() {
+interface AddEventButtonProps {
+  availableCarClasses?: SyncedCarClassOption[]
+}
+
+export default function AddEventButton({ availableCarClasses = [] }: AddEventButtonProps) {
   const [isOpen, setIsOpen] = useState(false)
 
   return (
@@ -14,7 +19,9 @@ export default function AddEventButton() {
         <Plus size={20} />
         Add Custom Event
       </button>
-      {isOpen && <AddEventModal onClose={() => setIsOpen(false)} />}
+      {isOpen && (
+        <AddEventModal onClose={() => setIsOpen(false)} availableCarClasses={availableCarClasses} />
+      )}
     </>
   )
 }

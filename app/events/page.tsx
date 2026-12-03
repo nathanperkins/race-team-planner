@@ -367,15 +367,32 @@ export default async function EventsPage({ searchParams }: PageProps) {
     ? events.find((event) => event.id === params.eventId) || getEvent(params.eventId)
     : Promise.resolve(null)
 
-  const [carClasses, racers, userLicenseLevel, userIsOnIracingTeam, teams, selectedEvent] =
-    await Promise.all([
-      carClassesPromise,
-      racersPromise,
-      userLicenseLevelPromise,
-      userIsOnIracingTeamPromise,
-      teamsPromise,
-      selectedEventPromise,
-    ])
+  const syncedCarClassesPromise =
+    session.user.role === 'ADMIN'
+      ? prisma.carClass.findMany({
+          where: { externalId: { gte: 0 } },
+          select: { id: true, name: true, shortName: true, externalId: true },
+          orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
+        })
+      : Promise.resolve([])
+
+  const [
+    carClasses,
+    racers,
+    userLicenseLevel,
+    userIsOnIracingTeam,
+    teams,
+    selectedEvent,
+    syncedCarClasses,
+  ] = await Promise.all([
+    carClassesPromise,
+    racersPromise,
+    userLicenseLevelPromise,
+    userIsOnIracingTeamPromise,
+    teamsPromise,
+    selectedEventPromise,
+    syncedCarClassesPromise,
+  ])
 
   return (
     <main className={styles.main}>
@@ -398,6 +415,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
         teams={teams}
         discordGuildId={process.env.DISCORD_GUILD_ID}
         selectedEvent={selectedEvent}
+        availableCarClasses={syncedCarClasses}
       />
     </main>
   )

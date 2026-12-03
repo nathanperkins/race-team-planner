@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Pencil } from 'lucide-react'
 import EditEventModal from './EditEventModal'
 import styles from './AddEventButton.module.css'
+import type { SyncedCarClassOption } from './customEventSchema'
 
 interface EventData {
   id: string
@@ -20,7 +21,7 @@ interface EventData {
   relHumidity?: number | null
   skies?: number | null
   precipChance?: number | null
-  carClasses?: Array<{ shortName: string }>
+  carClasses?: Array<{ id?: string; name?: string; shortName: string; externalId?: number }>
   races?: Array<{
     id: string
     startTime: Date | string
@@ -30,9 +31,10 @@ interface EventData {
 
 interface EditEventButtonProps {
   event: EventData
+  availableCarClasses?: SyncedCarClassOption[]
 }
 
-export default function EditEventButton({ event }: EditEventButtonProps) {
+export default function EditEventButton({ event, availableCarClasses = [] }: EditEventButtonProps) {
   const [isOpen, setIsOpen] = useState(false)
 
   return (
@@ -47,7 +49,13 @@ export default function EditEventButton({ event }: EditEventButtonProps) {
         <Pencil size={14} /> Edit
       </button>
 
-      {isOpen && <EditEventModal onClose={() => setIsOpen(false)} event={event} />}
+      {isOpen && (
+        <EditEventModal
+          onClose={() => setIsOpen(false)}
+          event={event}
+          availableCarClasses={availableCarClasses}
+        />
+      )}
     </>
   )
 }

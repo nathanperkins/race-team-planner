@@ -2,7 +2,8 @@ import { Plus, X } from 'lucide-react'
 import { TimeZoneOptions } from '@/components/TimeZoneSelector'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone-utils'
 import styles from './AddEventModal.module.css'
-import { CustomEventData } from './customEventSchema'
+import CarClassSelector from './CarClassSelector'
+import type { CustomEventData, SyncedCarClassOption } from './customEventSchema'
 
 interface Timeslot {
   id: string
@@ -16,6 +17,9 @@ interface CustomEventFormFieldsProps {
   timeZone?: string
   onTimeZoneChange?: (nextTimeZone: string) => void
   localTimeZone?: string
+  availableCarClasses?: SyncedCarClassOption[]
+  isCarClassDropdownOpen?: boolean
+  onCarClassDropdownOpenChange?: (open: boolean) => void
 }
 
 export default function CustomEventFormFields({
@@ -25,6 +29,9 @@ export default function CustomEventFormFields({
   timeZone = DEFAULT_TIMEZONE,
   onTimeZoneChange,
   localTimeZone,
+  availableCarClasses = [],
+  isCarClassDropdownOpen,
+  onCarClassDropdownOpenChange,
 }: CustomEventFormFieldsProps) {
   return (
     <>
@@ -76,18 +83,11 @@ export default function CustomEventFormFields({
         <label htmlFor="carClasses" className={styles.label}>
           Car Classes *
         </label>
-        <input
-          type="text"
-          id="carClasses"
-          name="carClasses"
-          className={styles.input}
-          placeholder="e.g., GTP, LMP2 (comma-separated)"
-          required
-          defaultValue={
-            event?.carClasses && event.carClasses.length > 0
-              ? event.carClasses.map((cc) => cc.shortName).join(', ')
-              : ''
-          }
+        <CarClassSelector
+          availableCarClasses={availableCarClasses}
+          initialCarClasses={event?.carClasses}
+          isDropdownOpen={isCarClassDropdownOpen}
+          onDropdownOpenChange={onCarClassDropdownOpenChange}
         />
       </div>
 

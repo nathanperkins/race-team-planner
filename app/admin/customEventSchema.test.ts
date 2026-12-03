@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { validateCustomEventForm } from './customEventSchema'
+import { parseCustomCarClassNames, validateCustomEventForm } from './customEventSchema'
+
+describe('parseCustomCarClassNames', () => {
+  it('splits, trims, ignores blanks, and deduplicates case-insensitively while preserving casing', () => {
+    expect(parseCustomCarClassNames(' GTP, lmp2 , gtp, , GT3 , LMP2 ')).toEqual([
+      'GTP',
+      'lmp2',
+      'GT3',
+    ])
+  })
+})
 
 describe('validateCustomEventForm', () => {
   it('successfully validates a complete well-formed FormData defaulting to UTC', () => {
@@ -15,11 +25,91 @@ describe('validateCustomEventForm', () => {
     if (result.success) {
       expect(result.data.name).toBe('Sebring 12hr')
       expect(result.data.track).toBe('Sebring International Raceway')
+      expect(result.data.carClassIds).toEqual([])
       expect(result.data.carClasses).toBe('GTP, LMP2')
       expect(result.data.timeZone).toBe('UTC')
       expect(result.data.startTimes[0]).toBeInstanceOf(Date)
       expect(result.data.startTimes[0].toISOString()).toBe('2027-06-01T10:00:00.000Z')
       expect(result.data.durationMins).toBe(720)
+    }
+  })
+
+  it('validates synced carClassIds without requiring custom carClasses text', () => {
+    const formData = new FormData()
+    formData.append('name', 'Daytona 24h')
+    formData.append('track', 'Daytona International Speedway')
+    formData.append('carClassIds', 'cc_gtp_1')
+    formData.append('carClassIds', 'cc-lmp2-2')
+    formData.append('carClasses', '')
+    formData.append('startTimes', '2027-01-23T13:00')
+
+    const result = validateCustomEventForm(formData)
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.carClassIds).toEqual(['cc_gtp_1', 'cc-lmp2-2'])
+      expect(result.data.carClasses).toBe('')
+    }
+  })
+
+  it('validates mixed synced carClassIds and custom fallback carClasses', () => {
+    const formData = new FormData()
+    formData.append('name', 'Special Endurance')
+    formData.append('track', 'Spa-Francorchamps')
+    formData.append('carClassIds', 'cc-gt3')
+    formData.append('carClasses', 'Prototype X')
+    formData.append('startTimes', '2027-07-10T12:00')
+
+    const result = validateCustomEventForm(formData)
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.carClassIds).toEqual(['cc-gt3'])
+      expect(result.data.carClasses).toBe('Prototype X')
+    }
+  })
+
+  it('rejects invalid carClassIds that do not match ROUTE_ID_PATTERN', () => {
+    const formData = new FormData()
+    formData.append('name', 'Rolex 24')
+    formData.append('track', 'Daytona')
+    formData.append('carClassIds', 'bad id with spaces!')
+    formData.append('startTimes', '2027-01-23T13:00')
+
+    const result = validateCustomEventForm(formData)
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error).toContain('Invalid car class ID')
+    }
+  })
+
+  it('rejects more than 30 combined unique car classes', () => {
+    const formData = new FormData()
+    formData.append('name', 'Mega Multi-Class')
+    formData.append('track', 'Nürburgring')
+    for (let i = 0; i < 20; i++) {
+      formData.append('carClassIds', `cc-${i}`)
+    }
+    const customNames = Array.from({ length: 11 }, (_, i) => `Custom${i}`).join(', ')
+    formData.append('carClasses', customNames)
+    formData.append('startTimes', '2027-06-01T10:00')
+
+    const result = validateCustomEventForm(formData)
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error).toContain('At most 30 car classes are allowed')
+    }
+  })
+
+  it('rejects custom car class names longer than 100 characters', () => {
+    const formData = new FormData()
+    formData.append('name', 'Rolex 24')
+    formData.append('track', 'Daytona')
+    formData.append('carClasses', 'X'.repeat(101))
+    formData.append('startTimes', '2027-01-23T13:00')
+
+    const result = validateCustomEventForm(formData)
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error).toContain('Each car class name must be 100 characters or less')
     }
   })
 
