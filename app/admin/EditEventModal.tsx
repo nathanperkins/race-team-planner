@@ -9,21 +9,27 @@ import WarningDialog from '@/components/WarningDialog'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import { convertDateTimeLocalTimeZone, formatDateTimeForInput } from '@/lib/timezone-utils'
 import CustomEventFormFields from './CustomEventFormFields'
-import { CustomEventData } from './customEventSchema'
+import type { CustomEventData, SyncedCarClassOption } from './customEventSchema'
 import { useUnsavedCustomEventGuard } from './useUnsavedCustomEventGuard'
 
 interface EditEventModalProps {
   onClose: () => void
   event: CustomEventData
+  availableCarClasses?: SyncedCarClassOption[]
 }
 
-export default function EditEventModal({ onClose, event }: EditEventModalProps) {
+export default function EditEventModal({
+  onClose,
+  event,
+  availableCarClasses = [],
+}: EditEventModalProps) {
   const [state, formAction, pending] = useActionState(updateCustomEvent, { message: '' })
   const { timeZone: viewerTimeZone, localTimeZone } = useTimeZone()
   const [timeZone, setTimeZone] = useState<string>(viewerTimeZone)
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [carClassDropdownOpen, setCarClassDropdownOpen] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -53,8 +59,14 @@ export default function EditEventModal({ onClose, event }: EditEventModalProps) 
       onClose,
       isBusy: pending || isDeleting,
       isSaved: state.message === 'Success',
-      isOtherDialogOpen: confirmDeleteOpen,
-      onOtherDialogEscape: () => setConfirmDeleteOpen(false),
+      isOtherDialogOpen: confirmDeleteOpen || carClassDropdownOpen,
+      onOtherDialogEscape: () => {
+        if (confirmDeleteOpen) {
+          setConfirmDeleteOpen(false)
+        } else if (carClassDropdownOpen) {
+          setCarClassDropdownOpen(false)
+        }
+      },
     })
 
   // Close on backdrop click
@@ -126,6 +138,9 @@ export default function EditEventModal({ onClose, event }: EditEventModalProps) 
               timeZone={timeZone}
               onTimeZoneChange={handleTimeZoneChange}
               localTimeZone={localTimeZone}
+              availableCarClasses={availableCarClasses}
+              isCarClassDropdownOpen={carClassDropdownOpen}
+              onCarClassDropdownOpenChange={setCarClassDropdownOpen}
             />
 
             {state.message && state.message !== 'Success' && (

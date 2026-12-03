@@ -1,15 +1,134 @@
 'use server'
 
 import { verifyAdminSession } from '@/lib/auth-guards'
+import { UserFacingError } from '@/lib/errors'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import prisma from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/logger'
-import { validateCustomEventForm } from './customEventSchema'
+import { parseCustomCarClassNames, validateCustomEventForm } from './customEventSchema'
 
 const logger = createLogger('admin-actions')
 
 interface State {
   message: string
+}
+
+const MAX_CAR_CLASS_CREATE_ATTEMPTS = 3
+
+class CarClassCreateConflictError extends Error {
+  constructor(cause?: unknown) {
+    super('Car class creation conflict', cause !== undefined ? { cause } : undefined)
+    this.name = 'CarClassCreateConflictError'
+  }
+}
+
+async function runWithCarClassConflictRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < MAX_CAR_CLASS_CREATE_ATTEMPTS; attempt++) {
+    try {
+      return await fn()
+    } catch (error: unknown) {
+      if (
+        error instanceof CarClassCreateConflictError &&
+        attempt < MAX_CAR_CLASS_CREATE_ATTEMPTS - 1
+      ) {
+        continue
+      }
+      throw error
+    }
+  }
+  throw new CarClassCreateConflictError()
+}
+
+/**
+ * Resolves synced carClassIds and optional custom fallback class names inside an active
+ * transaction, verifying synced IDs exist, preferring synced classes (externalId >= 0) on
+ * case-insensitive shortName matches, and allocating negative placeholder externalIds on create.
+ */
+async function resolveCarClassConnections(
+  tx: Prisma.TransactionClient,
+  carClassIds: string[],
+  customClassNames: string[]
+): Promise<{ id: string }[]> {
+  const uniqueIds = Array.from(new Set(carClassIds))
+  const connectedIds = new Set<string>()
+  const selectedShortNames = new Set<string>()
+  const connections: { id: string }[] = []
+
+  if (uniqueIds.length > 0) {
+    const found = await tx.carClass.findMany({
+      where: { id: { in: uniqueIds } },
+      select: { id: true, shortName: true },
+    })
+
+    if (found.length !== uniqueIds.length) {
+      throw new UserFacingError('One or more selected car classes could not be found.')
+    }
+
+    const foundById = new Map(found.map((cc) => [cc.id, cc]))
+    for (const id of uniqueIds) {
+      const cc = foundById.get(id)
+      if (!cc || connectedIds.has(cc.id)) continue
+      connectedIds.add(cc.id)
+      if (cc.shortName) {
+        selectedShortNames.add(cc.shortName.trim().toLowerCase())
+      }
+      connections.push({ id: cc.id })
+    }
+  }
+
+  const seenCustomNames = new Set<string>()
+  for (const rawName of customClassNames) {
+    const className = rawName.trim()
+    if (!className) continue
+
+    const lowerName = className.toLowerCase()
+    if (selectedShortNames.has(lowerName) || seenCustomNames.has(lowerName)) {
+      continue
+    }
+    seenCustomNames.add(lowerName)
+
+    // Prefer synced car classes (externalId >= 0) over negative placeholders
+    let carClass = await tx.carClass.findFirst({
+      where: { shortName: { equals: className, mode: 'insensitive' } },
+      orderBy: { externalId: 'desc' },
+    })
+
+    if (!carClass) {
+      const minNegativeClass = await tx.carClass.findFirst({
+        where: { externalId: { lt: 0 } },
+        orderBy: { externalId: 'asc' },
+        select: { externalId: true },
+      })
+      const nextExternalId = (minNegativeClass?.externalId ?? 0) - 1
+
+      try {
+        carClass = await tx.carClass.create({
+          data: {
+            name: className,
+            shortName: className,
+            externalId: nextExternalId,
+          },
+        })
+      } catch (error: unknown) {
+        const dbError = error as { code?: string }
+        if (dbError.code === 'P2002') {
+          throw new CarClassCreateConflictError(error)
+        }
+        throw error
+      }
+    }
+
+    if (carClass && !connectedIds.has(carClass.id)) {
+      connectedIds.add(carClass.id)
+      if (carClass.shortName) {
+        selectedShortNames.add(carClass.shortName.trim().toLowerCase())
+      }
+      connections.push({ id: carClass.id })
+    }
+  }
+
+  return connections
 }
 
 export async function createCustomEvent(prevState: State, formData: FormData): Promise<State> {
@@ -36,99 +155,58 @@ export async function createCustomEvent(prevState: State, formData: FormData): P
       sortedStartDates[sortedStartDates.length - 1].getTime() + duration * 60000
     )
 
-    // Parse car classes from comma-separated input
-    const customCarClasses = data.carClasses
-      ? data.carClasses
-          .split(',')
-          .map((cc) => cc.trim())
-          .filter((cc) => cc.length > 0)
-      : []
+    const customCarClasses = parseCustomCarClassNames(data.carClasses)
 
-    // Create or find car class records for custom classes
-    const carClassConnections: { id: string }[] = []
+    // Resolve car classes and create the event atomically in a single transaction
+    await runWithCarClassConflictRetry(() =>
+      prisma.$transaction(async (tx) => {
+        const carClassConnections = await resolveCarClassConnections(
+          tx,
+          data.carClassIds,
+          customCarClasses
+        )
 
-    // Use a transaction to handle car class creation atomically
-    await prisma.$transaction(async (tx) => {
-      for (const className of customCarClasses) {
-        // Try to find existing car class with this shortName
-        let carClass = await tx.carClass.findFirst({
-          where: { shortName: className },
-        })
-
-        // If not found, create a new one
-        if (!carClass) {
-          try {
-            // Find the next available negative externalId for custom classes
-            const lastCustomClass = await tx.carClass.findFirst({
-              where: { externalId: { lt: 0 } },
-              orderBy: { externalId: 'asc' },
-            })
-            const nextExternalId = lastCustomClass ? lastCustomClass.externalId - 1 : -1
-
-            carClass = await tx.carClass.create({
-              data: {
-                name: className,
-                shortName: className,
-                externalId: nextExternalId,
-              },
-            })
-          } catch (error: unknown) {
-            // If there's a unique constraint error, try to find the class again
-            const dbError = error as { code?: string }
-            if (dbError.code === 'P2002') {
-              carClass = await tx.carClass.findFirst({
-                where: { shortName: className },
-              })
-              if (!carClass) throw error
-            } else {
-              throw error
-            }
-          }
+        const eventData: Prisma.EventCreateInput = {
+          name: data.name,
+          track: data.track,
+          trackConfig: data.trackConfig,
+          description: data.description,
+          durationMins: data.durationMins,
+          licenseGroup: data.licenseGroup,
+          tempValue: data.tempValue,
+          tempUnits: data.tempUnits,
+          relHumidity: data.relHumidity,
+          skies: data.skies,
+          precipChance: data.precipChance,
+          startTime: earliestStart,
+          endTime: latestEnd,
+          races: {
+            create: sortedStartDates.map((sd) => ({
+              startTime: sd,
+              endTime: new Date(sd.getTime() + duration * 60000),
+            })),
+          },
+          ...(carClassConnections.length > 0
+            ? {
+                carClasses: {
+                  connect: carClassConnections,
+                },
+              }
+            : {}),
         }
-        if (carClass) {
-          carClassConnections.push({ id: carClass.id })
-        }
-      }
-    })
 
-    // Create the event with a single race and custom car classes
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const eventData: any = {
-      name: data.name,
-      track: data.track,
-      trackConfig: data.trackConfig,
-      description: data.description,
-      durationMins: data.durationMins,
-      licenseGroup: data.licenseGroup,
-      tempValue: data.tempValue,
-      tempUnits: data.tempUnits,
-      relHumidity: data.relHumidity,
-      skies: data.skies,
-      precipChance: data.precipChance,
-      startTime: earliestStart,
-      endTime: latestEnd,
-      races: {
-        create: sortedStartDates.map((sd) => ({
-          startTime: sd,
-          endTime: new Date(sd.getTime() + duration * 60000),
-        })),
-      },
-    }
-
-    // Only add carClasses connection if there are classes to connect
-    if (carClassConnections.length > 0) {
-      eventData.carClasses = {
-        connect: carClassConnections,
-      }
-    }
-
-    await prisma.event.create({ data: eventData })
+        await tx.event.create({ data: eventData })
+      })
+    )
 
     revalidatePath('/events')
     revalidatePath('/admin')
 
     return { message: 'Success' }
   } catch (error: unknown) {
+    if (error instanceof UserFacingError) {
+      return { message: error.message }
+    }
     logger.error({ err: error }, 'Error creating custom event')
     return { message: 'Failed to create event. Please try again.' }
   }
@@ -173,141 +251,80 @@ export async function updateCustomEvent(prevState: State, formData: FormData): P
       sortedStartDates[sortedStartDates.length - 1].getTime() + duration * 60000
     )
 
-    // Parse car classes from comma-separated input
-    const customCarClasses = data.carClasses
-      ? data.carClasses
-          .split(',')
-          .map((cc) => cc.trim())
-          .filter((cc) => cc.length > 0)
-      : []
+    const customCarClasses = parseCustomCarClassNames(data.carClasses)
 
-    // Create or find car class records for custom classes
-    const carClassConnections: { id: string }[] = []
+    await runWithCarClassConflictRetry(() =>
+      prisma.$transaction(async (tx) => {
+        const carClassConnections = await resolveCarClassConnections(
+          tx,
+          data.carClassIds,
+          customCarClasses
+        )
 
-    // Handle car classes before the main update
-    for (const className of customCarClasses) {
-      // Try to find existing car class with this shortName
-      let carClass = await prisma.carClass.findFirst({
-        where: { shortName: className },
-      })
+        const updateData: Prisma.EventUpdateInput = {
+          name: data.name,
+          track: data.track,
+          trackConfig: data.trackConfig,
+          description: data.description,
+          durationMins: data.durationMins,
+          licenseGroup: data.licenseGroup,
+          tempValue: data.tempValue,
+          tempUnits: data.tempUnits,
+          relHumidity: data.relHumidity,
+          skies: data.skies,
+          precipChance: data.precipChance,
+          startTime: earliestStart,
+          endTime: latestEnd,
+          carClasses: {
+            set: carClassConnections,
+          },
+        }
 
-      // If not found, create a new one
-      if (!carClass) {
-        try {
-          // Find the next available negative externalId for custom classes
-          const lastCustomClass = await prisma.carClass.findFirst({
-            where: { externalId: { lt: 0 } },
-            orderBy: { externalId: 'asc' },
-          })
-          const nextExternalId = lastCustomClass ? lastCustomClass.externalId - 1 : -1
+        await tx.event.update({
+          where: { id: eventId },
+          data: updateData,
+        })
 
-          carClass = await prisma.carClass.create({
-            data: {
-              name: className,
-              shortName: className,
-              externalId: nextExternalId,
-            },
-          })
-        } catch (error: unknown) {
-          // If there's a unique constraint error, try to find the class again
-          const dbError = error as { code?: string }
-          if (dbError.code === 'P2002') {
-            carClass = await prisma.carClass.findFirst({
-              where: { shortName: className },
+        // Handle races
+        const existingRaces = await tx.race.findMany({ where: { eventId } })
+        const existingRaceIds = existingRaces.map((r) => r.id)
+
+        const newRaceIdsToKeep: string[] = []
+
+        for (let i = 0; i < startDates.length; i++) {
+          const sd = startDates[i]
+          const rId = data.raceIds ? data.raceIds[i] : undefined
+          const raceEnd = new Date(sd.getTime() + duration * 60000)
+
+          if (rId && existingRaceIds.includes(rId)) {
+            // Update existing race
+            await tx.race.update({
+              where: { id: rId },
+              data: { startTime: sd, endTime: raceEnd },
             })
-            if (!carClass) throw error
+            newRaceIdsToKeep.push(rId)
           } else {
-            throw error
+            // Create new race
+            const newR = await tx.race.create({
+              data: {
+                eventId,
+                startTime: sd,
+                endTime: raceEnd,
+              },
+            })
+            newRaceIdsToKeep.push(newR.id)
           }
         }
-      }
-      if (carClass) {
-        carClassConnections.push({ id: carClass.id })
-      }
-    }
 
-    // Update the event
-    // Note: We are currently NOT updating the child races automatically to match tricky logic.
-    // If the event time changes, the Races might need adjustment.
-    // For MVP custom events (which usually have 1 race), we can update the races that match the OLD start/end or just all races for this event?
-    // Let's safe-update: update the event properties.
-    // If it's a simple custom event, we probably want to update the single race wrapper too.
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await prisma.$transaction(async (tx: any) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const updateData: any = {
-        name: data.name,
-        track: data.track,
-        trackConfig: data.trackConfig,
-        description: data.description,
-        durationMins: data.durationMins,
-        licenseGroup: data.licenseGroup,
-        tempValue: data.tempValue,
-        tempUnits: data.tempUnits,
-        relHumidity: data.relHumidity,
-        skies: data.skies,
-        precipChance: data.precipChance,
-        startTime: earliestStart,
-        endTime: latestEnd,
-      }
-
-      // Only update carClasses if there are classes to set
-      if (carClassConnections.length > 0) {
-        updateData.carClasses = {
-          set: carClassConnections,
+        // Delete races that were removed
+        const racesToDelete = existingRaceIds.filter((id) => !newRaceIdsToKeep.includes(id))
+        if (racesToDelete.length > 0) {
+          await tx.race.deleteMany({
+            where: { id: { in: racesToDelete } },
+          })
         }
-      } else {
-        // If no car classes, disconnect all
-        updateData.carClasses = {
-          set: [],
-        }
-      }
-
-      await tx.event.update({
-        where: { id: eventId },
-        data: updateData,
       })
-
-      // Handle races
-      const existingRaces = await tx.race.findMany({ where: { eventId } })
-      const existingRaceIds = existingRaces.map((r: { id: string }) => r.id)
-
-      const newRaceIdsToKeep: string[] = []
-
-      for (let i = 0; i < startDates.length; i++) {
-        const sd = startDates[i]
-        const rId = data.raceIds ? data.raceIds[i] : undefined
-        const raceEnd = new Date(sd.getTime() + duration * 60000)
-
-        if (rId && existingRaceIds.includes(rId)) {
-          // Update existing race
-          await tx.race.update({
-            where: { id: rId },
-            data: { startTime: sd, endTime: raceEnd },
-          })
-          newRaceIdsToKeep.push(rId)
-        } else {
-          // Create new race
-          const newR = await tx.race.create({
-            data: {
-              eventId,
-              startTime: sd,
-              endTime: raceEnd,
-            },
-          })
-          newRaceIdsToKeep.push(newR.id)
-        }
-      }
-
-      // Delete races that were removed
-      const racesToDelete = existingRaceIds.filter((id: string) => !newRaceIdsToKeep.includes(id))
-      if (racesToDelete.length > 0) {
-        await tx.race.deleteMany({
-          where: { id: { in: racesToDelete } },
-        })
-      }
-    })
+    )
 
     revalidatePath('/events')
     revalidatePath(`/events/${eventId}`)
@@ -315,6 +332,9 @@ export async function updateCustomEvent(prevState: State, formData: FormData): P
 
     return { message: 'Success' }
   } catch (error: unknown) {
+    if (error instanceof UserFacingError) {
+      return { message: error.message }
+    }
     logger.error({ err: error }, 'Error updating custom event')
     return { message: 'Failed to update event. Please try again.' }
   }

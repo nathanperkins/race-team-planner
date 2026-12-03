@@ -1,4 +1,5 @@
 import { verifyAdminSession } from '@/lib/auth-guards'
+import prisma from '@/lib/prisma'
 import { redirect } from 'next/navigation'
 import styles from './admin.module.css'
 import AddEventButton from './AddEventButton'
@@ -14,6 +15,12 @@ export default async function AdminPage() {
     redirect(guard.status === 401 ? '/login' : '/events')
   }
 
+  const availableCarClasses = await prisma.carClass.findMany({
+    where: { externalId: { gte: 0 } },
+    select: { id: true, name: true, shortName: true, externalId: true },
+    orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
+  })
+
   return (
     <div className={styles.container}>
       <header className={styles.header}>
@@ -23,7 +30,7 @@ export default async function AdminPage() {
       <section className={styles.section}>
         <div className={styles.sectionHeader}>
           <h2 className={styles.sectionTitle}>Event Management</h2>
-          <AddEventButton />
+          <AddEventButton availableCarClasses={availableCarClasses} />
         </div>
         <p className={styles.description}>Add custom events to the database.</p>
       </section>

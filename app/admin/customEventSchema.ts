@@ -1,63 +1,136 @@
 import { z } from 'zod'
 import { DEFAULT_TIMEZONE, isValidTimeZone, parseDateTimeInTimeZone } from '@/lib/timezone-utils'
+import { ROUTE_ID_PATTERN } from '@/lib/validation'
 
-export const customEventSchema = z.object({
-  id: z.string().max(64).optional(),
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Event Name is required')
-    .max(200, 'Event Name must be 200 characters or less'),
-  track: z
-    .string()
-    .trim()
-    .min(1, 'Track is required')
-    .max(200, 'Track must be 200 characters or less'),
-  trackConfig: z
-    .string()
-    .max(200, 'Track Config must be 200 characters or less')
-    .nullable()
-    .optional(),
-  description: z
-    .string()
-    .max(5000, 'Description must be 5000 characters or less')
-    .nullable()
-    .optional(),
-  carClasses: z
-    .string()
-    .trim()
-    .min(1, 'Car Classes are required')
-    .max(500, 'Car Classes must be 500 characters or less'),
-  timeZone: z
-    .string()
-    .max(100)
-    .default(DEFAULT_TIMEZONE)
-    .refine((tz) => isValidTimeZone(tz), {
-      message: 'Invalid time zone selected.',
-    }),
-  startTimes: z
-    .array(
-      z.date({
-        message: 'Invalid date format in one of the start times.',
+export const MAX_CUSTOM_EVENT_CAR_CLASSES = 30
+export const MAX_CAR_CLASS_NAME_LENGTH = 100
+
+export interface SyncedCarClassOption {
+  id: string
+  name: string
+  shortName: string
+  externalId: number
+}
+
+/**
+ * Splits a comma-separated custom car classes string into trimmed,
+ * case-insensitively deduplicated class names while preserving first-seen casing.
+ */
+export function parseCustomCarClassNames(raw: string): string[] {
+  const seen = new Set<string>()
+  const names: string[] = []
+
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    names.push(trimmed)
+  }
+
+  return names
+}
+
+export const customEventSchema = z
+  .object({
+    id: z.string().max(64).optional(),
+    name: z
+      .string()
+      .trim()
+      .min(1, 'Event Name is required')
+      .max(200, 'Event Name must be 200 characters or less'),
+    track: z
+      .string()
+      .trim()
+      .min(1, 'Track is required')
+      .max(200, 'Track must be 200 characters or less'),
+    trackConfig: z
+      .string()
+      .max(200, 'Track Config must be 200 characters or less')
+      .nullable()
+      .optional(),
+    description: z
+      .string()
+      .max(5000, 'Description must be 5000 characters or less')
+      .nullable()
+      .optional(),
+    carClassIds: z
+      .array(z.string().trim().regex(ROUTE_ID_PATTERN, 'Invalid car class ID'))
+      .max(MAX_CUSTOM_EVENT_CAR_CLASSES, 'At most 30 car classes are allowed')
+      .default([]),
+    carClasses: z
+      .string()
+      .trim()
+      .max(500, 'Car Classes must be 500 characters or less')
+      .default(''),
+    timeZone: z
+      .string()
+      .max(100)
+      .default(DEFAULT_TIMEZONE)
+      .refine((tz) => isValidTimeZone(tz), {
+        message: 'Invalid time zone selected.',
+      }),
+    startTimes: z
+      .array(
+        z.date({
+          message: 'Invalid date format in one of the start times.',
+        })
+      )
+      .min(1, 'At least one timeslot is required')
+      .max(50, 'At most 50 timeslots are allowed'),
+    raceIds: z.array(z.string().max(64)).max(50, 'At most 50 race IDs are allowed').optional(),
+    durationMins: z
+      .number()
+      .int('Duration must be a whole number')
+      .min(1, 'Duration must be at least 1 minute')
+      .max(10080, 'Duration must be at most 10080 minutes (7 days)')
+      .nullable()
+      .optional(),
+    licenseGroup: z.number().int().min(1).max(7).nullable().optional(),
+    tempValue: z.number().int().min(-100).max(200).nullable().optional(),
+    tempUnits: z.number().int().min(0).max(1).nullable().optional(),
+    relHumidity: z.number().int().min(0).max(100).nullable().optional(),
+    skies: z.number().int().min(0).max(10).nullable().optional(),
+    precipChance: z.number().int().min(0).max(100).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const uniqueCarClassIds = Array.from(new Set(data.carClassIds))
+    const rawCustomNames = data.carClasses
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+
+    if (rawCustomNames.some((name) => name.length > MAX_CAR_CLASS_NAME_LENGTH)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['carClasses'],
+        message: 'Each car class name must be 100 characters or less',
       })
-    )
-    .min(1, 'At least one timeslot is required')
-    .max(50, 'At most 50 timeslots are allowed'),
-  raceIds: z.array(z.string().max(64)).max(50, 'At most 50 race IDs are allowed').optional(),
-  durationMins: z
-    .number()
-    .int('Duration must be a whole number')
-    .min(1, 'Duration must be at least 1 minute')
-    .max(10080, 'Duration must be at most 10080 minutes (7 days)')
-    .nullable()
-    .optional(),
-  licenseGroup: z.number().int().min(1).max(7).nullable().optional(),
-  tempValue: z.number().int().min(-100).max(200).nullable().optional(),
-  tempUnits: z.number().int().min(0).max(1).nullable().optional(),
-  relHumidity: z.number().int().min(0).max(100).nullable().optional(),
-  skies: z.number().int().min(0).max(10).nullable().optional(),
-  precipChance: z.number().int().min(0).max(100).nullable().optional(),
-})
+    }
+
+    const uniqueCustomNames = parseCustomCarClassNames(data.carClasses)
+    const totalUniqueCount = uniqueCarClassIds.length + uniqueCustomNames.length
+
+    if (totalUniqueCount === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['carClasses'],
+        message: 'Car Classes are required',
+      })
+    } else if (
+      data.carClassIds.length <= MAX_CUSTOM_EVENT_CAR_CLASSES &&
+      totalUniqueCount > MAX_CUSTOM_EVENT_CAR_CLASSES
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['carClasses'],
+        message: 'At most 30 car classes are allowed',
+      })
+    }
+  })
+
+export const customEventFormSchema = customEventSchema
 
 export type ParsedCustomEventData = z.infer<typeof customEventSchema>
 
@@ -75,7 +148,7 @@ export interface CustomEventData {
   relHumidity?: number | null
   skies?: number | null
   precipChance?: number | null
-  carClasses?: Array<{ shortName: string }>
+  carClasses?: Array<{ id?: string; name?: string; shortName: string; externalId?: number }>
   races?: Array<{
     id: string
     startTime: Date | string
@@ -89,6 +162,10 @@ export function validateCustomEventForm(formData: FormData) {
   const rawTimeZone = formData.get('timeZone')?.toString() || DEFAULT_TIMEZONE
   const rawStartTimes = formData.getAll('startTimes').map((val) => val.toString())
   const rawRaceIds = formData.getAll('raceIds').map((val) => val.toString())
+  const rawCarClassIds = formData
+    .getAll('carClassIds')
+    .map((val) => val.toString())
+    .filter(Boolean)
 
   // Pair startTimes and raceIds BEFORE filtering blank rows so indices stay aligned
   const pairedTimeslots = rawStartTimes
@@ -109,6 +186,7 @@ export function validateCustomEventForm(formData: FormData) {
     track: formData.get('track')?.toString() || '',
     trackConfig: formData.get('trackConfig')?.toString() || null,
     description: formData.get('description')?.toString() || null,
+    carClassIds: rawCarClassIds,
     carClasses: formData.get('carClasses')?.toString() || '',
     timeZone: rawTimeZone,
     startTimes: parsedStartTimes,

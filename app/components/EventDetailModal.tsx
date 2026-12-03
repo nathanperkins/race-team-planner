@@ -19,6 +19,7 @@ import { createLogger } from '@/lib/logger'
 const logger = createLogger('EventDetailModal')
 import RaceDetails from '@/components/RaceDetails'
 import EditEventButton from '@/app/admin/EditEventButton'
+import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 import {
   getLicenseBadgeInfo,
   formatDuration,
@@ -82,6 +83,7 @@ interface EventDetailModalProps {
     memberCustomerIds?: number[]
   }>
   discordGuildId?: string
+  availableCarClasses?: SyncedCarClassOption[]
 }
 
 export default function EventDetailModal({
@@ -93,6 +95,7 @@ export default function EventDetailModal({
   isOnIracingTeam,
   teams,
   discordGuildId,
+  availableCarClasses = [],
 }: EventDetailModalProps) {
   const modalRef = useRef<HTMLDivElement>(null)
   const { timeZone } = useTimeZone()
@@ -160,6 +163,7 @@ export default function EventDetailModal({
               )}
               {isAdmin && !event.externalId && (
                 <EditEventButton
+                  availableCarClasses={availableCarClasses}
                   event={{
                     id: event.id,
                     name: event.name,

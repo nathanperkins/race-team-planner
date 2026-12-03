@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -16,6 +16,7 @@ import type { CSSProperties } from 'react'
 import { Check, Globe, ShieldCheck, ShieldX, Timer, User } from 'lucide-react'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
+import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 
 type EventWithRaces = Prisma.EventGetPayload<{
   include: {
@@ -75,6 +76,7 @@ interface EventsClientProps {
   }>
   discordGuildId?: string
   selectedEvent?: EventWithRaces | null
+  availableCarClasses?: SyncedCarClassOption[]
 }
 
 export default function EventsClient({
@@ -86,6 +88,7 @@ export default function EventsClient({
   teams,
   discordGuildId,
   selectedEvent,
+  availableCarClasses = [],
 }: EventsClientProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -378,6 +381,7 @@ export default function EventsClient({
           isOnIracingTeam={isOnIracingTeam}
           teams={teams}
           discordGuildId={discordGuildId}
+          availableCarClasses={availableCarClasses}
         />
       )}
     </>

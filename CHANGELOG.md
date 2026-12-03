@@ -10,6 +10,10 @@ The most notable changes to this project are documented here.
 
 - **Fix: "All drivers registered" disabled button state** - Kept the "Add Driver" button rendered in a greyed-out disabled state with an accessible tooltip explaining that all drivers are already registered instead of replacing it with plain italic text ([#282](https://github.com/nathanperkins/race-team-planner/issues/282) by [Nathan])
 
+### Events & Admin
+
+- **Synced car class selector for custom events** - Replaced the plain-text car classes field in custom event create/edit modals with a searchable multi-select chip combobox backed by synced iRacing car classes (with custom fallback entry) so manual special events automatically match official iRacing classes ([#284](https://github.com/nathanperkins/race-team-planner/issues/284) by [Nathan])
+
 ## Version 1.6.2 {#version-1.6.2}
 
 **Released on <time datetime="2026-12-02">December 2, 2026</time>**

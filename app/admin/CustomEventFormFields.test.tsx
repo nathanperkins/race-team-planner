@@ -115,4 +115,40 @@ describe('CustomEventFormFields', () => {
     await user.selectOptions(tzSelect, 'America/Los_Angeles')
     expect(mockOnTimeZoneChange).toHaveBeenCalledWith('America/Los_Angeles')
   })
+
+  it('renders CarClassSelector with synced available classes and initial event car classes', async () => {
+    const mockSetTimeslots = vi.fn()
+    const user = userEvent.setup()
+
+    const { container } = render(
+      <CustomEventFormFields
+        event={{
+          id: 'evt-1',
+          name: 'Daytona 24h',
+          track: 'Daytona',
+          carClasses: [
+            { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', externalId: 4011 },
+            { id: 'cc-legacy', name: 'Custom Cup', shortName: 'Custom Cup', externalId: -1 },
+          ],
+        }}
+        availableCarClasses={[
+          { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', externalId: 4011 },
+          { id: 'cc-gtp', name: 'IMSA GTP', shortName: 'GTP', externalId: 4029 },
+        ]}
+        timeslots={[{ id: 'r1', startTime: '2027-01-23T13:00' }]}
+        setTimeslots={mockSetTimeslots}
+      />
+    )
+
+    expect(screen.getByText('GT3')).toBeInTheDocument()
+    expect(screen.getByText('Custom Cup')).toBeInTheDocument()
+
+    await user.click(screen.getByLabelText(/^Car Classes \*/i))
+    await user.click(screen.getByRole('option', { name: /GTP/i }))
+
+    const hiddenIds = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="hidden"][name="carClassIds"]')
+    ).map((el) => el.value)
+    expect(hiddenIds).toEqual(['cc-gt3', 'cc-gtp'])
+  })
 })
