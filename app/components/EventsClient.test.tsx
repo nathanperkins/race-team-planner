@@ -165,6 +165,7 @@ function makeEvent(
     name?: string
     licenseGroup?: number | null
     races?: ReturnType<typeof makeRace>[]
+    carClasses?: Array<{ id: string; name: string; shortName: string }>
     startTime?: Date
     endTime?: Date
   } = {}
@@ -189,9 +190,21 @@ function makeEvent(
     discordTeamThreads: null,
     createdAt: new Date(),
     updatedAt: new Date(),
-    carClasses: [
-      { id: 'class-1', externalId: 1, name: 'IMSA23', shortName: 'IMSA23', createdAt: new Date() },
-    ],
+    carClasses: fields.carClasses
+      ? fields.carClasses.map((cc, idx) => ({
+          ...cc,
+          externalId: idx + 1,
+          createdAt: new Date(),
+        }))
+      : [
+          {
+            id: 'class-1',
+            externalId: 1,
+            name: 'IMSA23',
+            shortName: 'IMSA23',
+            createdAt: new Date(),
+          },
+        ],
     races: (fields.races ?? [makeRace()]) as unknown as EventWithRaces['races'],
   } as EventWithRaces
 }
@@ -854,5 +867,79 @@ describe('EventsClient merge navigation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss warning' }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('EventsClient car class truncation tooltip (issue #222)', () => {
+  it('shows a +N indicator and tooltip listing all car classes when an event has more than 3 classes', () => {
+    const weeks = [
+      makeWeek({
+        events: [
+          makeEvent({
+            carClasses: [
+              { id: 'c1', name: 'GT3 Class', shortName: 'GT3' },
+              { id: 'c2', name: 'LMP2 Class', shortName: 'LMP2' },
+              { id: 'c3', name: 'GTP Class', shortName: 'GTP' },
+              { id: 'c4', name: 'GTE Class', shortName: 'GTE' },
+              { id: 'c5', name: 'LMP3 Class', shortName: 'LMP3' },
+            ],
+          }),
+        ],
+      }),
+    ]
+
+    render(
+      <EventsClient
+        weeks={weeks}
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+
+    expect(screen.getByText('GT3')).toBeInTheDocument()
+    expect(screen.getByText('LMP2')).toBeInTheDocument()
+    expect(screen.getByText('GTP')).toBeInTheDocument()
+    expect(screen.getByText('+2')).toBeInTheDocument()
+    expect(
+      screen
+        .getAllByRole('tooltip', { hidden: true })
+        .some((t) => t.textContent === 'GT3, LMP2, GTP, GTE, LMP3')
+    ).toBe(true)
+  })
+
+  it('does not show a +N indicator or car class tooltip when an event has 3 or fewer classes', () => {
+    const weeks = [
+      makeWeek({
+        events: [
+          makeEvent({
+            carClasses: [
+              { id: 'c1', name: 'GT3 Class', shortName: 'GT3' },
+              { id: 'c2', name: 'LMP2 Class', shortName: 'LMP2' },
+              { id: 'c3', name: 'GTP Class', shortName: 'GTP' },
+            ],
+          }),
+        ],
+      }),
+    ]
+
+    render(
+      <EventsClient
+        weeks={weeks}
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+
+    expect(screen.getByText('GT3')).toBeInTheDocument()
+    expect(screen.queryByText(/^\+\d+$/)).not.toBeInTheDocument()
+    expect(
+      screen
+        .getAllByRole('tooltip', { hidden: true })
+        .some((t) => t.textContent === 'GT3, LMP2, GTP')
+    ).toBe(false)
   })
 })

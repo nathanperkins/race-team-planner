@@ -259,7 +259,6 @@
   flex-direction: column;
   gap: 4px;
   padding-left: 6px;
-  overflow: hidden;
 }
 
 .eventTopLine {
@@ -474,6 +473,10 @@
   gap: 6px;
 }
 
+.classPillsTooltip {
+  max-width: 100%;
+}
+
 .classPill {
   display: inline;
   font-weight: inherit;
@@ -484,9 +487,24 @@
   text-overflow: ellipsis;
 }
 
-.classPill:not(:last-child)::after {
+.classPill:not(:last-of-type)::after {
   content: ', ';
   margin-right: 4px;
+}
+
+.classPillMore {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.4rem;
+  margin-left: 0.25rem;
+  border-radius: 9999px;
+  background: rgba(59, 130, 246, 0.2);
+  border: 1px solid rgba(96, 165, 250, 0.4);
+  color: #93c5fd;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.4;
+  flex-shrink: 0;
 }
 
 .liveBadge {

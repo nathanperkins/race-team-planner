@@ -374,17 +374,42 @@ export default function EventsClient({
                         })}
                       </div>
                       <div className={styles.subRow}>
-                        <div className={styles.classPills}>
-                          {event.carClasses
-                            .map((carClass) => carClass.shortName)
-                            .filter(Boolean)
-                            .slice(0, 3)
-                            .map((carClass) => (
-                              <div key={carClass} className={styles.classPill}>
-                                {carClass}
+                        {(() => {
+                          const carClassNames = Array.from(
+                            new Set(
+                              event.carClasses
+                                .map((carClass) => carClass.shortName || carClass.name)
+                                .filter(Boolean)
+                            )
+                          )
+                          const visibleClasses = carClassNames.slice(0, 3)
+                          const hiddenCount = carClassNames.length - visibleClasses.length
+
+                          return (
+                            <Tooltip
+                              content={carClassNames.join(', ')}
+                              disabled={hiddenCount === 0}
+                              multiline
+                              className={styles.classPillsTooltip}
+                            >
+                              <div className={styles.classPills}>
+                                {visibleClasses.map((carClass) => (
+                                  <div key={carClass} className={styles.classPill}>
+                                    {carClass}
+                                  </div>
+                                ))}
+                                {hiddenCount > 0 && (
+                                  <span
+                                    className={styles.classPillMore}
+                                    aria-label={`${hiddenCount} more car classes: ${carClassNames.join(', ')}`}
+                                  >
+                                    +{hiddenCount}
+                                  </span>
+                                )}
                               </div>
-                            ))}
-                        </div>
+                            </Tooltip>
+                          )
+                        })()}
                       </div>
                     </div>
 
