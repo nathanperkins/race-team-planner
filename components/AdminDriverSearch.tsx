@@ -1,11 +1,13 @@
 'use client'
 
 import Image from 'next/image'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { Search, Plus } from 'lucide-react'
 import { adminRegisterDriver } from '@/app/actions'
 import styles from './AdminDriverSearch.module.css'
 import LoadingOverlay from './LoadingOverlay'
+
+const ALL_DRIVERS_REGISTERED_TOOLTIP = 'All drivers are already registered for this race'
 
 interface Driver {
   id: string
@@ -62,6 +64,7 @@ export default function AdminDriverSearch({
   const [searchQuery, setSearchQuery] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isPending, setIsPending] = useState(false)
+  const tooltipId = useId()
   const dropdownRef = useRef<HTMLDivElement>(null)
   const onDropdownToggleRef = useRef(onDropdownToggle)
 
@@ -77,6 +80,11 @@ export default function AdminDriverSearch({
 
   // Filter drivers not yet registered
   const unregisteredDrivers = allDrivers.filter((d) => !registeredUserIds.includes(d.id))
+  const allDriversRegistered = unregisteredDrivers.length === 0
+  if (allDriversRegistered && isOpen) {
+    setIsOpen(false)
+  }
+  const isDropdownOpen = isOpen && !allDriversRegistered
 
   // Filter by search query
   const filteredDrivers = unregisteredDrivers.filter((d) =>
@@ -123,7 +131,7 @@ export default function AdminDriverSearch({
   }, [])
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isDropdownOpen) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
       event.preventDefault()
@@ -132,21 +140,21 @@ export default function AdminDriverSearch({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen])
+  }, [isDropdownOpen])
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isDropdownOpen) return
     window.addEventListener('resize', computeOpenDirection)
     window.addEventListener('scroll', computeOpenDirection, true)
     return () => {
       window.removeEventListener('resize', computeOpenDirection)
       window.removeEventListener('scroll', computeOpenDirection, true)
     }
-  }, [isOpen])
+  }, [isDropdownOpen])
 
   useEffect(() => {
-    onDropdownToggle?.(isOpen)
-  }, [isOpen, onDropdownToggle])
+    onDropdownToggle?.(isDropdownOpen)
+  }, [isDropdownOpen, onDropdownToggle])
 
   // Handle driver selection
   const handleSelectDriver = async (driver: Driver) => {
@@ -185,22 +193,20 @@ export default function AdminDriverSearch({
     }
   }
 
-  if (unregisteredDrivers.length === 0) {
-    return (
-      <div className={styles.noDrivers}>
-        <p>All drivers registered for this race</p>
-      </div>
-    )
-  }
-
   return (
     <>
       {isPending && <LoadingOverlay message="Adding driver..." />}
-      <div className={styles.container} ref={dropdownRef}>
+      <div
+        className={`${styles.container} ${allDriversRegistered ? styles.disabledContainer : ''}`}
+        ref={dropdownRef}
+      >
         <button
           type="button"
           className={styles.searchButton}
+          aria-disabled={allDriversRegistered || undefined}
+          aria-describedby={allDriversRegistered ? tooltipId : undefined}
           onClick={() => {
+            if (allDriversRegistered) return
             const next = !isOpen
             if (next) {
               computeOpenDirection()
@@ -212,7 +218,13 @@ export default function AdminDriverSearch({
           {buttonLabel}
         </button>
 
-        {isOpen && (
+        {allDriversRegistered && (
+          <span id={tooltipId} role="tooltip" className={styles.disabledTooltip}>
+            {ALL_DRIVERS_REGISTERED_TOOLTIP}
+          </span>
+        )}
+
+        {isDropdownOpen && (
           <div
             className={`${styles.dropdown} ${openDirection === 'up' ? styles.dropdownUp : ''}`}
             style={dropdownStyle}

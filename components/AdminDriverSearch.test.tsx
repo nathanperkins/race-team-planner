@@ -69,17 +69,106 @@ describe('AdminDriverSearch', () => {
     expect(screen.queryByText('Adding driver...')).not.toBeInTheDocument()
   })
 
-  it('shows all registered message when all drivers are registered', () => {
+  it('renders an aria-disabled button with tooltip when all drivers are registered', async () => {
+    const onDropdownToggle = vi.fn()
+    const user = userEvent.setup()
     render(
       <AdminDriverSearch
         raceId="race-1"
         registeredUserIds={['user-1', 'user-2']}
         allDrivers={mockDrivers}
         defaultCarClassId="class-1"
+        onDropdownToggle={onDropdownToggle}
       />
     )
 
-    expect(screen.getByText(/All drivers registered/i)).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: /Add Driver/i })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveAccessibleDescription('All drivers are already registered for this race')
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'All drivers are already registered for this race'
+    )
+
+    await user.click(button)
+    expect(screen.queryByPlaceholderText('Search drivers...')).not.toBeInTheDocument()
+    expect(onDropdownToggle).not.toHaveBeenCalledWith(true)
+  })
+
+  it('preserves custom buttonLabel when disabled and clears tooltip/aria-describedby when drivers remain', () => {
+    const { rerender } = render(
+      <AdminDriverSearch
+        raceId="race-1"
+        registeredUserIds={['user-1', 'user-2']}
+        allDrivers={mockDrivers}
+        defaultCarClassId="class-1"
+        buttonLabel="Register Driver"
+      />
+    )
+
+    const disabledBtn = screen.getByRole('button', { name: /Register Driver/i })
+    expect(disabledBtn).toHaveAttribute('aria-disabled', 'true')
+    expect(disabledBtn).toHaveAttribute('aria-describedby')
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
+
+    rerender(
+      <AdminDriverSearch
+        raceId="race-1"
+        registeredUserIds={['user-1']}
+        allDrivers={mockDrivers}
+        defaultCarClassId="class-1"
+        buttonLabel="Register Driver"
+      />
+    )
+
+    const enabledBtn = screen.getByRole('button', { name: /Register Driver/i })
+    expect(enabledBtn).not.toHaveAttribute('aria-disabled')
+    expect(enabledBtn).not.toHaveAttribute('aria-describedby')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
+
+  it('closes dropdown and stays closed when transitioning through all-registered back to available', async () => {
+    const onDropdownToggle = vi.fn()
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <AdminDriverSearch
+        raceId="race-1"
+        registeredUserIds={['user-1']}
+        allDrivers={mockDrivers}
+        defaultCarClassId="class-1"
+        onDropdownToggle={onDropdownToggle}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Add Driver/i }))
+    expect(screen.getByPlaceholderText('Search drivers...')).toBeInTheDocument()
+    expect(onDropdownToggle).toHaveBeenLastCalledWith(true)
+
+    rerender(
+      <AdminDriverSearch
+        raceId="race-1"
+        registeredUserIds={['user-1', 'user-2']}
+        allDrivers={mockDrivers}
+        defaultCarClassId="class-1"
+        onDropdownToggle={onDropdownToggle}
+      />
+    )
+
+    expect(screen.queryByPlaceholderText('Search drivers...')).not.toBeInTheDocument()
+    expect(onDropdownToggle).toHaveBeenLastCalledWith(false)
+
+    // Unregistering a driver must NOT unexpectedly pop the dropdown back open
+    rerender(
+      <AdminDriverSearch
+        raceId="race-1"
+        registeredUserIds={['user-1']}
+        allDrivers={mockDrivers}
+        defaultCarClassId="class-1"
+        onDropdownToggle={onDropdownToggle}
+      />
+    )
+
+    expect(screen.queryByPlaceholderText('Search drivers...')).not.toBeInTheDocument()
+    expect(onDropdownToggle).toHaveBeenLastCalledWith(false)
   })
 
   it('shows error message when action returns a failure message', async () => {

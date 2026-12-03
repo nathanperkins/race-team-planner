@@ -2,6 +2,14 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.7 {#version-1.7}
+
+**Unreleased**
+
+### Events & Team Picker
+
+- **Fix: "All drivers registered" disabled button state** - Kept the "Add Driver" button rendered in a greyed-out disabled state with an accessible tooltip explaining that all drivers are already registered instead of replacing it with plain italic text ([#282](https://github.com/nathanperkins/race-team-planner/issues/282) by [Nathan])
+
 ## Version 1.6.2 {#version-1.6.2}
 
 **Released on <time datetime="2026-12-02">December 2, 2026</time>**
@@ -378,6 +386,7 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 5]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.5%20is%3Aclosed%20reason%3Acompleted
 [Milestone 6]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 7]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 8]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 9]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
