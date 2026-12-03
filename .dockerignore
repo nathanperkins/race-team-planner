@@ -28,6 +28,7 @@ prometheus-config.yaml
 otel-collector-config.yaml
 .next
 .git
+lib/generated/prisma
 terraform/
 coverage/
 tsconfig.tsbuildinfo
