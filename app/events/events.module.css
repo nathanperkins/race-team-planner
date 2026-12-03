@@ -741,3 +741,44 @@
   gap: 8px;
   align-items: center;
 }
+
+.mergeWarningToast {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 1200;
+  max-width: 460px;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  background: rgba(69, 26, 3, 0.96);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+}
+
+.mergeWarningIcon {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+  color: #fbbf24;
+}
+
+.mergeWarningDismiss {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: #fde68a;
+  cursor: pointer;
+  padding: 0.1rem;
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.8;
+}
+
+.mergeWarningDismiss:hover {
+  opacity: 1;
+}

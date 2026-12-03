@@ -54,6 +54,44 @@ vi.mock('@/app/admin/EditEventButton', () => ({
   default: () => <div data-testid="edit-event-btn">Edit Event</div>,
 }))
 
+// Mock MergeEventButton
+vi.mock('@/app/admin/MergeEventButton', () => ({
+  default: ({
+    onMerged,
+  }: {
+    onMerged?: (result: {
+      success: true
+      targetEventId: string
+      targetEventName: string
+      movedRegistrations: number
+      deduplicatedRegistrations: number
+      deletedOrphanClasses: number
+      discordRefreshed: boolean
+      warning?: string
+    }) => void
+  }) => (
+    <button
+      type="button"
+      data-testid="merge-event-btn"
+      data-has-on-merged={String(typeof onMerged === 'function')}
+      onClick={() =>
+        onMerged?.({
+          success: true,
+          targetEventId: 'tgt-synced-1',
+          targetEventName: 'Synced Target',
+          movedRegistrations: 2,
+          deduplicatedRegistrations: 0,
+          deletedOrphanClasses: 1,
+          discordRefreshed: false,
+          warning: 'Event merged, but Discord threads could not be refreshed automatically.',
+        })
+      }
+    >
+      Merge Event
+    </button>
+  ),
+}))
+
 describe('EventDetailModal', () => {
   // Mock Event Data
   const mockEvent = {
@@ -278,5 +316,90 @@ describe('EventDetailModal', () => {
       JSON.stringify({ 'team-a': 'thread-slot-2' })
     )
     vi.useRealTimers()
+  })
+
+  it('renders MergeEventButton next to EditEventButton for admins on manual events and forwards full MergeEventSuccessResult', async () => {
+    const user = userEvent.setup()
+    const onEventMerged = vi.fn()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => [],
+      })
+    )
+
+    render(
+      <EventDetailModal
+        {...defaultProps}
+        isAdmin={true}
+        event={{ ...mockEvent, externalId: null } as any}
+        onEventMerged={onEventMerged}
+      />
+    )
+
+    expect(screen.getByTestId('edit-event-btn')).toBeInTheDocument()
+    const mergeBtn = screen.getByTestId('merge-event-btn')
+    expect(mergeBtn).toBeInTheDocument()
+    expect(mergeBtn).toHaveAttribute('data-has-on-merged', 'true')
+
+    await user.click(mergeBtn)
+    expect(onEventMerged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: true,
+        targetEventId: 'tgt-synced-1',
+        warning: 'Event merged, but Discord threads could not be refreshed automatically.',
+      })
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it('does not pass onMerged to MergeEventButton when onEventMerged is undefined', () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => [],
+      })
+    )
+
+    render(
+      <EventDetailModal
+        {...defaultProps}
+        isAdmin={true}
+        event={{ ...mockEvent, externalId: null } as any}
+      />
+    )
+
+    expect(screen.getByTestId('merge-event-btn')).toHaveAttribute('data-has-on-merged', 'false')
+    vi.unstubAllGlobals()
+  })
+
+  it('hides MergeEventButton for non-admins and for synced events', () => {
+    const { rerender } = render(
+      <EventDetailModal
+        {...defaultProps}
+        isAdmin={false}
+        event={{ ...mockEvent, externalId: null } as any}
+      />
+    )
+    expect(screen.queryByTestId('merge-event-btn')).not.toBeInTheDocument()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => [],
+      })
+    )
+    rerender(
+      <EventDetailModal
+        {...defaultProps}
+        isAdmin={true}
+        event={{ ...mockEvent, externalId: 'ir-synced-1' } as any}
+      />
+    )
+    expect(screen.queryByTestId('merge-event-btn')).not.toBeInTheDocument()
+    vi.unstubAllGlobals()
   })
 })

@@ -18,10 +18,58 @@ beforeEach(() => {
 })
 
 vi.mock('./EventDetailModal', () => ({
-  default: ({ onClose }: { onClose: () => void }) => (
+  default: ({
+    onClose,
+    onEventMerged,
+  }: {
+    onClose: () => void
+    onEventMerged?: (result: {
+      success: true
+      targetEventId: string
+      targetEventName: string
+      movedRegistrations: number
+      deduplicatedRegistrations: number
+      deletedOrphanClasses: number
+      discordRefreshed: boolean
+      warning?: string
+    }) => void
+  }) => (
     <div data-testid="event-modal">
       <button onClick={onClose} type="button">
         Close Modal
+      </button>
+      <button
+        onClick={() =>
+          onEventMerged?.({
+            success: true,
+            targetEventId: 'synced-target-99',
+            targetEventName: 'Synced Daytona 24',
+            movedRegistrations: 1,
+            deduplicatedRegistrations: 0,
+            deletedOrphanClasses: 0,
+            discordRefreshed: true,
+          })
+        }
+        type="button"
+      >
+        Trigger Merge
+      </button>
+      <button
+        onClick={() =>
+          onEventMerged?.({
+            success: true,
+            targetEventId: 'synced-target-99',
+            targetEventName: 'Synced Daytona 24',
+            movedRegistrations: 1,
+            deduplicatedRegistrations: 0,
+            deletedOrphanClasses: 0,
+            discordRefreshed: false,
+            warning: 'Event merged, but Discord threads could not be refreshed automatically.',
+          })
+        }
+        type="button"
+      >
+        Trigger Merge With Warning
       </button>
     </div>
   ),
@@ -735,5 +783,67 @@ describe('EventsClient timezone formatting', () => {
     })
 
     expect(screen.getByText(/2\/15\s*•\s*6:00 AM UTC/)).toBeInTheDocument()
+  })
+})
+
+describe('EventsClient merge navigation', () => {
+  it('replaces eventId query param with targetEventId and refreshes router when an event is merged', () => {
+    const push = vi.fn()
+    const replace = vi.fn()
+    const refresh = vi.fn()
+    vi.mocked(useRouter).mockReturnValue({ push, replace, refresh } as any)
+    vi.mocked(useSearchParams).mockReturnValue(
+      new URLSearchParams('eventId=manual-1&name=daytona') as any
+    )
+
+    const weeks = [makeWeek()]
+    render(
+      <EventsClient
+        weeks={weeks}
+        isAdmin={true}
+        userId="user-1"
+        userLicenseLevel={null}
+        selectedEvent={weeks[0].events[0]}
+        teams={[]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger Merge' }))
+
+    expect(replace).toHaveBeenCalledWith('?eventId=synced-target-99&name=daytona', {
+      scroll: false,
+    })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows a dismissible warning toast when a merge returns a non-blocking Discord refresh warning', () => {
+    const push = vi.fn()
+    const replace = vi.fn()
+    const refresh = vi.fn()
+    vi.mocked(useRouter).mockReturnValue({ push, replace, refresh } as any)
+    vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('eventId=manual-1') as any)
+
+    const weeks = [makeWeek()]
+    render(
+      <EventsClient
+        weeks={weeks}
+        isAdmin={true}
+        userId="user-1"
+        userLicenseLevel={null}
+        selectedEvent={weeks[0].events[0]}
+        teams={[]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger Merge With Warning' }))
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Event merged, but Discord threads could not be refreshed automatically.'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss warning' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

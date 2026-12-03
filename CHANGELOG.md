@@ -13,6 +13,7 @@ The most notable changes to this project are documented here.
 ### Events & Admin
 
 - **Synced car class selector for custom events** - Replaced the plain-text car classes field in custom event create/edit modals with a searchable multi-select chip combobox backed by synced iRacing car classes (with custom fallback entry) so manual special events automatically match official iRacing classes ([#284](https://github.com/nathanperkins/race-team-planner/issues/284) by [Nathan])
+- **Merge manual events into synced iRacing events** - Admins can now merge manual custom placeholder events into official synced iRacing events from either the event modal or the admin panel, mapping timeslots and car classes with non-destructive duplicate driver merging, race-scoped Discord thread carry-over and refresh, and automatic cleanup of orphaned custom car classes ([#285](https://github.com/nathanperkins/race-team-planner/issues/285) by [Nathan])
 
 ### Discord Notifications
 

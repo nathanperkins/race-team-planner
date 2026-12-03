@@ -390,6 +390,55 @@ export function buildEventThreadName(
   return `${cleanName} (${dateLabel})`
 }
 
+function compactTeamNameForThread(teamName: string): string {
+  const normalized = teamName.trim().replace(/\s+/g, ' ')
+  if (normalized.length <= 85) return normalized
+  return `${normalized.slice(0, 82).trim()}...`
+}
+
+export function resolveTeamThreadLabel(options: {
+  teamName: string
+  teamAlias?: string | null
+  teamOfficialName?: string | null
+}): string {
+  const alias = options.teamAlias?.trim()
+  if (alias) return compactTeamNameForThread(alias)
+
+  const officialName = options.teamOfficialName?.trim() || options.teamName.trim()
+  return compactTeamNameForThread(officialName)
+}
+
+/** Build a Discord thread name for a team in a specific race timeslot. */
+export function buildTeamThreadName(options: {
+  teamName: string
+  teamAlias?: string | null
+  teamOfficialName?: string | null
+  eventName: string
+  raceStartTime: Date
+  locale?: string
+  timeZone?: string
+}): string {
+  const locale = options.locale ?? 'en-US'
+  const timeZone = options.timeZone ?? 'America/Los_Angeles'
+  const teamThreadLabel = resolveTeamThreadLabel({
+    teamName: options.teamName,
+    teamAlias: options.teamAlias,
+    teamOfficialName: options.teamOfficialName,
+  })
+  const cleanName = normalizeSeriesName(options.eventName)
+  const dateLabel = new Intl.DateTimeFormat(locale, {
+    month: 'numeric',
+    day: 'numeric',
+    timeZone,
+  }).format(options.raceStartTime)
+  const timeLabel = new Intl.DateTimeFormat(locale, {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone,
+  }).format(options.raceStartTime)
+  return `${teamThreadLabel} • ${cleanName} (${dateLabel} ${timeLabel})`
+}
+
 /** Build embeds for teams assigned notification. */
 export function buildTeamsAssignedEmbeds(data: TeamsAssignedNotificationData, appTitle: string) {
   const carClasses = [...data.carClasses].sort()

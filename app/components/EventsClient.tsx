@@ -13,10 +13,11 @@ import {
   LicenseLevel,
 } from '@/lib/utils'
 import type { CSSProperties } from 'react'
-import { Check, Globe, ShieldCheck, ShieldX, Timer, User } from 'lucide-react'
+import { AlertTriangle, Check, Globe, ShieldCheck, ShieldX, Timer, User, X } from 'lucide-react'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
+import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
 
 type EventWithRaces = Prisma.EventGetPayload<{
   include: {
@@ -100,6 +101,7 @@ export default function EventsClient({
 
   // Show modal immediately on click without waiting for the RSC round-trip
   const [optimisticEvent, setOptimisticEvent] = useState<EventWithRaces | null>(null)
+  const [mergeWarning, setMergeWarning] = useState<string | null>(null)
 
   // Reset optimistic state when the server confirms no event is selected (e.g. browser back button).
   // Done during render (not an effect) to keep the state machine consistent.
@@ -143,8 +145,32 @@ export default function EventsClient({
     router.push(`?${params.toString()}`, { scroll: false })
   }
 
+  // Navigate seamlessly to the synced target event after merging a manual event
+  const handleEventMerged = (result: MergeEventSuccessResult) => {
+    setOptimisticEvent(null)
+    setMergeWarning(result.warning ?? null)
+    const params = new URLSearchParams(searchParams.toString())
+    params.set('eventId', result.targetEventId)
+    router.replace(`?${params.toString()}`, { scroll: false })
+    router.refresh()
+  }
+
   return (
     <>
+      {mergeWarning && (
+        <div className={styles.mergeWarningToast} role="alert">
+          <AlertTriangle size={16} className={styles.mergeWarningIcon} aria-hidden="true" />
+          <span>{mergeWarning}</span>
+          <button
+            type="button"
+            className={styles.mergeWarningDismiss}
+            onClick={() => setMergeWarning(null)}
+            aria-label="Dismiss warning"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
       <div className={styles.weekGrid}>
         {weeks.map((week, idx) => (
           <div
@@ -375,6 +401,7 @@ export default function EventsClient({
         <EventDetailModal
           event={displayEvent}
           onClose={handleCloseModal}
+          onEventMerged={handleEventMerged}
           isAdmin={isAdmin}
           userId={userId}
           userLicenseLevel={userLicenseLevel}

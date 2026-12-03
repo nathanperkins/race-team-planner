@@ -1,0 +1,395 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { TimeZoneProvider } from '@/components/TimeZoneProvider'
+import MergeEventModal from './MergeEventModal'
+import type { MergeEventCandidate } from './mergeEventActions'
+
+const mockGetMergeTargetEvents = vi.hoisted(() => vi.fn())
+const mockMergeCustomEventIntoSyncedEvent = vi.hoisted(() => vi.fn())
+
+vi.mock('./mergeEventActions', () => ({
+  getMergeTargetEvents: mockGetMergeTargetEvents,
+  mergeCustomEventIntoSyncedEvent: mockMergeCustomEventIntoSyncedEvent,
+}))
+
+const mockSourceEvent: MergeEventCandidate = {
+  id: 'src_evt_1',
+  name: 'Manual Daytona 24',
+  track: 'Daytona',
+  trackConfig: null,
+  startTime: '2026-07-11T12:00:00.000Z',
+  endTime: '2026-07-12T12:00:00.000Z',
+  externalId: null,
+  discordTeamsThreadId: 'src-event-thread',
+  discordTeamThreads: { 'src-r1': { 'team-1': 'src-team-thread' } },
+  carClasses: [
+    { id: 'src-gt3', externalId: -1, name: 'GT3', shortName: 'GT3' },
+    { id: 'src-mystery', externalId: -2, name: 'Custom Proto', shortName: 'PROTO' },
+  ],
+  races: [
+    {
+      id: 'src-r1',
+      startTime: '2026-07-11T12:00:00.000Z',
+      endTime: '2026-07-12T12:00:00.000Z',
+      teamsAssigned: true,
+      maxDriversPerTeam: 4,
+      teamAssignmentStrategy: 'BALANCED_IRATING',
+      registrations: [
+        {
+          id: 'sreg-1',
+          userId: 'u-alice',
+          manualDriverId: null,
+          teamId: 'team-1',
+          carClassId: 'src-gt3',
+          driverName: 'Alice',
+          notes: null,
+        },
+        {
+          id: 'sreg-2',
+          userId: 'u-bob',
+          manualDriverId: null,
+          teamId: null,
+          carClassId: 'src-mystery',
+          driverName: 'Bob',
+          notes: null,
+        },
+      ],
+    },
+  ],
+}
+
+const mockTargetEvent: MergeEventCandidate = {
+  id: 'tgt_evt_1',
+  name: 'iRacing Daytona 24',
+  track: 'Daytona International Speedway',
+  trackConfig: 'Road Course',
+  startTime: '2026-07-11T12:00:00.000Z',
+  endTime: '2026-07-12T12:00:00.000Z',
+  externalId: 'ir-daytona-24',
+  discordTeamsThreadId: 'tgt-event-thread',
+  discordTeamThreads: {},
+  carClasses: [
+    { id: 'tgt-gt3', externalId: 100, name: 'GT3 Class', shortName: 'GT3' },
+    { id: 'tgt-gtp', externalId: 200, name: 'IMSA GTP', shortName: 'GTP' },
+  ],
+  races: [
+    {
+      id: 'tgt-r1',
+      startTime: '2026-07-11T12:00:00.000Z',
+      endTime: '2026-07-12T12:00:00.000Z',
+      teamsAssigned: false,
+      maxDriversPerTeam: null,
+      teamAssignmentStrategy: 'BALANCED_IRATING',
+      registrations: [
+        {
+          id: 'treg-1',
+          userId: 'u-alice',
+          manualDriverId: null,
+          teamId: null,
+          carClassId: 'tgt-gt3',
+          driverName: 'Alice',
+          notes: null,
+        },
+      ],
+    },
+  ],
+}
+
+function renderModal(overrides: Partial<React.ComponentProps<typeof MergeEventModal>> = {}) {
+  const onClose = overrides.onClose ?? vi.fn()
+  const onMerged = overrides.onMerged ?? vi.fn()
+  return {
+    onClose,
+    onMerged,
+    ...render(
+      <TimeZoneProvider initialTimeZone="UTC">
+        <MergeEventModal
+          sourceEventId="src_evt_1"
+          sourceEventName="Manual Daytona 24"
+          onClose={onClose}
+          onMerged={onMerged}
+          {...overrides}
+        />
+      </TimeZoneProvider>
+    ),
+  }
+}
+
+describe('MergeEventModal', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetMergeTargetEvents.mockResolvedValue({
+      success: true,
+      sourceEvent: mockSourceEvent,
+      targets: [mockTargetEvent],
+    })
+    mockMergeCustomEventIntoSyncedEvent.mockResolvedValue({
+      success: true,
+      targetEventId: 'tgt_evt_1',
+      targetEventName: 'iRacing Daytona 24',
+      movedRegistrations: 1,
+      deduplicatedRegistrations: 1,
+      deletedOrphanClasses: 2,
+      discordRefreshed: true,
+    })
+  })
+
+  it('loads target events, shows auto-matched vs required car classes, and displays duplicate and Discord thread warnings', async () => {
+    renderModal()
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Target synced event')).toBeInTheDocument()
+    })
+
+    // GT3 is auto-matched; PROTO requires explicit admin selection
+    expect(screen.getByText('Auto-matched')).toBeInTheDocument()
+    expect(screen.getByText('Required')).toBeInTheDocument()
+
+    // Duplicate conflict for Alice is listed
+    expect(screen.getByText(/1 duplicate driver conflict/i)).toBeInTheDocument()
+    expect(screen.getByText('Alice')).toBeInTheDocument()
+
+    // Both events have Discord threads -> warning displayed
+    expect(
+      screen.getByText(/Both events already have a Discord discussion thread/i)
+    ).toBeInTheDocument()
+
+    // Merge button is disabled until unmapped PROTO class is mapped
+    expect(screen.getByRole('button', { name: /Merge Event/i })).toBeDisabled()
+  })
+
+  it('enables merge after mapping required class, requires destructive confirmation, respects Escape precedence, and calls onMerged', async () => {
+    const user = userEvent.setup()
+    const { onClose, onMerged } = renderModal()
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Target car class for PROTO')).toBeInTheDocument()
+    })
+
+    // Select target class for PROTO
+    await user.selectOptions(screen.getByLabelText('Target car class for PROTO'), 'tgt-gtp')
+
+    const mergeButton = screen.getByRole('button', { name: /Merge Event/i })
+    expect(mergeButton).toBeEnabled()
+
+    // Click Merge -> destructive WarningDialog opens
+    await user.click(mergeButton)
+    expect(screen.getByRole('dialog', { name: 'Merge & Delete Manual Event?' })).toBeInTheDocument()
+
+    // Pressing Escape closes the WarningDialog, NOT the MergeEventModal
+    await user.keyboard('{Escape}')
+    expect(
+      screen.queryByRole('dialog', { name: 'Merge & Delete Manual Event?' })
+    ).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+
+    // Re-open confirmation and confirm
+    await user.click(mergeButton)
+    await user.click(screen.getByRole('button', { name: 'Merge & Delete' }))
+
+    await waitFor(() => {
+      expect(mockMergeCustomEventIntoSyncedEvent).toHaveBeenCalledWith({
+        sourceEventId: 'src_evt_1',
+        targetEventId: 'tgt_evt_1',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { 'src-gt3': 'tgt-gt3', 'src-mystery': 'tgt-gtp' },
+      })
+    })
+    expect(onMerged).toHaveBeenCalledWith(
+      expect.objectContaining({ success: true, targetEventId: 'tgt_evt_1' })
+    )
+  })
+
+  it('re-queries targets when Include past events toggle is changed', async () => {
+    const user = userEvent.setup()
+    renderModal()
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Include past events/i)).toBeInTheDocument()
+    })
+    expect(mockGetMergeTargetEvents).toHaveBeenCalledWith('src_evt_1', { includePast: false })
+
+    await user.click(screen.getByLabelText(/Include past events/i))
+
+    await waitFor(() => {
+      expect(mockGetMergeTargetEvents).toHaveBeenCalledWith('src_evt_1', { includePast: true })
+    })
+  })
+
+  it('closes modal on Escape when confirmation dialog is not open', async () => {
+    const user = userEvent.setup()
+    const { onClose } = renderModal()
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Target synced event')).toBeInTheDocument()
+    })
+
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets race and car class mappings when switching the selected target event', async () => {
+    const user = userEvent.setup()
+    const secondTarget: MergeEventCandidate = {
+      ...mockTargetEvent,
+      id: 'tgt_evt_2',
+      name: 'iRacing Sebring 12',
+      track: 'Sebring',
+      trackConfig: null,
+      carClasses: [{ id: 'tgt2-only', externalId: 300, name: 'Single Class', shortName: 'SC' }],
+      races: [
+        {
+          id: 'tgt2-r1',
+          startTime: '2026-07-11T15:00:00.000Z',
+          endTime: '2026-07-12T03:00:00.000Z',
+          teamsAssigned: false,
+          maxDriversPerTeam: null,
+          teamAssignmentStrategy: 'BALANCED_IRATING',
+          registrations: [],
+        },
+      ],
+    }
+
+    mockGetMergeTargetEvents.mockResolvedValue({
+      success: true,
+      sourceEvent: mockSourceEvent,
+      targets: [mockTargetEvent, secondTarget],
+    })
+
+    renderModal()
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Target car class for PROTO')).toBeInTheDocument()
+    })
+
+    // Manually map PROTO on first target
+    await user.selectOptions(screen.getByLabelText('Target car class for PROTO'), 'tgt-gtp')
+    expect(screen.getByLabelText('Target car class for PROTO')).toHaveValue('tgt-gtp')
+
+    // Switch to second target (single-class fallback maps both classes to tgt2-only and race to tgt2-r1)
+    await user.selectOptions(screen.getByLabelText('Target synced event'), 'tgt_evt_2')
+
+    expect(screen.getByLabelText('Target car class for GT3')).toHaveValue('tgt2-only')
+    expect(screen.getByLabelText('Target car class for PROTO')).toHaveValue('tgt2-only')
+    expect(screen.getByRole('button', { name: /Merge Event/i })).toBeEnabled()
+  })
+
+  it('renders loadError, targetHasMissingStructure, and submitError banners with role="alert"', async () => {
+    const user = userEvent.setup()
+
+    // 1. Load error
+    mockGetMergeTargetEvents.mockResolvedValueOnce({
+      success: false,
+      error: 'Unable to load targets.',
+    })
+    const { unmount } = renderModal()
+    const loadAlert = await screen.findByRole('alert')
+    expect(loadAlert).toHaveTextContent('Unable to load targets.')
+    unmount()
+
+    // 2. Target missing structure
+    mockGetMergeTargetEvents.mockResolvedValueOnce({
+      success: true,
+      sourceEvent: mockSourceEvent,
+      targets: [{ ...mockTargetEvent, races: [] }],
+    })
+    const { unmount: unmountMissing } = renderModal()
+    const missingAlert = await screen.findByRole('alert')
+    expect(missingAlert).toHaveTextContent(/missing timeslots or car classes/i)
+    unmountMissing()
+
+    // 3. Submit error
+    mockGetMergeTargetEvents.mockResolvedValueOnce({
+      success: true,
+      sourceEvent: mockSourceEvent,
+      targets: [mockTargetEvent],
+    })
+    mockMergeCustomEventIntoSyncedEvent.mockResolvedValueOnce({
+      success: false,
+      error: 'Merge rejected by server.',
+    })
+
+    renderModal()
+    await waitFor(() => {
+      expect(screen.getByLabelText('Target car class for PROTO')).toBeInTheDocument()
+    })
+    await user.selectOptions(screen.getByLabelText('Target car class for PROTO'), 'tgt-gtp')
+    await user.click(screen.getByRole('button', { name: /Merge Event/i }))
+    await user.click(screen.getByRole('button', { name: 'Merge & Delete' }))
+
+    const submitAlert = await screen.findByRole('alert')
+    expect(submitAlert).toHaveTextContent('Merge rejected by server.')
+  })
+
+  it('ignores stale includePast responses and keeps the Include past events checkbox mounted during reload', async () => {
+    const user = userEvent.setup()
+
+    let resolveInitial: ((value: unknown) => void) | null = null
+    let resolvePast: ((value: unknown) => void) | null = null
+
+    const pastTarget: MergeEventCandidate = {
+      ...mockTargetEvent,
+      id: 'tgt_past_1',
+      name: 'Past Synced Daytona',
+    }
+
+    // Initial load resolves immediately so checkbox is visible
+    mockGetMergeTargetEvents
+      .mockResolvedValueOnce({
+        success: true,
+        sourceEvent: mockSourceEvent,
+        targets: [mockTargetEvent],
+      })
+      // Second call (includePast: true) stays pending while user toggles back to false
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePast = resolve
+          })
+      )
+      // Third call (includePast: false) resolves quickly
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveInitial = resolve
+          })
+      )
+
+    renderModal()
+
+    const checkbox = await screen.findByLabelText(/Include past events/i)
+
+    // Toggle includePast -> true (slow response pending)
+    await user.click(checkbox)
+    // Checkbox remains mounted and in the document during reload
+    expect(screen.getByLabelText(/Include past events/i)).toBe(checkbox)
+    expect(screen.getByRole('status')).toHaveTextContent(/Updating list/i)
+
+    // Toggle includePast -> false (newer response)
+    await user.click(checkbox)
+
+    // Newer response (includePast: false) resolves first
+    resolveInitial!({
+      success: true,
+      sourceEvent: mockSourceEvent,
+      targets: [mockTargetEvent],
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+
+    // Now the stale includePast: true response resolves late -> MUST be ignored
+    resolvePast!({
+      success: true,
+      sourceEvent: mockSourceEvent,
+      targets: [pastTarget],
+    })
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Target synced event')).toHaveValue('tgt_evt_1')
+    })
+    expect(screen.queryByText(/Past Synced Daytona/i)).not.toBeInTheDocument()
+  })
+})

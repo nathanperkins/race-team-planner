@@ -17,6 +17,7 @@ import {
   createOrUpdateTeamThread,
   refreshAllTeamThreads,
   addUsersToThread,
+  renameDiscordThread,
 } from './discord'
 import type { WeeklyScheduleEvent } from './discord-utils'
 
@@ -3089,5 +3090,79 @@ describe('refreshAllTeamThreads', () => {
         ],
       },
     ])
+  })
+})
+
+describe('renameDiscordThread', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('sends PATCH /channels/:threadId with trimmed name capped at 100 chars and returns true on success', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+    } as Response)
+
+    const longName = `  ${'A'.repeat(120)}  `
+    const result = await renameDiscordThread('thread-123', longName, 'bot-token')
+
+    expect(result).toBe(true)
+    expect(fetch).toHaveBeenCalledWith(
+      'https://discord.com/api/v10/channels/thread-123',
+      expect.objectContaining({
+        method: 'PATCH',
+        headers: {
+          Authorization: 'Bot bot-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'A'.repeat(100) }),
+      })
+    )
+  })
+
+  it('returns false without throwing on HTTP errors or network failures', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+      text: async () => 'Missing Permissions',
+    } as Response)
+
+    expect(await renameDiscordThread('thread-123', 'New Name', 'bot-token')).toBe(false)
+
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('Network timeout'))
+    expect(await renameDiscordThread('thread-123', 'New Name', 'bot-token')).toBe(false)
+  })
+
+  it('truncates by Unicode code points without splitting surrogate pairs and trims trailing whitespace', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+    } as Response)
+
+    // 98 'A's + space + emoji (surrogate pair = 2 UTF-16 code units, 1 code point) + trailing chars
+    const emojiName = `${'A'.repeat(98)} 🏁 extra`
+    const result = await renameDiscordThread('thread-123', emojiName, 'bot-token')
+
+    expect(result).toBe(true)
+    const sentBody = JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body)) as {
+      name: string
+    }
+    expect(sentBody.name).toBe(`${'A'.repeat(98)} 🏁`)
+    expect(Array.from(sentBody.name)).toHaveLength(100)
+  })
+
+  it('returns false immediately when inputs are missing or blank', async () => {
+    expect(await renameDiscordThread('', 'New Name', 'bot-token')).toBe(false)
+    expect(await renameDiscordThread('thread-123', '   ', 'bot-token')).toBe(false)
+    expect(await renameDiscordThread('thread-123', 'New Name', '')).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

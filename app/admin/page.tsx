@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma'
 import { redirect } from 'next/navigation'
 import styles from './admin.module.css'
 import AddEventButton from './AddEventButton'
+import ManualEventsList, { type AdminManualEventItem } from './ManualEventsList'
 import SyncButton from '@/app/components/SyncButton'
 import TriggerReportButton from './TriggerReportButton'
 import TeamManagement from './TeamManagement'
@@ -15,11 +16,56 @@ export default async function AdminPage() {
     redirect(guard.status === 401 ? '/login' : '/events')
   }
 
-  const availableCarClasses = await prisma.carClass.findMany({
-    where: { externalId: { gte: 0 } },
-    select: { id: true, name: true, shortName: true, externalId: true },
-    orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
-  })
+  const [availableCarClasses, rawManualEvents] = await Promise.all([
+    prisma.carClass.findMany({
+      where: { externalId: { gte: 0 } },
+      select: { id: true, name: true, shortName: true, externalId: true },
+      orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
+    }),
+    prisma.event.findMany({
+      where: { externalId: null },
+      orderBy: { startTime: 'asc' },
+      include: {
+        carClasses: {
+          select: { id: true, name: true, shortName: true, externalId: true },
+          orderBy: { name: 'asc' },
+        },
+        races: {
+          orderBy: { startTime: 'asc' },
+          select: {
+            id: true,
+            startTime: true,
+            endTime: true,
+            _count: { select: { registrations: true } },
+          },
+        },
+      },
+    }),
+  ])
+
+  const manualEvents: AdminManualEventItem[] = rawManualEvents.map((event) => ({
+    id: event.id,
+    name: event.name,
+    track: event.track,
+    trackConfig: event.trackConfig,
+    description: event.description,
+    startTime: event.startTime.toISOString(),
+    endTime: event.endTime.toISOString(),
+    durationMins: event.durationMins,
+    licenseGroup: event.licenseGroup,
+    tempValue: event.tempValue,
+    tempUnits: event.tempUnits,
+    relHumidity: event.relHumidity,
+    skies: event.skies,
+    precipChance: event.precipChance,
+    carClasses: event.carClasses,
+    races: event.races.map((race) => ({
+      id: race.id,
+      startTime: race.startTime.toISOString(),
+      endTime: race.endTime.toISOString(),
+      registrationCount: race._count.registrations,
+    })),
+  }))
 
   return (
     <div className={styles.container}>
@@ -32,7 +78,10 @@ export default async function AdminPage() {
           <h2 className={styles.sectionTitle}>Event Management</h2>
           <AddEventButton availableCarClasses={availableCarClasses} />
         </div>
-        <p className={styles.description}>Add custom events to the database.</p>
+        <p className={styles.description}>
+          Add custom events or merge manual placeholder events into synced iRacing events.
+        </p>
+        <ManualEventsList events={manualEvents} availableCarClasses={availableCarClasses} />
       </section>
 
       <section className={styles.section}>

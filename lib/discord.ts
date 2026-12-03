@@ -10,10 +10,11 @@ import {
   buildMainEventThreadButton,
   buildOnboardingEmbed,
   buildRegistrationEmbed,
+  buildTeamThreadName,
   buildTeamsAssignedEmbeds,
   collectDiscordIds,
-  normalizeSeriesName,
   parseDiscordErrorBody,
+  resolveTeamThreadLabel,
 } from './discord-utils'
 import { createLogger } from './logger'
 
@@ -36,24 +37,6 @@ const DISCORD_RETRY_CONFIG = { retries: 3, minTimeout: 100, maxTimeout: 2000, fa
 
 /** Auto-archive duration for Discord threads in minutes (1 day = 1440). */
 const THREAD_AUTO_ARCHIVE_DURATION = 1440
-
-function compactTeamNameForThread(teamName: string): string {
-  const normalized = teamName.trim().replace(/\s+/g, ' ')
-  if (normalized.length <= 85) return normalized
-  return `${normalized.slice(0, 82).trim()}...`
-}
-
-function resolveTeamThreadLabel(options: {
-  teamName: string
-  teamAlias?: string | null
-  teamOfficialName?: string | null
-}): string {
-  const alias = options.teamAlias?.trim()
-  if (alias) return compactTeamNameForThread(alias)
-
-  const officialName = options.teamOfficialName?.trim() || options.teamName.trim()
-  return compactTeamNameForThread(officialName)
-}
 
 async function getDiscordThreadParentInfo(options: { threadId: string; botToken: string }) {
   return pRetry(async () => {
@@ -1360,18 +1343,15 @@ export async function createOrUpdateTeamThread(options: {
     }
   }
 
-  const cleanName = normalizeSeriesName(options.eventName)
-  const dateLabel = new Intl.DateTimeFormat(appLocale, {
-    month: 'numeric',
-    day: 'numeric',
+  const threadName = buildTeamThreadName({
+    teamName: options.teamName,
+    teamAlias: options.teamAlias,
+    teamOfficialName: options.teamOfficialName,
+    eventName: options.eventName,
+    raceStartTime: options.raceStartTime,
+    locale: appLocale,
     timeZone: appTimeZone,
-  }).format(options.raceStartTime)
-  const timeLabel = new Intl.DateTimeFormat(appLocale, {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: appTimeZone,
-  }).format(options.raceStartTime)
-  const threadName = `${teamThreadLabel} • ${cleanName} (${dateLabel} ${timeLabel})`
+  })
 
   const threadResponse = await discordFetch(
     `${DISCORD_API_BASE}/channels/${threadParentId}/threads`,
@@ -1533,4 +1513,49 @@ export async function refreshAllTeamThreads(
 
   // Execute all updates in parallel with error handling
   await Promise.all(teamThreadUpdates)
+}
+
+/**
+ * Best-effort rename for an existing Discord thread (e.g., after merging a manual
+ * event into a synced iRacing event). Never throws; returns `true` on success.
+ */
+export async function renameDiscordThread(
+  threadId: string,
+  name: string,
+  botToken: string
+): Promise<boolean> {
+  const trimmedName = Array.from(name.trim()).slice(0, 100).join('').trim()
+  if (!threadId || !trimmedName || !botToken) {
+    return false
+  }
+
+  try {
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${threadId}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bot ${botToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: trimmedName }),
+    })
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      logger.warn(
+        {
+          threadId,
+          status: response.status,
+          statusText: response.statusText,
+          errorText,
+        },
+        'Failed to rename Discord thread'
+      )
+      return false
+    }
+
+    return true
+  } catch (error) {
+    logger.warn({ err: error, threadId }, 'Error renaming Discord thread')
+    return false
+  }
 }
