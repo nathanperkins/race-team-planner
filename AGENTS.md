@@ -37,7 +37,7 @@ gh pr create --title="..." --body="..." --assignee nathanperkins --milestone "<v
    ```bash
    npm run db:test && npm run test:integration
    ```
-6. **Verify**: Stop and ask the user to confirm the feature is working correctly before staging, committing, or opening a PR.
+6. **Verify**: Stop and ask the user to confirm the feature is working correctly before staging, committing, or opening a PR. For any PR that affects the UI, offer or capture browser screenshots of the updated UI states (e.g. via headless Playwright against the dev server) so the user can visually verify the changes.
 7. **Commit, Push & Open PR**: Once the user confirms, commit, push, and open the PR — never leave confirmed work stranded locally:
    ```bash
    git add .
