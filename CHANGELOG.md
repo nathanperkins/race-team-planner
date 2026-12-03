@@ -4,7 +4,7 @@ The most notable changes to this project are documented here.
 
 ## Version 1.7 {#version-1.7}
 
-**Unreleased**
+**Unreleased** ([Milestone 8])
 
 ### Events & Team Picker
 
@@ -13,6 +13,15 @@ The most notable changes to this project are documented here.
 ### Events & Admin
 
 - **Synced car class selector for custom events** - Replaced the plain-text car classes field in custom event create/edit modals with a searchable multi-select chip combobox backed by synced iRacing car classes (with custom fallback entry) so manual special events automatically match official iRacing classes ([#284](https://github.com/nathanperkins/race-team-planner/issues/284) by [Nathan])
+
+### Discord Notifications
+
+- **Event-level Discord thread storage** - Moved `discordTeamsThreadId` and `discordTeamThreads` from `Race` to `Event` (scoping per-timeslot team thread mappings by race ID) with an automatic data migration, eliminating cross-race thread mirroring hacks ([#117](https://github.com/nathanperkins/race-team-planner/issues/117) by [Nathan])
+- **Removed main-channel "Teams Assigned" notifications** - Stopped posting redundant "Teams Assigned" messages to the main notifications channel while preserving event discussion threads, team threads, and roster change thread updates ([#148](https://github.com/nathanperkins/race-team-planner/issues/148) by [Nathan])
+
+### Infrastructure & Maintenance
+
+- **Notification & team picker simplification** - Removed unused legacy `TeamPickerModal`, `batchAssignTeams`, and dead Discord notification helpers, consolidated event discussion thread rebuild logic into `team-notification-service.ts`, and replaced redundant dynamic imports with static imports ([#188](https://github.com/nathanperkins/race-team-planner/issues/188) by [Nathan])
 
 ## Version 1.6.2 {#version-1.6.2}
 

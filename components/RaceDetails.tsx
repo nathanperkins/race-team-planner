@@ -18,7 +18,6 @@ import Image from 'next/image'
 import { buildDiscordLink } from '@/lib/discord-utils'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
-import type { Prisma } from '@/lib/generated/prisma/client'
 import {
   type DragEvent,
   useCallback,
@@ -105,8 +104,6 @@ export interface RaceWithRegistrations {
       }>
     } | null
   }>
-  discordTeamsThreadId?: string | null
-  discordTeamThreads?: Prisma.JsonValue | null
 }
 
 export type ExtendedRegistration = RaceWithRegistrations['registrations'][0] & {
@@ -158,6 +155,8 @@ interface Props {
   allDrivers?: Driver[]
   onDropdownToggle?: (open: boolean) => void
   discordGuildId?: string
+  discordTeamsThreadId?: string | null
+  discordTeamThreads?: Record<string, string> | null
   eventId: string
   eventName: string
   eventTrack: string
@@ -285,6 +284,8 @@ export default function RaceDetails({
   allDrivers = [],
   onDropdownToggle,
   discordGuildId,
+  discordTeamsThreadId,
+  discordTeamThreads,
   eventId,
   eventName,
   eventTrack,
@@ -826,11 +827,8 @@ export default function RaceDetails({
   )
 
   const hasDiscordThread = useCallback(
-    (teamId: string) => {
-      const threadMap = race.discordTeamThreads as Record<string, string> | null
-      return !!(threadMap && threadMap[teamId])
-    },
-    [race.discordTeamThreads]
+    (teamId: string) => Boolean(discordTeamThreads?.[teamId]),
+    [discordTeamThreads]
   )
 
   const initializeLockedTeams = useCallback(() => {
@@ -2136,11 +2134,11 @@ export default function RaceDetails({
     return buildTeamChangeSummary({
       originalRecords,
       pendingRecords,
-      existingThreads: (race.discordTeamThreads as Record<string, string> | null) ?? null,
+      existingThreads: discordTeamThreads ?? null,
       teamNameById,
       newlyFormedTeamNames,
     })
-  }, [extraTeams, pendingRegistrations, race.registrations, race.discordTeamThreads, teamNameById])
+  }, [extraTeams, pendingRegistrations, race.registrations, discordTeamThreads, teamNameById])
 
   const renderDriverRow = (
     reg: RaceWithRegistrations['registrations'][0],
@@ -2597,9 +2595,7 @@ export default function RaceDetails({
               <div className={styles.teamHeaderRight}>
                 {(() => {
                   const guildId = discordGuildId
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const threads = race.discordTeamThreads as any
-                  const threadId = threads?.[teamId]
+                  const threadId = discordTeamThreads?.[teamId]
                   if (guildId && threadId) {
                     return (
                       <a
@@ -2890,7 +2886,7 @@ export default function RaceDetails({
                   eventName={eventName}
                   track={eventTrack}
                   trackConfig={eventTrackConfig}
-                  discordTeamsThreadId={race.discordTeamsThreadId}
+                  discordTeamsThreadId={discordTeamsThreadId}
                   discordGuildId={discordGuildId}
                   durationMins={eventDurationMins}
                   tempValue={eventTempValue}
@@ -2902,7 +2898,7 @@ export default function RaceDetails({
             </div>
             {(() => {
               const guildId = discordGuildId
-              const threadId = race.discordTeamsThreadId
+              const threadId = discordTeamsThreadId
               if (guildId && threadId) {
                 return (
                   <a

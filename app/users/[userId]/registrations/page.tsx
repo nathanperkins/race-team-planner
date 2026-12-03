@@ -206,7 +206,7 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                                 eventName={reg.race.event.name}
                                 track={reg.race.event.track}
                                 trackConfig={reg.race.event.trackConfig}
-                                discordTeamsThreadId={reg.race.discordTeamsThreadId}
+                                discordTeamsThreadId={reg.race.event.discordTeamsThreadId}
                                 discordGuildId={discordGuildId}
                                 appBaseUrl={appBaseUrl}
                                 durationMins={reg.race.event.durationMins}

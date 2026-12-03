@@ -101,9 +101,7 @@ function makeRace(
     startTime: fields.startTime ?? new Date('2026-02-15T06:00:00Z'),
     endTime: fields.endTime ?? new Date('2026-02-15T08:00:00Z'),
     teamsAssigned: false,
-    discordTeamsThreadId: null,
     discordTeamsSnapshot: null,
-    discordTeamThreads: null,
     maxDriversPerTeam: null,
     teamAssignmentStrategy: 'BALANCED_IRATING' as const,
     eventId: 'event-1',
@@ -139,6 +137,8 @@ function makeEvent(
     skies: null,
     precipChance: null,
     description: null,
+    discordTeamsThreadId: null,
+    discordTeamThreads: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     carClasses: [
