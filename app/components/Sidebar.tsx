@@ -8,6 +8,7 @@ import { Session } from 'next-auth'
 import Image from 'next/image'
 import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
 import { resolveDiscordHref } from '@/lib/discord-utils'
+import { appVersion } from '@/lib/version'
 
 interface NavLinkProps {
   href: string
@@ -136,7 +137,7 @@ export default function Sidebar({
           onLinkClick={onLinkClick}
         />
         <div className={styles.copyright}>
-          &copy; {new Date().getFullYear()} Nathan Perkins & Steven Case
+          &copy; {new Date().getFullYear()} Nathan Perkins &amp; Steven Case &middot; v{appVersion}
         </div>
       </div>
     </div>

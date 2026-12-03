@@ -44,11 +44,37 @@ EXTRACTED_ENV=$(extract_tfvar "environment" "$TFVARS_FILE")
 RESOLVED_ENV=$(printf '%s' "${EXTRACTED_ENV:-$ENV}" | tr '[:upper:]' '[:lower:]')
 
 GIT_STATUS=$(git status --porcelain)
+EXPECTED_RELEASE_TAG=""
 if [[ "$RESOLVED_ENV" == "prod" || "$RESOLVED_ENV" == "production" ]]; then
   if [[ -n "$GIT_STATUS" ]]; then
-    echo "Error: Working tree has uncommitted or untracked changes."
-    echo "Commit or stash all changes before deploying to $ENV."
-    git status --short
+    echo "Error: Working tree has uncommitted or untracked changes." >&2
+    echo "Commit or stash all changes before deploying to $ENV." >&2
+    git status --short >&2
+    exit 1
+  fi
+
+  if [[ ! -f "package.json" ]]; then
+    echo "Error: package.json not found in project root." >&2
+    exit 1
+  fi
+
+  PACKAGE_VERSION=$(node -p "require('./package.json').version" 2>/dev/null || true)
+  if [[ ! "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Error: package.json version '${PACKAGE_VERSION:-<empty>}' is not a valid semver release (expected X.Y.Z)." >&2
+    exit 1
+  fi
+
+  EXPECTED_RELEASE_TAG="v${PACKAGE_VERSION}"
+  if ! git tag --points-at HEAD | grep -Fxq "$EXPECTED_RELEASE_TAG"; then
+    echo "Error: Production deploys require HEAD to be tagged with '${EXPECTED_RELEASE_TAG}' (matching package.json version ${PACKAGE_VERSION})." >&2
+    echo "Create an annotated release tag first: git tag -a \"${EXPECTED_RELEASE_TAG}\" -m \"Release ${EXPECTED_RELEASE_TAG}\"" >&2
+    exit 1
+  fi
+
+  TAG_OBJECT_TYPE=$(git cat-file -t "refs/tags/${EXPECTED_RELEASE_TAG}" 2>/dev/null || true)
+  if [[ "$TAG_OBJECT_TYPE" != "tag" ]]; then
+    echo "Error: Tag '${EXPECTED_RELEASE_TAG}' must be an annotated git tag (found '${TAG_OBJECT_TYPE:-unknown}')." >&2
+    echo "Recreate it as an annotated tag: git tag -f -a \"${EXPECTED_RELEASE_TAG}\" -m \"Release ${EXPECTED_RELEASE_TAG}\"" >&2
     exit 1
   fi
 fi
@@ -78,7 +104,11 @@ IMAGE_NAME="$APP_NAME"
 
 if [[ -z "${IMAGE_TAG:-}" ]]; then
   GIT_SHA=$(git rev-parse --short=7 HEAD)
-  EXACT_TAG=$(git describe --tags --exact-match 2>/dev/null || true)
+  if [[ -n "$EXPECTED_RELEASE_TAG" ]]; then
+    EXACT_TAG="$EXPECTED_RELEASE_TAG"
+  else
+    EXACT_TAG=$(git describe --tags --exact-match 2>/dev/null || true)
+  fi
   EXACT_TAG="${EXACT_TAG//\//-}"
   if [[ -n "$GIT_STATUS" ]]; then
     IMAGE_TAG="${GIT_SHA}-dirty"

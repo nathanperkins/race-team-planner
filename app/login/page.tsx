@@ -3,6 +3,7 @@ import MockLoginForm from './MockLoginForm'
 import styles from './login.module.css'
 
 import { features, appTitle } from '@/lib/config'
+import { appVersion } from '@/lib/version'
 
 // Helper component for the separator
 function LoginSeparator() {
@@ -67,7 +68,8 @@ export default async function LoginPage() {
         {getLoginElements()}
       </div>
       <footer className={styles.footer}>
-        &copy; {new Date().getFullYear()} Nathan Perkins & Steven Case. All rights reserved.
+        &copy; {new Date().getFullYear()} Nathan Perkins &amp; Steven Case. All rights reserved.
+        &middot; v{appVersion}
       </footer>
     </div>
   )

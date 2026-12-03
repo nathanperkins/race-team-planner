@@ -24,6 +24,7 @@ The most notable changes to this project are documented here.
 
 ### Infrastructure & Maintenance
 
+- **App version display & prod release tag guard** - Displayed the current app version (`vX.Y.Z` from `package.json`) in the login and sidebar copyright footers and updated `scripts/deploy.sh` to require `HEAD` to be tagged with a matching annotated `vX.Y.Z` git tag before deploying to production ([#89](https://github.com/nathanperkins/race-team-planner/issues/89) by [Nathan])
 - **Notification & team picker simplification** - Removed unused legacy `TeamPickerModal`, `batchAssignTeams`, and dead Discord notification helpers, consolidated event discussion thread rebuild logic into `team-notification-service.ts`, and replaced redundant dynamic imports with static imports ([#188](https://github.com/nathanperkins/race-team-planner/issues/188) by [Nathan])
 - **Zero-cost consecutive sync failure alerting** - Detects consecutive scheduled iRacing cron sync failures with stateless exponential backoff (logging transient 1–2 blips at `warn`), escalates to structured `ConsecutiveSyncFailureError` error logs for GCP Cloud Error Reporting Error Groups (\$0, independent of Discord), and logs recovery when the streak clears ([#226](https://github.com/nathanperkins/race-team-planner/issues/226) by [Nathan])
 
