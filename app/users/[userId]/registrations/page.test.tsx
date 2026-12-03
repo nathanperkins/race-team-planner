@@ -148,6 +148,157 @@ describe('UserRegistrationsPage sorting and filtering', () => {
       })
     )
   })
+
+  it('should filter to completed events only (endTime <= now, newest first) when filter=completed', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    const mockSession = {
+      user: { id: 'user-1', name: 'Test User', role: 'USER' },
+      expires: '2026-12-31T23:59:59.999Z',
+    } as any
+    const mockUser = { id: 'user-1', name: 'Test User' } as any
+    const now = new Date('2026-02-15T00:00:00Z')
+    vi.setSystemTime(now)
+
+    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'user-1' }),
+      searchParams: Promise.resolve({ filter: 'completed' }),
+    })
+    render(jsx)
+
+    expect(prisma.registration.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'user-1',
+          race: {
+            endTime: {
+              lte: now,
+            },
+          },
+        },
+        orderBy: {
+          race: {
+            startTime: 'desc',
+          },
+        },
+      })
+    )
+    expect(screen.getByText(/Showing completed events only\./)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Show upcoming & recent events' })).toHaveAttribute(
+      'href',
+      '/users/user-1/registrations'
+    )
+    expect(screen.getByText('No completed registrations found for Test User.')).toBeInTheDocument()
+  })
+
+  it('should filter to upcoming events only (endTime > now, soonest first) when filter=upcoming', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    const mockSession = {
+      user: { id: 'user-1', name: 'Test User', role: 'USER' },
+      expires: '2026-12-31T23:59:59.999Z',
+    } as any
+    const mockUser = { id: 'user-1', name: 'Test User' } as any
+    const now = new Date('2026-02-15T00:00:00Z')
+    vi.setSystemTime(now)
+
+    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'user-1' }),
+      searchParams: Promise.resolve({ filter: 'upcoming' }),
+    })
+    render(jsx)
+
+    expect(prisma.registration.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'user-1',
+          race: {
+            endTime: {
+              gt: now,
+            },
+          },
+        },
+        orderBy: {
+          race: {
+            startTime: 'asc',
+          },
+        },
+      })
+    )
+    expect(screen.getByText(/Showing upcoming events only\./)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Show all completed events' })).toHaveAttribute(
+      'href',
+      '/users/user-1/registrations?showCompleted=true'
+    )
+    expect(screen.getByText('No upcoming registrations found for Test User.')).toBeInTheDocument()
+  })
+
+  it('should fall back to default past-week filter for unknown filter values and handle array params safely', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    const mockSession = {
+      user: { id: 'user-1', name: 'Test User', role: 'USER' },
+      expires: '2026-12-31T23:59:59.999Z',
+    } as any
+    const mockUser = { id: 'user-1', name: 'Test User' } as any
+    const now = new Date('2026-02-15T00:00:00Z')
+    vi.setSystemTime(now)
+
+    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+
+    const UserRegistrationsPage = (await import('./page')).default
+    await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'user-1' }),
+      searchParams: Promise.resolve({ filter: 'bogus' }),
+    })
+
+    const expectedCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+    expect(prisma.registration.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'user-1',
+          race: {
+            endTime: {
+              gte: expectedCutoff,
+            },
+          },
+        },
+      })
+    )
+
+    await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'user-1' }),
+      searchParams: Promise.resolve({ filter: ['completed', 'upcoming'] }),
+    })
+
+    expect(prisma.registration.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'user-1',
+          race: {
+            endTime: {
+              lte: now,
+            },
+          },
+        },
+      })
+    )
+  })
 })
 
 describe('AddToCalendar button visibility on registrations page', () => {

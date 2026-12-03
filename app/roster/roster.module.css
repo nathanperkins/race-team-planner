@@ -167,6 +167,8 @@
   min-height: 36px;
   max-height: 36px;
   box-sizing: border-box;
+  text-decoration: none;
+  cursor: pointer;
 }
 
 .statItem:hover {
@@ -176,13 +178,6 @@
   box-shadow:
     0 10px 15px -3px rgba(0, 0, 0, 0.3),
     0 4px 6px -2px rgba(0, 0, 0, 0.2);
-}
-
-.statItem.completedPill:hover {
-  border-color: #334155 !important;
-  background-color: #0f172a !important;
-  transform: none !important;
-  box-shadow: none !important;
 }
 
 .statValue {

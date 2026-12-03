@@ -9,6 +9,7 @@ The most notable changes to this project are documented here.
 ### Events & Team Picker
 
 - **Fix: "All drivers registered" disabled button state** - Kept the "Add Driver" button rendered in a greyed-out disabled state with an accessible tooltip explaining that all drivers are already registered instead of replacing it with plain italic text ([#282](https://github.com/nathanperkins/race-team-planner/issues/282) by [Nathan])
+- **Clickable roster "Completed" button & registrations filter** - Made the "Completed" pill on roster cards navigate directly to the driver's completed registrations (`?filter=completed`), linked "Upcoming" to `?filter=upcoming`, and added `completed` / `upcoming` database query filtering to the registrations page ([#141](https://github.com/nathanperkins/race-team-planner/issues/141) by [Nathan])
 
 ### Events & Admin
 
