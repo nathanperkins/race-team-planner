@@ -12,9 +12,13 @@ gh issue list --milestone "<version>"       # List open issues in a milestone
 gh issue view <num>                         # Full issue details and comments
 gh issue create --title="..." --body="..." --assignee nathanperkins --milestone "<version>"
 gh pr create --title="..." --body="..." --assignee nathanperkins --milestone "<version>"
+gh stack init <branch1> <branch2> ...       # Group branches into a GitHub PR stack (bottom to top)
+gh stack submit --open                      # Push stack branches and link PRs on GitHub
+gh stack rebase && gh stack push            # Cascade-rebase stack onto main and push
 ```
 
 - Work on dedicated branches off `main` (`feat/...`, `fix/...`, `chore/...`, `docs/...`).
+- **Stacked PRs**: When opening dependent PRs or a multi-PR batch, use GitHub's native **Stacked PRs** feature via the `github/gh-stack` CLI extension (`gh extension install github/gh-stack` if not installed). Order the stack with the **simplest, lowest-risk PRs at the bottom** (closest to `main`) so they can be reviewed and merged first, and use `gh stack rebase` / `gh stack sync` to keep upper layers cleanly rebased as lower PRs merge.
 - Assign issues and PRs to `nathanperkins` and attach the active milestone.
 - Link commits and PRs to issues with `Closes #<num>` so issues close automatically on merge.
 - **Proactive Versioning & Changelog**: Manage version numbers and `CHANGELOG.md` continuously as work lands instead of batching them at release time:
