@@ -1,0 +1,483 @@
+import { describe, expect, it } from 'vitest'
+import {
+  combineDistinctNotes,
+  computeDefaultCarClassMapping,
+  computeDefaultRaceMapping,
+  computeMergePreview,
+  formatTimeDelta,
+  mergeEventDiscordTeamThreads,
+  mergeRaceSnapshots,
+  type MergeCarClassInput,
+  type MergeEventInput,
+} from './event-merge-utils'
+
+describe('computeDefaultRaceMapping', () => {
+  it('maps each source race to the closest target race by start time', () => {
+    const sourceRaces = [
+      { id: 'src-1', startTime: new Date('2026-07-11T12:00:00Z') },
+      { id: 'src-2', startTime: new Date('2026-07-11T22:30:00Z') },
+    ]
+    const targetRaces = [
+      { id: 'tgt-1', startTime: new Date('2026-07-11T07:00:00Z') },
+      { id: 'tgt-2', startTime: new Date('2026-07-11T12:00:00Z') },
+      { id: 'tgt-3', startTime: new Date('2026-07-11T22:00:00Z') },
+    ]
+
+    expect(computeDefaultRaceMapping(sourceRaces, targetRaces)).toEqual({
+      'src-1': 'tgt-2',
+      'src-2': 'tgt-3',
+    })
+  })
+
+  it('tie-breaks equidistant target races by earliest startTime then lexicographical id', () => {
+    const sourceRaces = [
+      { id: 'src-mid', startTime: new Date('2026-07-11T12:00:00Z') },
+      { id: 'src-same', startTime: new Date('2026-07-11T18:00:00Z') },
+    ]
+    const targetRaces = [
+      { id: 'tgt-late', startTime: new Date('2026-07-11T14:00:00Z') },
+      { id: 'tgt-early', startTime: new Date('2026-07-11T10:00:00Z') },
+      { id: 'tgt-b', startTime: new Date('2026-07-11T18:00:00Z') },
+      { id: 'tgt-a', startTime: new Date('2026-07-11T18:00:00Z') },
+    ]
+
+    expect(computeDefaultRaceMapping(sourceRaces, targetRaces)).toEqual({
+      'src-mid': 'tgt-early',
+      'src-same': 'tgt-a',
+    })
+  })
+
+  it('allows many-to-one mapping when multiple source races are closest to the same target race', () => {
+    const sourceRaces = [
+      { id: 'src-1', startTime: new Date('2026-07-11T11:30:00Z') },
+      { id: 'src-2', startTime: new Date('2026-07-11T12:30:00Z') },
+    ]
+    const targetRaces = [
+      { id: 'tgt-1', startTime: new Date('2026-07-11T12:00:00Z') },
+      { id: 'tgt-2', startTime: new Date('2026-07-12T12:00:00Z') },
+    ]
+
+    expect(computeDefaultRaceMapping(sourceRaces, targetRaces)).toEqual({
+      'src-1': 'tgt-1',
+      'src-2': 'tgt-1',
+    })
+  })
+
+  it('maps to empty strings when target has no races', () => {
+    expect(
+      computeDefaultRaceMapping([{ id: 'src-1', startTime: '2026-07-11T12:00:00Z' }], [])
+    ).toEqual({
+      'src-1': '',
+    })
+  })
+})
+
+describe('computeDefaultCarClassMapping', () => {
+  const targetClasses: MergeCarClassInput[] = [
+    { id: 'cls-gt3', externalId: 100, name: 'GT3 Class', shortName: 'GT3' },
+    { id: 'cls-lmp2', externalId: 200, name: 'Dallara P217', shortName: 'LMP2' },
+    { id: 'cls-gtp', externalId: 300, name: 'IMSA GTP', shortName: 'GTP' },
+  ]
+
+  it('matches in strict priority order: id -> non-negative externalId -> shortName -> name/cross -> single-class -> empty', () => {
+    const sourceClasses: MergeCarClassInput[] = [
+      // 1. exact id match
+      { id: 'cls-gt3', externalId: -1, name: 'Different', shortName: 'DIFF' },
+      // 2. exact non-negative externalId match
+      { id: 'src-ext', externalId: 200, name: 'Wrong Name', shortName: 'WRONG' },
+      // 3. case-insensitive trimmed shortName match
+      { id: 'src-short', externalId: -2, name: 'Custom GT3', shortName: '  gt3  ' },
+      // 4. case-insensitive trimmed name match
+      { id: 'src-name', externalId: -3, name: '  imsa gtp ', shortName: 'Proto' },
+      // 4b. cross-match (source shortName matches target name)
+      { id: 'src-cross', externalId: -4, name: 'Custom P2', shortName: 'dallara p217' },
+      // 6. unmapped when multi-class target has no match
+      { id: 'src-unknown', externalId: -5, name: 'Miata', shortName: 'MX5' },
+    ]
+
+    expect(computeDefaultCarClassMapping(sourceClasses, targetClasses)).toEqual({
+      'cls-gt3': 'cls-gt3',
+      'src-ext': 'cls-lmp2',
+      'src-short': 'cls-gt3',
+      'src-name': 'cls-gtp',
+      'src-cross': 'cls-lmp2',
+      'src-unknown': '',
+    })
+  })
+
+  it('does not match negative custom externalIds against target negative externalIds', () => {
+    const sourceClasses: MergeCarClassInput[] = [
+      { id: 'src-neg', externalId: -1, name: 'Custom A', shortName: 'A' },
+    ]
+    const targets: MergeCarClassInput[] = [
+      { id: 'tgt-neg', externalId: -1, name: 'Other B', shortName: 'B' },
+      { id: 'tgt-c', externalId: 50, name: 'Other C', shortName: 'C' },
+    ]
+
+    expect(computeDefaultCarClassMapping(sourceClasses, targets)).toEqual({
+      'src-neg': '',
+    })
+  })
+
+  it('falls back to the sole target class when target has exactly one car class', () => {
+    const sourceClasses: MergeCarClassInput[] = [
+      { id: 'src-custom', externalId: -1, name: 'Totally Custom', shortName: 'TC' },
+    ]
+    const singleTarget: MergeCarClassInput[] = [
+      { id: 'tgt-only', externalId: 400, name: 'GT3 Challenge', shortName: 'GT3' },
+    ]
+
+    expect(computeDefaultCarClassMapping(sourceClasses, singleTarget)).toEqual({
+      'src-custom': 'tgt-only',
+    })
+  })
+})
+
+describe('computeMergePreview', () => {
+  it('detects both source-target and many-to-one source-source duplicate driver conflicts', () => {
+    const sourceEvent: MergeEventInput = {
+      id: 'src-evt',
+      name: 'Manual Daytona',
+      discordTeamsThreadId: 'src-event-thread',
+      discordTeamThreads: {
+        'src-r1': { 'team-a': 'src-thread-a', 'team-b': 'src-thread-b' },
+        'src-r2': { 'team-c': 'src-thread-c' },
+      },
+      carClasses: [
+        { id: 'custom-gt3', externalId: -1, name: 'GT3', shortName: 'GT3' },
+        { id: 'synced-gtp', externalId: 300, name: 'GTP', shortName: 'GTP' },
+      ],
+      races: [
+        {
+          id: 'src-r1',
+          startTime: '2026-07-11T12:00:00Z',
+          teamsAssigned: true,
+          maxDriversPerTeam: 4,
+          registrations: [
+            {
+              id: 'sreg-1',
+              userId: 'u-shared-target',
+              manualDriverId: null,
+              teamId: 'team-a',
+              carClassId: 'custom-gt3',
+              driverName: 'Alice',
+            },
+            {
+              id: 'sreg-2',
+              userId: 'u-multi-source',
+              manualDriverId: null,
+              teamId: 'team-b',
+              carClassId: 'custom-gt3',
+              driverName: 'Bob',
+            },
+            {
+              id: 'sreg-3',
+              userId: null,
+              manualDriverId: 'm-1',
+              teamId: null,
+              carClassId: 'synced-gtp',
+              driverName: 'Manual Mike',
+            },
+          ],
+        },
+        {
+          id: 'src-r2',
+          startTime: '2026-07-11T13:00:00Z',
+          teamsAssigned: false,
+          registrations: [
+            {
+              id: 'sreg-4',
+              userId: 'u-multi-source',
+              manualDriverId: null,
+              teamId: 'team-c',
+              carClassId: 'custom-gt3',
+              driverName: 'Bob',
+            },
+          ],
+        },
+      ],
+    }
+
+    const targetEvent: MergeEventInput = {
+      id: 'tgt-evt',
+      name: 'Daytona 24',
+      discordTeamsThreadId: 'tgt-event-thread',
+      discordTeamThreads: {
+        'tgt-r1': { 'team-a': 'tgt-thread-a' },
+      },
+      carClasses: [
+        { id: 'tgt-gt3', externalId: 100, name: 'GT3 Class', shortName: 'GT3' },
+        { id: 'tgt-gtp', externalId: 300, name: 'IMSA GTP', shortName: 'GTP' },
+      ],
+      races: [
+        {
+          id: 'tgt-r1',
+          startTime: '2026-07-11T12:00:00Z',
+          teamsAssigned: false,
+          maxDriversPerTeam: null,
+          registrations: [
+            {
+              id: 'treg-1',
+              userId: 'u-shared-target',
+              manualDriverId: null,
+              teamId: null,
+              carClassId: 'tgt-gt3',
+              driverName: 'Alice',
+            },
+          ],
+        },
+      ],
+    }
+
+    const preview = computeMergePreview(
+      sourceEvent,
+      targetEvent,
+      { 'src-r1': 'tgt-r1', 'src-r2': 'tgt-r1' },
+      { 'custom-gt3': 'tgt-gt3', 'synced-gtp': 'tgt-gtp' }
+    )
+
+    expect(preview.totalSourceRegistrations).toBe(4)
+    expect(preview.registrationsToMove).toBe(2) // Bob (from src-r1) and Manual Mike
+    expect(preview.duplicateCount).toBe(2)
+    expect(preview.duplicateConflicts).toEqual([
+      {
+        driverName: 'Alice',
+        driverKey: 'user:u-shared-target',
+        sourceRaceId: 'src-r1',
+        targetRaceId: 'tgt-r1',
+        conflictType: 'source-target',
+      },
+      {
+        driverName: 'Bob',
+        driverKey: 'user:u-multi-source',
+        sourceRaceId: 'src-r2',
+        targetRaceId: 'tgt-r1',
+        conflictType: 'source-source',
+      },
+    ])
+    expect(preview.unmappedRaceIds).toEqual([])
+    expect(preview.unmappedCarClassIds).toEqual([])
+    expect(preview.teamSettingsCarryOverCount).toBe(1)
+    expect(preview.discordEventThreadStatus).toBe('both-exist')
+    expect(preview.discordTeamThreadsToCarryOver).toBe(2) // team-b and team-c
+    expect(preview.discordTeamThreadsColliding).toBe(1) // team-a
+    expect(preview.orphanCustomCarClasses).toEqual([
+      { id: 'custom-gt3', name: 'GT3', shortName: 'GT3' },
+    ])
+  })
+
+  it('flags unmapped races and unmapped car classes including registration-only classes', () => {
+    const sourceEvent: MergeEventInput = {
+      id: 'src-evt',
+      name: 'Manual',
+      carClasses: [{ id: 'cls-1', externalId: -1, name: 'GT3', shortName: 'GT3' }],
+      races: [
+        {
+          id: 'src-r1',
+          startTime: '2026-07-11T12:00:00Z',
+          registrations: [
+            {
+              id: 'reg-1',
+              userId: 'u-1',
+              manualDriverId: null,
+              teamId: null,
+              carClassId: 'cls-orphan-reg',
+              driverName: 'Driver 1',
+            },
+          ],
+        },
+      ],
+    }
+    const targetEvent: MergeEventInput = {
+      id: 'tgt-evt',
+      name: 'Synced',
+      carClasses: [{ id: 'tgt-cls', externalId: 100, name: 'GT3', shortName: 'GT3' }],
+      races: [{ id: 'tgt-r1', startTime: '2026-07-11T12:00:00Z', registrations: [] }],
+    }
+
+    const preview = computeMergePreview(sourceEvent, targetEvent, {}, { 'cls-1': 'tgt-cls' })
+    expect(preview.unmappedRaceIds).toEqual(['src-r1'])
+    expect(preview.unmappedCarClassIds).toEqual(['cls-orphan-reg'])
+  })
+})
+
+describe('mergeRaceSnapshots', () => {
+  const targetCarClassById = new Map([
+    ['tgt-gt3', { id: 'tgt-gt3', name: 'GT3 Class', shortName: 'GT3' }],
+    ['tgt-gtp', { id: 'tgt-gtp', name: 'IMSA GTP', shortName: 'GTP' }],
+  ])
+
+  it('returns null when both target and source snapshots are null', () => {
+    expect(mergeRaceSnapshots(null, [null], {}, {}, targetCarClassById)).toBeNull()
+  })
+
+  it('remaps registration IDs and car classes from source snapshots and overlays target snapshot', () => {
+    const targetSnapshot = {
+      'treg-1': {
+        teamId: 'team-target',
+        driverName: 'Alice',
+        carClassId: 'tgt-gt3',
+        carClassName: 'GT3',
+      },
+    }
+    const sourceSnapshot = {
+      // Deduplicated into treg-1 -> target's snapshot entry should win
+      'sreg-dupe': {
+        teamId: 'team-src',
+        driverName: 'Alice',
+        carClassId: 'src-gt3',
+        carClassName: 'Custom GT3',
+      },
+      // Moved intact -> car class remapped to tgt-gtp
+      'sreg-moved': {
+        teamId: 'team-b',
+        driverName: 'Bob',
+        carClassId: 'src-gtp',
+        carClassName: 'Old GTP',
+      },
+    }
+
+    const merged = mergeRaceSnapshots(
+      targetSnapshot,
+      [sourceSnapshot],
+      { 'sreg-dupe': 'treg-1' },
+      { 'src-gt3': 'tgt-gt3', 'src-gtp': 'tgt-gtp' },
+      targetCarClassById
+    )
+
+    expect(merged).toEqual({
+      'treg-1': {
+        teamId: 'team-target',
+        driverName: 'Alice',
+        carClassId: 'tgt-gt3',
+        carClassName: 'GT3',
+      },
+      'sreg-moved': {
+        teamId: 'team-b',
+        driverName: 'Bob',
+        carClassId: 'tgt-gtp',
+        carClassName: 'GTP',
+      },
+    })
+  })
+
+  it('preserves inherited source teamId and mapped car class when target snapshot entry has teamId: null', () => {
+    const targetSnapshot = {
+      'treg-1': {
+        teamId: null,
+        driverName: 'Alice Target',
+        carClassId: 'tgt-gtp',
+        carClassName: 'GTP',
+      },
+      'treg-both-null': {
+        teamId: null,
+        driverName: 'Charlie',
+        carClassId: 'tgt-gtp',
+        carClassName: 'GTP',
+      },
+    }
+    const sourceSnapshot = {
+      'sreg-alice': {
+        teamId: 'team-alpha',
+        driverName: 'Alice Source',
+        carClassId: 'src-gt3',
+        carClassName: 'Custom GT3',
+      },
+      'sreg-charlie': {
+        teamId: null,
+        driverName: 'Charlie',
+        carClassId: 'src-gt3',
+        carClassName: 'Custom GT3',
+      },
+    }
+
+    const merged = mergeRaceSnapshots(
+      targetSnapshot,
+      [sourceSnapshot],
+      { 'sreg-alice': 'treg-1', 'sreg-charlie': 'treg-both-null' },
+      { 'src-gt3': 'tgt-gt3' },
+      targetCarClassById
+    )
+
+    expect(merged).toEqual({
+      'treg-1': {
+        teamId: 'team-alpha',
+        driverName: 'Alice Target',
+        carClassId: 'tgt-gt3',
+        carClassName: 'GT3',
+      },
+      'treg-both-null': {
+        teamId: null,
+        driverName: 'Charlie',
+        carClassId: 'tgt-gtp',
+        carClassName: 'GTP',
+      },
+    })
+  })
+})
+
+describe('mergeEventDiscordTeamThreads', () => {
+  it('merges race-scoped team threads by raceMapping, preserving target wins on duplicate teamId and untouched target races', () => {
+    const targetRaw = {
+      'tgt-r1': { 'team-a': 'target-thread-a' },
+      'tgt-untouched': { 'team-z': 'target-thread-z' },
+    }
+    const sourceRaw = {
+      'src-r1': { 'team-a': 'source-thread-a', 'team-b': 'source-thread-b' },
+      'src-r2': { 'team-b': 'source-r2-thread-b', 'team-c': 'source-thread-c' },
+    }
+
+    const merged = mergeEventDiscordTeamThreads(targetRaw, sourceRaw, {
+      'src-r1': 'tgt-r1',
+      'src-r2': 'tgt-r1',
+    })
+
+    expect(merged).toEqual({
+      'tgt-r1': {
+        'team-a': 'target-thread-a', // target wins over source
+        'team-b': 'source-thread-b', // earlier source race wins over later colliding source race
+        'team-c': 'source-thread-c', // non-colliding carried over
+      },
+      'tgt-untouched': {
+        'team-z': 'target-thread-z', // untouched target race preserved
+      },
+    })
+  })
+
+  it('handles null target or source gracefully', () => {
+    expect(
+      mergeEventDiscordTeamThreads(null, { 'src-r1': { 'team-a': 't-1' } }, { 'src-r1': 'tgt-r1' })
+    ).toEqual({
+      'tgt-r1': { 'team-a': 't-1' },
+    })
+
+    expect(
+      mergeEventDiscordTeamThreads({ 'tgt-r1': { 'team-a': 't-1' } }, null, { 'src-r1': 'tgt-r1' })
+    ).toEqual({
+      'tgt-r1': { 'team-a': 't-1' },
+    })
+  })
+})
+
+describe('combineDistinctNotes', () => {
+  it('merges non-empty distinct notes with newline and avoids duplicates', () => {
+    expect(combineDistinctNotes(null, null)).toBeNull()
+    expect(combineDistinctNotes('  ', '')).toBeNull()
+    expect(combineDistinctNotes('Need setup', null)).toBe('Need setup')
+    expect(combineDistinctNotes(null, 'Can do night stint')).toBe('Can do night stint')
+    expect(combineDistinctNotes('Same note', '  Same note  ')).toBe('Same note')
+    expect(combineDistinctNotes('Line 1\nLine 2', 'Line 2')).toBe('Line 1\nLine 2')
+    expect(combineDistinctNotes('Target note', 'Source note')).toBe('Target note\nSource note')
+  })
+})
+
+describe('formatTimeDelta', () => {
+  it('formats zero, minutes, hours, and days accurately', () => {
+    const base = new Date('2026-07-11T12:00:00Z')
+    expect(formatTimeDelta(base, new Date('2026-07-11T12:00:00Z'))).toBe('exact match')
+    expect(formatTimeDelta(base, new Date('2026-07-11T12:30:00Z'))).toBe('+30m')
+    expect(formatTimeDelta(base, new Date('2026-07-11T10:00:00Z'))).toBe('-2h')
+    expect(formatTimeDelta(base, new Date('2026-07-11T14:15:00Z'))).toBe('+2h 15m')
+    expect(formatTimeDelta(base, new Date('2026-07-12T15:00:00Z'))).toBe('+1d 3h')
+  })
+})

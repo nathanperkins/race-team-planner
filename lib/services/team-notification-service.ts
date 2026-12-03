@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma'
 import type { Prisma } from '@/lib/generated/prisma/client'
+import { appLocale, appTimeZone } from '@/lib/config'
 import { createLogger } from '@/lib/logger'
 import {
   addUsersToThread,
@@ -7,8 +8,13 @@ import {
   createOrUpdateEventThread,
   createOrUpdateTeamThread,
   postRosterChangeNotifications,
+  renameDiscordThread,
 } from '@/lib/discord'
-import type { RaceTimeslotData } from '@/lib/discord-utils'
+import {
+  buildEventThreadName,
+  buildTeamThreadName,
+  type RaceTimeslotData,
+} from '@/lib/discord-utils'
 import {
   extractSnapshotCarClassByTeamId,
   getRaceTeamThreads,
@@ -898,4 +904,293 @@ export async function sendTeamsAssignmentNotificationWithData(
     logger.error({ err: error }, 'Failed to send teams assigned notification')
     return { message: 'Failed to send notification' }
   }
+}
+
+/**
+ * Best-effort post-merge Discord refresh for a synced target event.
+ * Renames the event thread and carried-over team threads to reflect the synced event
+ * name/timeslots, and silently refreshes their starter embeds without posting chat spam
+ * or main-channel notifications.
+ */
+export async function refreshMergedEventDiscordThreads(
+  targetEventId: string,
+  actorName?: string
+): Promise<boolean> {
+  const event = await prisma.event.findUnique({
+    where: { id: targetEventId },
+    select: {
+      id: true,
+      name: true,
+      startTime: true,
+      endTime: true,
+      track: true,
+      trackConfig: true,
+      tempValue: true,
+      precipChance: true,
+      discordTeamsThreadId: true,
+      discordTeamThreads: true,
+      carClasses: { select: { name: true } },
+      customCarClasses: true,
+      races: {
+        orderBy: { startTime: 'asc' },
+        select: {
+          id: true,
+          startTime: true,
+          discordTeamsSnapshot: true,
+          registrations: {
+            select: {
+              id: true,
+              teamId: true,
+              team: { select: { id: true, name: true, alias: true } },
+              carClass: { select: { name: true, shortName: true } },
+              user: {
+                select: {
+                  name: true,
+                  accounts: {
+                    where: { provider: 'discord' },
+                    select: { providerAccountId: true },
+                  },
+                  racerStats: { select: { categoryId: true, category: true, irating: true } },
+                },
+              },
+              manualDriver: { select: { name: true, irating: true } },
+            },
+          },
+        },
+      },
+    },
+  })
+
+  if (!event) {
+    return true
+  }
+
+  const raceTeamThreadEntries: Array<{ raceId: string; teamThreads: Record<string, string> }> = []
+  if (isPlainRecord(event.discordTeamThreads)) {
+    for (const raceId of Object.keys(event.discordTeamThreads)) {
+      const teamThreads = getRaceTeamThreads(event.discordTeamThreads, raceId)
+      if (Object.keys(teamThreads).length > 0) {
+        raceTeamThreadEntries.push({ raceId, teamThreads })
+      }
+    }
+  }
+
+  if (!event.discordTeamsThreadId && raceTeamThreadEntries.length === 0) {
+    return true
+  }
+
+  const botToken = process.env.DISCORD_BOT_TOKEN
+  if (!botToken) {
+    logger.warn(
+      { targetEventId },
+      'Skipping merged event Discord thread refresh: DISCORD_BOT_TOKEN not configured'
+    )
+    return false
+  }
+
+  let allSucceeded = true
+  const existingEventThreadId = event.discordTeamsThreadId ?? null
+  const guildId = process.env.DISCORD_GUILD_ID
+  const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+  const raceUrl = `${baseUrl}/events?eventId=${event.id}`
+
+  let effectiveEventTeamThreads: Prisma.JsonValue | Record<string, Record<string, string>> =
+    event.discordTeamThreads ?? {}
+
+  // 1. Refresh (and rename only if reused) every race-scoped team thread FIRST so any
+  //    404 replacements or emptied-thread prunings are persisted before updating the event thread.
+  if (raceTeamThreadEntries.length > 0) {
+    const referencedTeamIds = Array.from(
+      new Set(raceTeamThreadEntries.flatMap((entry) => Object.keys(entry.teamThreads)))
+    )
+    const teamRecords =
+      referencedTeamIds.length > 0
+        ? await prisma.team.findMany({
+            where: { id: { in: referencedTeamIds } },
+            select: { id: true, name: true, alias: true },
+          })
+        : []
+    const teamRecordById = new Map(teamRecords.map((team) => [team.id, team]))
+    const raceById = new Map(event.races.map((race) => [race.id, race]))
+    const mainEventThreadUrl =
+      guildId && existingEventThreadId
+        ? buildDiscordWebLink({ guildId, threadId: existingEventThreadId })
+        : undefined
+
+    const changedThreadsByRaceId = new Map<
+      string,
+      Record<string, { prevThreadId: string; nextThreadId: string | null }>
+    >()
+
+    for (const { raceId, teamThreads } of raceTeamThreadEntries) {
+      const race = raceById.get(raceId)
+      if (!race) continue
+
+      const { teamsMap } = buildTeamsFromRegistrations(race.registrations, teamThreads, guildId)
+      const snapshotCarClassByTeamId = extractSnapshotCarClassByTeamId(race.discordTeamsSnapshot)
+      const raceChanges: Record<string, { prevThreadId: string; nextThreadId: string | null }> = {}
+
+      await Promise.all(
+        Object.entries(teamThreads).map(async ([teamId, threadId]) => {
+          const activeTeam = teamsMap.get(teamId)
+          const fallbackTeam = teamRecordById.get(teamId)
+          if (!activeTeam && !fallbackTeam) return
+
+          const teamOfficialName = activeTeam?.officialName ?? fallbackTeam!.name
+          const teamAlias = activeTeam ? activeTeam.alias : fallbackTeam!.alias
+          const teamName = teamAlias || teamOfficialName
+          const carClassName = activeTeam?.carClassName || snapshotCarClassByTeamId[teamId]
+          const memberNames = activeTeam ? activeTeam.members.map((m) => m.name) : []
+          const memberDiscordIds = activeTeam
+            ? activeTeam.members.map((m) => m.discordId).filter((id): id is string => Boolean(id))
+            : []
+
+          const teamThreadName = buildTeamThreadName({
+            teamName,
+            teamAlias,
+            teamOfficialName,
+            eventName: event.name,
+            raceStartTime: race.startTime,
+            locale: appLocale,
+            timeZone: appTimeZone,
+          })
+
+          try {
+            const updatedThreadId = await createOrUpdateTeamThread({
+              teamName,
+              teamAlias,
+              teamOfficialName,
+              eventName: event.name,
+              raceStartTime: race.startTime,
+              existingThreadId: threadId,
+              mainEventThreadUrl,
+              memberDiscordIds,
+              raceUrl,
+              track: event.track ?? undefined,
+              trackConfig: event.trackConfig ?? undefined,
+              tempValue: event.tempValue,
+              precipChance: event.precipChance,
+              carClassName,
+              members: memberNames,
+              actorName,
+            })
+
+            if (updatedThreadId === threadId) {
+              const renamed = await renameDiscordThread(threadId, teamThreadName, botToken)
+              if (!renamed) {
+                allSucceeded = false
+              }
+            } else if (updatedThreadId) {
+              raceChanges[teamId] = { prevThreadId: threadId, nextThreadId: updatedThreadId }
+            } else if (memberNames.length === 0) {
+              raceChanges[teamId] = { prevThreadId: threadId, nextThreadId: null }
+            } else {
+              allSucceeded = false
+            }
+          } catch (error) {
+            logger.error(
+              { err: error, targetEventId, raceId, teamId, threadId },
+              'Failed to refresh merged team thread'
+            )
+            allSucceeded = false
+          }
+        })
+      )
+
+      if (Object.keys(raceChanges).length > 0) {
+        changedThreadsByRaceId.set(raceId, raceChanges)
+      }
+    }
+
+    // 2. Persist any changed team thread mappings under a row lock so concurrent updates
+    //    to other timeslots/teams on this event are never overwritten.
+    if (changedThreadsByRaceId.size > 0) {
+      try {
+        effectiveEventTeamThreads = await prisma.$transaction(async (tx) => {
+          if (typeof tx.$queryRaw === 'function') {
+            await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${event.id} FOR UPDATE`
+          }
+          const latestEvent = await tx.event.findUnique({
+            where: { id: event.id },
+            select: { discordTeamThreads: true },
+          })
+          let persistedTeamThreads: Record<string, Record<string, string>> | Prisma.JsonValue =
+            latestEvent ? latestEvent.discordTeamThreads : event.discordTeamThreads
+
+          for (const [raceId, raceChanges] of changedThreadsByRaceId.entries()) {
+            const currentRaceThreads = getRaceTeamThreads(persistedTeamThreads, raceId)
+            for (const [teamId, change] of Object.entries(raceChanges)) {
+              if (change.nextThreadId === null) {
+                if (currentRaceThreads[teamId] === change.prevThreadId) {
+                  delete currentRaceThreads[teamId]
+                }
+              } else if (
+                !currentRaceThreads[teamId] ||
+                currentRaceThreads[teamId] === change.prevThreadId
+              ) {
+                currentRaceThreads[teamId] = change.nextThreadId
+              }
+            }
+            persistedTeamThreads = setRaceTeamThreads(
+              persistedTeamThreads,
+              raceId,
+              currentRaceThreads
+            )
+          }
+
+          await tx.event.update({
+            where: { id: event.id },
+            data: {
+              discordTeamThreads: persistedTeamThreads as Prisma.InputJsonValue,
+            },
+          })
+
+          return persistedTeamThreads
+        })
+      } catch (error) {
+        logger.error({ err: error, targetEventId }, 'Failed to persist updated merged team threads')
+        allSucceeded = false
+      }
+    }
+  }
+
+  // 3. Refresh the event-level discussion thread AFTER team threads so its embed
+  //    immediately includes any recreated or pruned team thread URLs. Rename only when
+  //    reusing an existing thread (new 404 replacements already have the target name).
+  if (event.discordTeamsThreadId) {
+    try {
+      const refreshResult = await refreshEventDiscussionThread({
+        eventId: event.id,
+        preloaded: {
+          event: {
+            ...event,
+            discordTeamThreads: effectiveEventTeamThreads as Prisma.JsonValue,
+          },
+          races: event.races,
+        },
+      })
+
+      if (!refreshResult.threadId) {
+        allSucceeded = false
+      } else if (!refreshResult.createdOrReplaced) {
+        const firstStartTime = event.races[0]?.startTime ?? event.startTime
+        const lastStartTime = event.races[event.races.length - 1]?.startTime ?? event.endTime
+        const eventThreadName = buildEventThreadName(event.name, firstStartTime, {
+          locale: appLocale,
+          timeZone: appTimeZone,
+          lastStartTime,
+        })
+
+        const renamed = await renameDiscordThread(refreshResult.threadId, eventThreadName, botToken)
+        if (!renamed) {
+          allSucceeded = false
+        }
+      }
+    } catch (error) {
+      logger.error({ err: error, targetEventId }, 'Failed to refresh merged event thread')
+      allSucceeded = false
+    }
+  }
+
+  return allSucceeded
 }

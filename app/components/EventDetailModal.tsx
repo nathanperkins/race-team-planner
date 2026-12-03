@@ -20,6 +20,8 @@ const logger = createLogger('EventDetailModal')
 import RaceDetails from '@/components/RaceDetails'
 import EditEventButton from '@/app/admin/EditEventButton'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
+import MergeEventButton from '@/app/admin/MergeEventButton'
+import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
 import {
   getLicenseBadgeInfo,
   formatDuration,
@@ -85,6 +87,7 @@ interface EventDetailModalProps {
   }>
   discordGuildId?: string
   availableCarClasses?: SyncedCarClassOption[]
+  onEventMerged?: (result: MergeEventSuccessResult) => void
 }
 
 export default function EventDetailModal({
@@ -97,6 +100,7 @@ export default function EventDetailModal({
   teams,
   discordGuildId,
   availableCarClasses = [],
+  onEventMerged,
 }: EventDetailModalProps) {
   const modalRef = useRef<HTMLDivElement>(null)
   const { timeZone } = useTimeZone()
@@ -163,31 +167,37 @@ export default function EventDetailModal({
                 </span>
               )}
               {isAdmin && !event.externalId && (
-                <EditEventButton
-                  availableCarClasses={availableCarClasses}
-                  event={{
-                    id: event.id,
-                    name: event.name,
-                    track: event.track,
-                    trackConfig: event.trackConfig,
-                    description: event.description,
-                    startTime: event.startTime,
-                    endTime: event.endTime,
-                    durationMins: event.durationMins,
-                    licenseGroup: event.licenseGroup,
-                    tempValue: event.tempValue,
-                    tempUnits: event.tempUnits,
-                    relHumidity: event.relHumidity,
-                    skies: event.skies,
-                    precipChance: event.precipChance,
-                    carClasses: event.carClasses,
-                    races: event.races.map((r) => ({
-                      id: r.id,
-                      startTime: r.startTime,
-                      endTime: r.endTime,
-                    })),
-                  }}
-                />
+                <>
+                  <EditEventButton
+                    availableCarClasses={availableCarClasses}
+                    event={{
+                      id: event.id,
+                      name: event.name,
+                      track: event.track,
+                      trackConfig: event.trackConfig,
+                      description: event.description,
+                      startTime: event.startTime,
+                      endTime: event.endTime,
+                      durationMins: event.durationMins,
+                      licenseGroup: event.licenseGroup,
+                      tempValue: event.tempValue,
+                      tempUnits: event.tempUnits,
+                      relHumidity: event.relHumidity,
+                      skies: event.skies,
+                      precipChance: event.precipChance,
+                      carClasses: event.carClasses,
+                      races: event.races.map((r) => ({
+                        id: r.id,
+                        startTime: r.startTime,
+                        endTime: r.endTime,
+                      })),
+                    }}
+                  />
+                  <MergeEventButton
+                    event={{ id: event.id, name: event.name }}
+                    {...(onEventMerged ? { onMerged: onEventMerged } : {})}
+                  />
+                </>
               )}
               <TimeZoneSelector compact />
             </div>
