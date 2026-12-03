@@ -373,6 +373,7 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
         races: [{ externalId: 'r-1', startTime: futureStart, endTime: futureEnd }],
         carClassIds: [2, 1],
         durationMins: 1440,
+        raceWeekNum: 3,
         tempValue: 74,
         precipChance: 15,
       },
@@ -388,6 +389,7 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
         races: [{ externalId: 'r-1', startTime: futureStart, endTime: futureEnd }],
         carClassIds: [2, 1],
         durationMins: 1440,
+        raceWeekNum: 3,
       },
       // New but already ended -> should NOT notify
       {
@@ -412,6 +414,13 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
 
     const result = await runIRacingSync(SyncSource.MANUAL)
 
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'new-upcoming' },
+        create: expect.objectContaining({ raceWeekNum: 3 }),
+        update: expect.objectContaining({ raceWeekNum: 3 }),
+      })
+    )
     expect(prisma.event.count).toHaveBeenCalledWith({
       where: { externalId: { not: null } },
     })
