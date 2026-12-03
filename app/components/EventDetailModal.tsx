@@ -246,7 +246,9 @@ export default function EventDetailModal({
                 </div>
                 <div className={styles.eventMeta}>
                   {seasonInfo.seasonYear} • Season {seasonInfo.seasonQuarter} • Week{' '}
-                  {seasonInfo.raceWeek}
+                  {event.raceWeekNum != null && event.raceWeekNum > 0
+                    ? event.raceWeekNum
+                    : seasonInfo.raceWeek}
                 </div>
                 {event.description && (
                   <p className={styles.description}>

@@ -151,6 +151,30 @@ describe('transformSeasonsToEvents', () => {
       expect(new Date(events[0].endTime).getTime()).toBe(expectedEnd.getTime())
     })
   })
+
+  describe('raceWeekNum (1-based series week number)', () => {
+    it('maps 0-based iRacing race_week_num to 1-based raceWeekNum (e.g., biweekly Week 3)', () => {
+      const week0 = makeWeek({ race_week_num: 0 })
+      const week2 = makeWeek({ race_week_num: 2 })
+      const season = makeSeason({ schedules: [week0, week2] })
+      const events = transformSeasonsToEvents([season], NOW)
+
+      expect(events).toHaveLength(2)
+      expect(events[0].raceWeekNum).toBe(1)
+      expect(events[1].raceWeekNum).toBe(3)
+    })
+
+    it('leaves raceWeekNum undefined when race_week_num is missing or invalid', () => {
+      const missingWeek = makeWeek({ race_week_num: undefined })
+      const negativeWeek = makeWeek({ race_week_num: -1 })
+      const season = makeSeason({ schedules: [missingWeek, negativeWeek] })
+      const events = transformSeasonsToEvents([season], NOW)
+
+      expect(events).toHaveLength(2)
+      expect(events[0].raceWeekNum).toBeUndefined()
+      expect(events[1].raceWeekNum).toBeUndefined()
+    })
+  })
 })
 
 describe('validateIRacingDataLink', () => {

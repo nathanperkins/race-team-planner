@@ -159,6 +159,7 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
             skies: event.skies,
             precipChance: event.precipChance,
             durationMins: event.durationMins,
+            raceWeekNum: event.raceWeekNum,
             carClasses: {
               set: dbCarClassIds.map((id) => ({ id })),
             },
@@ -178,6 +179,7 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
             skies: event.skies,
             precipChance: event.precipChance,
             durationMins: event.durationMins,
+            raceWeekNum: event.raceWeekNum,
             carClasses: {
               connect: dbCarClassIds.map((id) => ({ id })),
             },

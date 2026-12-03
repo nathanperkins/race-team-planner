@@ -141,7 +141,7 @@ describe('EventDetailModal', () => {
     discordGuildId: 'guild-1',
   }
 
-  it('renders season and week information correctly', () => {
+  it('renders season and calendar week information when raceWeekNum is not set', () => {
     render(<EventDetailModal {...defaultProps} />)
 
     // Based on our previous verification:
@@ -150,6 +150,24 @@ describe('EventDetailModal', () => {
 
     const seasonText = screen.getByText(/2026 • Season 1 • Week 12/i)
     expect(seasonText).toBeInTheDocument()
+  })
+
+  it('prefers actual iRacing series raceWeekNum over calendar week for biweekly/non-weekly events', () => {
+    render(
+      <EventDetailModal
+        {...defaultProps}
+        event={
+          {
+            ...mockEvent,
+            startTime: new Date('2027-01-16T14:00:00Z'), // Calendar Week 5 of 2027 S1
+            raceWeekNum: 3, // Actual biweekly IMSA series Week 3
+          } as any
+        }
+      />
+    )
+
+    expect(screen.getByText(/2027 • Season 1 • Week 3/i)).toBeInTheDocument()
+    expect(screen.queryByText(/2027 • Season 1 • Week 5/i)).not.toBeInTheDocument()
   })
 
   it('renders track name correctly', () => {

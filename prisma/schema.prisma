@@ -80,7 +80,9 @@ model Event {
   durationMins     Int?
   precipChance     Int?
   /// e.g., "Grand Prix", "Road Course"
-  trackConfig      String?
+  trackConfig          String?
+  /// 1-based iRacing series race week number (differs from calendar week for biweekly/non-weekly series)
+  raceWeekNum          Int?
   /// For custom events, user-typed car class names
   customCarClasses     String[]
   discordTeamsThreadId String?
