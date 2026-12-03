@@ -267,7 +267,11 @@ describe('EventDetailModal', () => {
 
     const badge = screen.getByText('Open to All')
     expect(badge).toBeInTheDocument()
-    expect(badge).toHaveAttribute('title', 'No license requirement — open to all drivers')
+    expect(
+      screen
+        .getAllByRole('tooltip', { hidden: true })
+        .some((t) => t.textContent === 'No license requirement — open to all drivers')
+    ).toBe(true)
     expect(screen.queryByText('N/A')).not.toBeInTheDocument()
   })
 

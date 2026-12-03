@@ -6,6 +6,7 @@ import { Search, Plus } from 'lucide-react'
 import { adminRegisterDriver } from '@/app/actions'
 import styles from './AdminDriverSearch.module.css'
 import LoadingOverlay from './LoadingOverlay'
+import Tooltip from './Tooltip'
 
 const ALL_DRIVERS_REGISTERED_TOOLTIP = 'All drivers are already registered for this race'
 
@@ -200,29 +201,31 @@ export default function AdminDriverSearch({
         className={`${styles.container} ${allDriversRegistered ? styles.disabledContainer : ''}`}
         ref={dropdownRef}
       >
-        <button
-          type="button"
-          className={styles.searchButton}
-          aria-disabled={allDriversRegistered || undefined}
-          aria-describedby={allDriversRegistered ? tooltipId : undefined}
-          onClick={() => {
-            if (allDriversRegistered) return
-            const next = !isOpen
-            if (next) {
-              computeOpenDirection()
-            }
-            setIsOpen(next)
-          }}
+        <Tooltip
+          id={tooltipId}
+          content={ALL_DRIVERS_REGISTERED_TOOLTIP}
+          disabled={!allDriversRegistered}
+          multiline
+          fullWidth
         >
-          <Plus size={16} />
-          {buttonLabel}
-        </button>
-
-        {allDriversRegistered && (
-          <span id={tooltipId} role="tooltip" className={styles.disabledTooltip}>
-            {ALL_DRIVERS_REGISTERED_TOOLTIP}
-          </span>
-        )}
+          <button
+            type="button"
+            className={styles.searchButton}
+            aria-disabled={allDriversRegistered || undefined}
+            aria-describedby={allDriversRegistered ? tooltipId : undefined}
+            onClick={() => {
+              if (allDriversRegistered) return
+              const next = !isOpen
+              if (next) {
+                computeOpenDirection()
+              }
+              setIsOpen(next)
+            }}
+          >
+            <Plus size={16} />
+            {buttonLabel}
+          </button>
+        </Tooltip>
 
         {isDropdownOpen && (
           <div

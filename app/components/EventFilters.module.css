@@ -129,39 +129,6 @@
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
 
-.sourceBadge:hover::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  background-color: #1e293b;
-  color: #f1f5f9;
-  border-radius: 0.375rem;
-  font-size: 0.875rem;
-  white-space: nowrap;
-  z-index: 1000;
-  pointer-events: none;
-  box-shadow:
-    0 4px 6px -1px rgba(0, 0, 0, 0.1),
-    0 2px 4px -1px rgba(0, 0, 0, 0.06);
-}
-
-.sourceBadge:hover::before {
-  content: '';
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 0.25rem;
-  border: 0.25rem solid transparent;
-  border-top-color: #1e293b;
-  z-index: 1000;
-  pointer-events: none;
-}
-
 .signupBadge {
   display: flex;
   align-items: center;
@@ -174,42 +141,6 @@
   font-size: 0.75rem;
   font-weight: 500;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-}
-
-.signupBadge:hover::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  background-color: #1e293b;
-  color: #f1f5f9;
-  border-radius: 0.375rem;
-  font-size: 0.875rem;
-  white-space: pre-line;
-  text-align: center;
-  width: max-content;
-  max-width: 250px;
-  z-index: 1000;
-  pointer-events: none;
-  box-shadow:
-    0 4px 6px -1px rgba(0, 0, 0, 0.1),
-    0 2px 4px -1px rgba(0, 0, 0, 0.06);
-}
-
-.signupBadge:hover::before {
-  content: '';
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 0.25rem;
-  border: 0.25rem solid transparent;
-  border-top-color: #1e293b;
-  z-index: 1000;
-  pointer-events: none;
 }
 
 .slashed {
@@ -461,32 +392,6 @@
   font-weight: normal;
 }
 
-.filterLabel:hover::before {
-  content: attr(data-tooltip);
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  background-color: #1e293b;
-  color: #f1f5f9;
-  border-radius: 0.375rem;
-  font-size: 0.875rem;
-  white-space: normal;
-  text-align: center;
-  width: max-content;
-  max-width: 200px;
-  z-index: 9999;
-  pointer-events: none;
-  box-shadow:
-    0 4px 6px -1px rgba(0, 0, 0, 0.1),
-    0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  text-transform: none;
-  font-weight: normal;
-  letter-spacing: normal;
-}
-
 .filterSelect,
 .filterInput,
 .filterCheckbox {
@@ -624,37 +529,4 @@
   50% {
     opacity: 0.7;
   }
-}
-
-.liveBadge:hover::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  background-color: #1e293b;
-  color: #f1f5f9;
-  border-radius: 0.375rem;
-  font-size: 0.875rem;
-  white-space: nowrap;
-  z-index: 1000;
-  pointer-events: none;
-  box-shadow:
-    0 4px 6px -1px rgba(0, 0, 0, 0.1),
-    0 2px 4px -1px rgba(0, 0, 0, 0.06);
-}
-
-.liveBadge:hover::before {
-  content: '';
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 0.25rem;
-  border: 0.25rem solid transparent;
-  border-top-color: #1e293b;
-  z-index: 1000;
-  pointer-events: none;
 }

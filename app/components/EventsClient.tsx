@@ -15,6 +15,7 @@ import {
 import type { CSSProperties } from 'react'
 import { AlertTriangle, Check, Globe, ShieldCheck, ShieldX, Timer, User, X } from 'lucide-react'
 import { useTimeZone } from '@/components/TimeZoneProvider'
+import Tooltip from '@/components/Tooltip'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
@@ -239,62 +240,63 @@ export default function EventsClient({
                 }
 
                 const eventRight = (variant: 'mobile' | 'desktop') => {
-                  const tooltip = variant === 'desktop' ? 'instant-tooltip ' : ''
+                  const isDesktop = variant === 'desktop'
                   const variantClass =
                     variant === 'mobile' ? styles.eventRightMobile : styles.eventRightDesktop
+                  const liveTooltip = hasLiveCommunityRacer
+                    ? 'Community racers are currently racing in this event'
+                    : 'Live now — no community racers registered in the active timeslot'
+                  const licenseTooltip = licenseBadge.isOpenToAll
+                    ? 'No license requirement — open to all drivers'
+                    : !isEligible
+                      ? 'You do not meet the license requirements for this event'
+                      : 'You are eligible for this event'
                   return (
                     <div className={`${styles.eventRight} ${variantClass}`}>
                       <div className={styles.eventRightTop}>
                         {isLive && (
-                          <div
-                            className={`${tooltip}${styles.liveBadge}${
-                              !hasLiveCommunityRacer ? ` ${styles.liveBadgeMuted}` : ''
-                            }`}
-                            title={
-                              hasLiveCommunityRacer
-                                ? 'Community racers are currently racing in this event'
-                                : 'Live now — no community racers registered in the active timeslot'
-                            }
-                          >
-                            <span
-                              className={`${styles.liveDot}${
-                                !hasLiveCommunityRacer ? ` ${styles.liveDotMuted}` : ''
+                          <Tooltip content={liveTooltip} disabled={!isDesktop}>
+                            <div
+                              className={`${styles.liveBadge}${
+                                !hasLiveCommunityRacer ? ` ${styles.liveBadgeMuted}` : ''
                               }`}
-                            />
-                            LIVE
-                          </div>
+                            >
+                              <span
+                                className={`${styles.liveDot}${
+                                  !hasLiveCommunityRacer ? ` ${styles.liveDotMuted}` : ''
+                                }`}
+                              />
+                              LIVE
+                            </div>
+                          </Tooltip>
                         )}
                         {isUserRegistered && (
-                          <span
-                            className={`${tooltip}${styles.registeredBadge}`}
-                            role="status"
-                            aria-label="You are registered for this event"
-                            title="You are registered for this event"
+                          <Tooltip
+                            content="You are registered for this event"
+                            disabled={!isDesktop}
                           >
-                            <Check size={14} />
-                            Registered
-                          </span>
+                            <span
+                              className={styles.registeredBadge}
+                              role="status"
+                              aria-label="You are registered for this event"
+                            >
+                              <Check size={14} />
+                              Registered
+                            </span>
+                          </Tooltip>
                         )}
-                        <div
-                          className={`${tooltip}${styles.licenseBadge}`}
-                          title={
-                            licenseBadge.isOpenToAll
-                              ? 'No license requirement — open to all drivers'
-                              : !isEligible
-                                ? 'You do not meet the license requirements for this event'
-                                : 'You are eligible for this event'
-                          }
-                          style={badgeStyle}
-                        >
-                          {licenseBadge.isOpenToAll ? (
-                            <Globe size={14} />
-                          ) : isEligible ? (
-                            <ShieldCheck size={14} />
-                          ) : (
-                            <ShieldX size={14} color="#ef4444" />
-                          )}
-                          {licenseBadge.label}
-                        </div>
+                        <Tooltip content={licenseTooltip} disabled={!isDesktop}>
+                          <div className={styles.licenseBadge} style={badgeStyle}>
+                            {licenseBadge.isOpenToAll ? (
+                              <Globe size={14} />
+                            ) : isEligible ? (
+                              <ShieldCheck size={14} />
+                            ) : (
+                              <ShieldX size={14} color="#ef4444" />
+                            )}
+                            {licenseBadge.label}
+                          </div>
+                        </Tooltip>
                       </div>
                       <div className={styles.driverPill}>
                         <User size={12} className={styles.driverIcon} />

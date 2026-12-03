@@ -32,6 +32,7 @@ import {
 import type { Prisma } from '@/lib/generated/prisma/client'
 import { getIracingSeasonInfo } from '@/lib/season-utils'
 import AddToCalendarButton from '@/components/AddToCalendarButton'
+import Tooltip from '@/components/Tooltip'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import TimeZoneSelector from '@/components/TimeZoneSelector'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
@@ -211,14 +212,8 @@ export default function EventDetailModal({
               <div>
                 <div className={styles.titleWithBadge}>
                   <h1 className={styles.eventTitle}>{getSeriesNameOnly(event.name)}</h1>
-                  <div
-                    className={`instant-tooltip ${styles.licenseBadgeInline}`}
-                    style={{
-                      borderColor: licenseBadge.color,
-                      color: licenseBadge.color,
-                      backgroundColor: `${licenseBadge.color}30`,
-                    }}
-                    title={
+                  <Tooltip
+                    content={
                       licenseBadge.isOpenToAll
                         ? 'No license requirement — open to all drivers'
                         : isEligible
@@ -226,15 +221,24 @@ export default function EventDetailModal({
                           : 'You do not meet the license requirements for this event'
                     }
                   >
-                    {licenseBadge.isOpenToAll ? (
-                      <Globe size={18} />
-                    ) : isEligible ? (
-                      <ShieldCheck size={18} />
-                    ) : (
-                      <ShieldX size={18} color="#ef4444" />
-                    )}
-                    {licenseBadge.label}
-                  </div>
+                    <div
+                      className={styles.licenseBadgeInline}
+                      style={{
+                        borderColor: licenseBadge.color,
+                        color: licenseBadge.color,
+                        backgroundColor: `${licenseBadge.color}30`,
+                      }}
+                    >
+                      {licenseBadge.isOpenToAll ? (
+                        <Globe size={18} />
+                      ) : isEligible ? (
+                        <ShieldCheck size={18} />
+                      ) : (
+                        <ShieldX size={18} color="#ef4444" />
+                      )}
+                      {licenseBadge.label}
+                    </div>
+                  </Tooltip>
                 </div>
                 <div className={styles.trackName}>
                   <MapPin size={16} /> {event.track}

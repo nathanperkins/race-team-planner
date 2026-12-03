@@ -641,13 +641,13 @@ describe('RaceDetails', () => {
     const badges = container.getElementsByClassName(styles.statsBadge)
     expect(badges.length).toBe(2)
 
-    // Verify tooltip for racer without stats
-    const unknownBadge = badges[0] as HTMLElement
-    expect(unknownBadge.title).toBe('This racer is ineligible for this race.')
-
-    // Verify tooltip for racer with insufficient license
-    const ineligibleBadge = badges[1] as HTMLElement
-    expect(ineligibleBadge.title).toBe('This racer is ineligible for this race.')
+    // Verify tooltip for racer without stats and racer with insufficient license
+    const ineligibleTooltips = screen.getAllByRole('tooltip', { hidden: true })
+    expect(
+      ineligibleTooltips.filter(
+        (tooltip) => tooltip.textContent === 'This racer is ineligible for this race.'
+      )
+    ).toHaveLength(2)
   })
 
   it('should show locked team name (not dropdown) when team has Discord thread', () => {
@@ -705,9 +705,10 @@ describe('RaceDetails', () => {
     expect(teamNameButtons.length).toBe(0)
 
     // Verify tooltip exists
-    const tooltips = container.getElementsByClassName(styles.lockedTooltip)
+    const tooltips = screen
+      .getAllByRole('tooltip', { hidden: true })
+      .filter((t) => t.textContent === 'Cannot change team - Discord thread exists')
     expect(tooltips.length).toBeGreaterThan(0)
-    expect(tooltips[0].textContent).toBe('Cannot change team - Discord thread exists')
   })
 
   it('should show dropdown button (not locked) when team has no Discord thread', () => {
@@ -758,9 +759,7 @@ describe('RaceDetails', () => {
     // Should show team name button (dropdown) when modal is open
     // Note: We need to check this doesn't show locked, the button won't be visible
     // until the modal is opened, which requires clicking the "Pick Teams" button
-    const tooltips = container.querySelectorAll(
-      `.${styles.lockedTooltip}[role="tooltip"]`
-    ) as NodeListOf<HTMLElement>
+    const tooltips = container.querySelectorAll('[role="tooltip"]') as NodeListOf<HTMLElement>
     const discordTooltips = Array.from(tooltips).filter((t) =>
       t.textContent?.includes('Cannot change team - Discord thread exists')
     )
@@ -838,9 +837,8 @@ describe('RaceDetails', () => {
     expect(lockedTeamNames.length).toBe(1)
 
     // Verify the locked team shows the correct tooltip
-    const tooltips = container.getElementsByClassName(styles.lockedTooltip)
-    expect(tooltips.length).toBeGreaterThan(0)
-    const discordTooltip = Array.from(tooltips).find((t) =>
+    const tooltips = screen.getAllByRole('tooltip', { hidden: true })
+    const discordTooltip = tooltips.find((t) =>
       t.textContent?.includes('Cannot change team - Discord thread exists')
     )
     expect(discordTooltip).toBeDefined()
