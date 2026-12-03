@@ -82,27 +82,27 @@ model Event {
   /// e.g., "Grand Prix", "Road Course"
   trackConfig      String?
   /// For custom events, user-typed car class names
-  customCarClasses String[]
-  races            Race[]
-  carClasses       CarClass[] @relation("CarClassToEvent")
+  customCarClasses     String[]
+  discordTeamsThreadId String?
+  discordTeamThreads   Json?
+  races                Race[]
+  carClasses           CarClass[] @relation("CarClassToEvent")
 }
 
 model Race {
-  id            String         @id @default(cuid())
-  externalId    String?        @unique
-  startTime     DateTime
-  endTime       DateTime
-  teamsAssigned Boolean        @default(false)
-  discordTeamsThreadId String?
-  discordTeamsSnapshot Json?
-  discordTeamThreads Json?
-  maxDriversPerTeam Int?
+  id                     String                 @id @default(cuid())
+  externalId             String?                @unique
+  startTime              DateTime
+  endTime                DateTime
+  teamsAssigned          Boolean                @default(false)
+  discordTeamsSnapshot   Json?
+  maxDriversPerTeam      Int?
   teamAssignmentStrategy TeamAssignmentStrategy @default(BALANCED_IRATING)
-  eventId       String
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  event         Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  registrations Registration[]
+  eventId                String
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+  event                  Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registrations          Registration[]
 
   @@unique([eventId, startTime])
 }

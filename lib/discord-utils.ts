@@ -63,8 +63,6 @@ export interface TeamsAssignedNotificationData {
   timeslots: RaceTimeslotData[]
   threadId?: string | null
   mentionRegistrationIds?: string[]
-  sendChatNotification?: boolean
-  chatNotificationLabel?: string
   rosterChanges?: RosterChange[]
   teamThreads?: Record<string, string>
   teamNameById?: Map<string, string>
@@ -392,16 +390,6 @@ export function buildEventThreadName(
   return `${cleanName} (${dateLabel})`
 }
 
-/** Format race times as Discord timestamps. */
-export function formatRaceTimesValue(timeslots: RaceTimeslotData[]): string {
-  return timeslots
-    .map((slot) => {
-      const unix = Math.floor(slot.raceStartTime.getTime() / 1000)
-      return `<t:${unix}:F>`
-    })
-    .join('\n')
-}
-
 /** Build embeds for teams assigned notification. */
 export function buildTeamsAssignedEmbeds(data: TeamsAssignedNotificationData, appTitle: string) {
   const carClasses = [...data.carClasses].sort()
@@ -476,61 +464,6 @@ export function buildTeamsAssignedEmbeds(data: TeamsAssignedNotificationData, ap
 
     return embed
   })
-}
-
-/** Build a chat channel notification for teams assigned (forum-based setups). */
-export function buildTeamsAssignedChatNotification(
-  eventName: string,
-  timeslots: RaceTimeslotData[],
-  eventUrl: string,
-  threadUrl: string,
-  title: string,
-  appTitle: string,
-  adminName?: string
-): Record<string, unknown> {
-  const description = adminName
-    ? `Teams have been assigned for **${eventName}**.\nUpdated by **${adminName}**.`
-    : `Teams have been assigned for **${eventName}**!`
-  return {
-    embeds: [
-      {
-        title,
-        description,
-        color: 0x5865f2,
-        url: threadUrl,
-        fields: [
-          {
-            name: '🕐 Race Times',
-            value: formatRaceTimesValue(timeslots),
-            inline: false,
-          },
-        ],
-        timestamp: new Date().toISOString(),
-        footer: {
-          text: appTitle,
-        },
-      },
-    ],
-    components: [
-      {
-        type: 1,
-        components: [
-          {
-            type: 2,
-            style: 5,
-            label: 'Join Event',
-            url: eventUrl,
-          },
-          {
-            type: 2,
-            style: 5,
-            label: 'View Thread',
-            url: threadUrl,
-          },
-        ],
-      },
-    ],
-  }
 }
 
 export function buildWeeklyScheduleEmbeds(events: WeeklyScheduleEvent[]) {
@@ -832,179 +765,6 @@ export function buildRegistrationComponentsV2(
       ],
     },
   ]
-}
-
-export type RegistrationSnapshot = Record<
-  string,
-  { teamId: string | null; driverName: string; carClassId?: string; carClassName?: string }
->
-
-/**
- * Detects roster changes between two snapshots.
- * Returns an array of changes categorized by type.
- *
- * TODO: Remove legacy snapshot format handling after all production snapshots have been migrated.
- */
-export function detectRosterChanges(
-  previousSnapshot: RegistrationSnapshot | Record<string, string | null> | null,
-  currentSnapshot: RegistrationSnapshot,
-  teamNameById: Map<string, string>
-): RosterChange[] {
-  const rosterChanges: RosterChange[] = []
-
-  // Handle legacy snapshot format (just teamId strings)
-  // TODO: Remove this legacy handling after migration
-  const normalizedPrevious: RegistrationSnapshot | null = previousSnapshot
-    ? isLegacySnapshot(previousSnapshot)
-      ? Object.fromEntries(
-          Object.entries(previousSnapshot).map(([id, teamId]) => [
-            id,
-            { teamId: teamId as string | null, driverName: 'Driver' },
-          ])
-        )
-      : (previousSnapshot as RegistrationSnapshot)
-    : null
-
-  if (!normalizedPrevious) {
-    // First-time assignment - no changes to report
-    return []
-  }
-
-  // Track team class changes to group them
-  const teamClassChanges = new Map<
-    string,
-    {
-      fromClass: string
-      toClass: string
-      drivers: Array<{ regId: string; name: string }>
-    }
-  >()
-
-  // First pass: detect team class changes
-  Object.entries(currentSnapshot).forEach(([regId, current]) => {
-    if (!(regId in normalizedPrevious)) return
-
-    const previous = normalizedPrevious[regId]
-
-    // Check if car class changed while staying in the same team
-    if (
-      current.teamId &&
-      previous.teamId === current.teamId &&
-      previous.carClassId &&
-      current.carClassId &&
-      previous.carClassId !== current.carClassId &&
-      previous.carClassName &&
-      current.carClassName
-    ) {
-      const key = `${current.teamId}:${previous.carClassId}->${current.carClassId}`
-      const existing = teamClassChanges.get(key)
-
-      if (existing) {
-        existing.drivers.push({ regId, name: current.driverName })
-      } else {
-        teamClassChanges.set(key, {
-          fromClass: previous.carClassName,
-          toClass: current.carClassName,
-          drivers: [{ regId, name: current.driverName }],
-        })
-      }
-    }
-  })
-
-  // Convert team class changes to roster changes
-  const processedForTeamClassChange = new Set<string>()
-  for (const [key, change] of teamClassChanges) {
-    const teamId = key.split(':')[0]
-    const teamName = teamNameById.get(teamId) || 'Team'
-
-    rosterChanges.push({
-      type: 'teamClassChanged',
-      teamName,
-      fromClass: change.fromClass,
-      toClass: change.toClass,
-      drivers: change.drivers.map((d) => d.name),
-    })
-
-    // Mark these registrations as processed
-    change.drivers.forEach((d) => processedForTeamClassChange.add(d.regId))
-  }
-
-  // Second pass: detect additions and modifications (skip those already processed as team class changes)
-  Object.entries(currentSnapshot).forEach(([regId, current]) => {
-    if (processedForTeamClassChange.has(regId)) return
-
-    if (!(regId in normalizedPrevious)) {
-      // New registration
-      if (current.teamId) {
-        const teamName = teamNameById.get(current.teamId) || 'Team'
-        rosterChanges.push({ type: 'added', driverName: current.driverName, teamName })
-      }
-      return
-    }
-
-    const previous = normalizedPrevious[regId]
-    if (previous.teamId !== current.teamId) {
-      if (previous.teamId === null && current.teamId !== null) {
-        // Was unassigned, now assigned
-        const teamName = teamNameById.get(current.teamId) || 'Team'
-        rosterChanges.push({ type: 'added', driverName: current.driverName, teamName })
-      } else if (previous.teamId !== null && current.teamId === null) {
-        // Was assigned, now unassigned
-        const fromTeam = teamNameById.get(previous.teamId) || 'Team'
-        rosterChanges.push({ type: 'unassigned', driverName: current.driverName, fromTeam })
-      } else if (previous.teamId !== null && current.teamId !== null) {
-        // Moved between teams
-        const fromTeam = teamNameById.get(previous.teamId) || 'Team'
-        const toTeam = teamNameById.get(current.teamId) || 'Team'
-        rosterChanges.push({
-          type: 'moved',
-          driverName: current.driverName,
-          fromTeam,
-          toTeam,
-        })
-      }
-    }
-  })
-
-  // Detect drops (removed registrations)
-  // But skip drivers who were unassigned and are now assigned (even with different reg ID)
-  const assignedDriverNames = new Set(
-    Object.values(currentSnapshot)
-      .filter((reg) => reg.teamId !== null)
-      .map((reg) => reg.driverName)
-  )
-
-  Object.keys(normalizedPrevious).forEach((regId) => {
-    if (!(regId in currentSnapshot)) {
-      const previous = normalizedPrevious[regId]
-      // Don't report as dropped if this driver was unassigned and is now assigned to a team
-      if (previous.teamId === null && assignedDriverNames.has(previous.driverName)) {
-        return
-      }
-      const fromTeam =
-        previous.teamId === null ? 'Unassigned' : (teamNameById.get(previous.teamId) ?? 'Team')
-      const previousCarClassName = previous.carClassName?.trim()
-      rosterChanges.push({
-        type: 'dropped',
-        driverName: previous.driverName,
-        fromTeam,
-        stillRegisteredCount: 0,
-        ...(previousCarClassName && previousCarClassName !== 'Unknown'
-          ? { carClassName: previousCarClassName }
-          : {}),
-      })
-    }
-  })
-
-  return rosterChanges
-}
-
-/** Type guard to check if snapshot is in legacy format (string teamId instead of object) */
-function isLegacySnapshot(
-  snapshot: RegistrationSnapshot | Record<string, string | null>
-): snapshot is Record<string, string | null> {
-  const firstEntry = Object.values(snapshot)[0]
-  return typeof firstEntry === 'string' || firstEntry === null
 }
 
 /**

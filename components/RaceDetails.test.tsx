@@ -75,8 +75,6 @@ describe('RaceDetails', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     const { container } = render(
@@ -144,8 +142,6 @@ describe('RaceDetails', () => {
           team: { id: 'team-1', name: 'Team 1' },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     const { container } = render(
@@ -200,8 +196,6 @@ describe('RaceDetails', () => {
           team: { id: 'team-1', name: 'Team 1' },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -242,8 +236,6 @@ describe('RaceDetails', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -285,8 +277,6 @@ describe('RaceDetails', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -327,8 +317,6 @@ describe('RaceDetails', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -371,8 +359,6 @@ describe('RaceDetails', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -413,8 +399,6 @@ describe('RaceDetails', () => {
           team: { id: 'team-1', name: 'Team 1' },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -455,8 +439,6 @@ describe('RaceDetails', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -500,8 +482,6 @@ describe('RaceDetails', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     const { container } = render(
@@ -562,8 +542,6 @@ describe('RaceDetails', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     const { container } = render(
@@ -643,8 +621,6 @@ describe('RaceDetails', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     const { container } = render(
@@ -701,14 +677,13 @@ describe('RaceDetails', () => {
           },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: { 'team-1': 'thread-123' }, // Team has Discord thread
     }
 
     const { container } = render(
       <RaceDetails
         race={mockRace}
         {...raceEventProps}
+        discordTeamThreads={{ 'team-1': 'thread-123' }}
         userId="admin-user"
         isAdmin
         carClasses={[{ id: 'class-1', name: 'Class 1', shortName: 'C1' }]}
@@ -762,8 +737,6 @@ describe('RaceDetails', () => {
           },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null, // No Discord threads
     }
 
     const { container } = render(
@@ -838,14 +811,13 @@ describe('RaceDetails', () => {
           },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: { 'team-1': 'thread-123' }, // Only team-1 has thread
     }
 
     const { container } = render(
       <RaceDetails
         race={mockRace}
         {...raceEventProps}
+        discordTeamThreads={{ 'team-1': 'thread-123' }}
         userId="admin-user"
         isAdmin
         carClasses={[{ id: 'class-1', name: 'Class 1', shortName: 'C1' }]}
@@ -912,8 +884,6 @@ describe('RaceDetails', () => {
           team: { id: 'team-1', name: 'Team 1' },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     const { container } = render(
@@ -997,8 +967,6 @@ describe('RaceDetails', () => {
       maxDriversPerTeam: 2,
       teamAssignmentStrategy: 'BALANCED_IRATING' as const,
       registrations: [],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -1026,8 +994,6 @@ describe('RaceDetails', () => {
       maxDriversPerTeam: 2,
       teamAssignmentStrategy: 'BALANCED_IRATING' as const,
       registrations: [],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -1055,8 +1021,6 @@ describe('RaceDetails Discord thread links', () => {
     maxDriversPerTeam: 2,
     teamAssignmentStrategy: 'BALANCED_IRATING' as const,
     registrations: [],
-    discordTeamsThreadId: 'thread-999',
-    discordTeamThreads: { 'team-1': 'team-thread-111' },
   }
 
   afterEach(() => {
@@ -1074,6 +1038,8 @@ describe('RaceDetails Discord thread links', () => {
         {...raceEventProps}
         userId="user-1"
         discordGuildId="guild-1"
+        discordTeamsThreadId="thread-999"
+        discordTeamThreads={{ 'team-1': 'team-thread-111' }}
         carClasses={[]}
         teams={[{ id: 'team-1', name: 'Team 1', iracingTeamId: null, memberCount: 0 }]}
         allDrivers={[]}
@@ -1097,6 +1063,8 @@ describe('RaceDetails Discord thread links', () => {
         {...raceEventProps}
         userId="user-1"
         discordGuildId="guild-1"
+        discordTeamsThreadId="thread-999"
+        discordTeamThreads={{ 'team-1': 'team-thread-111' }}
         carClasses={[]}
         teams={[{ id: 'team-1', name: 'Team 1', iracingTeamId: null, memberCount: 0 }]}
         allDrivers={[]}
@@ -1123,8 +1091,6 @@ describe('RaceDetails Discord thread links', () => {
       maxDriversPerTeam: 2,
       teamAssignmentStrategy: 'BALANCED_IRATING' as const,
       registrations: [],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     const user = userEvent.setup()
@@ -1215,8 +1181,6 @@ describe('RaceDetails Discord thread links', () => {
             team: null,
           },
         ],
-        discordTeamsThreadId: null,
-        discordTeamThreads: null,
       }
 
       render(
@@ -1282,8 +1246,6 @@ describe('RaceDetails Discord thread links', () => {
             team: { id: 'team-1', name: 'SRG Alpha' },
           },
         ],
-        discordTeamsThreadId: null,
-        discordTeamThreads: null,
       }
 
       render(
@@ -1327,8 +1289,6 @@ describe('RaceDetails Discord thread links', () => {
         maxDriversPerTeam: 2,
         teamAssignmentStrategy: 'BALANCED_IRATING' as const,
         registrations: [],
-        discordTeamsThreadId: null,
-        discordTeamThreads: null,
       }
 
       render(
@@ -1368,8 +1328,6 @@ describe('RaceDetails Discord thread links', () => {
             team: null,
           },
         ],
-        discordTeamsThreadId: null,
-        discordTeamThreads: null,
       }
 
       render(

@@ -36,7 +36,11 @@ vi.mock('@/components/EditableRaceTime', () => ({
   default: () => <div data-testid="editable-race-time" />,
 }))
 vi.mock('@/components/AddToCalendarButton', () => ({
-  default: () => <button data-testid="add-to-calendar-button">Add to calendar</button>,
+  default: (props: any) => (
+    <button data-testid="add-to-calendar-button" data-thread-id={props.discordTeamsThreadId ?? ''}>
+      Add to calendar
+    </button>
+  ),
 }))
 
 describe('UserRegistrationsPage sorting and filtering', () => {
@@ -154,7 +158,7 @@ describe('AddToCalendar button visibility on registrations page', () => {
   const mockUser = { id: 'user-1', name: 'Test User' } as any
   const now = new Date('2026-02-22T00:00:00Z')
 
-  const makeRegistration = (endTime: Date) => ({
+  const makeRegistration = (endTime: Date, discordTeamsThreadId: string | null = null) => ({
     id: 'reg-1',
     raceId: 'race-1',
     carClassId: 'class-1',
@@ -165,12 +169,12 @@ describe('AddToCalendar button visibility on registrations page', () => {
       startTime: new Date('2027-01-01T10:00:00Z'),
       endTime,
       teamsAssigned: false,
-      discordTeamsThreadId: null,
       event: {
         id: 'evt-1',
         name: 'Test Series',
         track: 'Sebring',
         trackConfig: null,
+        discordTeamsThreadId,
         carClasses: [],
         races: [{ id: 'race-1', startTime: new Date('2027-01-01T10:00:00Z') }],
         durationMins: null,
@@ -182,7 +186,7 @@ describe('AddToCalendar button visibility on registrations page', () => {
     team: null,
   })
 
-  it('shows add-to-calendar button for upcoming races', async () => {
+  it('shows add-to-calendar button for upcoming races with event discordTeamsThreadId', async () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
@@ -190,14 +194,16 @@ describe('AddToCalendar button visibility on registrations page', () => {
     vi.mocked(auth as any).mockResolvedValue(mockSession)
     vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser)
     vi.mocked(prisma.registration.findMany).mockResolvedValue([
-      makeRegistration(new Date('2027-06-01T12:00:00Z')), // future
+      makeRegistration(new Date('2027-06-01T12:00:00Z'), 'event-thread-99'), // future
     ] as any)
 
     const UserRegistrationsPage = (await import('./page')).default
     const jsx = await UserRegistrationsPage({ params: Promise.resolve({ userId: 'user-1' }) })
     render(jsx)
 
-    expect(screen.getByTestId('add-to-calendar-button')).toBeInTheDocument()
+    const button = screen.getByTestId('add-to-calendar-button')
+    expect(button).toBeInTheDocument()
+    expect(button).toHaveAttribute('data-thread-id', 'event-thread-99')
   })
 
   it('hides add-to-calendar button for past races', async () => {

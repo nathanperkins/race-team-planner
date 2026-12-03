@@ -11,10 +11,20 @@ import { Prisma } from '@/lib/generated/prisma/client'
 import { TeamAssignmentStrategy } from '@/lib/generated/prisma/enums'
 import { createLogger } from '@/lib/logger'
 import { UserFacingError } from '@/lib/errors'
-import { postRosterChangeNotifications } from '@/lib/discord'
 import {
+  buildDiscordWebLink,
+  postRosterChangeNotifications,
+  refreshAllTeamThreads,
+  sendRegistrationNotification,
+} from '@/lib/discord'
+import {
+  extractSnapshotCarClassByTeamId,
+  getRaceTeamThreads,
   isPlainRecord,
+} from '@/lib/discord-thread-map'
+import {
   loadRaceAssignmentData,
+  refreshEventDiscussionThread,
   sendTeamsAssignmentNotificationWithData,
   type DroppedRegistrationSnapshot,
 } from '@/lib/services/team-notification-service'
@@ -422,145 +432,6 @@ async function rebalanceTeamsForClass(
   }
 }
 
-/**
- * Ensures an event-level discussion thread exists for the given event.
- * Creates or updates the thread using the unified format from sendTeamsAssignedNotification.
- * Returns the thread ID if successful, or null on failure.
- */
-async function upsertEventDiscussionThread(options: {
-  eventId: string
-  eventName: string
-  track?: string | null
-  trackConfig?: string | null
-  tempValue?: number | null
-  precipChance?: number | null
-}): Promise<{ threadId: string | null; createdOrReplaced: boolean }> {
-  const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
-
-  // Find existing thread ID from any race in this event
-  const existingEventThread = await prisma.race.findFirst({
-    where: {
-      eventId: options.eventId,
-      NOT: { discordTeamsThreadId: null },
-    },
-    select: {
-      discordTeamsThreadId: true,
-    },
-  })
-
-  // Fetch all races for this event with their registrations to show all timeslots in the thread
-  const allRaces = await prisma.race.findMany({
-    where: { eventId: options.eventId },
-    select: {
-      id: true,
-      startTime: true,
-      registrations: {
-        select: {
-          id: true,
-          team: { select: { id: true, name: true, alias: true } },
-          carClass: { select: { name: true } },
-          user: {
-            select: {
-              name: true,
-              accounts: {
-                where: { provider: 'discord' },
-                select: { providerAccountId: true },
-              },
-            },
-          },
-          manualDriver: { select: { name: true } },
-        },
-      },
-    },
-    orderBy: { startTime: 'asc' },
-  })
-
-  // Fetch car classes for this event
-  const event = await prisma.event.findUnique({
-    where: { id: options.eventId },
-    include: {
-      carClasses: { select: { name: true } },
-    },
-  })
-
-  const carClasses = [
-    ...(event?.carClasses.map((cc) => cc.name) ?? []),
-    ...(event?.customCarClasses ?? []),
-  ]
-
-  // Build timeslots with teams and unassigned drivers
-  const timeslots = allRaces.map((race) => {
-    const registrations = race.registrations
-
-    // Group registrations by team (null = unassigned)
-    const byTeam = new Map<string | null, typeof registrations>()
-    for (const reg of registrations) {
-      const teamId = reg.team?.id ?? null
-      const existing = byTeam.get(teamId) ?? []
-      existing.push(reg)
-      byTeam.set(teamId, existing)
-    }
-
-    // Build teams array (exclude unassigned)
-    const teams = Array.from(byTeam.entries())
-      .filter(([teamId]) => teamId !== null)
-      .map(([, regs]) => {
-        const teamName = regs[0].team!.alias || regs[0].team!.name
-        return {
-          name: teamName,
-          members: regs.map((r) => ({
-            name: r.user?.name ?? r.manualDriver?.name ?? 'Unknown',
-            carClass: r.carClass.name,
-            discordId: r.user?.accounts[0]?.providerAccountId,
-            registrationId: r.id,
-          })),
-        }
-      })
-
-    // Build unassigned array
-    const unassigned = (byTeam.get(null) ?? []).map((r) => ({
-      name: r.user?.name ?? r.manualDriver?.name ?? 'Unknown',
-      carClass: r.carClass.name,
-      discordId: r.user?.accounts[0]?.providerAccountId,
-      registrationId: r.id,
-    }))
-
-    return {
-      raceStartTime: race.startTime,
-      teams,
-      unassigned: unassigned.length > 0 ? unassigned : undefined,
-    }
-  })
-
-  const { createOrUpdateEventThread } = await import('@/lib/discord')
-  const result = await createOrUpdateEventThread({
-    eventName: options.eventName,
-    raceUrl: `${baseUrl}/events?eventId=${options.eventId}`,
-    track: options.track ?? undefined,
-    trackConfig: options.trackConfig ?? undefined,
-    tempValue: options.tempValue,
-    precipChance: options.precipChance,
-    carClasses,
-    timeslots,
-    threadId: existingEventThread?.discordTeamsThreadId ?? undefined,
-  })
-
-  if (result.ok && result.threadId) {
-    const previousThreadId = existingEventThread?.discordTeamsThreadId ?? null
-    // Only suppress notification if we're REPLACING an existing thread (recovery scenario)
-    // If previousThreadId is null, this is a NEW thread (first registration), so send notification
-    const createdOrReplaced = previousThreadId !== null && previousThreadId !== result.threadId
-    await prisma.race.updateMany({
-      where: { eventId: options.eventId },
-      data: { discordTeamsThreadId: result.threadId },
-    })
-    return { threadId: result.threadId, createdOrReplaced }
-  }
-
-  logger.error('Failed to create or update event discussion thread')
-  return { threadId: null, createdOrReplaced: false }
-}
-
 export async function registerForRace(prevState: State, formData: FormData) {
   const session = await auth()
   if (!session || !session.user?.id) {
@@ -587,7 +458,6 @@ export async function registerForRace(prevState: State, formData: FormData) {
       startTime: true,
       endTime: true,
       eventId: true,
-      discordTeamsThreadId: true,
       maxDriversPerTeam: true,
       teamsAssigned: true,
       teamAssignmentStrategy: true,
@@ -662,7 +532,7 @@ export async function registerForRace(prevState: State, formData: FormData) {
     try {
       const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
       // Ensure event-level discussion thread exists as soon as the first driver signs up.
-      const discussionThreadId = await upsertEventDiscussionThread({
+      const discussionThreadId = await refreshEventDiscussionThread({
         eventId: race.eventId,
         eventName: race.event.name,
         track: race.event.track,
@@ -670,8 +540,6 @@ export async function registerForRace(prevState: State, formData: FormData) {
         tempValue: race.event.tempValue,
         precipChance: race.event.precipChance,
       }).then((thread) => thread.threadId)
-
-      const { sendRegistrationNotification } = await import('@/lib/discord')
 
       const discordAccount = user.accounts[0]
 
@@ -728,22 +596,6 @@ export async function registerForRace(prevState: State, formData: FormData) {
   }
 }
 
-function extractSnapshotCarClassByTeamId(rawSnapshot: unknown): Record<string, string> {
-  const result: Record<string, string> = {}
-  if (!isPlainRecord(rawSnapshot)) return result
-  for (const entry of Object.values(rawSnapshot)) {
-    if (
-      isPlainRecord(entry) &&
-      typeof entry.teamId === 'string' &&
-      typeof entry.carClassName === 'string' &&
-      entry.carClassName
-    ) {
-      result[entry.teamId] = entry.carClassName
-    }
-  }
-  return result
-}
-
 export async function deleteRegistration(registrationId: string): Promise<void> {
   const session = await auth()
   if (!session || !session.user?.id) {
@@ -773,13 +625,12 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
             startTime: true,
             endTime: true,
             eventId: true,
-            discordTeamsThreadId: true,
             discordTeamsSnapshot: true,
-            discordTeamThreads: true,
-            // Fetch sibling registrations to count how many this user still has in the event
-            // after dropping this one — avoids an extra round-trip.
+            // Fetch event thread metadata and sibling registrations in a single round-trip
             event: {
               select: {
+                discordTeamsThreadId: true,
+                discordTeamThreads: true,
                 races: {
                   select: {
                     registrations: { select: { id: true, userId: true } },
@@ -816,18 +667,6 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
       },
     })
 
-    // If the dropped race has no Discord thread, look for the shared event-level thread from a
-    // sibling race. Never inherit discordTeamThreads — team threads are scoped per timeslot.
-    const eventThreadFallbackPromise = registration.race.discordTeamsThreadId
-      ? Promise.resolve(null)
-      : prisma.race.findFirst({
-          where: {
-            eventId: registration.race.eventId,
-            NOT: { discordTeamsThreadId: null },
-          },
-          select: { discordTeamsThreadId: true },
-        })
-
     const parallelWork = [deletePromise as unknown as Promise<void>]
 
     // Keep race.discordTeamsSnapshot in sync so subsequent Team Modal saves do not emit a
@@ -846,12 +685,11 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
 
     // Emit roster-change notifications for user/admin drops without blocking the drop flow.
     try {
-      const eventThreadFallback = await eventThreadFallbackPromise
-      const eventThreadId =
-        registration.race.discordTeamsThreadId ?? eventThreadFallback?.discordTeamsThreadId ?? null
-      const teamThreads = isPlainRecord(registration.race.discordTeamThreads)
-        ? (registration.race.discordTeamThreads as Record<string, string>)
-        : {}
+      const eventThreadId = registration.race.event?.discordTeamsThreadId ?? null
+      const teamThreads = getRaceTeamThreads(
+        registration.race.event?.discordTeamThreads,
+        registration.race.id
+      )
       if (eventThreadId) {
         // Count how many OTHER registrations this user still has in the same event.
         // Computed locally from data already fetched in findUnique — no extra round-trip.
@@ -905,8 +743,6 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
         parallelWork.push(rosterUpdate)
 
         // Update the main event discussion post and team discussion posts to reflect the drop
-        const { buildDiscordWebLink, createOrUpdateEventThread, refreshAllTeamThreads } =
-          await import('@/lib/discord')
         const races = deletePromise.then(() =>
           prisma.race.findMany({
             where: { eventId: registration.race.eventId },
@@ -915,7 +751,6 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
               startTime: true,
               endTime: true,
               eventId: true,
-              discordTeamsThreadId: true,
               registrations: {
                 select: {
                   id: true,
@@ -925,9 +760,10 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                       name: true,
                       image: true,
                       accounts: { select: { provider: true, providerAccountId: true } },
+                      racerStats: { select: { categoryId: true, category: true, irating: true } },
                     },
                   },
-                  manualDriver: { select: { name: true } },
+                  manualDriver: { select: { name: true, irating: true } },
                   team: {
                     select: {
                       id: true,
@@ -946,33 +782,26 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                   trackConfig: true,
                   tempValue: true,
                   precipChance: true,
+                  discordTeamsThreadId: true,
+                  discordTeamThreads: true,
                   carClasses: { select: { name: true } },
                   customCarClasses: true,
                 },
               },
             },
+            orderBy: { startTime: 'asc' },
           })
         )
 
-        const updateEventThread = races.then((races) => {
-          if (races.length > 0 && races[0].event) {
-            const event = races[0].event
-            const carClasses = [...event.carClasses.map((cc) => cc.name), ...event.customCarClasses]
-
-            // Build timeslots data for the event discussion post
-            const timeslots = buildTimeslotsForEventThread(races)
-
-            // Update the main event discussion post
-            return createOrUpdateEventThread({
-              eventName: event.name,
-              raceUrl: `${baseUrl}/events?eventId=${event.id}`,
-              track: event.track ?? undefined,
-              trackConfig: event.trackConfig ?? undefined,
-              tempValue: event.tempValue,
-              precipChance: event.precipChance,
-              carClasses,
-              timeslots,
-              threadId: eventThreadId,
+        const updateEventThread = races.then((allRaces) => {
+          if (allRaces.length > 0 && allRaces[0].event) {
+            return refreshEventDiscussionThread({
+              eventId: registration.race.eventId,
+              existingThreadId: eventThreadId,
+              preloaded: {
+                event: allRaces[0].event,
+                races: allRaces,
+              },
             })
           }
         })
@@ -1052,6 +881,7 @@ export async function updateRegistrationCarClass(prevState: State, formData: For
           include: {
             event: {
               select: {
+                discordTeamsThreadId: true,
                 carClasses: {
                   select: { id: true },
                 },
@@ -1139,7 +969,15 @@ async function postCarClassChangeNotification(
       team: true
       user: true
       manualDriver: true
-      race: true
+      race: {
+        include: {
+          event: {
+            select: {
+              discordTeamsThreadId: true
+            }
+          }
+        }
+      }
     }
   }>,
   carClassId: string,
@@ -1157,9 +995,10 @@ async function postCarClassChangeNotification(
   // Get driver name
   const driverName = registration.user?.name || registration.manualDriver?.name || 'Unknown Driver'
 
-  if (registration.race.discordTeamsThreadId && oldCarClass?.name && newCarClass?.name) {
+  const eventThreadId = registration.race.event?.discordTeamsThreadId
+  if (eventThreadId && oldCarClass?.name && newCarClass?.name) {
     await postRosterChangeNotifications(
-      registration.race.discordTeamsThreadId,
+      eventThreadId,
       [
         {
           type: 'teamClassChanged',
@@ -1478,7 +1317,9 @@ async function processTeamEdits(
   teamNameOverrides: Record<string, string>,
   race: {
     id: string
-    discordTeamThreads: Prisma.JsonValue | null
+    event: {
+      discordTeamThreads: Prisma.JsonValue | null
+    } | null
   }
 ): Promise<Map<string, string>> {
   if (!isAdmin) return new Map()
@@ -1516,15 +1357,13 @@ async function processTeamEdits(
       renameUpdates.push({ id: teamId, name })
     }
 
-    // Check if any teams being renamed have Discord threads
-    const threadMap = race.discordTeamThreads as Record<string, string> | null
-    if (threadMap) {
-      for (const update of renameUpdates) {
-        if (threadMap[update.id]) {
-          throw new UserFacingError(
-            'Cannot rename team: Discord thread already exists for this team. Team names are immutable after thread creation to prevent confusion.'
-          )
-        }
+    // Check if any teams being renamed have Discord threads for this race
+    const threadMap = getRaceTeamThreads(race.event?.discordTeamThreads, race.id)
+    for (const update of renameUpdates) {
+      if (threadMap[update.id]) {
+        throw new UserFacingError(
+          'Cannot rename team: Discord thread already exists for this team. Team names are immutable after thread creation to prevent confusion.'
+        )
       }
     }
 
@@ -1844,8 +1683,8 @@ async function updateRaceSettings(
   })
 
   // Always update the event thread on team picker save so it reflects current registrations,
-  // even when there are only unassigned drivers. The notification logic inside will skip
-  // sending a chat message when no teams are assigned and there are no roster changes.
+  // even when there are only unassigned drivers. Roster change notifications are posted to
+  // the event and affected team threads only when there are actual changes.
   try {
     await sendTeamsAssignmentNotification(
       raceId,
@@ -1934,11 +1773,10 @@ export async function saveRaceEdits(formData: FormData) {
         eventId: true,
         maxDriversPerTeam: true,
         teamsAssigned: true,
-        discordTeamsThreadId: true,
         discordTeamsSnapshot: true,
-        discordTeamThreads: true,
         event: {
           select: {
+            discordTeamThreads: true,
             carClasses: {
               select: { id: true },
             },
@@ -2237,91 +2075,6 @@ function racesWithTeams(
 }
 
 /**
- * Builds timeslots data for event discussion post.
- * This function processes race registrations and organizes them by team
- * for display in the event discussion thread.
- */
-function buildTimeslotsForEventThread(
-  races: Array<{
-    id: string
-    startTime: Date
-    endTime: Date
-    registrations: Array<{
-      teamId?: string | null
-      team?: { name: string; alias?: string | null } | null
-      carClass: { name: string }
-      user?: {
-        name?: string | null
-        accounts?: Array<{ provider: string; providerAccountId: string }>
-      } | null
-      manualDriver?: { name?: string | null } | null
-      id: string
-    }>
-  }>
-) {
-  return races.map((race) => {
-    // Group registrations by team
-    const teamMap = new Map<
-      string,
-      {
-        name: string
-        carClassName: string
-        members: Array<{
-          name: string
-          carClass: string
-          discordId?: string
-          registrationId?: string
-        }>
-      }
-    >()
-    const unassignedDrivers: Array<{
-      name: string
-      carClass: string
-      discordId?: string
-      registrationId?: string
-    }> = []
-
-    race.registrations.forEach((reg) => {
-      if (reg.teamId && reg.team) {
-        if (!teamMap.has(reg.teamId)) {
-          teamMap.set(reg.teamId, {
-            name: reg.team.alias || reg.team.name,
-            carClassName: reg.carClass.name,
-            members: [],
-          })
-        }
-        teamMap.get(reg.teamId)!.members.push({
-          name: reg.user?.name || reg.manualDriver?.name || 'Unknown',
-          carClass: reg.carClass.name,
-          discordId:
-            reg.user?.accounts?.find((acc) => acc.provider === 'discord')?.providerAccountId ||
-            undefined,
-          registrationId: reg.id,
-        })
-      } else {
-        // Unassigned driver
-        unassignedDrivers.push({
-          name: reg.user?.name || reg.manualDriver?.name || 'Unknown',
-          carClass: reg.carClass.name,
-          discordId:
-            reg.user?.accounts?.find((acc) => acc.provider === 'discord')?.providerAccountId ||
-            undefined,
-          registrationId: reg.id,
-        })
-      }
-    })
-
-    return {
-      raceId: race.id,
-      raceStartTime: race.startTime,
-      raceEndTime: race.endTime,
-      teams: Array.from(teamMap.values()),
-      unassigned: unassignedDrivers.length > 0 ? unassignedDrivers : undefined,
-    }
-  })
-}
-
-/**
  * Orchestration layer for team assignment notifications.
  * This function handles the "Business Logic":
  * 1. Fetches raw data from Prisma (Registrations, Users, RacerStats).
@@ -2540,7 +2293,6 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
         race: {
           select: {
             startTime: true,
-            discordTeamsThreadId: true,
             event: {
               select: {
                 id: true,
@@ -2560,7 +2312,7 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
     try {
       const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
       // Ensure event-level discussion thread exists
-      const discussionThread = await upsertEventDiscussionThread({
+      const discussionThread = await refreshEventDiscussionThread({
         eventId: race.eventId,
         eventName: registration?.race.event.name || '',
         track: registration?.race.event.track ?? null,
@@ -2574,8 +2326,6 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
       // Only send if we have both thread ID and guild ID
       const guildId = process.env.DISCORD_GUILD_ID
       if (registration?.user && discussionThreadId && guildId) {
-        const { sendRegistrationNotification } = await import('@/lib/discord')
-
         const discordAccount = registration.user.accounts[0]
         const otherRegisteredDrivers = await getOtherRegisteredDriversForRace(
           raceId,

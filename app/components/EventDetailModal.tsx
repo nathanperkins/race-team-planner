@@ -33,6 +33,7 @@ import AddToCalendarButton from '@/components/AddToCalendarButton'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import TimeZoneSelector from '@/components/TimeZoneSelector'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
+import { getRaceTeamThreads } from '@/lib/discord-thread-map'
 import styles from './EventDetailModal.module.css'
 
 type EventWithRaces = Prisma.EventGetPayload<{
@@ -268,7 +269,7 @@ export default function EventDetailModal({
                     eventName={event.name}
                     track={event.track}
                     trackConfig={event.trackConfig}
-                    discordTeamsThreadId={race.discordTeamsThreadId}
+                    discordTeamsThreadId={event.discordTeamsThreadId}
                     discordGuildId={discordGuildId}
                     durationMins={event.durationMins}
                     tempValue={event.tempValue}
@@ -346,6 +347,8 @@ export default function EventDetailModal({
                   }))}
                   onDropdownToggle={(open) => handleDropdownToggle(race.id, open)}
                   discordGuildId={discordGuildId}
+                  discordTeamsThreadId={event.discordTeamsThreadId}
+                  discordTeamThreads={getRaceTeamThreads(event.discordTeamThreads, race.id)}
                   eventId={event.id}
                   eventName={event.name}
                   eventTrack={event.track}

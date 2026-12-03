@@ -130,8 +130,6 @@ describe('RaceDetails Assign Teams', () => {
       maxDriversPerTeam: 3,
       teamAssignmentStrategy: 'BALANCED_IRATING' as const,
       registrations: [],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -254,8 +252,6 @@ describe('RaceDetails Assign Teams', () => {
           team: { id: 'team-1', name: 'Team 1' },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -316,8 +312,6 @@ describe('RaceDetails Assign Teams', () => {
           team: { id: 'team-1', name: 'Team 1' },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     const fetchMock = vi.fn().mockResolvedValue({
@@ -471,8 +465,6 @@ describe('RaceDetails Assign Teams', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     const fetchMock = vi.fn().mockResolvedValue({
@@ -608,8 +600,6 @@ describe('RaceDetails Assign Teams', () => {
           team: { id: 'team-gold', name: 'SimRacersGroup - Gold' },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -717,8 +707,6 @@ describe('RaceDetails Assign Teams', () => {
           team: { id: 'team-pixidust', name: 'Team Pixidust' },
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -818,8 +806,6 @@ describe('RaceDetails Assign Teams', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     }
 
     render(
@@ -903,8 +889,6 @@ describe('RaceDetails Assign Teams', () => {
           team: null,
         },
       ],
-      discordTeamsThreadId: null,
-      discordTeamThreads: null,
     })
 
     const renderAssignedRace = (id: string) =>

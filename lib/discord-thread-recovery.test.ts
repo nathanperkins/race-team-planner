@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  createEventDiscussionThread,
-  createOrUpdateTeamThread,
-  createOrUpdateEventThread,
-} from './discord'
+import { createOrUpdateTeamThread, createOrUpdateEventThread } from './discord'
 
 describe('discord thread recovery', () => {
   beforeEach(() => {
@@ -138,39 +134,6 @@ describe('discord thread recovery', () => {
       expect.stringContaining('/channels/fake-channel-id/threads'),
       expect.objectContaining({
         method: 'POST',
-      })
-    )
-  })
-
-  it('reuses existing event discussion thread when it still exists', async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        statusText: 'OK',
-        json: async () => ({ parent_id: 'fake-channel-id' }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 204,
-        statusText: 'No Content',
-        text: async () => '',
-      } as Response)
-
-    const threadId = await createEventDiscussionThread({
-      eventName: 'GT3 Challenge',
-      eventStartTime: new Date('2026-02-11T20:00:00Z'),
-      existingThreadId: 'shared-thread-123',
-    })
-
-    expect(threadId).toBe('shared-thread-123')
-    expect(fetch).toHaveBeenCalledTimes(2)
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/channels/shared-thread-123'),
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Authorization: 'Bot fake-bot-token',
-        }),
       })
     )
   })

@@ -24,13 +24,21 @@ vi.mock('lucide-react', () => ({
 }))
 
 vi.mock('@/components/AddToCalendarButton', () => ({
-  default: (props: any) => <button data-testid="add-to-calendar-button">{props.children}</button>,
+  default: (props: any) => (
+    <button data-testid="add-to-calendar-button" data-thread-id={props.discordTeamsThreadId ?? ''}>
+      {props.children}
+    </button>
+  ),
 }))
 
 // Mock RaceDetails to render children so we can test driver/team lists
 vi.mock('@/components/RaceDetails', () => ({
-  default: ({ race }: any) => (
-    <div data-testid="race-details">
+  default: ({ race, discordTeamsThreadId, discordTeamThreads }: any) => (
+    <div
+      data-testid={`race-details-${race.id}`}
+      data-event-thread-id={discordTeamsThreadId ?? ''}
+      data-team-threads={JSON.stringify(discordTeamThreads ?? {})}
+    >
       {race.registrations?.map((reg: any) => (
         <div key={reg.id}>
           {reg.user?.name}
@@ -223,5 +231,52 @@ describe('EventDetailModal', () => {
     expect(badge).toBeInTheDocument()
     expect(badge).toHaveAttribute('title', 'No license requirement — open to all drivers')
     expect(screen.queryByText('N/A')).not.toBeInTheDocument()
+  })
+
+  it('passes event-level discordTeamsThreadId and race-scoped discordTeamThreads to RaceDetails and AddToCalendarButton', () => {
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const threadedEvent = {
+      ...mockEvent,
+      discordTeamsThreadId: 'event-thread-77',
+      discordTeamThreads: {
+        'race-1': { 'team-a': 'thread-slot-1' },
+        'race-2': { 'team-a': 'thread-slot-2' },
+      },
+      races: [
+        {
+          id: 'race-1',
+          startTime: new Date('2026-03-06T19:00:00Z'),
+          endTime: new Date('2026-03-06T20:00:00Z'),
+          registrations: [],
+        },
+        {
+          id: 'race-2',
+          startTime: new Date('2026-03-07T01:00:00Z'),
+          endTime: new Date('2026-03-07T02:00:00Z'),
+          registrations: [],
+        },
+      ],
+    }
+
+    render(<EventDetailModal {...defaultProps} event={threadedEvent as any} />)
+
+    const calButtons = screen.getAllByTestId('add-to-calendar-button')
+    expect(calButtons).toHaveLength(2)
+    expect(calButtons[0]).toHaveAttribute('data-thread-id', 'event-thread-77')
+    expect(calButtons[1]).toHaveAttribute('data-thread-id', 'event-thread-77')
+
+    const race1Details = screen.getByTestId('race-details-race-1')
+    const race2Details = screen.getByTestId('race-details-race-2')
+    expect(race1Details).toHaveAttribute('data-event-thread-id', 'event-thread-77')
+    expect(race1Details).toHaveAttribute(
+      'data-team-threads',
+      JSON.stringify({ 'team-a': 'thread-slot-1' })
+    )
+    expect(race2Details).toHaveAttribute('data-event-thread-id', 'event-thread-77')
+    expect(race2Details).toHaveAttribute(
+      'data-team-threads',
+      JSON.stringify({ 'team-a': 'thread-slot-2' })
+    )
+    vi.useRealTimers()
   })
 })

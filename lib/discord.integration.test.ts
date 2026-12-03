@@ -237,19 +237,19 @@ describe('loadRaceAssignmentData', () => {
     expect(data.siblingRaceRegistrations).toHaveLength(0)
   })
 
-  it('returns existingEventThreadRecord when a sibling race has a thread', async () => {
-    const event = await seedEvent()
-    const race = await seedRace(event.id)
-    await seedRace(event.id, {
-      startTime: new Date('2026-07-01T20:00:00Z'),
-      endTime: new Date('2026-07-01T23:00:00Z'),
-      teamsAssigned: true,
+  it('returns event-level discordTeamsThreadId and race-scoped discordTeamThreads on raceWithEvent.event', async () => {
+    const event = await seedEvent({
       discordTeamsThreadId: 'existing-event-thread-123',
+      discordTeamThreads: { 'other-race': { 'team-1': 'team-thread-other' } },
     })
+    const race = await seedRace(event.id)
 
     const data = await loadRaceAssignmentData(race.id)
 
-    expect(data.existingEventThreadRecord?.discordTeamsThreadId).toBe('existing-event-thread-123')
+    expect(data.raceWithEvent.event.discordTeamsThreadId).toBe('existing-event-thread-123')
+    expect(data.raceWithEvent.event.discordTeamThreads).toEqual({
+      'other-race': { 'team-1': 'team-thread-other' },
+    })
   })
 })
 
@@ -308,6 +308,22 @@ describe('sendTeamsAssignmentNotificationWithData', () => {
     const eventBody = JSON.stringify(JSON.parse(eventThreadPost![1]!.body as string))
     expect(eventBody).toContain('alice-discord-123')
     expect(eventBody).toContain('bob-discord-456')
+
+    // Issue #148: zero POSTs to the main notifications channel on team assignment
+    const mainChannelPosts = calls.filter(
+      ([url, opts]) =>
+        typeof url === 'string' &&
+        url.endsWith('/channels/notifications-channel-id/messages') &&
+        opts?.method === 'POST'
+    )
+    expect(mainChannelPosts).toHaveLength(0)
+
+    // Issue #117: thread IDs are persisted on Event, keyed by raceId for team threads
+    const updatedEvent = await testPrisma.event.findUniqueOrThrow({ where: { id: event.id } })
+    expect(updatedEvent.discordTeamsThreadId).toBe('event-thread-id')
+    expect(updatedEvent.discordTeamThreads).toEqual({
+      [race.id]: { [team.id]: 'team-thread-id' },
+    })
   })
 
   it('shows unassigned drivers in the event thread but not in any team thread', async () => {
@@ -409,8 +425,6 @@ describe('sendTeamsAssignmentNotificationWithData', () => {
       startTime: tenAm,
       endTime: new Date('2026-06-14T13:00:00Z'),
       teamsAssigned: true,
-      discordTeamsThreadId: 'event-thread-id',
-      discordTeamThreads: { [team.id]: 'team-10am-thread' },
     })
     await seedRegistration(tenAmRace.id, carClass.id, alice.id, team.id)
 
@@ -418,13 +432,22 @@ describe('sendTeamsAssignmentNotificationWithData', () => {
       startTime: fivePm,
       endTime: new Date('2026-06-14T20:00:00Z'),
       teamsAssigned: true,
-      discordTeamsThreadId: 'event-thread-id',
-      discordTeamThreads: { [team.id]: 'team-5pm-thread' },
       discordTeamsSnapshot: {
         'dropped-reg-5pm': {
           teamId: team.id,
           driverName: 'Bob',
           carClassName: 'GT3',
+        },
+      },
+    })
+
+    await testPrisma.event.update({
+      where: { id: event.id },
+      data: {
+        discordTeamsThreadId: 'event-thread-id',
+        discordTeamThreads: {
+          [tenAmRace.id]: { [team.id]: 'team-10am-thread' },
+          [fivePmRace.id]: { [team.id]: 'team-5pm-thread' },
         },
       },
     })
@@ -500,5 +523,104 @@ describe('sendTeamsAssignmentNotificationWithData', () => {
     expect(teamDropPost).toBeDefined()
     expect(teamDropPost![1]!.body as string).toContain(`<t:${fivePmUnix}:F>`)
     expect(teamDropPost![1]!.body as string).not.toContain(`<t:${tenAmUnix}:F>`)
+
+    // 4. Zero POSTs to the main notifications channel (issue #148)
+    const mainChannelPosts = calls.filter(
+      ([url, opts]) =>
+        url.toString().endsWith('/channels/notifications-channel-id/messages') &&
+        opts?.method === 'POST'
+    )
+    expect(mainChannelPosts).toHaveLength(0)
+
+    // 5. Event.discordTeamThreads preserves both timeslots independently (issue #117)
+    const updatedEvent = await testPrisma.event.findUniqueOrThrow({ where: { id: event.id } })
+    expect(updatedEvent.discordTeamsThreadId).toBe('event-thread-id')
+    expect(updatedEvent.discordTeamThreads).toEqual({
+      [tenAmRace.id]: { [team.id]: 'team-10am-thread' },
+      [fivePmRace.id]: { [team.id]: 'team-5pm-thread' },
+    })
+  })
+
+  it('persists isolated team threads per raceId on Event when the same global team races in multiple timeslots', async () => {
+    const slot1Time = new Date('2026-07-04T12:00:00Z')
+    const slot2Time = new Date('2026-07-04T18:00:00Z')
+    const event = await seedEvent({
+      startTime: slot1Time,
+      endTime: new Date('2026-07-04T21:00:00Z'),
+    })
+    const carClass = await seedCarClass()
+    const team = await seedTeam('Shared Multi-Slot Team')
+    const alice = await seedUser('Alice', 'alice-discord')
+    const bob = await seedUser('Bob', 'bob-discord')
+
+    const race1 = await seedRace(event.id, {
+      startTime: slot1Time,
+      endTime: new Date('2026-07-04T15:00:00Z'),
+      teamsAssigned: true,
+    })
+    const race2 = await seedRace(event.id, {
+      startTime: slot2Time,
+      endTime: new Date('2026-07-04T21:00:00Z'),
+      teamsAssigned: true,
+    })
+
+    await seedRegistration(race1.id, carClass.id, alice.id, team.id)
+    await seedRegistration(race2.id, carClass.id, bob.id, team.id)
+
+    mockDiscordFetch({ teamThreadId: 'slot1-team-thread', eventThreadId: 'shared-event-thread' })
+    const data1 = await loadRaceAssignmentData(race1.id)
+    await sendTeamsAssignmentNotificationWithData(data1, {
+      id: 'admin-user-id',
+      name: 'Test Admin',
+      role: 'ADMIN',
+    })
+
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch).mockImplementation(async (url, opts) => {
+      const urlStr = typeof url === 'string' ? url : url.toString()
+      const method = opts?.method ?? 'GET'
+      if (urlStr.endsWith('/threads') && method === 'POST') {
+        const body =
+          typeof opts?.body === 'string' ? (JSON.parse(opts.body) as { name?: string }) : {}
+        const isTeamThread = typeof body.name === 'string' && body.name.includes('•')
+        return mockFetchSuccess({ id: isTeamThread ? 'slot2-team-thread' : 'shared-event-thread' })
+      }
+      if (urlStr.endsWith('/channels/shared-event-thread') && method === 'GET') {
+        return mockFetchSuccess({ id: 'shared-event-thread', parent_id: 'events-forum-id' })
+      }
+      if (urlStr.endsWith('/users/@me') && method === 'GET') {
+        return mockFetchSuccess({ id: 'bot-user-id' })
+      }
+      if (
+        urlStr.endsWith('/channels/shared-event-thread/messages/shared-event-thread') &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({ id: 'shared-event-thread', author: { id: 'bot-user-id' } })
+      }
+      return mockFetchSuccess()
+    })
+
+    const data2 = await loadRaceAssignmentData(race2.id)
+    await sendTeamsAssignmentNotificationWithData(data2, {
+      id: 'admin-user-id',
+      name: 'Test Admin',
+      role: 'ADMIN',
+    })
+
+    const updatedEvent = await testPrisma.event.findUniqueOrThrow({ where: { id: event.id } })
+    expect(updatedEvent.discordTeamsThreadId).toBe('shared-event-thread')
+    expect(updatedEvent.discordTeamThreads).toEqual({
+      [race1.id]: { [team.id]: 'slot1-team-thread' },
+      [race2.id]: { [team.id]: 'slot2-team-thread' },
+    })
+
+    const mainChannelPosts = vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([url, opts]) =>
+          url.toString().endsWith('/channels/notifications-channel-id/messages') &&
+          opts?.method === 'POST'
+      )
+    expect(mainChannelPosts).toHaveLength(0)
   })
 })
