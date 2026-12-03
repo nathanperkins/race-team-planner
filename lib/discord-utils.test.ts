@@ -13,6 +13,8 @@ import {
   buildRegistrationEmbed,
   buildOnboardingEmbed,
   buildEventThreadName,
+  resolveTeamThreadLabel,
+  buildTeamThreadName,
   buildTeamsAssignedEmbeds,
   collectDiscordIds,
   formatISODate,
@@ -1262,6 +1264,58 @@ describe('Discord Utils', () => {
       } as Response
       const result = await parseDiscordErrorBody(response)
       expect(result).toEqual({ raw: 'Internal Server Error' })
+    })
+  })
+
+  describe('resolveTeamThreadLabel', () => {
+    it('prefers trimmed alias over official name and teamName', () => {
+      expect(
+        resolveTeamThreadLabel({
+          teamName: 'Fallback Name',
+          teamOfficialName: 'Official Racing Team',
+          teamAlias: '  Blue  Squad  ',
+        })
+      ).toBe('Blue Squad')
+    })
+
+    it('falls back to officialName then teamName when alias is blank or missing', () => {
+      expect(
+        resolveTeamThreadLabel({
+          teamName: 'Fallback Name',
+          teamOfficialName: '  Official   Team ',
+          teamAlias: '   ',
+        })
+      ).toBe('Official Team')
+
+      expect(
+        resolveTeamThreadLabel({
+          teamName: '  Plain   Team ',
+          teamOfficialName: null,
+          teamAlias: null,
+        })
+      ).toBe('Plain Team')
+    })
+
+    it('truncates team labels longer than 85 characters with ellipsis', () => {
+      const longName = 'A'.repeat(100)
+      const label = resolveTeamThreadLabel({ teamName: longName })
+      expect(label).toBe(`${'A'.repeat(82)}...`)
+      expect(label.length).toBe(85)
+    })
+  })
+
+  describe('buildTeamThreadName', () => {
+    it('formats team label, normalized series name, and localized race start time', () => {
+      const result = buildTeamThreadName({
+        teamName: 'BDR Endurance Blue',
+        teamAlias: 'Blue',
+        teamOfficialName: 'BDR Endurance Blue',
+        eventName: '2026 Daytona 24 - 2026 Season 1',
+        raceStartTime: new Date('2026-01-17T17:00:00Z'),
+        locale: 'en-US',
+        timeZone: 'America/Los_Angeles',
+      })
+      expect(result).toBe('Blue • 2026 Daytona 24 (1/17 9:00 AM)')
     })
   })
 })
