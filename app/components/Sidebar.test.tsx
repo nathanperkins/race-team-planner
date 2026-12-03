@@ -140,3 +140,14 @@ describe('Sidebar User Guide link', () => {
     expect(changelogIdx).toBeGreaterThan(userGuideIdx)
   })
 })
+
+describe('Sidebar version footer', () => {
+  it('displays the app version within the copyright message', async () => {
+    const { appVersion } = await import('@/lib/version')
+    setup()
+    render(<Sidebar session={completeSession as any} />)
+    expect(
+      screen.getByText(new RegExp(`Nathan Perkins & Steven Case.*v${appVersion}`))
+    ).toBeInTheDocument()
+  })
+})
