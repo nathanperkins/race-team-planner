@@ -1,20 +1,24 @@
-'use client'
+import Link from 'next/link'
 import { CheckCircle2 } from 'lucide-react'
 import styles from '../app/roster/roster.module.css'
 
 interface Props {
+  userId: string
   completedCount: number
   className?: string
 }
 
-export default function CompletedEventsButton({ completedCount, className }: Props) {
+export default function CompletedEventsButton({ userId, completedCount, className }: Props) {
   return (
-    <div className={`${styles.statItem}${className ? ` ${className}` : ''}`}>
+    <Link
+      href={`/users/${userId}/registrations?filter=completed`}
+      className={`${styles.statItem}${className ? ` ${className}` : ''}`}
+    >
       <span className={styles.statValue}>{completedCount}</span>
-      <div className={styles.statLabel}>
+      <span className={styles.statLabel}>
         <CheckCircle2 size={14} />
         Completed
-      </div>
-    </div>
+      </span>
+    </Link>
   )
 }

@@ -12,7 +12,7 @@ import styles from './registrations.module.css'
 
 interface Props {
   params: Promise<{ userId: string }>
-  searchParams?: Promise<{ showCompleted?: string }>
+  searchParams?: Promise<{ showCompleted?: string | string[]; filter?: string | string[] }>
 }
 
 export default async function UserRegistrationsPage({ params, searchParams }: Props) {
@@ -23,7 +23,15 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
   if (!isValidRouteId(userId)) {
     notFound()
   }
-  const { showCompleted } = (await searchParams) || {}
+  const resolvedSearchParams = (await searchParams) || {}
+  const rawShowCompleted = Array.isArray(resolvedSearchParams.showCompleted)
+    ? resolvedSearchParams.showCompleted[0]
+    : resolvedSearchParams.showCompleted
+  const rawFilter = Array.isArray(resolvedSearchParams.filter)
+    ? resolvedSearchParams.filter[0]
+    : resolvedSearchParams.filter
+  const activeFilter = rawFilter === 'completed' || rawFilter === 'upcoming' ? rawFilter : null
+
   const appBaseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
   const discordGuildId = process.env.DISCORD_GUILD_ID
   const isAdmin = session.user?.role === 'ADMIN'
@@ -44,22 +52,46 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
 
   // Calculate cutoff date for filtering
   const now = new Date()
-  const showAllCompleted = showCompleted === 'true'
+  const showAllCompleted = activeFilter === null && rawShowCompleted === 'true'
   const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
 
-  // By default: show upcoming + past week of completed
-  // showCompleted=true: show ALL events (no filtering)
-  const registrations = await prisma.registration.findMany({
-    where: showAllCompleted
-      ? { userId }
-      : {
+  // Filter modes:
+  // - filter=completed: ONLY completed events (endTime <= now), most recent first
+  // - filter=upcoming: ONLY upcoming events (endTime > now), soonest first
+  // - showCompleted=true: ALL events (no endTime filter)
+  // - default: upcoming + past week of completed (endTime >= oneWeekAgo)
+  const whereClause =
+    activeFilter === 'completed'
+      ? {
           userId,
           race: {
             endTime: {
-              gte: oneWeekAgo,
+              lte: now,
             },
           },
-        },
+        }
+      : activeFilter === 'upcoming'
+        ? {
+            userId,
+            race: {
+              endTime: {
+                gt: now,
+              },
+            },
+          }
+        : showAllCompleted
+          ? { userId }
+          : {
+              userId,
+              race: {
+                endTime: {
+                  gte: oneWeekAgo,
+                },
+              },
+            }
+
+  const registrations = await prisma.registration.findMany({
+    where: whereClause,
     include: {
       race: {
         include: {
@@ -76,10 +108,38 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
     },
     orderBy: {
       race: {
-        startTime: 'asc',
+        startTime: activeFilter === 'completed' ? 'desc' : 'asc',
       },
     },
   })
+
+  const subtitleText =
+    activeFilter === 'completed'
+      ? 'Showing completed events only.'
+      : activeFilter === 'upcoming'
+        ? 'Showing upcoming events only.'
+        : showAllCompleted
+          ? 'Showing all events including old completed events.'
+          : 'Showing upcoming events and completed events from the past week.'
+
+  const toggleHref =
+    activeFilter === 'completed' || showAllCompleted
+      ? `/users/${userId}/registrations`
+      : `/users/${userId}/registrations?showCompleted=true`
+
+  const toggleLabel =
+    activeFilter === 'completed'
+      ? 'Show upcoming & recent events'
+      : showAllCompleted
+        ? 'Hide old completed events'
+        : 'Show all completed events'
+
+  const emptyMessage =
+    activeFilter === 'completed'
+      ? `No completed registrations found for ${user.name}.`
+      : activeFilter === 'upcoming'
+        ? `No upcoming registrations found for ${user.name}.`
+        : `No registrations found for ${user.name}.`
 
   return (
     <div className={styles.container}>
@@ -90,20 +150,15 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
       </header>
 
       <div className={styles.subtitle}>
-        {showAllCompleted
-          ? 'Showing all events including old completed events.'
-          : 'Showing upcoming events and completed events from the past week.'}
-        <Link
-          href={`/users/${userId}/registrations${showAllCompleted ? '' : '?showCompleted=true'}`}
-          className={styles.toggleLink}
-        >
-          {showAllCompleted ? 'Hide old completed events' : 'Show all completed events'}
+        {subtitleText}
+        <Link href={toggleHref} className={styles.toggleLink}>
+          {toggleLabel}
         </Link>
       </div>
 
       <div className={styles.tableCard}>
         {registrations.length === 0 ? (
-          <p className={styles.emptyText}>No registrations found for {user.name}.</p>
+          <p className={styles.emptyText}>{emptyMessage}</p>
         ) : (
           <div className={styles.tableWrapper}>
             <table className={styles.table}>
@@ -121,7 +176,7 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
               <tbody>
                 {registrations.map((reg) => {
                   const canEdit = userId === session.user?.id || isAdmin
-                  const raceCompleted = new Date() > reg.race.endTime
+                  const raceCompleted = reg.race.endTime <= now
                   const lockedByTeams = reg.race.teamsAssigned
                   const readOnly = !canEdit || lockedByTeams || raceCompleted
 
@@ -189,7 +244,7 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                       {(userId === session.user?.id || session.user?.role === 'ADMIN') && (
                         <td className={styles.td} data-label="Actions">
                           <div className={styles.actionsGroup}>
-                            {new Date() > reg.race.endTime ? (
+                            {raceCompleted ? (
                               <span className={styles.completedText}>Completed</span>
                             ) : (
                               <DropRegistrationButton

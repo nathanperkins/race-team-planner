@@ -32,7 +32,14 @@ vi.mock('@/components/UserRoleBadge', () => ({
 }))
 
 vi.mock('@/components/CompletedEventsButton', () => ({
-  default: () => <button data-testid="completed-events-button" />,
+  default: (props: { userId: string; completedCount: number }) => (
+    <a
+      href={`/users/${props.userId}/registrations?filter=completed`}
+      data-testid="completed-events-link"
+    >
+      {props.completedCount} Completed
+    </a>
+  ),
 }))
 
 vi.mock('./RosterSortControls', () => ({
@@ -40,7 +47,7 @@ vi.mock('./RosterSortControls', () => ({
 }))
 
 describe('RosterPage', () => {
-  it('displays iRacing customer ID when present', async () => {
+  it('displays iRacing customer ID and links upcoming & completed pills in grid view', async () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
@@ -56,7 +63,11 @@ describe('RosterPage', () => {
         role: 'USER',
         iracingCustomerId: 123456,
         racerStats: [],
-        registrations: [],
+        registrations: [
+          { race: { endTime: new Date('2099-01-01T00:00:00Z') } },
+          { race: { endTime: new Date('2020-01-01T00:00:00Z') } },
+          { race: { endTime: new Date('2020-02-01T00:00:00Z') } },
+        ],
         teams: [],
       },
     ] as any)
@@ -66,6 +77,12 @@ describe('RosterPage', () => {
 
     expect(screen.getByText('123456')).toBeInTheDocument()
     expect(screen.getByTitle('iRacing Customer ID')).toBeInTheDocument()
+
+    const upcomingLink = screen.getByRole('link', { name: /1\s*upcoming/i })
+    expect(upcomingLink).toHaveAttribute('href', '/users/u1/registrations?filter=upcoming')
+
+    const completedLink = screen.getByRole('link', { name: /2\s*completed/i })
+    expect(completedLink).toHaveAttribute('href', '/users/u1/registrations?filter=completed')
   })
 
   it('does not display iRacing customer ID when missing', async () => {
@@ -95,7 +112,7 @@ describe('RosterPage', () => {
     expect(screen.queryByTitle('iRacing Customer ID')).not.toBeInTheDocument()
   })
 
-  it('displays iRacing customer ID in list view', async () => {
+  it('displays iRacing customer ID and upcoming & completed links in list view', async () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
@@ -111,7 +128,10 @@ describe('RosterPage', () => {
         role: 'USER',
         iracingCustomerId: 654321,
         racerStats: [],
-        registrations: [],
+        registrations: [
+          { race: { endTime: new Date('2099-01-01T00:00:00Z') } },
+          { race: { endTime: new Date('2020-01-01T00:00:00Z') } },
+        ],
         teams: [],
       },
     ] as any)
@@ -121,5 +141,13 @@ describe('RosterPage', () => {
 
     expect(screen.getAllByText('654321').length).toBeGreaterThan(0)
     expect(screen.getAllByTitle('iRacing Customer ID').length).toBeGreaterThan(0)
+    expect(screen.getByRole('link', { name: /1\s*upcoming/i })).toHaveAttribute(
+      'href',
+      '/users/u1/registrations?filter=upcoming'
+    )
+    expect(screen.getByRole('link', { name: /1\s*completed/i })).toHaveAttribute(
+      'href',
+      '/users/u1/registrations?filter=completed'
+    )
   })
 })

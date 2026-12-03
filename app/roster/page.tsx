@@ -138,7 +138,7 @@ export default async function RosterPage({ searchParams }: Props) {
               {view === 'grid' && (
                 <div className={styles.stats}>
                   <Link
-                    href={`/users/${user.id}/registrations`}
+                    href={`/users/${user.id}/registrations?filter=upcoming`}
                     className={`${styles.statItem} ${styles.upcomingPill}`}
                   >
                     <span className={styles.statValue}>{user.upcoming}</span>
@@ -148,6 +148,7 @@ export default async function RosterPage({ searchParams }: Props) {
                     </span>
                   </Link>
                   <CompletedEventsButton
+                    userId={user.id}
                     completedCount={user.completed}
                     className={styles.completedPill}
                   />
@@ -174,7 +175,7 @@ export default async function RosterPage({ searchParams }: Props) {
                     </span>
                   )}
                   <Link
-                    href={`/users/${user.id}/registrations`}
+                    href={`/users/${user.id}/registrations?filter=upcoming`}
                     className={`${styles.statItem} ${styles.upcomingPill}`}
                   >
                     <span className={styles.statValue}>{user.upcoming}</span>
@@ -184,6 +185,7 @@ export default async function RosterPage({ searchParams }: Props) {
                     </span>
                   </Link>
                   <CompletedEventsButton
+                    userId={user.id}
                     completedCount={user.completed}
                     className={styles.completedPill}
                   />
