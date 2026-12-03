@@ -13,13 +13,18 @@ import {
   upsertThreadMessage,
   postRosterChangeNotifications,
   sendWeeklyScheduleNotification,
+  sendNewEventsNotification,
   createOrUpdateEventThread,
   createOrUpdateTeamThread,
   refreshAllTeamThreads,
   addUsersToThread,
   renameDiscordThread,
 } from './discord'
-import type { WeeklyScheduleEvent } from './discord-utils'
+import {
+  getDiscordEmbedCharCount,
+  type NewEventNotificationData,
+  type WeeklyScheduleEvent,
+} from './discord-utils'
 
 // Create mock logger singleton using vi.hoisted to avoid hoisting issues
 const mockLogger = vi.hoisted(() => ({
@@ -3164,5 +3169,144 @@ describe('renameDiscordThread', () => {
     expect(await renameDiscordThread('thread-123', '   ', 'bot-token')).toBe(false)
     expect(await renameDiscordThread('thread-123', 'New Name', '')).toBe(false)
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('sendNewEventsNotification', () => {
+  const sampleEvent = (idx = 1): NewEventNotificationData => ({
+    name: `Special Event ${idx}`,
+    track: 'Spa',
+    trackConfig: 'GP',
+    startTime: new Date('2027-06-01T12:00:00Z'),
+    endTime: new Date('2027-06-02T12:00:00Z'),
+    raceTimes: [new Date('2027-06-01T12:00:00Z')],
+    durationMins: 360,
+    tempValue: 70,
+    precipChance: 20,
+    carClasses: ['GT3'],
+    eventUrl: `https://planner.example.com/events?eventId=ev-${idx}`,
+  })
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    vi.stubEnv('DISCORD_BOT_TOKEN', 'bot-token')
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', 'notif-chan-1')
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('skips when config is missing or event list is empty', async () => {
+    expect(await sendNewEventsNotification([])).toBe(false)
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', '')
+    expect(await sendNewEventsNotification([sampleEvent()])).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('sends silent notification with singular header and Join Event button for a single new event', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+
+    const result = await sendNewEventsNotification([sampleEvent(1)])
+
+    expect(result).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [url, init] = vi.mocked(fetch).mock.calls[0]
+    expect(url).toContain('/channels/notif-chan-1/messages')
+    const body = JSON.parse(init!.body as string)
+    expect(body.content).toBe('**New iRacing Event Discovered** 🏁')
+    expect(body.flags).toBe(4096)
+    expect(body.embeds).toHaveLength(1)
+    expect(body.components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 2,
+            style: 5,
+            label: 'Join Event',
+            url: 'https://planner.example.com/events?eventId=ev-1',
+          },
+        ],
+      },
+    ])
+  })
+
+  it('sends plural header without single-event button for multiple events and returns false non-fatally on HTTP/network error', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+
+    const ok = await sendNewEventsNotification([sampleEvent(1), sampleEvent(2)])
+    expect(ok).toBe(true)
+    const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)
+    expect(body.content).toBe('**2 New iRacing Events Discovered** 🏁')
+    expect(body.flags).toBe(4096)
+    expect(body.embeds).toHaveLength(2)
+    expect(body.components).toBeUndefined()
+
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      statusText: 'Internal Server Error',
+      text: async () => 'err',
+    } as Response)
+    expect(await sendNewEventsNotification([sampleEvent(1)])).toBe(false)
+
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('timeout'))
+    expect(await sendNewEventsNotification([sampleEvent(1)])).toBe(false)
+  })
+
+  it('respects Discord 10-embed and 6000-char per message limits when a huge rollout produces many digest embeds', async () => {
+    const hugeRollout = Array.from({ length: 400 }, (_, i) => sampleEvent(i + 1)).map((ev, i) => ({
+      ...ev,
+      name: `Long Season Special Endurance Event Title Number ${i + 1}`,
+      track: 'Circuit de Spa-Francorchamps Grand Prix Endurance Layout',
+    }))
+
+    vi.mocked(fetch).mockResolvedValue({ ok: true, status: 200 } as Response)
+
+    const result = await sendNewEventsNotification(hugeRollout)
+    expect(result).toBe(true)
+    expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(1)
+
+    vi.mocked(fetch).mock.calls.forEach(([, init], idx) => {
+      const body = JSON.parse(init!.body as string)
+      expect(body.embeds.length).toBeGreaterThanOrEqual(1)
+      expect(body.embeds.length).toBeLessThanOrEqual(10)
+      const combinedChars = (
+        body.embeds as Parameters<typeof getDiscordEmbedCharCount>[0][]
+      ).reduce((sum, embed) => sum + getDiscordEmbedCharCount(embed), 0)
+      expect(combinedChars).toBeLessThanOrEqual(6000)
+      expect(body.flags).toBe(4096)
+      if (idx === 0) {
+        expect(body.content).toBe('**400 New iRacing Events Discovered** 🏁')
+      } else {
+        expect(body.content).toBeUndefined()
+      }
+    })
+  })
+
+  it('splits 5 large detailed events across multiple messages to stay under Discord 6000-char combined embed limit', async () => {
+    const fiveLargeEvents = Array.from({ length: 5 }, (_, i) => ({
+      ...sampleEvent(i + 1),
+      carClasses: Array.from({ length: 60 }, (__, c) => `Class ${c + 1} ${'Z'.repeat(30)}`),
+    }))
+
+    vi.mocked(fetch).mockResolvedValue({ ok: true, status: 200 } as Response)
+
+    const result = await sendNewEventsNotification(fiveLargeEvents)
+    expect(result).toBe(true)
+    expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(1)
+
+    vi.mocked(fetch).mock.calls.forEach(([, init]) => {
+      const body = JSON.parse(init!.body as string)
+      expect(body.embeds.length).toBeGreaterThanOrEqual(1)
+      expect(body.embeds.length).toBeLessThanOrEqual(10)
+      const combinedChars = (
+        body.embeds as Parameters<typeof getDiscordEmbedCharCount>[0][]
+      ).reduce((sum, embed) => sum + getDiscordEmbedCharCount(embed), 0)
+      expect(combinedChars).toBeLessThanOrEqual(6000)
+    })
   })
 })

@@ -145,6 +145,25 @@ describe('lib/logger GCP Cloud Logging helpers', () => {
       expect(buildGcpLogMixin({ err: 'plain string error' }, 50)).toEqual({})
       expect(buildGcpLogMixin({}, 50)).toEqual({})
     })
+
+    it('populates Cloud Error Reporting stack_trace and serviceContext for ConsecutiveSyncFailureError', async () => {
+      const { ConsecutiveSyncFailureError, UserFacingError } = await import('./errors')
+      vi.stubEnv('K_SERVICE', 'iracing-team-planner')
+      vi.stubEnv('K_REVISION', 'iracing-team-planner-00099')
+      mockGetActiveSpan.mockReturnValue(undefined)
+
+      const err = new ConsecutiveSyncFailureError(3, 'iRacing API 503')
+      expect(err).not.toBeInstanceOf(UserFacingError)
+
+      const mixin = buildGcpLogMixin({ err }, 50)
+      expect(mixin.stack_trace).toContain(
+        'ConsecutiveSyncFailureError: iRacing cron sync failed 3 consecutive times: iRacing API 503'
+      )
+      expect(mixin.serviceContext).toEqual({
+        service: 'iracing-team-planner',
+        version: 'iracing-team-planner-00099',
+      })
+    })
   })
 
   describe('LOG_REDACT_PATHS', () => {

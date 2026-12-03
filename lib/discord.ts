@@ -1,6 +1,7 @@
 import pRetry, { AbortError } from 'p-retry'
 import { appTitle, appLocale, appTimeZone } from './config'
 import {
+  NewEventNotificationData,
   OnboardingNotificationData,
   RegistrationNotificationData,
   WeeklyScheduleEvent,
@@ -8,11 +9,13 @@ import {
   buildEventThreadName,
   buildJoinEventButton,
   buildMainEventThreadButton,
+  buildNewEventEmbeds,
   buildOnboardingEmbed,
   buildRegistrationEmbed,
   buildTeamThreadName,
   buildTeamsAssignedEmbeds,
   collectDiscordIds,
+  getDiscordEmbedCharCount,
   parseDiscordErrorBody,
   resolveTeamThreadLabel,
 } from './discord-utils'
@@ -698,6 +701,121 @@ export async function sendWeeklyScheduleNotification(
     return allSucceeded
   } catch (error) {
     logger.error({ err: error }, 'Error sending Discord weekly schedule notification')
+    return false
+  }
+}
+
+/**
+ * Sends a silent Discord notification announcing newly discovered iRacing events.
+ * Requires DISCORD_BOT_TOKEN and DISCORD_NOTIFICATIONS_CHANNEL_ID to be set.
+ */
+export async function sendNewEventsNotification(
+  events: NewEventNotificationData[]
+): Promise<boolean> {
+  const botToken = process.env.DISCORD_BOT_TOKEN
+  const channelId = process.env.DISCORD_NOTIFICATIONS_CHANNEL_ID
+
+  if (!botToken || !channelId) {
+    logger.warn(
+      '⚠️ Discord new events notification skipped: DISCORD_BOT_TOKEN or DISCORD_NOTIFICATIONS_CHANNEL_ID not configured'
+    )
+    return false
+  }
+
+  if (events.length === 0) {
+    return false
+  }
+
+  try {
+    const embeds = buildNewEventEmbeds(events, appTitle)
+    if (embeds.length === 0) {
+      return false
+    }
+
+    const headerContent =
+      events.length === 1
+        ? '**New iRacing Event Discovered** 🏁'
+        : `**${events.length} New iRacing Events Discovered** 🏁`
+
+    const singleEventComponents =
+      events.length === 1
+        ? [
+            {
+              type: 1,
+              components: [buildJoinEventButton(events[0].eventUrl)],
+            },
+          ]
+        : undefined
+
+    // Discord enforces BOTH <= 10 embeds per message AND <= 6,000 combined
+    // characters across all embeds in a single message (use 5,800 safety margin).
+    const maxEmbedsPerMessage = 10
+    const maxEmbedCharsPerMessage = 5800
+    const chunks: (typeof embeds)[] = []
+    let currentBatch: typeof embeds = []
+    let currentBatchChars = 0
+
+    for (const embed of embeds) {
+      const embedChars = getDiscordEmbedCharCount(embed)
+      if (
+        currentBatch.length > 0 &&
+        (currentBatch.length >= maxEmbedsPerMessage ||
+          currentBatchChars + embedChars > maxEmbedCharsPerMessage)
+      ) {
+        chunks.push(currentBatch)
+        currentBatch = [embed]
+        currentBatchChars = embedChars
+      } else {
+        currentBatch.push(embed)
+        currentBatchChars += embedChars
+      }
+    }
+    if (currentBatch.length > 0) {
+      chunks.push(currentBatch)
+    }
+
+    let allSucceeded = true
+    for (let i = 0; i < chunks.length; i++) {
+      const chunk = chunks[i]
+      const isFirst = i === 0
+      const resp = await discordFetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bot ${botToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          content: isFirst ? headerContent : undefined,
+          embeds: chunk,
+          components: isFirst ? singleEventComponents : undefined,
+          flags: 4096, // Suppress notifications (silent)
+        }),
+      })
+
+      if (resp.ok) {
+        logger.info(
+          { chunkIndex: i + 1, totalChunks: chunks.length, eventCount: events.length },
+          '✅ New events notification chunk sent'
+        )
+      } else {
+        const errorText = await resp.text()
+        logger.error(
+          {
+            chunkIndex: i + 1,
+            totalChunks: chunks.length,
+            status: resp.status,
+            statusText: resp.statusText,
+            errorText,
+          },
+          '❌ Failed to send new events notification chunk'
+        )
+        allSucceeded = false
+      }
+    }
+
+    return allSucceeded
+  } catch (error) {
+    logger.error({ err: error }, 'Error sending Discord new events notification')
     return false
   }
 }

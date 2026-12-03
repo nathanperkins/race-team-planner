@@ -60,6 +60,7 @@ describe('syncGlobalDataAction', () => {
     mockRunIRacingSync.mockResolvedValue({
       success: true,
       eventsCount: 1,
+      newEventsCount: 1,
       carClassesCount: 2,
       usersCount: 3,
       teamsCount: 1,

@@ -9,3 +9,24 @@ export class UserFacingError extends Error {
     this.name = 'UserFacingError'
   }
 }
+
+/**
+ * Error emitted to structured logs when scheduled iRacing cron syncs fail
+ * consecutively past the configured alert threshold. Intentionally NOT a
+ * UserFacingError; its distinct name and stack trace create a dedicated
+ * Cloud Error Reporting group.
+ */
+export class ConsecutiveSyncFailureError extends Error {
+  readonly consecutiveFailures: number
+  readonly latestError: string
+
+  constructor(consecutiveFailures: number, latestError: string, options?: { cause?: unknown }) {
+    super(
+      `iRacing cron sync failed ${consecutiveFailures} consecutive times: ${latestError}`,
+      options
+    )
+    this.name = 'ConsecutiveSyncFailureError'
+    this.consecutiveFailures = consecutiveFailures
+    this.latestError = latestError
+  }
+}
