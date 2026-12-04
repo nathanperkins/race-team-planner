@@ -41,16 +41,8 @@ gh stack rebase && gh stack push            # Cascade-rebase stack onto main and
    ```bash
    npm run db:test && npm run test:integration
    ```
-6. **Verify**: Stop and ask the user to confirm the feature is working correctly before staging, committing, or opening a PR. For any PR that affects the UI, capture browser screenshots of the updated UI states (e.g. via headless Playwright against the dev server) — including **before and after** screenshots whenever changing an existing UI element, and screenshots demonstrating the feature in action when adding a new UI feature — and embed them directly in the PR description (hosted on the orphan `pr-screenshots` branch so binary images never enter `main`).
-7. **Commit, Push & Open PR**: Once the user confirms, commit, push, and open the PR — never leave confirmed work stranded locally:
-   ```bash
-   git add .
-   git commit -m "<type>(<scope>): <summary> (Closes #<num>)"
-   git push -u origin <branch>
-   gh pr create --assignee nathanperkins --milestone "<version>" ...
-   git status  # Confirm working tree is clean and branch is up to date with origin
-   ```
-8. **Follow-ups & Docs**: File GitHub Issues (`gh issue create`) for any remaining follow-up work, clean up stashes/stale branches, and update `AGENTS.md` with any lessons that would make future sessions more efficient.
+6. **UI Screenshots**: For any PR that affects the UI, capture browser screenshots of the updated UI states (e.g. via headless Playwright against the dev server) — including **before and after** screenshots whenever changing an existing UI element, and screenshots demonstrating the feature in action when adding a new UI feature — and embed them directly in the PR description (hosted on the orphan `pr-screenshots` branch so binary images never enter `main`).
+7. **Follow-ups & Docs**: File GitHub Issues (`gh issue create`) for any remaining follow-up work, clean up stashes/stale branches, and update `AGENTS.md` with any lessons that would make future sessions more efficient.
 
 ### Critical Rules
 
@@ -59,8 +51,6 @@ gh stack rebase && gh stack push            # Cascade-rebase stack onto main and
 > Always use `npm run format && git hook run pre-commit` as a single command.
 > Fix any issues and re-run until it passes before staging or committing.
 
-- **Always ask the user** before staging or committing code changes.
-- **Always push** once the user approves a commit — work is not complete until `git push` succeeds and `git status` shows up to date with `origin`.
 - **NEVER add `Co-Authored-By` trailers** to commits.
 
 ## Project-Specific Architecture
