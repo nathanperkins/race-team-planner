@@ -4,7 +4,13 @@ The most notable changes to this project are documented here.
 
 ## Version 1.7.2 {#version-1.7.2}
 
-**Unreleased**
+**Released on <time datetime="2026-12-03">December 3, 2026</time>**
+
+[1 issue completed][Milestone 12] by **[Nathan]**.
+
+### Highlights
+
+Version 1.7.2 fixes modal and scrollable table clipping on custom dropdown menus by rendering all modal and table dropdowns in a viewport-aware document portal.
 
 ### UI & Bug Fixes
 
