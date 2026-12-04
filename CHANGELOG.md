@@ -4,7 +4,13 @@ The most notable changes to this project are documented here.
 
 ## Version 1.7.3 {#version-1.7.3}
 
-**Unreleased**
+**Released on <time datetime="2026-12-03">December 3, 2026</time>**
+
+[3 issues completed][Milestone 13] by **[Nathan]**.
+
+### Highlights
+
+Version 1.7.3 streamlines multi-class admin driver registration and team picking with a two-step driver → car class picker in **+ Add Driver**, immediate cross-class drag-and-drop onto **Unassigned** class buckets with an on-demand **+ Add Unassigned Class** picker, and direct **Register Driver** actions inside each unassigned car class tile.
 
 ### Events & Team Picker
 
