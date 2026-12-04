@@ -24,6 +24,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         id: true,
         name: true,
         image: true,
+        iracingCustomerId: true,
         racerStats: {
           select: {
             category: true,
@@ -44,6 +45,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         image:
           user.image ||
           `https://api.dicebear.com/9.x/avataaars/png?seed=${encodeURIComponent(user.name ?? '')}`,
+        iracingCustomerId: user.iracingCustomerId,
         racerStats: user.racerStats,
       })
     }

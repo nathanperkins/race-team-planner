@@ -80,6 +80,7 @@ describe('GET /api/drivers/[id]', () => {
       id: 'u1',
       name: 'Driver #1',
       image: null,
+      iracingCustomerId: 54321,
       racerStats: [
         {
           category: 'Sports Car',
@@ -99,5 +100,6 @@ describe('GET /api/drivers/[id]', () => {
     expect(res.status).toBe(200)
     expect(body.image).toBe('https://api.dicebear.com/9.x/avataaars/png?seed=Driver%20%231')
     expect(body.type).toBe('user')
+    expect(body.iracingCustomerId).toBe(54321)
   })
 })

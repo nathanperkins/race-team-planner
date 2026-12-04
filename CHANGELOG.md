@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.7.4 {#version-1.7.4}
+
+**Released on <time datetime="2026-12-04">December 4, 2026</time>**
+
+[1 issue completed][Milestone 14] by **[Nathan]**.
+
+### Highlights
+
+Version 1.7.4 fixes false "not a member of teams" warnings in the Team Picker and Event Detail modal before saving by preserving `iracingCustomerId` on newly added and staged drivers and skipping iRacing roster warnings for manual drivers consistently.
+
+### Events & Team Picker
+
+- **Fix: False "not a member of teams" warnings in Pick Teams before saving** - Preserved `iracingCustomerId` across `/api/drivers/[id]`, `adminRegisterDriver`, and staged Pick Teams registrations, and skipped iRacing roster warnings for manual drivers consistently so drivers on synced iRacing teams no longer display false warnings until saved ([#331](https://github.com/nathanperkins/race-team-planner/issues/331) by [Nathan])
+
 ## Version 1.7.3 {#version-1.7.3}
 
 **Released on <time datetime="2026-12-03">December 3, 2026</time>**
@@ -468,5 +482,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 11]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 12]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 13]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.3%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 14]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.4%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

@@ -38,12 +38,14 @@ export async function GET() {
           u.image ||
           `https://api.dicebear.com/9.x/avataaars/png?seed=${encodeURIComponent(u.name ?? '')}`,
         iracingCustomerId: u.iracingCustomerId,
+        isManual: false,
       })),
       ...manualDrivers.map((d) => ({
         id: d.id,
         name: d.name,
         image: d.image,
         iracingCustomerId: null,
+        isManual: true,
       })),
     ].sort((a, b) => (a.name || '').localeCompare(b.name || ''))
 

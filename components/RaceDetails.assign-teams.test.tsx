@@ -30,11 +30,23 @@ vi.mock('./AdminDriverSearch', () => {
   let pickIndex = 0
   return {
     default: (props: {
-      allDrivers?: Array<{ id: string; name: string | null; image: string | null }>
+      allDrivers?: Array<{
+        id: string
+        name: string | null
+        image: string | null
+        iracingCustomerId?: number | null
+        isManual?: boolean
+      }>
       defaultCarClassId?: string
       carClasses?: Array<{ id: string; name: string; shortName: string }>
       onSelectDriver?: (
-        driver: { id: string; name: string | null; image: string | null },
+        driver: {
+          id: string
+          name: string | null
+          image: string | null
+          iracingCustomerId?: number | null
+          isManual?: boolean
+        },
         carClassId: string
       ) => void
       onSuccess?: (payload: {
@@ -1505,6 +1517,185 @@ describe('RaceDetails Assign Teams', () => {
       } finally {
         vi.unstubAllGlobals()
       }
+    })
+  })
+
+  describe('Team membership warning accuracy in Pick Teams (#331)', () => {
+    it('preserves iracingCustomerId on staged Pick Teams additions so synced team members do not show false warnings before saving', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          id: 'user-synced-member',
+          type: 'user',
+          name: 'Synced Member',
+          image: null,
+          iracingCustomerId: 77777,
+          racerStats: [],
+        }),
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const future = new Date(Date.now() + 86400000)
+      const race = {
+        id: 'race-membership-staged-1',
+        startTime: future,
+        endTime: new Date(future.getTime() + 3600000),
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        teamsAssigned: false,
+        registrations: [
+          {
+            id: 'reg-existing-1',
+            carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            userId: 'user-existing',
+            user: {
+              name: 'Existing Member',
+              image: null,
+              iracingCustomerId: 11111,
+              racerStats: [],
+            },
+            manualDriver: null,
+            teamId: null,
+            team: null,
+          },
+        ],
+      }
+
+      try {
+        render(
+          <RaceDetails
+            race={race}
+            {...raceEventProps}
+            userId="admin-user"
+            isAdmin
+            carClasses={[{ id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' }]}
+            teams={[
+              {
+                id: 'team-srg-1',
+                name: 'SRG Alpha',
+                iracingTeamId: -1001,
+                memberCount: 2,
+                memberCustomerIds: [11111, 77777],
+              },
+            ]}
+            allDrivers={[
+              {
+                id: 'user-synced-member',
+                name: 'Synced Member',
+                image: null,
+                iracingCustomerId: 77777,
+                isManual: false,
+              },
+            ]}
+          />
+        )
+
+        fireEvent.click(screen.getByTestId('team-picker-trigger'))
+        const dialog = screen.getByRole('dialog', { name: 'Assign Teams' })
+
+        // Add Synced Member directly into Unassigned - GT3
+        const unassignedTile = screen
+          .getAllByText('Unassigned - GT3')
+          .find((el) => dialog.contains(el))!
+          .closest('[class*="unassignedTile"]')!
+        const addBtn = unassignedTile.querySelector(
+          '[data-testid="admin-driver-search-select"]'
+        ) as HTMLButtonElement
+        fireEvent.click(addBtn)
+
+        await waitFor(() => {
+          expect(unassignedTile).toHaveTextContent('Synced Member')
+        })
+
+        // Staged Synced Member must NOT show a false "not a member" warning icon
+        expect(screen.queryByRole('img', { name: /not a member/i })).not.toBeInTheDocument()
+
+        // Reveal SRG Alpha via Add Team and drag Synced Member onto it -> must NOT pop roster warning
+        fireEvent.click(screen.getByText('Add Team'))
+        const teamTile = Array.from(dialog.querySelectorAll('[class*="teamGroup_"]')).find((tile) =>
+          tile.textContent?.includes('SRG Alpha')
+        )!
+        const stagedRow = Array.from(unassignedTile.querySelectorAll('[draggable="true"]')).find(
+          (row) => row.textContent?.includes('Synced Member')
+        )!
+
+        const transferData: Record<string, string> = {}
+        const dataTransfer = {
+          setData: (type: string, val: string) => {
+            transferData[type] = val
+          },
+          getData: (type: string) => transferData[type] ?? '',
+          effectAllowed: 'move',
+        }
+        fireEvent.dragStart(stagedRow, { dataTransfer })
+        fireEvent.drop(teamTile, { dataTransfer })
+
+        expect(screen.queryByText('Driver Not On Team Roster')).not.toBeInTheDocument()
+        expect(teamTile).toHaveTextContent('Synced Member')
+        expect(screen.queryByRole('img', { name: /not a member/i })).not.toBeInTheDocument()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('does not trigger a roster warning when dragging a manual driver onto a synced team', () => {
+      const future = new Date(Date.now() + 86400000)
+      const race = {
+        id: 'race-membership-manual-1',
+        startTime: future,
+        endTime: new Date(future.getTime() + 3600000),
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        teamsAssigned: false,
+        registrations: [
+          {
+            id: 'reg-manual-1',
+            carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            userId: null,
+            user: null,
+            manualDriverId: 'manual-1',
+            manualDriver: { id: 'manual-1', name: 'Manual Guest', irating: 2000, image: null },
+            teamId: null,
+            team: null,
+          },
+        ],
+      }
+
+      render(
+        <RaceDetails
+          race={race}
+          {...raceEventProps}
+          userId="admin-user"
+          isAdmin
+          carClasses={[{ id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' }]}
+          teams={[
+            {
+              id: 'team-srg-1',
+              name: 'SRG Alpha',
+              iracingTeamId: -1001,
+              memberCount: 1,
+              memberCustomerIds: [11111],
+            },
+          ]}
+          allDrivers={[]}
+        />
+      )
+
+      fireEvent.click(screen.getByTestId('team-picker-trigger'))
+      const dialog = screen.getByRole('dialog', { name: 'Assign Teams' })
+      fireEvent.click(screen.getByText('Add Team'))
+      const teamTile = Array.from(dialog.querySelectorAll('[class*="teamGroup_"]')).find((tile) =>
+        tile.textContent?.includes('SRG Alpha')
+      )!
+
+      fireEvent.drop(teamTile, {
+        dataTransfer: {
+          getData: (type: string) => (type === 'text/plain' ? 'reg-manual-1' : ''),
+        },
+      })
+
+      expect(screen.queryByText('Driver Not On Team Roster')).not.toBeInTheDocument()
+      expect(teamTile).toHaveTextContent('Manual Guest')
     })
   })
 })

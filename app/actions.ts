@@ -2267,6 +2267,7 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
           select: {
             name: true,
             image: true,
+            iracingCustomerId: true,
             accounts: {
               where: { provider: 'discord' },
               select: { providerAccountId: true },

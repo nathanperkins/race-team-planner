@@ -77,12 +77,19 @@ describe('GET /api/drivers', () => {
 
     expect(res.status).toBe(200)
     expect(body).toEqual([
-      { id: 'm1', name: 'Aardvark', image: 'https://example.com/a.png', iracingCustomerId: null },
+      {
+        id: 'm1',
+        name: 'Aardvark',
+        image: 'https://example.com/a.png',
+        iracingCustomerId: null,
+        isManual: true,
+      },
       {
         id: 'u1',
         name: 'Alice & Bob',
         image: 'https://api.dicebear.com/9.x/avataaars/png?seed=Alice%20%26%20Bob',
         iracingCustomerId: 12345,
+        isManual: false,
       },
     ])
   })
