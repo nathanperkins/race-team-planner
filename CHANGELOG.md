@@ -10,6 +10,7 @@ The most notable changes to this project are documented here.
 
 - **Choose kept Discord threads when merging manual events** - Added a dedicated **Choose Discord Threads** wizard step in the Merge into Synced Event modal with clickable Discord thread links for all involved threads, manual-first defaults with per-collision radio selectors, a read-only **Merge Summary Preview**, silent redirect notices with archive & lock on unselected threads, and silent cross-links in kept threads pointing to archived history ([#308](https://github.com/nathanperkins/race-team-planner/issues/308), [#313](https://github.com/nathanperkins/race-team-planner/issues/313) by [Nathan])
 - **Fix: Limit merge target synced events lookback to 1 week** - Reduced the default target synced events lookback window in the Merge into Synced Event modal from 30 days to 7 days when "Include past events" is unchecked ([#315](https://github.com/nathanperkins/race-team-planner/issues/315) by [Nathan])
+- **Fix: Show manual event details at top of Merge Event modal** - Displayed a compact summary card showing the source manual event's name, track, date range, and timeslot count above the target synced event selector for easier matching ([#316](https://github.com/nathanperkins/race-team-planner/issues/316) by [Nathan])
 
 ### Infrastructure & Maintenance
 

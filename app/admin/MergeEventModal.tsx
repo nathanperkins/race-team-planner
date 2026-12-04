@@ -1,7 +1,17 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowRight, ExternalLink, GitMerge, Info, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowRight,
+  Calendar,
+  Clock,
+  ExternalLink,
+  GitMerge,
+  Info,
+  MapPin,
+  X,
+} from 'lucide-react'
 import LoadingOverlay from '@/components/LoadingOverlay'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import WarningDialog from '@/components/WarningDialog'
@@ -447,6 +457,34 @@ export default function MergeEventModal({
               <div className={styles.emptyState}>Loading synced iRacing events...</div>
             ) : !sourceEvent ? null : (
               <>
+                <div
+                  className={styles.sourceEventBanner}
+                  role="region"
+                  aria-label="Manual event details"
+                >
+                  <div className={styles.sourceEventBannerTop}>
+                    <span className={styles.sourceEventKicker}>Manual Event</span>
+                    <span className={styles.sourceEventMetaItem}>
+                      <Clock size={14} aria-hidden="true" />
+                      {sourceEvent.races.length}{' '}
+                      {sourceEvent.races.length === 1 ? 'timeslot' : 'timeslots'}
+                    </span>
+                  </div>
+                  <div className={styles.sourceEventName}>{sourceEvent.name}</div>
+                  <div className={styles.sourceEventMeta}>
+                    <span className={styles.sourceEventMetaItem}>
+                      <MapPin size={14} aria-hidden="true" />
+                      {sourceEvent.trackConfig
+                        ? `${sourceEvent.track} (${sourceEvent.trackConfig})`
+                        : sourceEvent.track}
+                    </span>
+                    <span className={styles.sourceEventMetaItem} suppressHydrationWarning>
+                      <Calendar size={14} aria-hidden="true" />
+                      {formatDateRange(sourceEvent.startTime, sourceEvent.endTime, timeZone)}
+                    </span>
+                  </div>
+                </div>
+
                 {/* 1. Target Synced Event Selector */}
                 <div className={styles.section}>
                   <div className={styles.sectionHeader}>

@@ -144,6 +144,13 @@ describe('MergeEventModal', () => {
       expect(screen.getByLabelText('Target synced event')).toBeInTheDocument()
     })
 
+    // Source manual event summary banner shows name, track, date range, and timeslot count
+    const sourceBanner = screen.getByLabelText('Manual event details')
+    expect(sourceBanner).toHaveTextContent('Manual Daytona 24')
+    expect(sourceBanner).toHaveTextContent('Daytona')
+    expect(sourceBanner).toHaveTextContent(/7\/11.*7\/12.*UTC/)
+    expect(sourceBanner).toHaveTextContent('1 timeslot')
+
     // GT3 is auto-matched; PROTO requires explicit admin selection
     expect(screen.getByText('Auto-matched')).toBeInTheDocument()
     expect(screen.getByText('Required')).toBeInTheDocument()
