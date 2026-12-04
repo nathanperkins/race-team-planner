@@ -80,6 +80,58 @@
   gap: 1.5rem;
 }
 
+.sourceEventBanner {
+  background: rgba(30, 58, 138, 0.2);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  border-radius: 10px;
+  padding: 0.9rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.sourceEventBannerTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sourceEventKicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #93c5fd;
+}
+
+.sourceEventName {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.sourceEventMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.1rem;
+  font-size: 0.85rem;
+  color: #d1d5db;
+}
+
+.sourceEventMetaItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.sourceEventMetaItem svg {
+  color: #93c5fd;
+  flex-shrink: 0;
+}
+
 .section {
   background: #111827;
   border: 1px solid #374151;
