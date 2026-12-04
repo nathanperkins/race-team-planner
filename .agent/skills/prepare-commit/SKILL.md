@@ -56,7 +56,7 @@ Run these reviews simultaneously for efficiency:
 
 ### Step 3: Automated Quality Checks
 
-`.husky/pre-commit` runs Prettier check, Terraform fmt check, ESLint, Next.js build, and Vitest automatically on `git commit`. Run `npm run format` before committing (or `npm run format && git hook run pre-commit` if verifying without committing):
+`.husky/pre-commit` runs Prettier check, Terraform fmt check, ESLint, Next.js build, and Vitest automatically on `git commit` (docs-only `*.md` commits still check formatting and skip lint, build, and tests). Run `npm run format` before committing (or `npm run format && git hook run pre-commit` if verifying without committing):
 
 ```bash
 npm run format
@@ -114,8 +114,8 @@ Before suggesting commit:
 - [ ] Quality checks pass
 - [ ] Tests pass
 - [ ] No secrets committed
-- [ ] Changes align with CLAUDE.md/AGENTS.md
-- [ ] No `Co-Authored-By` trailer (per project rules)
+- [ ] Changes align with AGENTS.md
+- [ ] No `Co-Authored-By` trailer (enforced by `.husky/commit-msg`)
 
 ## Review Priority Levels
 

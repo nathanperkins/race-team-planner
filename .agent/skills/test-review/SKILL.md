@@ -175,10 +175,9 @@ Test review will provide:
 
 1. Add missing tests (TDD: should be done FIRST)
 2. Improve weak test cases
-3. Run: `npm test` to verify all pass
-4. Run: `npm run format && git hook run pre-commit`
-5. Verify coverage is acceptable
-6. Commit with confidence
+3. Verify coverage is acceptable
+4. Run `npm run format`
+5. Commit with confidence (`.husky/pre-commit` runs formatting, lint, build, and tests automatically)
 
 ## Coverage Guidelines
 

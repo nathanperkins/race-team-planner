@@ -61,9 +61,9 @@ This is a Next.js/React application for planning endurance racing teams. Key tec
 
 ### Project-Specific
 
-- [ ] Follows CLAUDE.md and AGENTS.md guidelines
-- [ ] Quality checks pass: `npm run format && git hook run pre-commit`
-- [ ] No `Co-Authored-By` trailers in commits
+- [ ] Follows AGENTS.md guidelines
+- [ ] Formatted with `npm run format` (quality checks run automatically via `.husky/pre-commit` on `git commit`)
+- [ ] No `Co-Authored-By` trailers in commits (enforced by `.husky/commit-msg`)
 - [ ] Server actions in app/actions.ts or app/\*/actions.ts
 
 ## Output Format
