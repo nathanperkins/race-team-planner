@@ -4,13 +4,17 @@ The most notable changes to this project are documented here.
 
 ## Version 1.7.1 {#version-1.7.1}
 
-**Unreleased**
+**Released on <time datetime="2026-12-03">December 3, 2026</time>**
+
+[4 issues completed][Milestone 11] by **[Nathan]**.
+
+### Highlights
+
+Version 1.7.1 enhances the Merge into Synced Event workflow with interactive Discord thread selection and silent redirect/archiving of superseded threads, and fixes local Docker builds with Prisma 7 by excluding `lib/generated/prisma` from `.dockerignore`.
 
 ### Discord & Event Management
 
-- **Choose kept Discord threads when merging manual events** - Added a dedicated **Choose Discord Threads** wizard step in the Merge into Synced Event modal with clickable Discord thread links for all involved threads, manual-first defaults with per-collision radio selectors, a read-only **Merge Summary Preview**, silent redirect notices with archive & lock on unselected threads, and silent cross-links in kept threads pointing to archived history ([#308](https://github.com/nathanperkins/race-team-planner/issues/308), [#313](https://github.com/nathanperkins/race-team-planner/issues/313) by [Nathan])
-- **Fix: Limit merge target synced events lookback to 1 week** - Reduced the default target synced events lookback window in the Merge into Synced Event modal from 30 days to 7 days when "Include past events" is unchecked ([#315](https://github.com/nathanperkins/race-team-planner/issues/315) by [Nathan])
-- **Fix: Show manual event details at top of Merge Event modal** - Displayed a compact summary card showing the source manual event's name, track, date range, and timeslot count above the target synced event selector for easier matching ([#316](https://github.com/nathanperkins/race-team-planner/issues/316) by [Nathan])
+- **Choose kept Discord threads when merging manual events** - Added a dedicated **Choose Discord Threads** wizard step in the Merge into Synced Event modal with clickable Discord thread links, manual-first defaults for colliding event and team threads, silent redirect notices with archive & lock on unselected threads, and silent cross-links in kept threads pointing to archived history ([#308](https://github.com/nathanperkins/race-team-planner/issues/308) by [Nathan])
 
 ### Infrastructure & Maintenance
 
@@ -431,5 +435,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 7]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 8]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 9]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 11]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
