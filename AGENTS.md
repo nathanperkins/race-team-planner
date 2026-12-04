@@ -33,10 +33,7 @@ gh stack rebase && gh stack push            # Cascade-rebase stack onto main and
 2. **Start**: Check open GitHub Issues (`gh issue list`) and branch from an up-to-date `main`.
 3. **Tests (TDD) & Changelog**: Design architecture with testing in mind; add tests before implementing where possible (otherwise immediately after). Update `CHANGELOG.md` (and bump `package.json` / `package-lock.json` on the first PR of a new milestone) as part of the PR.
 4. **Code Review**: Run a comprehensive code review before committing (`/prepare-commit` or specialized review subagents for quality, security, performance, and tests). Fix any critical issues before proceeding.
-5. **Quality Checks**: Auto-fix formatting and run all quality checks (format check, lint, build, unit tests) in one command:
-   ```bash
-   npm run format && git hook run pre-commit
-   ```
+5. **Quality Checks**: `.husky/pre-commit` automatically runs `prettier --check`, `terraform fmt -check`, `npm run lint`, `npm run build`, and `npm test -- --run` on every `git commit`. Simply run `npm run format` before `git add` & `git commit` rather than running `git hook run pre-commit` redundantly beforehand (use `npm run format && git hook run pre-commit` only when verifying without committing).
    When touching `prisma/schema.prisma`, `lib/prisma.ts`, or auth adapter code, also run real-PostgreSQL integration tests:
    ```bash
    npm run db:test && npm run test:integration
@@ -48,8 +45,7 @@ gh stack rebase && gh stack push            # Cascade-rebase stack onto main and
 
 > [!IMPORTANT]
 > Do NOT run `npm run lint`, `npm run build`, or `npm test` individually.
-> Always use `npm run format && git hook run pre-commit` as a single command.
-> Fix any issues and re-run until it passes before staging or committing.
+> Run `npm run format` before `git add` & `git commit` (which executes `.husky/pre-commit`), or use `npm run format && git hook run pre-commit` when checking without committing.
 
 - **NEVER add `Co-Authored-By` trailers** to commits.
 

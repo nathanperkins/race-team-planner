@@ -56,16 +56,11 @@ Run these reviews simultaneously for efficiency:
 
 ### Step 3: Automated Quality Checks
 
+`.husky/pre-commit` runs Prettier check, Terraform fmt check, ESLint, Next.js build, and Vitest automatically on `git commit`. Run `npm run format` before committing (or `npm run format && git hook run pre-commit` if verifying without committing):
+
 ```bash
-npm run format && git hook run pre-commit
+npm run format
 ```
-
-This runs:
-
-- Prettier formatting
-- ESLint
-- TypeScript compilation
-- All tests
 
 ### Step 4: Issue Resolution
 
