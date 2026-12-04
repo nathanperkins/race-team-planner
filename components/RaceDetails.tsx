@@ -2984,6 +2984,7 @@ export default function RaceDetails({
                       registeredUserIds={registeredUserIds}
                       allDrivers={allDrivers}
                       defaultCarClassId={lastDriverCarClass}
+                      carClasses={carClasses}
                       onDropdownToggle={setIsAddDriverOpen}
                       onSuccess={({ message, registration }) => {
                         if (registration) {

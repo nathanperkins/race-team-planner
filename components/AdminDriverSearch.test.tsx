@@ -245,4 +245,102 @@ describe('AdminDriverSearch', () => {
     unmount()
     expect(onDropdownToggle).toHaveBeenLastCalledWith(false)
   })
+
+  it('uses a two-step driver -> car class flow on multi-class events and submits the selected class', async () => {
+    const { adminRegisterDriver } = await import('@/app/actions')
+    vi.mocked(adminRegisterDriver).mockResolvedValue({ message: 'Success', timestamp: 1 })
+
+    const user = userEvent.setup()
+    render(
+      <AdminDriverSearch
+        raceId="race-1"
+        registeredUserIds={[]}
+        allDrivers={mockDrivers}
+        defaultCarClassId="class-gt3"
+        carClasses={[
+          { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+          { id: 'class-gtp', name: 'IMSA GTP', shortName: 'GTP' },
+        ]}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Add Driver/i }))
+    await user.click(screen.getByRole('button', { name: /Alice/i }))
+
+    // Should NOT submit immediately — transitions to Step 2 car class selection
+    expect(adminRegisterDriver).not.toHaveBeenCalled()
+    expect(screen.getByText('Select car class')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /GTP/i })).toBeInTheDocument()
+
+    // Back button returns to driver list
+    await user.click(screen.getByRole('button', { name: /Back to driver list/i }))
+    expect(screen.getByPlaceholderText('Search drivers...')).toBeInTheDocument()
+
+    // Pick Alice again and choose GTP
+    await user.click(screen.getByRole('button', { name: /Alice/i }))
+    await user.click(screen.getByRole('button', { name: /GTP/i }))
+
+    await waitFor(() => {
+      expect(adminRegisterDriver).toHaveBeenCalledTimes(1)
+    })
+    const [, submittedFormData] = vi.mocked(adminRegisterDriver).mock.calls[0]
+    expect(submittedFormData.get('userId')).toBe('user-1')
+    expect(submittedFormData.get('carClassId')).toBe('class-gtp')
+  })
+
+  it('shows a car class search input when an event has more than 5 classes and passes chosen class to onSelectDriver', async () => {
+    const onSelectDriver = vi.fn()
+    const user = userEvent.setup()
+    const manyClasses = [
+      { id: 'c1', name: 'GT3 Class', shortName: 'GT3' },
+      { id: 'c2', name: 'IMSA GTP', shortName: 'GTP' },
+      { id: 'c3', name: 'LMP2 Prototype', shortName: 'LMP2' },
+      { id: 'c4', name: 'GT4 Class', shortName: 'GT4' },
+      { id: 'c5', name: 'TCR Touring', shortName: 'TCR' },
+      { id: 'c6', name: 'Porsche Cup', shortName: 'PCup' },
+    ]
+
+    render(
+      <AdminDriverSearch
+        raceId="race-1"
+        registeredUserIds={[]}
+        allDrivers={mockDrivers}
+        defaultCarClassId="c1"
+        carClasses={manyClasses}
+        onSelectDriver={onSelectDriver}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Add Driver/i }))
+    await user.click(screen.getByRole('button', { name: /Bob/i }))
+
+    const classSearch = screen.getByPlaceholderText('Search car classes...')
+    await user.type(classSearch, 'porsche')
+
+    expect(screen.queryByRole('button', { name: /GT3/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /PCup/i }))
+
+    expect(onSelectDriver).toHaveBeenCalledWith(mockDrivers[1], 'c6')
+  })
+
+  it('registers in a single click without a class step when only one car class exists', async () => {
+    const onSelectDriver = vi.fn()
+    const user = userEvent.setup()
+
+    render(
+      <AdminDriverSearch
+        raceId="race-1"
+        registeredUserIds={[]}
+        allDrivers={mockDrivers}
+        defaultCarClassId="c1"
+        carClasses={[{ id: 'c1', name: 'GT3 Class', shortName: 'GT3' }]}
+        onSelectDriver={onSelectDriver}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Add Driver/i }))
+    await user.click(screen.getByRole('button', { name: /Alice/i }))
+
+    expect(onSelectDriver).toHaveBeenCalledWith(mockDrivers[0], 'c1')
+  })
 })

@@ -2,6 +2,14 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.7.3 {#version-1.7.3}
+
+**Unreleased**
+
+### Events & Team Picker
+
+- **Select car class in admin Add Driver dropdown** - Added a two-step driver → car class picker inside the admin **+ Add Driver** dropdown on multi-class events (with scrollable/searchable class filtering for events with many classes) so admins can register drivers directly into any car class instead of defaulting to the first class ([#323](https://github.com/nathanperkins/race-team-planner/issues/323) by [Nathan])
+
 ## Version 1.7.2 {#version-1.7.2}
 
 **Released on <time datetime="2026-12-03">December 3, 2026</time>**
@@ -451,5 +459,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 9]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 11]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 12]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 13]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.3%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
