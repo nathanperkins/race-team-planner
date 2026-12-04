@@ -4,10 +4,12 @@ import { appLocale, appTimeZone } from '@/lib/config'
 import { createLogger } from '@/lib/logger'
 import {
   addUsersToThread,
+  archiveAndLockDiscordThread,
   buildDiscordWebLink,
   createOrUpdateEventThread,
   createOrUpdateTeamThread,
   postRosterChangeNotifications,
+  postSilentThreadMessage,
   renameDiscordThread,
 } from '@/lib/discord'
 import {
@@ -906,15 +908,32 @@ export async function sendTeamsAssignmentNotificationWithData(
   }
 }
 
+export interface DroppedMergeDiscordThread {
+  kind: 'event' | 'team'
+  droppedThreadId: string
+  keptThreadId: string
+  raceId?: string
+  teamId?: string
+}
+
+export interface RefreshMergedEventDiscordThreadsOptions {
+  sourceEventName?: string
+  droppedThreads?: DroppedMergeDiscordThread[]
+}
+
 /**
  * Best-effort post-merge Discord refresh for a synced target event.
- * Renames the event thread and carried-over team threads to reflect the synced event
- * name/timeslots, and silently refreshes their starter embeds without posting chat spam
- * or main-channel notifications.
+ * 1. Refreshes & renames kept team threads and the kept event discussion thread so any
+ *    404-deleted kept threads are recreated before redirects are posted.
+ * 2. Posts a silent redirect notice to each dropped thread pointing to the live kept
+ *    thread, then archives and locks it (treating 404 as a clean no-op).
+ * 3. Posts a silent cross-link in each kept thread referencing its archived dropped
+ *    thread(s) so participants can easily find older discussion history.
  */
 export async function refreshMergedEventDiscordThreads(
   targetEventId: string,
-  actorName?: string
+  actorName?: string,
+  options?: RefreshMergedEventDiscordThreadsOptions
 ): Promise<boolean> {
   const event = await prisma.event.findUnique({
     where: { id: targetEventId },
@@ -965,6 +984,7 @@ export async function refreshMergedEventDiscordThreads(
     return true
   }
 
+  const droppedThreads = options?.droppedThreads ?? []
   const raceTeamThreadEntries: Array<{ raceId: string; teamThreads: Record<string, string> }> = []
   if (isPlainRecord(event.discordTeamThreads)) {
     for (const raceId of Object.keys(event.discordTeamThreads)) {
@@ -975,7 +995,11 @@ export async function refreshMergedEventDiscordThreads(
     }
   }
 
-  if (!event.discordTeamsThreadId && raceTeamThreadEntries.length === 0) {
+  if (
+    !event.discordTeamsThreadId &&
+    raceTeamThreadEntries.length === 0 &&
+    droppedThreads.length === 0
+  ) {
     return true
   }
 
@@ -996,21 +1020,30 @@ export async function refreshMergedEventDiscordThreads(
 
   let effectiveEventTeamThreads: Prisma.JsonValue | Record<string, Record<string, string>> =
     event.discordTeamThreads ?? {}
+  const effectiveTeamThreadIdByKey = new Map<string, string>()
+  let effectiveEventThreadId: string | null = existingEventThreadId
+
+  // Preload team display names for kept and dropped team threads in one query
+  const referencedTeamIds = Array.from(
+    new Set([
+      ...raceTeamThreadEntries.flatMap((entry) => Object.keys(entry.teamThreads)),
+      ...droppedThreads
+        .filter((d) => d.kind === 'team' && Boolean(d.teamId))
+        .map((d) => d.teamId as string),
+    ])
+  )
+  const teamRecords =
+    referencedTeamIds.length > 0
+      ? await prisma.team.findMany({
+          where: { id: { in: referencedTeamIds } },
+          select: { id: true, name: true, alias: true },
+        })
+      : []
+  const teamRecordById = new Map(teamRecords.map((team) => [team.id, team]))
 
   // 1. Refresh (and rename only if reused) every race-scoped team thread FIRST so any
   //    404 replacements or emptied-thread prunings are persisted before updating the event thread.
   if (raceTeamThreadEntries.length > 0) {
-    const referencedTeamIds = Array.from(
-      new Set(raceTeamThreadEntries.flatMap((entry) => Object.keys(entry.teamThreads)))
-    )
-    const teamRecords =
-      referencedTeamIds.length > 0
-        ? await prisma.team.findMany({
-            where: { id: { in: referencedTeamIds } },
-            select: { id: true, name: true, alias: true },
-          })
-        : []
-    const teamRecordById = new Map(teamRecords.map((team) => [team.id, team]))
     const raceById = new Map(event.races.map((race) => [race.id, race]))
     const mainEventThreadUrl =
       guildId && existingEventThreadId
@@ -1076,11 +1109,13 @@ export async function refreshMergedEventDiscordThreads(
             })
 
             if (updatedThreadId === threadId) {
+              effectiveTeamThreadIdByKey.set(`${raceId}:${teamId}`, threadId)
               const renamed = await renameDiscordThread(threadId, teamThreadName, botToken)
               if (!renamed) {
                 allSucceeded = false
               }
             } else if (updatedThreadId) {
+              effectiveTeamThreadIdByKey.set(`${raceId}:${teamId}`, updatedThreadId)
               raceChanges[teamId] = { prevThreadId: threadId, nextThreadId: updatedThreadId }
             } else if (memberNames.length === 0) {
               raceChanges[teamId] = { prevThreadId: threadId, nextThreadId: null }
@@ -1172,23 +1207,99 @@ export async function refreshMergedEventDiscordThreads(
 
       if (!refreshResult.threadId) {
         allSucceeded = false
-      } else if (!refreshResult.createdOrReplaced) {
-        const firstStartTime = event.races[0]?.startTime ?? event.startTime
-        const lastStartTime = event.races[event.races.length - 1]?.startTime ?? event.endTime
-        const eventThreadName = buildEventThreadName(event.name, firstStartTime, {
-          locale: appLocale,
-          timeZone: appTimeZone,
-          lastStartTime,
-        })
+      } else {
+        effectiveEventThreadId = refreshResult.threadId
+        if (!refreshResult.createdOrReplaced) {
+          const firstStartTime = event.races[0]?.startTime ?? event.startTime
+          const lastStartTime = event.races[event.races.length - 1]?.startTime ?? event.endTime
+          const eventThreadName = buildEventThreadName(event.name, firstStartTime, {
+            locale: appLocale,
+            timeZone: appTimeZone,
+            lastStartTime,
+          })
 
-        const renamed = await renameDiscordThread(refreshResult.threadId, eventThreadName, botToken)
-        if (!renamed) {
-          allSucceeded = false
+          const renamed = await renameDiscordThread(
+            refreshResult.threadId,
+            eventThreadName,
+            botToken
+          )
+          if (!renamed) {
+            allSucceeded = false
+          }
         }
       }
     } catch (error) {
       logger.error({ err: error, targetEventId }, 'Failed to refresh merged event thread')
       allSucceeded = false
+    }
+  }
+
+  // 4. Redirect & archive+lock each dropped thread, then post a silent cross-link in
+  //    the corresponding live kept thread so participants can reference archived history.
+  if (droppedThreads.length > 0) {
+    const archivedDroppedByKeptThreadId = new Map<string, string[]>()
+
+    for (const dropped of droppedThreads) {
+      const liveKeptThreadId =
+        dropped.kind === 'event'
+          ? (effectiveEventThreadId ?? dropped.keptThreadId)
+          : ((dropped.raceId && dropped.teamId
+              ? effectiveTeamThreadIdByKey.get(`${dropped.raceId}:${dropped.teamId}`)
+              : undefined) ?? dropped.keptThreadId)
+
+      if (!liveKeptThreadId || liveKeptThreadId === dropped.droppedThreadId) {
+        continue
+      }
+
+      const teamRecord = dropped.teamId ? teamRecordById.get(dropped.teamId) : undefined
+      const teamLabel = teamRecord?.alias || teamRecord?.name
+      const redirectMessage =
+        dropped.kind === 'team' && teamLabel
+          ? `This event was merged into **${event.name}**. Discussion for **${teamLabel}** has moved to <#${liveKeptThreadId}> — this thread is now closed.`
+          : `This event was merged into **${event.name}**. Discussion has moved to <#${liveKeptThreadId}> — this thread is now closed.`
+
+      const postStatus = await postSilentThreadMessage(
+        dropped.droppedThreadId,
+        redirectMessage,
+        botToken
+      )
+      if (postStatus === 'not_found') {
+        continue
+      }
+
+      const archiveStatus = await archiveAndLockDiscordThread(dropped.droppedThreadId, botToken)
+      if (postStatus === 'error' || archiveStatus === 'error') {
+        allSucceeded = false
+      }
+
+      if (postStatus === 'ok' || archiveStatus === 'ok') {
+        const list = archivedDroppedByKeptThreadId.get(liveKeptThreadId) ?? []
+        if (!list.includes(dropped.droppedThreadId)) {
+          list.push(dropped.droppedThreadId)
+        }
+        archivedDroppedByKeptThreadId.set(liveKeptThreadId, list)
+      }
+    }
+
+    const sourceLabel = options?.sourceEventName
+      ? `Merged from **${options.sourceEventName}**`
+      : 'Merged event'
+
+    for (const [keptThreadId, droppedIds] of archivedDroppedByKeptThreadId.entries()) {
+      const threadMentions = droppedIds.map((id) => `<#${id}>`).join(', ')
+      const crossLinkMessage =
+        droppedIds.length === 1
+          ? `${sourceLabel} — archived discussion from the previous thread is available in ${threadMentions}.`
+          : `${sourceLabel} — archived discussion from previous threads is available in ${threadMentions}.`
+
+      const crossLinkStatus = await postSilentThreadMessage(
+        keptThreadId,
+        crossLinkMessage,
+        botToken
+      )
+      if (crossLinkStatus === 'error') {
+        allSucceeded = false
+      }
     }
   }
 

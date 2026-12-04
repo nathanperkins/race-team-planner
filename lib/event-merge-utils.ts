@@ -561,3 +561,290 @@ export function formatTimeDelta(sourceStart: Date | string, targetStart: Date | 
 
   return `${sign}${parts.join(' ')}`
 }
+
+export interface MergeDiscordThreadOption {
+  threadId: string
+  origin: 'source' | 'target'
+  sourceRaceId?: string
+  sourceRaceStartTime?: Date | string
+}
+
+export interface MergeDiscordTeamThreadGroup {
+  /** Stable collision key: `${targetRaceId}:${teamId}` */
+  key: string
+  targetRaceId: string
+  targetRaceStartTime?: Date | string
+  teamId: string
+  /** Candidate threads ordered source-first (earliest source race first), then target. */
+  options: MergeDiscordThreadOption[]
+  /** Default kept thread ID (earliest manual thread when present, otherwise target). */
+  defaultKeptThreadId: string
+  /** True when multiple distinct candidate threads exist for this (targetRaceId, teamId). */
+  isCollision: boolean
+}
+
+export interface MergeDiscordThreadPlan {
+  eventThread: {
+    options: MergeDiscordThreadOption[]
+    defaultKeptThreadId: string | null
+    isCollision: boolean
+  }
+  teamThreads: MergeDiscordTeamThreadGroup[]
+}
+
+export interface DroppedEventThreadRecord {
+  droppedThreadId: string
+  keptThreadId: string
+}
+
+export interface DroppedTeamThreadRecord {
+  targetRaceId: string
+  teamId: string
+  droppedThreadId: string
+  keptThreadId: string
+}
+
+export interface ResolvedDiscordThreadSelections {
+  keptEventThreadId: string | null
+  droppedEventThreads: DroppedEventThreadRecord[]
+  mergedTeamThreads: Record<string, Record<string, string>>
+  droppedTeamThreads: DroppedTeamThreadRecord[]
+  invalidSelectionError?: string
+}
+
+export function buildTeamThreadCollisionKey(targetRaceId: string, teamId: string): string {
+  return `${targetRaceId}:${teamId}`
+}
+
+export interface MergeDiscordThreadEventInput {
+  races: Array<{ id: string; startTime: Date | string }>
+  discordTeamsThreadId?: string | null
+  discordTeamThreads?: unknown
+}
+
+/**
+ * Computes all Discord threads involved in merging `sourceEvent` into `targetEvent`
+ * under `raceMapping`, identifying colliding threads and ordering options manual-first
+ * so manual event threads are the default when collisions occur.
+ */
+export function computeDiscordThreadPlan(
+  sourceEvent: MergeDiscordThreadEventInput,
+  targetEvent: MergeDiscordThreadEventInput,
+  raceMapping: Record<string, string>
+): MergeDiscordThreadPlan {
+  const eventOptions: MergeDiscordThreadOption[] = []
+  const seenEventThreadIds = new Set<string>()
+
+  if (sourceEvent.discordTeamsThreadId) {
+    seenEventThreadIds.add(sourceEvent.discordTeamsThreadId)
+    eventOptions.push({ threadId: sourceEvent.discordTeamsThreadId, origin: 'source' })
+  }
+  if (
+    targetEvent.discordTeamsThreadId &&
+    !seenEventThreadIds.has(targetEvent.discordTeamsThreadId)
+  ) {
+    seenEventThreadIds.add(targetEvent.discordTeamsThreadId)
+    eventOptions.push({ threadId: targetEvent.discordTeamsThreadId, origin: 'target' })
+  }
+
+  const targetRaceById = new Map(targetEvent.races.map((r) => [r.id, r]))
+  const sortedSourceRaces = [...sourceEvent.races].sort((a, b) => {
+    const diff = toTimestampMs(a.startTime) - toTimestampMs(b.startTime)
+    return diff !== 0 ? diff : a.id.localeCompare(b.id)
+  })
+
+  const groupMap = new Map<
+    string,
+    {
+      targetRaceId: string
+      targetRaceStartTime?: Date | string
+      teamId: string
+      options: MergeDiscordThreadOption[]
+      seenThreadIds: Set<string>
+    }
+  >()
+
+  const getOrCreateGroup = (targetRaceId: string, teamId: string) => {
+    const key = buildTeamThreadCollisionKey(targetRaceId, teamId)
+    let group = groupMap.get(key)
+    if (!group) {
+      group = {
+        targetRaceId,
+        targetRaceStartTime: targetRaceById.get(targetRaceId)?.startTime,
+        teamId,
+        options: [],
+        seenThreadIds: new Set<string>(),
+      }
+      groupMap.set(key, group)
+    }
+    return group
+  }
+
+  // 1. Add source team threads first (earliest source timeslot first -> default winner)
+  for (const sourceRace of sortedSourceRaces) {
+    const targetRaceId = Object.hasOwn(raceMapping, sourceRace.id) ? raceMapping[sourceRace.id] : ''
+    if (!targetRaceId || !targetRaceById.has(targetRaceId)) continue
+
+    const sourceThreads = getRaceTeamThreads(sourceEvent.discordTeamThreads, sourceRace.id)
+    for (const [teamId, threadId] of Object.entries(sourceThreads)) {
+      const group = getOrCreateGroup(targetRaceId, teamId)
+      if (!group.seenThreadIds.has(threadId)) {
+        group.seenThreadIds.add(threadId)
+        group.options.push({
+          threadId,
+          origin: 'source',
+          sourceRaceId: sourceRace.id,
+          sourceRaceStartTime: sourceRace.startTime,
+        })
+      }
+    }
+  }
+
+  // 2. Add target team threads (including any untouched target races)
+  const targetRaceIds = new Set<string>(targetEvent.races.map((r) => r.id))
+  if (isPlainRecord(targetEvent.discordTeamThreads)) {
+    for (const raceId of Object.keys(targetEvent.discordTeamThreads)) {
+      targetRaceIds.add(raceId)
+    }
+  }
+
+  for (const targetRaceId of targetRaceIds) {
+    const targetThreads = getRaceTeamThreads(targetEvent.discordTeamThreads, targetRaceId)
+    for (const [teamId, threadId] of Object.entries(targetThreads)) {
+      const group = getOrCreateGroup(targetRaceId, teamId)
+      if (!group.seenThreadIds.has(threadId)) {
+        group.seenThreadIds.add(threadId)
+        group.options.push({
+          threadId,
+          origin: 'target',
+        })
+      }
+    }
+  }
+
+  const teamThreads: MergeDiscordTeamThreadGroup[] = Array.from(groupMap.entries())
+    .map(([key, group]) => ({
+      key,
+      targetRaceId: group.targetRaceId,
+      targetRaceStartTime: group.targetRaceStartTime,
+      teamId: group.teamId,
+      options: group.options,
+      defaultKeptThreadId: group.options[0].threadId,
+      isCollision: group.options.length > 1,
+    }))
+    .sort((a, b) => {
+      const timeA = a.targetRaceStartTime
+        ? toTimestampMs(a.targetRaceStartTime)
+        : Number.MAX_SAFE_INTEGER
+      const timeB = b.targetRaceStartTime
+        ? toTimestampMs(b.targetRaceStartTime)
+        : Number.MAX_SAFE_INTEGER
+      if (timeA !== timeB) return timeA - timeB
+      const raceCmp = a.targetRaceId.localeCompare(b.targetRaceId)
+      if (raceCmp !== 0) return raceCmp
+      return a.teamId.localeCompare(b.teamId)
+    })
+
+  return {
+    eventThread: {
+      options: eventOptions,
+      defaultKeptThreadId: eventOptions[0]?.threadId ?? null,
+      isCollision: eventOptions.length > 1,
+    },
+    teamThreads,
+  }
+}
+
+/**
+ * Validates optional user-selected kept thread IDs against `plan` and produces the final
+ * `Event.discordTeamsThreadId`, `Event.discordTeamThreads`, and dropped-thread lists.
+ */
+export function resolveDiscordThreadSelections(
+  plan: MergeDiscordThreadPlan,
+  choices?: {
+    keptEventThreadId?: string
+    keptTeamThreadIds?: Record<string, string>
+  }
+): ResolvedDiscordThreadSelections {
+  let keptEventThreadId = plan.eventThread.defaultKeptThreadId
+  if (choices?.keptEventThreadId) {
+    const valid = plan.eventThread.options.some((opt) => opt.threadId === choices.keptEventThreadId)
+    if (!valid) {
+      return {
+        keptEventThreadId: null,
+        droppedEventThreads: [],
+        mergedTeamThreads: {},
+        droppedTeamThreads: [],
+        invalidSelectionError:
+          'Selected event Discord thread does not match either event. Please reload and retry.',
+      }
+    }
+    keptEventThreadId = choices.keptEventThreadId
+  }
+
+  const droppedEventThreads: DroppedEventThreadRecord[] = []
+  if (keptEventThreadId) {
+    for (const opt of plan.eventThread.options) {
+      if (opt.threadId !== keptEventThreadId) {
+        droppedEventThreads.push({
+          droppedThreadId: opt.threadId,
+          keptThreadId: keptEventThreadId,
+        })
+      }
+    }
+  }
+
+  const groupByKey = new Map(plan.teamThreads.map((g) => [g.key, g]))
+  if (choices?.keptTeamThreadIds) {
+    for (const [key, selectedThreadId] of Object.entries(choices.keptTeamThreadIds)) {
+      const group = groupByKey.get(key)
+      if (!group || !group.options.some((opt) => opt.threadId === selectedThreadId)) {
+        return {
+          keptEventThreadId: null,
+          droppedEventThreads: [],
+          mergedTeamThreads: {},
+          droppedTeamThreads: [],
+          invalidSelectionError:
+            'One or more selected team Discord threads do not match the mapped events. Please reload and retry.',
+        }
+      }
+    }
+  }
+
+  let mergedTeamThreads: Record<string, Record<string, string>> = {}
+  const droppedTeamThreads: DroppedTeamThreadRecord[] = []
+
+  for (const group of plan.teamThreads) {
+    const explicit =
+      choices?.keptTeamThreadIds && Object.hasOwn(choices.keptTeamThreadIds, group.key)
+        ? choices.keptTeamThreadIds[group.key]
+        : undefined
+    const keptThreadId = explicit ?? group.defaultKeptThreadId
+
+    const currentRaceThreads = getRaceTeamThreads(mergedTeamThreads, group.targetRaceId)
+    currentRaceThreads[group.teamId] = keptThreadId
+    mergedTeamThreads = setRaceTeamThreads(
+      mergedTeamThreads,
+      group.targetRaceId,
+      currentRaceThreads
+    )
+
+    for (const opt of group.options) {
+      if (opt.threadId !== keptThreadId) {
+        droppedTeamThreads.push({
+          targetRaceId: group.targetRaceId,
+          teamId: group.teamId,
+          droppedThreadId: opt.threadId,
+          keptThreadId,
+        })
+      }
+    }
+  }
+
+  return {
+    keptEventThreadId,
+    droppedEventThreads,
+    mergedTeamThreads,
+    droppedTeamThreads,
+  }
+}

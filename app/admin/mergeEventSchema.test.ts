@@ -98,4 +98,53 @@ describe('mergeEventSchema', () => {
       }).success
     ).toBe(false)
   })
+
+  it('accepts optional keptEventThreadId and keptTeamThreadIds with valid keys and IDs', () => {
+    const payloadWithThreads = {
+      ...validPayload,
+      keptEventThreadId: '1400000000000000001',
+      keptTeamThreadIds: {
+        'race_tgt_1:team_red': '1400000000000000010',
+      },
+    }
+    const result = mergeEventSchema.safeParse(payloadWithThreads)
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data).toEqual(payloadWithThreads)
+    }
+  })
+
+  it('rejects malformed keptEventThreadId or keptTeamThreadIds entries', () => {
+    expect(
+      mergeEventSchema.safeParse({
+        ...validPayload,
+        keptEventThreadId: 'bad thread id',
+      }).success
+    ).toBe(false)
+
+    expect(
+      mergeEventSchema.safeParse({
+        ...validPayload,
+        keptTeamThreadIds: { 'missing-colon': '1400000000000000010' },
+      }).success
+    ).toBe(false)
+
+    expect(
+      mergeEventSchema.safeParse({
+        ...validPayload,
+        keptTeamThreadIds: { 'race_tgt_1:team_red': 'bad/thread' },
+      }).success
+    ).toBe(false)
+
+    const tooManyThreads: Record<string, string> = {}
+    for (let i = 0; i < 51; i++) {
+      tooManyThreads[`race_1:team_${i}`] = `thread_${i}`
+    }
+    expect(
+      mergeEventSchema.safeParse({
+        ...validPayload,
+        keptTeamThreadIds: tooManyThreads,
+      }).success
+    ).toBe(false)
+  })
 })

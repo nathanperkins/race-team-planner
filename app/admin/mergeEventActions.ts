@@ -4,16 +4,21 @@ import { revalidatePath } from 'next/cache'
 import type { Prisma } from '@/lib/generated/prisma/client'
 import { verifyAdminSession } from '@/lib/auth-guards'
 import { UserFacingError } from '@/lib/errors'
+import { getRaceTeamThreads, isPlainRecord } from '@/lib/discord-thread-map'
 import {
   combineDistinctNotes,
-  mergeEventDiscordTeamThreads,
+  computeDiscordThreadPlan,
   mergeRaceSnapshots,
+  resolveDiscordThreadSelections,
   type MergeCarClassInput,
   type MergeEventInput,
 } from '@/lib/event-merge-utils'
 import { createLogger } from '@/lib/logger'
 import prisma from '@/lib/prisma'
-import { refreshMergedEventDiscordThreads } from '@/lib/services/team-notification-service'
+import {
+  refreshMergedEventDiscordThreads,
+  type DroppedMergeDiscordThread,
+} from '@/lib/services/team-notification-service'
 import { isValidRouteId } from '@/lib/validation'
 import { mergeEventSchema, type MergeEventPayload } from './mergeEventSchema'
 
@@ -55,6 +60,8 @@ export type GetMergeTargetEventsResult =
       success: true
       sourceEvent: MergeEventCandidate
       targets: MergeEventCandidate[]
+      discordGuildId?: string | null
+      teamNamesById?: Record<string, string>
     }
   | {
       success: false
@@ -294,10 +301,38 @@ export async function getMergeTargetEvents(
       })),
     }))
 
+    const referencedTeamIdSet = new Set<string>()
+    const collectTeamIdsFromRaw = (raw: unknown) => {
+      if (!isPlainRecord(raw)) return
+      for (const raceId of Object.keys(raw)) {
+        const raceThreads = getRaceTeamThreads(raw, raceId)
+        for (const teamId of Object.keys(raceThreads)) {
+          referencedTeamIdSet.add(teamId)
+        }
+      }
+    }
+    collectTeamIdsFromRaw(sourceEvent.discordTeamThreads)
+    for (const event of targetEvents) {
+      collectTeamIdsFromRaw(event.discordTeamThreads)
+    }
+
+    const teamNamesById: Record<string, string> = {}
+    if (referencedTeamIdSet.size > 0 && typeof prisma.team?.findMany === 'function') {
+      const teams = await prisma.team.findMany({
+        where: { id: { in: Array.from(referencedTeamIdSet) } },
+        select: { id: true, name: true, alias: true },
+      })
+      for (const team of teams ?? []) {
+        teamNamesById[team.id] = team.alias || team.name
+      }
+    }
+
     return {
       success: true,
       sourceEvent: serializeSource,
       targets: serializedTargets,
+      discordGuildId: process.env.DISCORD_GUILD_ID?.trim() || null,
+      teamNamesById,
     }
   } catch (error) {
     logger.error({ err: error, sourceEventId }, 'Failed to load merge target events')
@@ -329,7 +364,14 @@ export async function mergeCustomEventIntoSyncedEvent(
       return { success: false, error: firstMessage }
     }
 
-    const { sourceEventId, targetEventId, raceMapping, carClassMapping } = parsed.data
+    const {
+      sourceEventId,
+      targetEventId,
+      raceMapping,
+      carClassMapping,
+      keptEventThreadId,
+      keptTeamThreadIds,
+    } = parsed.data
 
     const txResult = await prisma.$transaction(async (tx) => {
       // 0. Lock both Event rows in deterministic ID order to prevent deadlocks and concurrent merges
@@ -461,6 +503,15 @@ export async function mergeCustomEventIntoSyncedEvent(
             'One or more car class mappings reference a class outside the selected target event.'
           )
         }
+      }
+
+      const threadPlan = computeDiscordThreadPlan(sourceEvent, targetEvent, orderedRaceMapping)
+      const threadResolution = resolveDiscordThreadSelections(threadPlan, {
+        keptEventThreadId,
+        keptTeamThreadIds,
+      })
+      if (threadResolution.invalidSelectionError) {
+        throw new UserFacingError(threadResolution.invalidSelectionError)
       }
 
       // 3. Collect candidate orphan negative-externalId custom car classes
@@ -616,14 +667,9 @@ export async function mergeCustomEventIntoSyncedEvent(
         })
       }
 
-      // 6. Carry over Event-level Discord thread fields (race-scoped discordTeamThreads!)
-      const mergedEventThreadId =
-        targetEvent.discordTeamsThreadId ?? sourceEvent.discordTeamsThreadId ?? null
-      const mergedTeamThreads = mergeEventDiscordTeamThreads(
-        targetEvent.discordTeamThreads,
-        sourceEvent.discordTeamThreads,
-        orderedRaceMapping
-      )
+      // 6. Carry over Event-level Discord thread fields using validated thread selections
+      const mergedEventThreadId = threadResolution.keptEventThreadId
+      const mergedTeamThreads = threadResolution.mergedTeamThreads
       const hasMergedTeamThreads = Object.keys(mergedTeamThreads).length > 0
 
       if (
@@ -641,6 +687,21 @@ export async function mergeCustomEventIntoSyncedEvent(
           },
         })
       }
+
+      const droppedThreads: DroppedMergeDiscordThread[] = [
+        ...threadResolution.droppedEventThreads.map((record) => ({
+          kind: 'event' as const,
+          droppedThreadId: record.droppedThreadId,
+          keptThreadId: record.keptThreadId,
+        })),
+        ...threadResolution.droppedTeamThreads.map((record) => ({
+          kind: 'team' as const,
+          droppedThreadId: record.droppedThreadId,
+          keptThreadId: record.keptThreadId,
+          raceId: record.targetRaceId,
+          teamId: record.teamId,
+        })),
+      ]
 
       // 7. Guard against mid-merge signups before deleting the manual event
       const remainingRegs = await tx.registration.count({
@@ -673,10 +734,13 @@ export async function mergeCustomEventIntoSyncedEvent(
       return {
         targetEventId: targetEvent.id,
         targetEventName: targetEvent.name,
+        sourceEventName: sourceEvent.name,
         movedRegistrations,
         deduplicatedRegistrations,
         deletedOrphanClasses,
-        hasDiscordThreadsToRefresh: Boolean(mergedEventThreadId) || hasMergedTeamThreads,
+        droppedThreads,
+        hasDiscordThreadsToRefresh:
+          Boolean(mergedEventThreadId) || hasMergedTeamThreads || droppedThreads.length > 0,
       }
     })
 
@@ -684,14 +748,22 @@ export async function mergeCustomEventIntoSyncedEvent(
     let discordRefreshed = true
     let warning: string | undefined
     if (txResult.hasDiscordThreadsToRefresh) {
+      const discordFailureWarning =
+        txResult.droppedThreads.length > 0
+          ? 'Event merged, but some Discord threads could not be refreshed or closed automatically.'
+          : 'Event merged, but Discord threads could not be refreshed automatically.'
       try {
         const ok = await refreshMergedEventDiscordThreads(
           txResult.targetEventId,
-          guard.session.user?.name || 'Admin'
+          guard.session.user?.name || 'Admin',
+          {
+            sourceEventName: txResult.sourceEventName,
+            droppedThreads: txResult.droppedThreads,
+          }
         )
         if (!ok) {
           discordRefreshed = false
-          warning = 'Event merged, but Discord threads could not be refreshed automatically.'
+          warning = discordFailureWarning
         }
       } catch (discordError) {
         logger.error(
@@ -699,7 +771,7 @@ export async function mergeCustomEventIntoSyncedEvent(
           'Post-merge Discord thread refresh failed'
         )
         discordRefreshed = false
-        warning = 'Event merged, but Discord threads could not be refreshed automatically.'
+        warning = discordFailureWarning
       }
     }
 

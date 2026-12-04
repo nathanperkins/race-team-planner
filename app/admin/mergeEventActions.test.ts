@@ -21,6 +21,9 @@ const mockPrisma = vi.hoisted(() => ({
   carClass: {
     deleteMany: vi.fn(),
   },
+  team: {
+    findMany: vi.fn(),
+  },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(),
 }))
@@ -499,12 +502,175 @@ describe('mergeEventActions', () => {
         discordRefreshed: false,
         warning: 'Event merged, but Discord threads could not be refreshed automatically.',
       })
-      expect(mockRefreshMergedEventDiscordThreads).toHaveBeenCalledWith('evt_tgt', 'Admin User')
+      expect(mockRefreshMergedEventDiscordThreads).toHaveBeenCalledWith('evt_tgt', 'Admin User', {
+        sourceEventName: 'Manual Daytona',
+        droppedThreads: [],
+      })
       expect(mockRevalidatePath).toHaveBeenCalledWith('/events')
       expect(mockRevalidatePath).toHaveBeenCalledWith('/events/evt_src')
       expect(mockRevalidatePath).toHaveBeenCalledWith('/events/evt_tgt')
       expect(mockRevalidatePath).toHaveBeenCalledWith('/admin')
       expect(mockRevalidatePath).toHaveBeenCalledWith('/roster')
+    })
+
+    it('defaults to keeping manual Discord threads on collision and passes dropped target threads to refresh helper', async () => {
+      mockPrisma.event.findUnique.mockResolvedValueOnce(baseSourceEvent).mockResolvedValueOnce({
+        ...baseTargetEvent,
+        discordTeamsThreadId: 'thread-tgt-event',
+        discordTeamThreads: { 'tgt-r1': { 'team-1': 'thread-tgt-team-1' } },
+      })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const result = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(result.success).toBe(true)
+      expect(mockPrisma.event.update).toHaveBeenCalledWith({
+        where: { id: 'evt_tgt' },
+        data: {
+          discordTeamsThreadId: 'thread-src-event',
+          discordTeamThreads: { 'tgt-r1': { 'team-1': 'thread-team-1' } },
+        },
+      })
+      expect(mockRefreshMergedEventDiscordThreads).toHaveBeenCalledWith('evt_tgt', 'Admin User', {
+        sourceEventName: 'Manual Daytona',
+        droppedThreads: [
+          {
+            kind: 'event',
+            droppedThreadId: 'thread-tgt-event',
+            keptThreadId: 'thread-src-event',
+          },
+          {
+            kind: 'team',
+            droppedThreadId: 'thread-tgt-team-1',
+            keptThreadId: 'thread-team-1',
+            raceId: 'tgt-r1',
+            teamId: 'team-1',
+          },
+        ],
+      })
+    })
+
+    it('honors explicit keptEventThreadId and keptTeamThreadIds choosing synced threads and surfaces dropped-thread warning on Discord failure', async () => {
+      mockPrisma.event.findUnique.mockResolvedValueOnce(baseSourceEvent).mockResolvedValueOnce({
+        ...baseTargetEvent,
+        discordTeamsThreadId: 'thread-tgt-event',
+        discordTeamThreads: { 'tgt-r1': { 'team-1': 'thread-tgt-team-1' } },
+      })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+      mockRefreshMergedEventDiscordThreads.mockResolvedValueOnce(false)
+
+      const result = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+        keptEventThreadId: 'thread-tgt-event',
+        keptTeamThreadIds: { 'tgt-r1:team-1': 'thread-tgt-team-1' },
+      })
+
+      expect(result).toMatchObject({
+        success: true,
+        discordRefreshed: false,
+        warning:
+          'Event merged, but some Discord threads could not be refreshed or closed automatically.',
+      })
+      expect(mockPrisma.event.update).toHaveBeenCalledWith({
+        where: { id: 'evt_tgt' },
+        data: {
+          discordTeamsThreadId: 'thread-tgt-event',
+          discordTeamThreads: { 'tgt-r1': { 'team-1': 'thread-tgt-team-1' } },
+        },
+      })
+      expect(mockRefreshMergedEventDiscordThreads).toHaveBeenCalledWith('evt_tgt', 'Admin User', {
+        sourceEventName: 'Manual Daytona',
+        droppedThreads: [
+          {
+            kind: 'event',
+            droppedThreadId: 'thread-src-event',
+            keptThreadId: 'thread-tgt-event',
+          },
+          {
+            kind: 'team',
+            droppedThreadId: 'thread-team-1',
+            keptThreadId: 'thread-tgt-team-1',
+            raceId: 'tgt-r1',
+            teamId: 'team-1',
+          },
+        ],
+      })
+    })
+
+    it('rejects fabricated keptEventThreadId or keptTeamThreadIds before modifying registrations', async () => {
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce(baseSourceEvent)
+        .mockResolvedValueOnce(baseTargetEvent)
+
+      const result = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+        keptEventThreadId: 'not-a-real-thread',
+      })
+
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error).toMatch(/event Discord thread/i)
+      }
+      expect(mockPrisma.registration.update).not.toHaveBeenCalled()
+    })
+
+    it('returns discordGuildId and resolved teamNamesById from getMergeTargetEvents', async () => {
+      vi.stubEnv('DISCORD_GUILD_ID', 'guild-999')
+      mockPrisma.event.findUnique.mockResolvedValueOnce({
+        id: 'evt_src',
+        name: 'Manual Daytona',
+        track: 'Daytona',
+        trackConfig: null,
+        startTime: new Date('2026-07-11T12:00:00Z'),
+        endTime: new Date('2026-07-12T12:00:00Z'),
+        externalId: null,
+        discordTeamsThreadId: 'src-evt-th',
+        discordTeamThreads: { 'src-r1': { team_red: 'th-red' } },
+        carClasses: [],
+        races: [],
+      })
+      mockPrisma.event.findMany.mockResolvedValueOnce([
+        {
+          id: 'evt_tgt',
+          name: 'Synced Daytona',
+          track: 'Daytona',
+          trackConfig: null,
+          startTime: new Date('2026-07-11T12:00:00Z'),
+          endTime: new Date('2026-07-12T12:00:00Z'),
+          externalId: 'ir-1',
+          discordTeamsThreadId: 'tgt-evt-th',
+          discordTeamThreads: { 'tgt-r1': { team_blue: 'th-blue' } },
+          carClasses: [],
+          races: [],
+        },
+      ])
+      mockPrisma.team.findMany.mockResolvedValueOnce([
+        { id: 'team_red', name: 'Team Red Official', alias: 'Red' },
+        { id: 'team_blue', name: 'Team Blue Official', alias: null },
+      ])
+
+      const result = await getMergeTargetEvents('evt_src')
+      vi.unstubAllEnvs()
+
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.discordGuildId).toBe('guild-999')
+        expect(result.teamNamesById).toEqual({
+          team_red: 'Red',
+          team_blue: 'Team Blue Official',
+        })
+      }
     })
   })
 })
