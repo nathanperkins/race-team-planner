@@ -21,10 +21,10 @@ gh stack rebase && gh stack push            # Cascade-rebase stack onto main and
 - **Stacked PRs**: When opening dependent PRs or a multi-PR batch, use GitHub's native **Stacked PRs** feature via the `github/gh-stack` CLI extension (`gh extension install github/gh-stack` if not installed). Order the stack with the **simplest, lowest-risk PRs at the bottom** (closest to `main`) so they can be reviewed and merged first, and use `gh stack rebase` / `gh stack sync` to keep upper layers cleanly rebased as lower PRs merge.
 - Assign issues and PRs to `nathanperkins` and attach the active milestone.
 - Link commits and PRs to issues with `Closes #<num>` so issues close automatically on merge.
-- **Proactive Versioning & Changelog**: Manage version numbers and `CHANGELOG.md` continuously as work lands instead of batching them at release time:
-  - On the first PR targeting a new milestone version, bump `package.json` and `package-lock.json` to that milestone version and add its section to `CHANGELOG.md` (marked `**Unreleased**` with the milestone link at the bottom).
-  - On every feature/fix PR in the milestone, add a concise bullet to `CHANGELOG.md` as part of the PR (keep security-related entries high-level without disclosing vulnerability details).
-  - At release time, simply finalize the release date and issue count in `CHANGELOG.md` before cutting the release branch/tag.
+- **Proactive Versioning & Changelog**: Manage version numbers and `CHANGELOG.md` continuously as work lands so the branch is always release-ready without a separate finalize-changelog PR:
+  - On the first PR targeting a new milestone version, bump `package.json` and `package-lock.json` to that milestone version and add its section to `CHANGELOG.md` **already finalized as if releasing the same day** (current day's release date, issue count + milestone link, and `### Highlights`).
+  - On every feature/fix PR in the milestone, add a concise bullet to `CHANGELOG.md` and keep the release date, issue count, and `### Highlights` up to date (keep security-related entries high-level without disclosing vulnerability details, and omit fixes to unreleased features).
+  - At release time, simply cut the release branch/tag directly if the date and count are already current.
 - Release conventions: release branches are named `v1.x`, tags are annotated `v1.x.y`, and releases are published via `gh release create`.
 
 ## Development Workflow

@@ -70,6 +70,7 @@ interface Driver {
   name: string | null
   image: string | null
   iracingCustomerId?: number | null
+  isManual?: boolean
 }
 
 interface EventDetailModalProps {

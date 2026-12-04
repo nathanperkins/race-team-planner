@@ -17,6 +17,7 @@ interface Driver {
   name: string | null
   image: string | null
   iracingCustomerId?: number | null
+  isManual?: boolean
 }
 
 interface CarClassOption {
@@ -46,6 +47,7 @@ interface Props {
       user?: {
         name: string | null
         image: string | null
+        iracingCustomerId?: number | null
         racerStats: Array<{
           category: string
           categoryId: number

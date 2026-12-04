@@ -119,6 +119,7 @@ interface Driver {
   name: string | null
   image: string | null
   iracingCustomerId?: number | null
+  isManual?: boolean
 }
 
 type DriverDetailsResponse =
@@ -127,6 +128,7 @@ type DriverDetailsResponse =
       type: 'user'
       name: string | null
       image: string | null
+      iracingCustomerId?: number | null
       racerStats: Array<{
         category: string
         categoryId: number
@@ -1510,6 +1512,7 @@ export default function RaceDetails({
 
       const entries = new Map<string, string>()
       registrations.forEach((reg) => {
+        if (reg.manualDriver && !reg.user) return
         const shouldWarn = shouldWarnForTeamMembership(teamMembers, reg.user?.iracingCustomerId)
         if (shouldWarn) {
           entries.set(
@@ -1658,9 +1661,10 @@ export default function RaceDetails({
       const reg = pendingRegistrations.find((entry) => entry.id === registrationId)
       if (!reg) return
 
+      const isManualDriver = Boolean(reg.manualDriver && !reg.user)
       const customerId = reg.user?.iracingCustomerId
       const teamMembers = teamMemberCustomerIdsById.get(teamId)
-      const shouldWarn = shouldWarnForTeamMembership(teamMembers, customerId)
+      const shouldWarn = !isManualDriver && shouldWarnForTeamMembership(teamMembers, customerId)
       const driverKey = getDriverIdentityKey(reg)
 
       if (shouldWarn && !acknowledgedTeamMembershipDriverKeys.has(driverKey)) {
@@ -2056,6 +2060,12 @@ export default function RaceDetails({
           : {
               name,
               image: image || null,
+              iracingCustomerId:
+                (driverDetails && driverDetails.type === 'user'
+                  ? driverDetails.iracingCustomerId
+                  : undefined) ??
+                driver.iracingCustomerId ??
+                null,
               racerStats:
                 driverDetails && driverDetails.type === 'user' ? driverDetails.racerStats : [],
             },
@@ -2093,7 +2103,8 @@ export default function RaceDetails({
       }
 
       const teamMembers = teamMemberCustomerIdsById.get(teamId)
-      const shouldWarn = shouldWarnForTeamMembership(teamMembers, driver.iracingCustomerId)
+      const shouldWarn =
+        !driver.isManual && shouldWarnForTeamMembership(teamMembers, driver.iracingCustomerId)
       const driverKey = driver.id
 
       if (shouldWarn && !acknowledgedTeamMembershipDriverKeys.has(driverKey)) {
