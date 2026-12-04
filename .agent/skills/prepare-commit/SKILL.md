@@ -176,25 +176,18 @@ Claude: [Runs only requested reviews]
 
 ## Integration with Project Workflow
 
-This skill integrates with your CLAUDE.md workflow:
+This skill integrates with the project workflow:
 
 1. Implement feature (TDD: tests first)
 2. Run `/prepare-commit` when ready
 3. Address any issues found
-4. Once all reviews pass:
-   ```bash
-   git add .
-   git commit -m "message"
-   git push
-   ```
 
 ## Important Notes
 
-- **Do NOT stage or commit automatically** - User must approve
 - **Stop on critical issues** - Do not proceed until resolved
 - **Re-run after major fixes** - Verify fixes didn't introduce new issues
-- **Document skipped items** - If user skips warnings, note in commit message
-- **Follow project rules** - No Co-Authored-By, etc.
+- **Document skipped items** - If warnings are skipped, note why in the commit/PR description
+- **Follow project rules** - No `Co-Authored-By` trailers, etc.
 
 ## After Review Complete
 
@@ -203,14 +196,9 @@ Provide summary:
 ```
 ✅ All reviews passed
 ✅ Quality checks passed
-✅ Tests passed (237 passing)
-✅ Ready to commit
+✅ Tests passed
+✅ Ready for commit/PR
 
 Suggested commit message:
 [message here]
-
-To commit:
-git add .
-git commit -m "..."
-git push
 ```
