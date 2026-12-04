@@ -1,7 +1,8 @@
 'use client'
 
 import { Plus, X } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import PortalDropdown from '@/components/PortalDropdown'
 import {
   type CustomEventData,
   MAX_CUSTOM_EVENT_CAR_CLASSES,
@@ -84,7 +85,7 @@ export default function CarClassSelector({
   const [internalOpen, setInternalOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
 
-  const containerRef = useRef<HTMLDivElement>(null)
+  const anchorRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listboxId = useId()
   const hintId = useId()
@@ -104,19 +105,6 @@ export default function CarClassSelector({
     },
     [isControlled, isOpen, onDropdownOpenChange]
   )
-
-  useEffect(() => {
-    if (!isOpen) return
-
-    const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false)
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [isOpen, setOpen])
 
   const selectedSyncedIds = useMemo(
     () => new Set(selectedSynced.map((cc) => cc.id)),
@@ -364,14 +352,14 @@ export default function CarClassSelector({
       : undefined
 
   return (
-    <div className={styles.container} ref={containerRef}>
+    <div className={styles.container}>
       {/* Hidden inputs for FormData submission and useUnsavedCustomEventGuard */}
       {sortedSyncedIds.map((id) => (
         <input key={id} type="hidden" name="carClassIds" value={id} />
       ))}
       <input type="hidden" name="carClasses" value={customNames.join(', ')} />
 
-      <div className={styles.dropdownAnchor}>
+      <div className={styles.dropdownAnchor} ref={anchorRef}>
         <div
           className={styles.control}
           onClick={() => {
@@ -449,65 +437,72 @@ export default function CarClassSelector({
           />
         </div>
 
-        {isOpen && (
-          <ul
-            id={listboxId}
-            role="listbox"
-            aria-label="Car classes"
-            className={styles.dropdown}
-            onMouseDown={(e) => e.preventDefault()}
-          >
-            {atMaxLimit && (
-              <li className={styles.limitBanner} role="presentation">
-                Maximum of {MAX_CUSTOM_EVENT_CAR_CLASSES} car classes selected.
-              </li>
-            )}
+        <PortalDropdown
+          as="ul"
+          isOpen={isOpen}
+          anchorRef={anchorRef}
+          onClose={() => setOpen(false)}
+          id={listboxId}
+          role="listbox"
+          ariaLabel="Car classes"
+          className={styles.dropdown}
+          matchWidth
+          offset={6}
+          flipThreshold={200}
+          desiredMaxHeight={260}
+          closeOnEscape={false}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {atMaxLimit && (
+            <li className={styles.limitBanner} role="presentation">
+              Maximum of {MAX_CUSTOM_EVENT_CAR_CLASSES} car classes selected.
+            </li>
+          )}
 
-            {filteredOptions.map((option, index) => {
-              const isActive = clampedActiveIndex === index
-              return (
-                <li
-                  key={option.id}
-                  id={`${listboxId}-opt-${option.id}`}
-                  role="option"
-                  aria-selected={isActive}
-                  className={`${styles.option} ${isActive ? styles.optionActive : ''}`}
-                  onClick={() => handleSelectSynced(option)}
-                >
-                  <span className={styles.optionShortName}>{option.shortName}</span>
-                  {option.name && option.name !== option.shortName && (
-                    <span className={styles.optionFullName}>{option.name}</span>
-                  )}
-                </li>
-              )
-            })}
-
-            {!atMaxLimit && filteredOptions.length === 0 && !showCommitOption && (
-              <li className={styles.emptyState} role="presentation">
-                {availableCarClasses.length === 0
-                  ? 'No synced car classes available. Type a class name and press Enter to add a custom class.'
-                  : query.trim()
-                    ? 'No matching synced classes.'
-                    : 'All synced car classes are selected.'}
-              </li>
-            )}
-
-            {showCommitOption && (
+          {filteredOptions.map((option, index) => {
+            const isActive = clampedActiveIndex === index
+            return (
               <li
-                id={`${listboxId}-opt-custom`}
+                key={option.id}
+                id={`${listboxId}-opt-${option.id}`}
                 role="option"
-                aria-selected={clampedActiveIndex === filteredOptions.length}
-                className={`${styles.customOption} ${
-                  clampedActiveIndex === filteredOptions.length ? styles.customOptionActive : ''
-                }`}
-                onClick={handleCommitQuery}
+                aria-selected={isActive}
+                className={`${styles.option} ${isActive ? styles.optionActive : ''}`}
+                onClick={() => handleSelectSynced(option)}
               >
-                <Plus size={15} />
-                <span>{commitOptionLabel}</span>
+                <span className={styles.optionShortName}>{option.shortName}</span>
+                {option.name && option.name !== option.shortName && (
+                  <span className={styles.optionFullName}>{option.name}</span>
+                )}
               </li>
-            )}
-          </ul>
-        )}
+            )
+          })}
+
+          {!atMaxLimit && filteredOptions.length === 0 && !showCommitOption && (
+            <li className={styles.emptyState} role="presentation">
+              {availableCarClasses.length === 0
+                ? 'No synced car classes available. Type a class name and press Enter to add a custom class.'
+                : query.trim()
+                  ? 'No matching synced classes.'
+                  : 'All synced car classes are selected.'}
+            </li>
+          )}
+
+          {showCommitOption && (
+            <li
+              id={`${listboxId}-opt-custom`}
+              role="option"
+              aria-selected={clampedActiveIndex === filteredOptions.length}
+              className={`${styles.customOption} ${
+                clampedActiveIndex === filteredOptions.length ? styles.customOptionActive : ''
+              }`}
+              onClick={handleCommitQuery}
+            >
+              <Plus size={15} />
+              <span>{commitOptionLabel}</span>
+            </li>
+          )}
+        </PortalDropdown>
       </div>
 
       <p id={hintId} className={styles.hint}>

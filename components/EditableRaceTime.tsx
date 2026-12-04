@@ -1,10 +1,11 @@
 'use client'
 
-import { useState, useEffect, useRef, useTransition } from 'react'
+import { useState, useRef, useTransition } from 'react'
 import { updateRegistrationRaceTime } from '@/app/actions'
 import { ChevronDown } from 'lucide-react'
 import styles from './EditableRaceTime.module.css'
 import FormattedDate from './FormattedDate'
+import PortalDropdown from './PortalDropdown'
 import { useTimeZone } from './TimeZoneProvider'
 import WarningDialog from './WarningDialog'
 
@@ -52,16 +53,6 @@ export default function EditableRaceTime({
   const [updateError, setUpdateError] = useState('')
   const [isPending, startTransition] = useTransition()
   const dropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
 
   const handleSelect = (raceId: string, startTime: Date) => {
     if (!registrationId) return
@@ -121,22 +112,29 @@ export default function EditableRaceTime({
           <ChevronDown size={12} className={styles.chevron} />
         </button>
 
-        {isOpen && (
-          <div className={styles.dropdown}>
-            {availableRaces.map((race) => (
-              <button
-                key={race.id}
-                type="button"
-                className={`${styles.dropdownItem} ${race.id === currentRaceId ? styles.active : ''}`}
-                onClick={() => handleSelect(race.id, race.startTime)}
-                disabled={isPending}
-              >
-                <FormattedDate date={race.startTime} format={dateOnlyFormat} hideTimezone /> -{' '}
-                <FormattedDate date={race.startTime} format={timeOnlyFormat} />
-              </button>
-            ))}
-          </div>
-        )}
+        <PortalDropdown
+          isOpen={isOpen}
+          anchorRef={dropdownRef}
+          onClose={() => setIsOpen(false)}
+          className={styles.dropdown}
+          matchWidth={false}
+          minWidth={180}
+          offset={6}
+          flipThreshold={180}
+        >
+          {availableRaces.map((race) => (
+            <button
+              key={race.id}
+              type="button"
+              className={`${styles.dropdownItem} ${race.id === currentRaceId ? styles.active : ''}`}
+              onClick={() => handleSelect(race.id, race.startTime)}
+              disabled={isPending}
+            >
+              <FormattedDate date={race.startTime} format={dateOnlyFormat} hideTimezone /> -{' '}
+              <FormattedDate date={race.startTime} format={timeOnlyFormat} />
+            </button>
+          ))}
+        </PortalDropdown>
       </div>
       <WarningDialog
         isOpen={updateError.length > 0}

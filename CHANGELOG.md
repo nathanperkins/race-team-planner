@@ -2,6 +2,14 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.7.2 {#version-1.7.2}
+
+**Unreleased**
+
+### UI & Bug Fixes
+
+- **Fix: Prevent modals and scrollable tables from clipping dropdown menus** - Rendered custom dropdown menus (`QuickRegistration`, `EditableCarClass`, `AdminDriverSearch`, `AddToCalendarButton`, `CarClassSelector`, and `EditableRaceTime`) in a fixed-position document portal (`PortalDropdown`) with viewport-aware positioning so menus are never cut off by modal or table boundaries ([#320](https://github.com/nathanperkins/race-team-planner/issues/320) by [Nathan])
+
 ## Version 1.7.1 {#version-1.7.1}
 
 **Released on <time datetime="2026-12-03">December 3, 2026</time>**
@@ -436,5 +444,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 8]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 9]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 11]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 12]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

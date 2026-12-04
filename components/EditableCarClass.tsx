@@ -1,10 +1,11 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback, useTransition } from 'react'
+import { useState, useRef, useTransition } from 'react'
 import { updateRegistrationCarClass } from '@/app/actions'
 import { Car, ChevronDown } from 'lucide-react'
 import styles from './EditableCarClass.module.css'
 import LoadingOverlay from './LoadingOverlay'
+import PortalDropdown from './PortalDropdown'
 import WarningDialog from './WarningDialog'
 
 interface Props {
@@ -48,61 +49,9 @@ export default function EditableCarClass({
   onChange,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false)
-  const [dropdownPlacement, setDropdownPlacement] = useState<'up' | 'down'>('down')
-  const [dropdownMaxHeight, setDropdownMaxHeight] = useState<number | undefined>(undefined)
   const [updateError, setUpdateError] = useState('')
   const [isPending, startTransition] = useTransition()
   const dropdownRef = useRef<HTMLDivElement>(null)
-  const dropdownMenuRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  const updateDropdownPlacement = useCallback(() => {
-    const container = dropdownRef.current
-    if (!container) return
-    const rect = container.getBoundingClientRect()
-    const viewportHeight = window.innerHeight
-    const spaceBelow = viewportHeight - rect.bottom
-    const spaceAbove = rect.top
-    const desiredHeight = 300
-    const shouldFlip = spaceBelow < 160 && spaceAbove > spaceBelow
-    setDropdownPlacement(shouldFlip ? 'up' : 'down')
-    const available = shouldFlip ? spaceAbove - 12 : spaceBelow - 12
-    if (available > 120) {
-      setDropdownMaxHeight(Math.min(desiredHeight, available))
-    } else {
-      setDropdownMaxHeight(desiredHeight)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!isOpen) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
-      event.preventDefault()
-      event.stopPropagation()
-      setIsOpen(false)
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen])
-
-  useEffect(() => {
-    const handleResize = () => {
-      if (!isOpen) return
-      requestAnimationFrame(updateDropdownPlacement)
-    }
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [isOpen, updateDropdownPlacement])
 
   const handleSelect = (classId: string, label: string) => {
     if (!registrationId || classId === currentCarClassId) return
@@ -162,6 +111,9 @@ export default function EditableCarClass({
     )
   }
 
+  const dropdownMinWidth =
+    variant === 'full' ? undefined : variant === 'pill' ? 160 : variant === 'icon' ? 220 : 250
+
   return (
     <>
       {isPending && <LoadingOverlay message="Updating car class..." />}
@@ -171,15 +123,7 @@ export default function EditableCarClass({
           className={`${styles.editButton} ${isOpen ? styles.active : ''} ${
             isPlaceholder ? styles.placeholder : ''
           }`}
-          onClick={() => {
-            setIsOpen((prev) => {
-              const next = !prev
-              if (next) {
-                requestAnimationFrame(updateDropdownPlacement)
-              }
-              return next
-            })
-          }}
+          onClick={() => setIsOpen((prev) => !prev)}
           disabled={isPending}
           title={displayText}
           data-placeholder={isPlaceholder ? baseLabel : ''}
@@ -189,30 +133,35 @@ export default function EditableCarClass({
           {variant !== 'icon' && <ChevronDown size={12} className={styles.chevron} />}
         </button>
 
-        {isOpen && (
-          <div
-            className={`${styles.dropdown} ${dropdownPlacement === 'up' ? styles.dropdownUp : ''}`}
-            style={dropdownMaxHeight ? { maxHeight: `${dropdownMaxHeight}px` } : undefined}
-            ref={dropdownMenuRef}
-          >
-            {carClasses.map((cc) => {
-              const isCurrent = cc.id === currentCarClassId
-              const label = cc.name === cc.shortName ? cc.name : `${cc.name} (${cc.shortName})`
-              return (
-                <button
-                  key={cc.id}
-                  type="button"
-                  className={`${styles.dropdownItem} ${isCurrent ? styles.active : ''}`}
-                  onClick={() => handleSelect(cc.id, cc.shortName)}
-                  disabled={isPending || isCurrent}
-                  aria-current={isCurrent ? 'true' : undefined}
-                >
-                  {label}
-                </button>
-              )
-            })}
-          </div>
-        )}
+        <PortalDropdown
+          isOpen={isOpen}
+          anchorRef={dropdownRef}
+          onClose={() => setIsOpen(false)}
+          className={styles.dropdown}
+          upClassName={styles.dropdownUp}
+          matchWidth={variant === 'full'}
+          minWidth={dropdownMinWidth}
+          offset={6}
+          flipThreshold={160}
+          desiredMaxHeight={300}
+        >
+          {carClasses.map((cc) => {
+            const isCurrent = cc.id === currentCarClassId
+            const label = cc.name === cc.shortName ? cc.name : `${cc.name} (${cc.shortName})`
+            return (
+              <button
+                key={cc.id}
+                type="button"
+                className={`${styles.dropdownItem} ${isCurrent ? styles.active : ''}`}
+                onClick={() => handleSelect(cc.id, cc.shortName)}
+                disabled={isPending || isCurrent}
+                aria-current={isCurrent ? 'true' : undefined}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </PortalDropdown>
       </div>
       <WarningDialog
         isOpen={updateError.length > 0}

@@ -1,7 +1,7 @@
 'use client'
 
 import { Calendar, CalendarPlus, Mail, Download } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   downloadIcs,
@@ -10,6 +10,7 @@ import {
   buildCalendarDescription,
   CalendarEventInput,
 } from '@/lib/calendar-utils'
+import PortalDropdown from './PortalDropdown'
 import { useTimeZone } from './TimeZoneProvider'
 import styles from './AddToCalendarButton.module.css'
 
@@ -59,17 +60,6 @@ export default function AddToCalendarButton({
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const { timeZone } = useTimeZone()
-
-  useEffect(() => {
-    if (!open) return
-    function handleClickOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [open])
 
   function buildEvent(): CalendarEventInput {
     const base = appBaseUrl ?? window.location.origin
@@ -141,19 +131,27 @@ export default function AddToCalendarButton({
         {children ?? <CalendarPlus size={14} />}
       </button>
 
-      {open && (
-        <div className={styles.dropdown} role="menu">
-          <button type="button" role="menuitem" className={styles.menuItem} onClick={handleGoogle}>
-            <Calendar size={14} /> Google Calendar
-          </button>
-          <button type="button" role="menuitem" className={styles.menuItem} onClick={handleOutlook}>
-            <Mail size={14} /> Outlook
-          </button>
-          <button type="button" role="menuitem" className={styles.menuItem} onClick={handleIcs}>
-            <Download size={14} /> Apple / iCal (.ics)
-          </button>
-        </div>
-      )}
+      <PortalDropdown
+        isOpen={open}
+        anchorRef={containerRef}
+        onClose={() => setOpen(false)}
+        className={styles.dropdown}
+        role="menu"
+        matchWidth={false}
+        minWidth={180}
+        offset={6}
+        flipThreshold={160}
+      >
+        <button type="button" role="menuitem" className={styles.menuItem} onClick={handleGoogle}>
+          <Calendar size={14} /> Google Calendar
+        </button>
+        <button type="button" role="menuitem" className={styles.menuItem} onClick={handleOutlook}>
+          <Mail size={14} /> Outlook
+        </button>
+        <button type="button" role="menuitem" className={styles.menuItem} onClick={handleIcs}>
+          <Download size={14} /> Apple / iCal (.ics)
+        </button>
+      </PortalDropdown>
     </div>
   )
 }
