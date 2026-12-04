@@ -237,4 +237,21 @@ describe('QuickRegistration', () => {
     expect(screen.queryByText('Missing from iRacing Team')).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+
+  it('portals the car class menu to document.body outside clipping containers', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <div data-testid="modal-clip" style={{ overflow: 'hidden' }}>
+        <QuickRegistration raceId="race-1" carClasses={mockCarClasses} />
+      </div>
+    )
+
+    await user.click(screen.getByRole('button', { name: /Register/i }))
+
+    const classOption = screen.getByRole('button', { name: 'GT3' })
+    const modalClip = screen.getByTestId('modal-clip')
+    expect(document.body.contains(classOption)).toBe(true)
+    expect(modalClip.contains(classOption)).toBe(false)
+  })
 })

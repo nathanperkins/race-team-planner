@@ -6,6 +6,7 @@ import { ChevronDown, AlertTriangle } from 'lucide-react'
 import styles from './QuickRegistration.module.css'
 import { isLicenseEligible, getLicenseForGroup, LicenseLevel } from '@/lib/utils'
 import LoadingOverlay from './LoadingOverlay'
+import PortalDropdown from './PortalDropdown'
 
 interface Props {
   raceId: string
@@ -38,45 +39,27 @@ export default function QuickRegistration({
   isOnIracingTeam,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false)
-  const [openDirection, setOpenDirection] = useState<'down' | 'up'>('down')
   const [state, formAction, isPending] = useActionState(registerForRace, initialState)
   const [showWarning, setShowWarning] = useState(false)
   const [warningType, setWarningType] = useState<'license' | 'team' | null>(null)
   const [pendingClassId, setPendingClassId] = useState<string | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const onDropdownToggleRef = useRef(onDropdownToggle)
 
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
+    onDropdownToggleRef.current = onDropdownToggle
+  }, [onDropdownToggle])
 
-  const computeOpenDirection = () => {
-    const rect = dropdownRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const threshold = 220
-    const shouldOpenUp = rect.bottom > window.innerHeight - threshold
-    setOpenDirection(shouldOpenUp ? 'up' : 'down')
-  }
+  useEffect(() => {
+    return () => {
+      onDropdownToggleRef.current?.(false)
+    }
+  }, [])
 
   useEffect(() => {
     onDropdownToggle?.(isOpen)
   }, [isOpen, onDropdownToggle])
-
-  useEffect(() => {
-    if (!isOpen) return
-    window.addEventListener('resize', computeOpenDirection)
-    window.addEventListener('scroll', computeOpenDirection, true)
-    return () => {
-      window.removeEventListener('resize', computeOpenDirection)
-      window.removeEventListener('scroll', computeOpenDirection, true)
-    }
-  }, [isOpen])
 
   const checkEligibilityAndSubmit = (classId: string) => {
     if (formRef.current) {
@@ -139,41 +122,44 @@ export default function QuickRegistration({
   }
 
   return (
-    <div className={compact ? styles.compactContainer : styles.container} ref={dropdownRef}>
+    <div className={compact ? styles.compactContainer : styles.container}>
       <form action={formAction} ref={formRef}>
         <input type="hidden" name="raceId" value={raceId} />
         <input type="hidden" name="carClassId" />
       </form>
-      <div className={styles.dropdownWrapper}>
+      <div className={styles.dropdownWrapper} ref={dropdownRef}>
         <button
           type="button"
           className={styles.registerButton}
-          onClick={() => {
-            const next = !isOpen
-            if (next) {
-              computeOpenDirection()
-            }
-            setIsOpen(next)
-          }}
+          onClick={() => setIsOpen((prev) => !prev)}
           disabled={isPending}
+          aria-expanded={isOpen && !isPending}
+          aria-haspopup="menu"
         >
           {isPending ? 'Registering...' : 'Register'} <ChevronDown size={14} />
         </button>
-        {isOpen && !isPending && (
-          <div className={`${styles.dropdown} ${openDirection === 'up' ? styles.dropdownUp : ''}`}>
-            <div className={styles.dropdownHeader}>Select Car Class</div>
-            {carClasses.map((cc) => (
-              <button
-                key={cc.id}
-                type="button"
-                className={styles.dropdownItem}
-                onClick={() => handleSelect(cc.id)}
-              >
-                {cc.shortName || cc.name}
-              </button>
-            ))}
-          </div>
-        )}
+        <PortalDropdown
+          isOpen={isOpen && !isPending}
+          anchorRef={dropdownRef}
+          onClose={() => setIsOpen(false)}
+          className={styles.dropdown}
+          upClassName={styles.dropdownUp}
+          matchWidth
+          offset={8}
+          flipThreshold={220}
+        >
+          <div className={styles.dropdownHeader}>Select Car Class</div>
+          {carClasses.map((cc) => (
+            <button
+              key={cc.id}
+              type="button"
+              className={styles.dropdownItem}
+              onClick={() => handleSelect(cc.id)}
+            >
+              {cc.shortName || cc.name}
+            </button>
+          ))}
+        </PortalDropdown>
       </div>
 
       {state?.message && state.message !== 'Success' && (

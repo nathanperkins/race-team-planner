@@ -1,11 +1,12 @@
 'use client'
 
 import Image from 'next/image'
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Search, Plus } from 'lucide-react'
 import { adminRegisterDriver } from '@/app/actions'
 import styles from './AdminDriverSearch.module.css'
 import LoadingOverlay from './LoadingOverlay'
+import PortalDropdown from './PortalDropdown'
 import Tooltip from './Tooltip'
 
 const ALL_DRIVERS_REGISTERED_TOOLTIP = 'All drivers are already registered for this race'
@@ -60,8 +61,6 @@ export default function AdminDriverSearch({
   onSuccess,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false)
-  const [openDirection, setOpenDirection] = useState<'down' | 'up'>('down')
-  const [dropdownStyle, setDropdownStyle] = useState<CSSProperties | undefined>(undefined)
   const [searchQuery, setSearchQuery] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isPending, setIsPending] = useState(false)
@@ -91,67 +90,6 @@ export default function AdminDriverSearch({
   const filteredDrivers = unregisteredDrivers.filter((d) =>
     d.name?.toLowerCase().includes(searchQuery.toLowerCase())
   )
-
-  const computeOpenDirection = () => {
-    const rect = dropdownRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const threshold = 220
-    const shouldOpenUp = rect.bottom > window.innerHeight - threshold
-    setOpenDirection(shouldOpenUp ? 'up' : 'down')
-    const minDropdownWidth = 320
-    const desiredWidth = Math.max(rect.width, minDropdownWidth)
-    const maxWidth = window.innerWidth - 16
-    const width = Math.min(desiredWidth, maxWidth)
-    const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8))
-    if (shouldOpenUp) {
-      setDropdownStyle({
-        position: 'fixed',
-        left,
-        width,
-        bottom: Math.max(8, window.innerHeight - rect.top + 8),
-      })
-    } else {
-      setDropdownStyle({
-        position: 'fixed',
-        left,
-        width,
-        top: Math.min(window.innerHeight - 8, rect.bottom + 8),
-      })
-    }
-  }
-
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  useEffect(() => {
-    if (!isDropdownOpen) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
-      event.preventDefault()
-      event.stopPropagation()
-      setIsOpen(false)
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isDropdownOpen])
-
-  useEffect(() => {
-    if (!isDropdownOpen) return
-    window.addEventListener('resize', computeOpenDirection)
-    window.addEventListener('scroll', computeOpenDirection, true)
-    return () => {
-      window.removeEventListener('resize', computeOpenDirection)
-      window.removeEventListener('scroll', computeOpenDirection, true)
-    }
-  }, [isDropdownOpen])
 
   useEffect(() => {
     onDropdownToggle?.(isDropdownOpen)
@@ -215,11 +153,7 @@ export default function AdminDriverSearch({
             aria-describedby={allDriversRegistered ? tooltipId : undefined}
             onClick={() => {
               if (allDriversRegistered) return
-              const next = !isOpen
-              if (next) {
-                computeOpenDirection()
-              }
-              setIsOpen(next)
+              setIsOpen((prev) => !prev)
             }}
           >
             <Plus size={16} />
@@ -227,53 +161,59 @@ export default function AdminDriverSearch({
           </button>
         </Tooltip>
 
-        {isDropdownOpen && (
-          <div
-            className={`${styles.dropdown} ${openDirection === 'up' ? styles.dropdownUp : ''}`}
-            style={dropdownStyle}
-          >
-            <div className={styles.searchInputWrapper}>
-              <Search size={16} className={styles.searchIcon} />
-              <input
-                type="text"
-                className={styles.searchInput}
-                placeholder="Search drivers..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                autoFocus
-              />
-            </div>
-
-            <div className={styles.driverList}>
-              {filteredDrivers.length === 0 ? (
-                <div className={styles.noResults}>
-                  {searchQuery ? 'No drivers match your search' : 'No available drivers'}
-                </div>
-              ) : (
-                filteredDrivers.map((driver) => (
-                  <button
-                    key={driver.id}
-                    type="button"
-                    className={styles.driverItem}
-                    onClick={() => handleSelectDriver(driver)}
-                  >
-                    <Image
-                      src={
-                        driver.image ||
-                        `https://api.dicebear.com/9.x/avataaars/png?seed=${driver.name}`
-                      }
-                      alt={driver.name || 'User'}
-                      className={styles.avatar}
-                      width={32}
-                      height={32}
-                    />
-                    <span className={styles.driverName}>{driver.name}</span>
-                  </button>
-                ))
-              )}
-            </div>
+        <PortalDropdown
+          isOpen={isDropdownOpen}
+          anchorRef={dropdownRef}
+          onClose={() => setIsOpen(false)}
+          className={styles.dropdown}
+          upClassName={styles.dropdownUp}
+          matchWidth
+          minWidth={320}
+          offset={8}
+          flipThreshold={220}
+          scrollable={false}
+        >
+          <div className={styles.searchInputWrapper}>
+            <Search size={16} className={styles.searchIcon} />
+            <input
+              type="text"
+              className={styles.searchInput}
+              placeholder="Search drivers..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              autoFocus
+            />
           </div>
-        )}
+
+          <div className={styles.driverList}>
+            {filteredDrivers.length === 0 ? (
+              <div className={styles.noResults}>
+                {searchQuery ? 'No drivers match your search' : 'No available drivers'}
+              </div>
+            ) : (
+              filteredDrivers.map((driver) => (
+                <button
+                  key={driver.id}
+                  type="button"
+                  className={styles.driverItem}
+                  onClick={() => handleSelectDriver(driver)}
+                >
+                  <Image
+                    src={
+                      driver.image ||
+                      `https://api.dicebear.com/9.x/avataaars/png?seed=${driver.name}`
+                    }
+                    alt={driver.name || 'User'}
+                    className={styles.avatar}
+                    width={32}
+                    height={32}
+                  />
+                  <span className={styles.driverName}>{driver.name}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </PortalDropdown>
 
         {errorMessage && <div className={styles.errorMessage}>{errorMessage}</div>}
       </div>
