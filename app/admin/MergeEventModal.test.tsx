@@ -239,9 +239,21 @@ describe('MergeEventModal', () => {
       expect(screen.getByLabelText('Target car class for PROTO')).toBeInTheDocument()
     })
 
-    // Both event and team thread collisions default to manual thread
+    // Both event and team thread collisions appear in Step 4 (Choose Discord Threads) and default to manual thread
+    const step4Section = screen
+      .getByRole('heading', { name: '4. Choose Discord Threads' })
+      .closest('div')?.parentElement
+    const step5Section = screen
+      .getByRole('heading', { name: '5. Merge Summary Preview' })
+      .closest('div')
+    expect(step4Section).toBeTruthy()
+    expect(step5Section).toBeTruthy()
+    expect(step5Section!.querySelectorAll('input, select')).toHaveLength(0)
+
     expect(screen.getByRole('radio', { name: /Keep manual event thread/i })).toBeChecked()
     expect(screen.getByRole('radio', { name: /Keep manual team thread/i })).toBeChecked()
+    expect(step5Section).toHaveTextContent(/Keep manual thread \(Manual Daytona 24\)/i)
+    expect(step5Section).toHaveTextContent(/Team Red:.*Keep manual team thread/i)
     expect(
       screen.getByRole('link', { name: /Open manual thread for Team Red in Discord/i })
     ).toHaveAttribute('href', 'https://discord.com/channels/guild-123/src-team-thread')
@@ -249,9 +261,11 @@ describe('MergeEventModal', () => {
       screen.getByRole('link', { name: /Open synced thread for Team Red in Discord/i })
     ).toHaveAttribute('href', 'https://discord.com/channels/guild-123/tgt-team-thread')
 
-    // Switch both to keep synced threads
+    // Switch both to keep synced threads -> read-only Step 5 summary updates immediately
     await user.click(screen.getByRole('radio', { name: /Keep synced event thread/i }))
     await user.click(screen.getByRole('radio', { name: /Keep synced team thread/i }))
+    expect(step5Section).toHaveTextContent(/Keep synced thread \(iRacing Daytona 24\)/i)
+    expect(step5Section).toHaveTextContent(/Team Red:.*Keep synced team thread/i)
     await user.selectOptions(screen.getByLabelText('Target car class for PROTO'), 'tgt-gtp')
 
     await user.click(screen.getByRole('button', { name: /Merge Event/i }))

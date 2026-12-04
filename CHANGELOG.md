@@ -8,7 +8,7 @@ The most notable changes to this project are documented here.
 
 ### Discord & Event Management
 
-- **Choose kept Discord threads when merging manual events** - Updated the Merge into Synced Event modal to display clickable Discord thread links for all involved threads, default colliding event and team threads to the manual event's thread with per-collision radio selectors, silently post a redirect notice and archive & lock unselected threads, and post a silent cross-link in each kept thread pointing to the archived history ([#308](https://github.com/nathanperkins/race-team-planner/issues/308) by [Nathan])
+- **Choose kept Discord threads when merging manual events** - Added a dedicated **Choose Discord Threads** wizard step in the Merge into Synced Event modal with clickable Discord thread links for all involved threads, manual-first defaults with per-collision radio selectors, a read-only **Merge Summary Preview**, silent redirect notices with archive & lock on unselected threads, and silent cross-links in kept threads pointing to archived history ([#308](https://github.com/nathanperkins/race-team-planner/issues/308), [#313](https://github.com/nathanperkins/race-team-planner/issues/313) by [Nathan])
 
 ### Infrastructure & Maintenance
 

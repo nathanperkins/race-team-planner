@@ -307,6 +307,23 @@ export default function MergeEventModal({
     return count
   }, [threadPlan])
 
+  const hasAnyDiscordThreads = Boolean(
+    threadPlan && (threadPlan.eventThread.options.length > 0 || threadPlan.teamThreads.length > 0)
+  )
+
+  const carriedOverTeamThreadCount = useMemo(() => {
+    if (!threadPlan) return 0
+    let count = 0
+    for (const group of threadPlan.teamThreads) {
+      const keptId = effectiveKeptTeamThreadIds[group.key]
+      const keptOpt = group.options.find((opt) => opt.threadId === keptId)
+      if (keptOpt?.origin === 'source') {
+        count++
+      }
+    }
+    return count
+  }, [threadPlan, effectiveKeptTeamThreadIds])
+
   const regCountBySourceClassId = useMemo(() => {
     const counts = new Map<string, number>()
     if (!sourceEvent) return counts
@@ -654,10 +671,302 @@ export default function MergeEventModal({
                       )}
                     </div>
 
-                    {/* 4. Pre-Merge Summary Preview */}
+                    {/* 4. Choose Discord Threads */}
+                    {threadPlan && (
+                      <div className={styles.section}>
+                        <div className={styles.sectionHeader}>
+                          <h3 className={styles.sectionTitle}>4. Choose Discord Threads</h3>
+                          {hasAnyDiscordThreads && (
+                            <span className={styles.sectionHint}>
+                              {droppedThreadCount > 0
+                                ? 'Choose which thread to keep on collisions; unselected threads are redirected & closed.'
+                                : 'No conflicting threads — existing threads carry over or are preserved automatically.'}
+                            </span>
+                          )}
+                        </div>
+
+                        {!hasAnyDiscordThreads ? (
+                          <p className={styles.sectionHint}>
+                            No Discord threads are linked to either event.
+                          </p>
+                        ) : (
+                          <div className={styles.threadSection}>
+                            {threadPlan.eventThread.isCollision && (
+                              <div className={styles.calloutWarning}>
+                                <div className={styles.calloutTitle}>
+                                  <AlertTriangle size={16} /> Both events already have a Discord
+                                  discussion thread — choose which to keep
+                                </div>
+                                <span>
+                                  The unselected thread will receive a silent redirect notice
+                                  pointing to the kept thread and be archived &amp; locked.
+                                </span>
+                                <div
+                                  className={styles.threadOptionList}
+                                  role="radiogroup"
+                                  aria-label="Event discussion Discord thread to keep"
+                                >
+                                  {threadPlan.eventThread.options.map((opt) => {
+                                    const isSelected = effectiveKeptEventThreadId === opt.threadId
+                                    const isDefault =
+                                      opt.threadId === threadPlan.eventThread.defaultKeptThreadId
+                                    const labelText =
+                                      opt.origin === 'source'
+                                        ? 'Keep manual event thread'
+                                        : 'Keep synced event thread'
+                                    const eventLabel =
+                                      opt.origin === 'source'
+                                        ? sourceEvent.name
+                                        : selectedTarget.name
+                                    return (
+                                      <div
+                                        key={opt.threadId}
+                                        className={`${styles.threadOptionRow} ${
+                                          isSelected ? styles.threadOptionRowSelected : ''
+                                        }`}
+                                      >
+                                        <label className={styles.threadOptionLabel}>
+                                          <input
+                                            type="radio"
+                                            name="merge-kept-event-thread"
+                                            value={opt.threadId}
+                                            checked={isSelected}
+                                            disabled={isMerging || isReloadingTargets}
+                                            onChange={() => {
+                                              setSelection((prev) => ({
+                                                ...prev,
+                                                keptEventThreadId: opt.threadId,
+                                              }))
+                                              setSubmitError('')
+                                            }}
+                                          />
+                                          <span className={styles.threadOptionText}>
+                                            <span>{labelText}</span>
+                                            {isDefault && (
+                                              <span className={styles.badgeDefault}>Default</span>
+                                            )}
+                                            <span className={styles.threadOptionSubtext}>
+                                              ({eventLabel})
+                                            </span>
+                                          </span>
+                                        </label>
+                                        {renderDiscordThreadLink(
+                                          discordGuildId,
+                                          opt.threadId,
+                                          `Open ${
+                                            opt.origin === 'source' ? 'manual' : 'synced'
+                                          } event discussion thread in Discord`
+                                        )}
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
+                            {!threadPlan.eventThread.isCollision &&
+                              threadPlan.eventThread.options.length === 1 && (
+                                <div className={styles.calloutInfo}>
+                                  <div className={styles.calloutTitle}>
+                                    <Info size={16} />{' '}
+                                    {threadPlan.eventThread.options[0].origin === 'source'
+                                      ? 'Discord discussion thread will carry over'
+                                      : 'Synced Discord discussion thread will be preserved'}
+                                  </div>
+                                  <div className={styles.threadNonCollidingRow}>
+                                    <span className={styles.threadNonCollidingInfo}>
+                                      <span>
+                                        {threadPlan.eventThread.options[0].origin === 'source'
+                                          ? `${sourceEvent.name} discussion thread`
+                                          : `${selectedTarget.name} discussion thread`}
+                                      </span>
+                                      <span
+                                        className={
+                                          threadPlan.eventThread.options[0].origin === 'source'
+                                            ? styles.badgeCarryOver
+                                            : styles.badgePreserved
+                                        }
+                                      >
+                                        {threadPlan.eventThread.options[0].origin === 'source'
+                                          ? 'Carries over & renames'
+                                          : 'Preserved & refreshed'}
+                                      </span>
+                                    </span>
+                                    {renderDiscordThreadLink(
+                                      discordGuildId,
+                                      threadPlan.eventThread.options[0].threadId,
+                                      'Open event discussion thread in Discord'
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+
+                            {collidingTeamGroups.length > 0 && (
+                              <div className={styles.calloutWarning}>
+                                <div className={styles.calloutTitle}>
+                                  <AlertTriangle size={16} /> {collidingTeamGroups.length} colliding
+                                  team {collidingTeamGroups.length === 1 ? 'thread' : 'threads'} —
+                                  choose which to keep
+                                </div>
+                                <span>
+                                  Unselected threads will receive a silent redirect notice pointing
+                                  to the kept thread and be archived &amp; locked.
+                                </span>
+                                {collidingTeamGroups.map((group) => {
+                                  const teamLabel = teamNamesById[group.teamId] ?? group.teamId
+                                  const targetSlotLabel = group.targetRaceStartTime
+                                    ? formatRaceDateTime(group.targetRaceStartTime, timeZone)
+                                    : group.targetRaceId
+                                  const selectedThreadId = effectiveKeptTeamThreadIds[group.key]
+                                  const sourceOptionCount = group.options.filter(
+                                    (o) => o.origin === 'source'
+                                  ).length
+
+                                  return (
+                                    <div key={group.key} className={styles.threadGroup}>
+                                      <div className={styles.threadGroupHeader}>
+                                        <span>{teamLabel}</span>
+                                        <span
+                                          className={styles.threadGroupMeta}
+                                          suppressHydrationWarning
+                                        >
+                                          {targetSlotLabel}
+                                        </span>
+                                      </div>
+                                      <div
+                                        className={styles.threadOptionList}
+                                        role="radiogroup"
+                                        aria-label={`Discord thread to keep for ${teamLabel}`}
+                                      >
+                                        {group.options.map((opt) => {
+                                          const isSelected = selectedThreadId === opt.threadId
+                                          const isDefault =
+                                            opt.threadId === group.defaultKeptThreadId
+                                          const labelText =
+                                            opt.origin === 'source'
+                                              ? 'Keep manual team thread'
+                                              : 'Keep synced team thread'
+                                          const originDetail =
+                                            opt.origin === 'source'
+                                              ? sourceOptionCount > 1 && opt.sourceRaceStartTime
+                                                ? formatRaceDateTime(
+                                                    opt.sourceRaceStartTime,
+                                                    timeZone
+                                                  )
+                                                : sourceEvent.name
+                                              : selectedTarget.name
+
+                                          return (
+                                            <div
+                                              key={opt.threadId}
+                                              className={`${styles.threadOptionRow} ${
+                                                isSelected ? styles.threadOptionRowSelected : ''
+                                              }`}
+                                            >
+                                              <label className={styles.threadOptionLabel}>
+                                                <input
+                                                  type="radio"
+                                                  name={`merge-kept-team-thread-${group.key}`}
+                                                  value={opt.threadId}
+                                                  checked={isSelected}
+                                                  disabled={isMerging || isReloadingTargets}
+                                                  onChange={() => {
+                                                    setSelection((prev) => ({
+                                                      ...prev,
+                                                      keptTeamThreadIds: {
+                                                        ...prev.keptTeamThreadIds,
+                                                        [group.key]: opt.threadId,
+                                                      },
+                                                    }))
+                                                    setSubmitError('')
+                                                  }}
+                                                />
+                                                <span className={styles.threadOptionText}>
+                                                  <span>{labelText}</span>
+                                                  {isDefault && (
+                                                    <span className={styles.badgeDefault}>
+                                                      Default
+                                                    </span>
+                                                  )}
+                                                  <span
+                                                    className={styles.threadOptionSubtext}
+                                                    suppressHydrationWarning
+                                                  >
+                                                    ({originDetail})
+                                                  </span>
+                                                </span>
+                                              </label>
+                                              {renderDiscordThreadLink(
+                                                discordGuildId,
+                                                opt.threadId,
+                                                `Open ${
+                                                  opt.origin === 'source' ? 'manual' : 'synced'
+                                                } thread for ${teamLabel} in Discord`
+                                              )}
+                                            </div>
+                                          )
+                                        })}
+                                      </div>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            )}
+
+                            {nonCollidingTeamGroups.length > 0 && (
+                              <div className={styles.calloutInfo}>
+                                <div className={styles.calloutTitle}>
+                                  <Info size={16} /> {nonCollidingTeamGroups.length} non-colliding
+                                  team {nonCollidingTeamGroups.length === 1 ? 'thread' : 'threads'}
+                                </div>
+                                <div className={styles.threadNonCollidingList}>
+                                  {nonCollidingTeamGroups.map((group) => {
+                                    const opt = group.options[0]
+                                    const teamLabel = teamNamesById[group.teamId] ?? group.teamId
+                                    const targetSlotLabel = group.targetRaceStartTime
+                                      ? formatRaceDateTime(group.targetRaceStartTime, timeZone)
+                                      : group.targetRaceId
+                                    const carriesOver = opt.origin === 'source'
+                                    return (
+                                      <div key={group.key} className={styles.threadNonCollidingRow}>
+                                        <span className={styles.threadNonCollidingInfo}>
+                                          <strong>{teamLabel}</strong>
+                                          <span
+                                            className={styles.threadOptionSubtext}
+                                            suppressHydrationWarning
+                                          >
+                                            {targetSlotLabel}
+                                          </span>
+                                          <span
+                                            className={
+                                              carriesOver
+                                                ? styles.badgeCarryOver
+                                                : styles.badgePreserved
+                                            }
+                                          >
+                                            {carriesOver ? 'Carries over' : 'Preserved'}
+                                          </span>
+                                        </span>
+                                        {renderDiscordThreadLink(
+                                          discordGuildId,
+                                          opt.threadId,
+                                          `Open thread for ${teamLabel} in Discord`
+                                        )}
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 5. Read-Only Pre-Merge Summary Preview */}
                     {preview && (
                       <div className={styles.section}>
-                        <h3 className={styles.sectionTitle}>4. Merge Summary Preview</h3>
+                        <h3 className={styles.sectionTitle}>5. Merge Summary Preview</h3>
 
                         <div className={styles.summaryGrid}>
                           <div className={styles.summaryCard}>
@@ -677,9 +986,15 @@ export default function MergeEventModal({
                             </span>
                           </div>
                           <div className={styles.summaryCard}>
-                            <span className={styles.summaryLabel}>Team threads carried over</span>
+                            <span className={styles.summaryLabel}>
+                              {droppedThreadCount > 0
+                                ? 'Threads to redirect & close'
+                                : 'Team threads carried over'}
+                            </span>
                             <span className={styles.summaryValue}>
-                              {preview.discordTeamThreadsToCarryOver}
+                              {droppedThreadCount > 0
+                                ? droppedThreadCount
+                                : carriedOverTeamThreadCount}
                             </span>
                           </div>
                         </div>
@@ -711,284 +1026,72 @@ export default function MergeEventModal({
                           </div>
                         )}
 
-                        {threadPlan &&
-                          (threadPlan.eventThread.options.length > 0 ||
-                            threadPlan.teamThreads.length > 0) && (
-                            <div className={styles.threadSection}>
-                              {threadPlan.eventThread.isCollision && (
-                                <div className={styles.calloutWarning}>
-                                  <div className={styles.calloutTitle}>
-                                    <AlertTriangle size={16} /> Both events already have a Discord
-                                    discussion thread — choose which to keep
-                                  </div>
-                                  <span>
-                                    The unselected thread will receive a silent redirect notice
-                                    pointing to the kept thread and be archived &amp; locked.
-                                  </span>
-                                  <div
-                                    className={styles.threadOptionList}
-                                    role="radiogroup"
-                                    aria-label="Event discussion Discord thread to keep"
-                                  >
-                                    {threadPlan.eventThread.options.map((opt) => {
-                                      const isSelected = effectiveKeptEventThreadId === opt.threadId
-                                      const isDefault =
-                                        opt.threadId === threadPlan.eventThread.defaultKeptThreadId
-                                      const labelText =
-                                        opt.origin === 'source'
-                                          ? 'Keep manual event thread'
-                                          : 'Keep synced event thread'
-                                      const eventLabel =
-                                        opt.origin === 'source'
-                                          ? sourceEvent.name
-                                          : selectedTarget.name
-                                      return (
-                                        <div
-                                          key={opt.threadId}
-                                          className={`${styles.threadOptionRow} ${
-                                            isSelected ? styles.threadOptionRowSelected : ''
-                                          }`}
-                                        >
-                                          <label className={styles.threadOptionLabel}>
-                                            <input
-                                              type="radio"
-                                              name="merge-kept-event-thread"
-                                              value={opt.threadId}
-                                              checked={isSelected}
-                                              disabled={isMerging || isReloadingTargets}
-                                              onChange={() => {
-                                                setSelection((prev) => ({
-                                                  ...prev,
-                                                  keptEventThreadId: opt.threadId,
-                                                }))
-                                                setSubmitError('')
-                                              }}
-                                            />
-                                            <span className={styles.threadOptionText}>
-                                              <span>{labelText}</span>
-                                              {isDefault && (
-                                                <span className={styles.badgeDefault}>Default</span>
-                                              )}
-                                              <span className={styles.threadOptionSubtext}>
-                                                ({eventLabel})
-                                              </span>
-                                            </span>
-                                          </label>
-                                          {renderDiscordThreadLink(
-                                            discordGuildId,
-                                            opt.threadId,
-                                            `Open ${
-                                              opt.origin === 'source' ? 'manual' : 'synced'
-                                            } event discussion thread in Discord`
-                                          )}
-                                        </div>
-                                      )
-                                    })}
-                                  </div>
-                                </div>
-                              )}
-
-                              {!threadPlan.eventThread.isCollision &&
-                                threadPlan.eventThread.options.length === 1 && (
-                                  <div className={styles.calloutInfo}>
-                                    <div className={styles.calloutTitle}>
-                                      <Info size={16} />{' '}
-                                      {threadPlan.eventThread.options[0].origin === 'source'
-                                        ? 'Discord discussion thread will carry over'
-                                        : 'Synced Discord discussion thread will be preserved'}
-                                    </div>
-                                    <div className={styles.threadNonCollidingRow}>
-                                      <span className={styles.threadNonCollidingInfo}>
-                                        <span>
-                                          {threadPlan.eventThread.options[0].origin === 'source'
-                                            ? `${sourceEvent.name} discussion thread`
-                                            : `${selectedTarget.name} discussion thread`}
-                                        </span>
-                                        <span
-                                          className={
-                                            threadPlan.eventThread.options[0].origin === 'source'
-                                              ? styles.badgeCarryOver
-                                              : styles.badgePreserved
-                                          }
-                                        >
-                                          {threadPlan.eventThread.options[0].origin === 'source'
-                                            ? 'Carries over & renames'
-                                            : 'Preserved & refreshed'}
-                                        </span>
-                                      </span>
-                                      {renderDiscordThreadLink(
-                                        discordGuildId,
-                                        threadPlan.eventThread.options[0].threadId,
-                                        'Open event discussion thread in Discord'
-                                      )}
-                                    </div>
-                                  </div>
-                                )}
-
-                              {collidingTeamGroups.length > 0 && (
-                                <div className={styles.calloutWarning}>
-                                  <div className={styles.calloutTitle}>
-                                    <AlertTriangle size={16} /> {collidingTeamGroups.length}{' '}
-                                    colliding team{' '}
-                                    {collidingTeamGroups.length === 1 ? 'thread' : 'threads'} —
-                                    choose which to keep
-                                  </div>
-                                  <span>
-                                    Unselected threads will receive a silent redirect notice
-                                    pointing to the kept thread and be archived &amp; locked.
-                                  </span>
-                                  {collidingTeamGroups.map((group) => {
-                                    const teamLabel = teamNamesById[group.teamId] ?? group.teamId
-                                    const targetSlotLabel = group.targetRaceStartTime
-                                      ? formatRaceDateTime(group.targetRaceStartTime, timeZone)
-                                      : group.targetRaceId
-                                    const selectedThreadId = effectiveKeptTeamThreadIds[group.key]
-                                    const sourceOptionCount = group.options.filter(
-                                      (o) => o.origin === 'source'
-                                    ).length
-
-                                    return (
-                                      <div key={group.key} className={styles.threadGroup}>
-                                        <div className={styles.threadGroupHeader}>
-                                          <span>{teamLabel}</span>
-                                          <span
-                                            className={styles.threadGroupMeta}
-                                            suppressHydrationWarning
-                                          >
-                                            {targetSlotLabel}
-                                          </span>
-                                        </div>
-                                        <div
-                                          className={styles.threadOptionList}
-                                          role="radiogroup"
-                                          aria-label={`Discord thread to keep for ${teamLabel}`}
-                                        >
-                                          {group.options.map((opt) => {
-                                            const isSelected = selectedThreadId === opt.threadId
-                                            const isDefault =
-                                              opt.threadId === group.defaultKeptThreadId
-                                            const labelText =
-                                              opt.origin === 'source'
-                                                ? 'Keep manual team thread'
-                                                : 'Keep synced team thread'
-                                            const originDetail =
-                                              opt.origin === 'source'
-                                                ? sourceOptionCount > 1 && opt.sourceRaceStartTime
-                                                  ? formatRaceDateTime(
-                                                      opt.sourceRaceStartTime,
-                                                      timeZone
-                                                    )
-                                                  : sourceEvent.name
-                                                : selectedTarget.name
-
-                                            return (
-                                              <div
-                                                key={opt.threadId}
-                                                className={`${styles.threadOptionRow} ${
-                                                  isSelected ? styles.threadOptionRowSelected : ''
-                                                }`}
-                                              >
-                                                <label className={styles.threadOptionLabel}>
-                                                  <input
-                                                    type="radio"
-                                                    name={`merge-kept-team-thread-${group.key}`}
-                                                    value={opt.threadId}
-                                                    checked={isSelected}
-                                                    disabled={isMerging || isReloadingTargets}
-                                                    onChange={() => {
-                                                      setSelection((prev) => ({
-                                                        ...prev,
-                                                        keptTeamThreadIds: {
-                                                          ...prev.keptTeamThreadIds,
-                                                          [group.key]: opt.threadId,
-                                                        },
-                                                      }))
-                                                      setSubmitError('')
-                                                    }}
-                                                  />
-                                                  <span className={styles.threadOptionText}>
-                                                    <span>{labelText}</span>
-                                                    {isDefault && (
-                                                      <span className={styles.badgeDefault}>
-                                                        Default
-                                                      </span>
-                                                    )}
-                                                    <span
-                                                      className={styles.threadOptionSubtext}
-                                                      suppressHydrationWarning
-                                                    >
-                                                      ({originDetail})
-                                                    </span>
-                                                  </span>
-                                                </label>
-                                                {renderDiscordThreadLink(
-                                                  discordGuildId,
-                                                  opt.threadId,
-                                                  `Open ${
-                                                    opt.origin === 'source' ? 'manual' : 'synced'
-                                                  } thread for ${teamLabel} in Discord`
-                                                )}
-                                              </div>
-                                            )
-                                          })}
-                                        </div>
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                              )}
-
-                              {nonCollidingTeamGroups.length > 0 && (
-                                <div className={styles.calloutInfo}>
-                                  <div className={styles.calloutTitle}>
-                                    <Info size={16} /> {nonCollidingTeamGroups.length} non-colliding
-                                    team{' '}
-                                    {nonCollidingTeamGroups.length === 1 ? 'thread' : 'threads'}
-                                  </div>
-                                  <div className={styles.threadNonCollidingList}>
-                                    {nonCollidingTeamGroups.map((group) => {
-                                      const opt = group.options[0]
-                                      const teamLabel = teamNamesById[group.teamId] ?? group.teamId
-                                      const targetSlotLabel = group.targetRaceStartTime
-                                        ? formatRaceDateTime(group.targetRaceStartTime, timeZone)
-                                        : group.targetRaceId
-                                      const carriesOver = opt.origin === 'source'
-                                      return (
-                                        <div
-                                          key={group.key}
-                                          className={styles.threadNonCollidingRow}
-                                        >
-                                          <span className={styles.threadNonCollidingInfo}>
-                                            <strong>{teamLabel}</strong>
-                                            <span
-                                              className={styles.threadOptionSubtext}
-                                              suppressHydrationWarning
-                                            >
-                                              {targetSlotLabel}
-                                            </span>
-                                            <span
-                                              className={
-                                                carriesOver
-                                                  ? styles.badgeCarryOver
-                                                  : styles.badgePreserved
-                                              }
-                                            >
-                                              {carriesOver ? 'Carries over' : 'Preserved'}
-                                            </span>
-                                          </span>
-                                          {renderDiscordThreadLink(
-                                            discordGuildId,
-                                            opt.threadId,
-                                            `Open thread for ${teamLabel} in Discord`
-                                          )}
-                                        </div>
-                                      )
-                                    })}
-                                  </div>
-                                </div>
-                              )}
+                        {threadPlan && hasAnyDiscordThreads && (
+                          <div
+                            className={
+                              droppedThreadCount > 0 ? styles.calloutWarning : styles.calloutInfo
+                            }
+                          >
+                            <div className={styles.calloutTitle}>
+                              {droppedThreadCount > 0 ? (
+                                <AlertTriangle size={16} />
+                              ) : (
+                                <Info size={16} />
+                              )}{' '}
+                              Discord thread updates
                             </div>
-                          )}
+                            <ul className={styles.conflictList}>
+                              {threadPlan.eventThread.options.length > 0 &&
+                                (() => {
+                                  const keptOpt = threadPlan.eventThread.options.find(
+                                    (opt) => opt.threadId === effectiveKeptEventThreadId
+                                  )
+                                  const keptIsSource = keptOpt?.origin === 'source'
+                                  return (
+                                    <li>
+                                      <strong>Event discussion thread:</strong>{' '}
+                                      {threadPlan.eventThread.isCollision
+                                        ? keptIsSource
+                                          ? `Keep manual thread (${sourceEvent.name}) and rename; silently redirect & close synced thread.`
+                                          : `Keep synced thread (${selectedTarget.name}); silently redirect & close manual thread.`
+                                        : keptIsSource
+                                          ? `Carry over manual thread (${sourceEvent.name}) and rename.`
+                                          : `Preserve & refresh synced thread (${selectedTarget.name}).`}
+                                    </li>
+                                  )
+                                })()}
+                              {threadPlan.teamThreads.map((group) => {
+                                const teamLabel = teamNamesById[group.teamId] ?? group.teamId
+                                const keptId = effectiveKeptTeamThreadIds[group.key]
+                                const keptOpt = group.options.find((opt) => opt.threadId === keptId)
+                                const keptIsSource = keptOpt?.origin === 'source'
+                                const droppedInGroup = group.options.length - 1
+                                return (
+                                  <li key={group.key}>
+                                    <strong>{teamLabel}:</strong>{' '}
+                                    {group.isCollision
+                                      ? keptIsSource
+                                        ? `Keep manual team thread and rename; silently redirect & close ${droppedInGroup} unselected ${
+                                            droppedInGroup === 1 ? 'thread' : 'threads'
+                                          }.`
+                                        : `Keep synced team thread; silently redirect & close ${droppedInGroup} unselected ${
+                                            droppedInGroup === 1 ? 'thread' : 'threads'
+                                          }.`
+                                      : keptIsSource
+                                        ? 'Carry over manual team thread and rename.'
+                                        : 'Preserve & refresh synced team thread.'}
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                            {droppedThreadCount > 0 && (
+                              <span>
+                                Each kept thread will also receive a silent cross-link referencing
+                                its archived {droppedThreadCount === 1 ? 'thread' : 'threads'}.
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {preview.orphanCustomCarClasses.length > 0 && (
                           <div className={styles.calloutInfo}>
