@@ -14,6 +14,7 @@ const mockPrisma = vi.hoisted(() => ({
 
 const mockDiscord = vi.hoisted(() => ({
   addUsersToThread: vi.fn(),
+  archiveAndLockDiscordThread: vi.fn(),
   buildDiscordWebLink: vi.fn(
     ({ guildId, threadId }: { guildId: string; threadId: string }) =>
       `https://discord.com/channels/${guildId}/${threadId}`
@@ -21,6 +22,7 @@ const mockDiscord = vi.hoisted(() => ({
   createOrUpdateEventThread: vi.fn(),
   createOrUpdateTeamThread: vi.fn(),
   postRosterChangeNotifications: vi.fn(),
+  postSilentThreadMessage: vi.fn(),
   renameDiscordThread: vi.fn(),
 }))
 
@@ -39,6 +41,8 @@ describe('refreshMergedEventDiscordThreads', () => {
     vi.stubEnv('DISCORD_GUILD_ID', 'guild-123')
     vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
     mockDiscord.renameDiscordThread.mockResolvedValue(true)
+    mockDiscord.postSilentThreadMessage.mockResolvedValue('ok')
+    mockDiscord.archiveAndLockDiscordThread.mockResolvedValue('ok')
     mockDiscord.createOrUpdateEventThread.mockResolvedValue({
       ok: true,
       threadId: 'event-thread-1',
@@ -419,5 +423,188 @@ describe('refreshMergedEventDiscordThreads', () => {
 
     expect(await refreshMergedEventDiscordThreads('evt-1')).toBe(false)
     expect(mockDiscord.renameDiscordThread).not.toHaveBeenCalled()
+  })
+
+  it('redirects, archives+locks dropped threads pointing to live (including 404-recreated) kept threads, and posts one grouped silent cross-link per kept thread', async () => {
+    mockPrisma.event.findUnique
+      .mockResolvedValueOnce({
+        id: 'evt-1',
+        name: 'iRacing Daytona 24',
+        startTime: new Date('2026-07-11T12:00:00Z'),
+        endTime: new Date('2026-07-12T12:00:00Z'),
+        track: 'Daytona',
+        trackConfig: null,
+        tempValue: null,
+        precipChance: null,
+        discordTeamsThreadId: 'kept-event-thread',
+        discordTeamThreads: {
+          'race-1': { 'team-1': 'old-kept-team-thread' },
+        },
+        carClasses: [],
+        customCarClasses: [],
+        races: [
+          {
+            id: 'race-1',
+            startTime: new Date('2026-07-11T12:00:00Z'),
+            discordTeamsSnapshot: null,
+            registrations: [
+              {
+                id: 'reg-1',
+                teamId: 'team-1',
+                team: { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+                carClass: { name: 'GT3', shortName: 'GT3' },
+                user: { name: 'Alice', accounts: [], racerStats: [] },
+                manualDriver: null,
+              },
+            ],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        discordTeamThreads: {
+          'race-1': { 'team-1': 'old-kept-team-thread' },
+        },
+      })
+
+    mockPrisma.team.findMany.mockResolvedValue([
+      { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+    ])
+    // Kept team thread was 404-recreated to a brand-new thread ID!
+    mockDiscord.createOrUpdateTeamThread.mockResolvedValueOnce('recreated-team-thread')
+    mockDiscord.createOrUpdateEventThread.mockResolvedValueOnce({
+      ok: true,
+      threadId: 'kept-event-thread',
+    })
+
+    const ok = await refreshMergedEventDiscordThreads('evt-1', 'Admin', {
+      sourceEventName: 'Manual Daytona',
+      droppedThreads: [
+        {
+          kind: 'event',
+          droppedThreadId: 'dropped-event-thread',
+          keptThreadId: 'kept-event-thread',
+        },
+        {
+          kind: 'team',
+          droppedThreadId: 'dropped-team-1',
+          keptThreadId: 'old-kept-team-thread',
+          raceId: 'race-1',
+          teamId: 'team-1',
+        },
+        {
+          kind: 'team',
+          droppedThreadId: 'dropped-team-2',
+          keptThreadId: 'old-kept-team-thread',
+          raceId: 'race-1',
+          teamId: 'team-1',
+        },
+      ],
+    })
+
+    expect(ok).toBe(true)
+
+    // Redirect posted to dropped event thread
+    expect(mockDiscord.postSilentThreadMessage).toHaveBeenCalledWith(
+      'dropped-event-thread',
+      expect.stringContaining('<#kept-event-thread>'),
+      'bot-token-123'
+    )
+    // Redirects posted to both dropped team threads pointing to LIVE recreated-team-thread!
+    expect(mockDiscord.postSilentThreadMessage).toHaveBeenCalledWith(
+      'dropped-team-1',
+      expect.stringContaining('<#recreated-team-thread>'),
+      'bot-token-123'
+    )
+    expect(mockDiscord.postSilentThreadMessage).toHaveBeenCalledWith(
+      'dropped-team-2',
+      expect.stringContaining('<#recreated-team-thread>'),
+      'bot-token-123'
+    )
+
+    // All three dropped threads archived & locked
+    expect(mockDiscord.archiveAndLockDiscordThread).toHaveBeenCalledWith(
+      'dropped-event-thread',
+      'bot-token-123'
+    )
+    expect(mockDiscord.archiveAndLockDiscordThread).toHaveBeenCalledWith(
+      'dropped-team-1',
+      'bot-token-123'
+    )
+    expect(mockDiscord.archiveAndLockDiscordThread).toHaveBeenCalledWith(
+      'dropped-team-2',
+      'bot-token-123'
+    )
+
+    // One grouped cross-link posted in kept event thread and one in recreated team thread
+    expect(mockDiscord.postSilentThreadMessage).toHaveBeenCalledWith(
+      'kept-event-thread',
+      'Merged from **Manual Daytona** — archived discussion from the previous thread is available in <#dropped-event-thread>.',
+      'bot-token-123'
+    )
+    expect(mockDiscord.postSilentThreadMessage).toHaveBeenCalledWith(
+      'recreated-team-thread',
+      'Merged from **Manual Daytona** — archived discussion from previous threads is available in <#dropped-team-1>, <#dropped-team-2>.',
+      'bot-token-123'
+    )
+  })
+
+  it('treats 404 dropped threads as clean no-ops without archiving or cross-linking, and returns false on real Discord errors', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue({
+      id: 'evt-1',
+      name: 'iRacing Daytona 24',
+      startTime: new Date('2026-07-11T12:00:00Z'),
+      endTime: new Date('2026-07-12T12:00:00Z'),
+      track: 'Daytona',
+      trackConfig: null,
+      tempValue: null,
+      precipChance: null,
+      discordTeamsThreadId: 'kept-event-thread',
+      discordTeamThreads: null,
+      carClasses: [],
+      customCarClasses: [],
+      races: [],
+    })
+    mockDiscord.createOrUpdateEventThread.mockResolvedValue({
+      ok: true,
+      threadId: 'kept-event-thread',
+    })
+
+    // 1. 404 on dropped thread -> clean no-op, returns true
+    mockDiscord.postSilentThreadMessage.mockResolvedValueOnce('not_found')
+    const ok404 = await refreshMergedEventDiscordThreads('evt-1', 'Admin', {
+      sourceEventName: 'Manual Daytona',
+      droppedThreads: [
+        {
+          kind: 'event',
+          droppedThreadId: 'already-deleted-thread',
+          keptThreadId: 'kept-event-thread',
+        },
+      ],
+    })
+    expect(ok404).toBe(true)
+    expect(mockDiscord.archiveAndLockDiscordThread).not.toHaveBeenCalled()
+    expect(mockDiscord.postSilentThreadMessage).toHaveBeenCalledTimes(1)
+
+    // 2. 500 error on archive -> still succeeds best-effort but returns false
+    vi.clearAllMocks()
+    mockDiscord.renameDiscordThread.mockResolvedValue(true)
+    mockDiscord.createOrUpdateEventThread.mockResolvedValue({
+      ok: true,
+      threadId: 'kept-event-thread',
+    })
+    mockDiscord.postSilentThreadMessage.mockResolvedValue('ok')
+    mockDiscord.archiveAndLockDiscordThread.mockResolvedValueOnce('error')
+
+    const okErr = await refreshMergedEventDiscordThreads('evt-1', 'Admin', {
+      sourceEventName: 'Manual Daytona',
+      droppedThreads: [
+        {
+          kind: 'event',
+          droppedThreadId: 'errored-thread',
+          keptThreadId: 'kept-event-thread',
+        },
+      ],
+    })
+    expect(okErr).toBe(false)
   })
 })

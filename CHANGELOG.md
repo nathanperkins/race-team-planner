@@ -6,6 +6,10 @@ The most notable changes to this project are documented here.
 
 **Unreleased**
 
+### Discord & Event Management
+
+- **Choose kept Discord threads when merging manual events** - Updated the Merge into Synced Event modal to display clickable Discord thread links for all involved threads, default colliding event and team threads to the manual event's thread with per-collision radio selectors, silently post a redirect notice and archive & lock unselected threads, and post a silent cross-link in each kept thread pointing to the archived history ([#308](https://github.com/nathanperkins/race-team-planner/issues/308) by [Nathan])
+
 ### Infrastructure & Maintenance
 
 - **Fix: Ignore `lib/generated/prisma` in `.dockerignore`** - Excluded the gitignored local Prisma 7 generated client directory from the Docker build context so `COPY . .` in `Dockerfile` can never overwrite Docker's freshly generated Prisma Client with a stale host copy ([Nathan])

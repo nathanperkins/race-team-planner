@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildTeamThreadCollisionKey,
   combineDistinctNotes,
   computeDefaultCarClassMapping,
   computeDefaultRaceMapping,
+  computeDiscordThreadPlan,
   computeMergePreview,
   formatTimeDelta,
   mergeEventDiscordTeamThreads,
   mergeRaceSnapshots,
+  resolveDiscordThreadSelections,
   type MergeCarClassInput,
   type MergeEventInput,
 } from './event-merge-utils'
@@ -629,5 +632,172 @@ describe('formatTimeDelta', () => {
 
   it('returns an empty string for invalid dates', () => {
     expect(formatTimeDelta('not-a-date', new Date('2026-07-11T12:00:00Z'))).toBe('')
+  })
+})
+
+describe('computeDiscordThreadPlan & resolveDiscordThreadSelections', () => {
+  const sourceEvent = {
+    discordTeamsThreadId: 'src-event-thread',
+    discordTeamThreads: {
+      'src-r1': {
+        'team-a': 'src-r1-team-a',
+        'team-b': 'src-r1-team-b',
+      },
+      'src-r2': {
+        'team-a': 'src-r2-team-a',
+        'team-c': 'src-r2-team-c',
+      },
+    },
+    races: [
+      { id: 'src-r2', startTime: '2026-07-11T16:00:00Z' },
+      { id: 'src-r1', startTime: '2026-07-11T12:00:00Z' },
+    ],
+  }
+
+  const targetEvent = {
+    discordTeamsThreadId: 'tgt-event-thread',
+    discordTeamThreads: {
+      'tgt-r1': {
+        'team-a': 'tgt-r1-team-a',
+      },
+      'tgt-r2': {
+        'team-z': 'tgt-r2-team-z',
+      },
+    },
+    races: [
+      { id: 'tgt-r1', startTime: '2026-07-11T12:00:00Z' },
+      { id: 'tgt-r2', startTime: '2026-07-12T12:00:00Z' },
+    ],
+  }
+
+  const raceMapping = {
+    'src-r1': 'tgt-r1',
+    'src-r2': 'tgt-r1',
+  }
+
+  it('orders manual threads first (earliest manual timeslot first) and defaults to keeping manual threads on collision', () => {
+    const plan = computeDiscordThreadPlan(sourceEvent, targetEvent, raceMapping)
+
+    expect(plan.eventThread).toEqual({
+      isCollision: true,
+      defaultKeptThreadId: 'src-event-thread',
+      options: [
+        { threadId: 'src-event-thread', origin: 'source' },
+        { threadId: 'tgt-event-thread', origin: 'target' },
+      ],
+    })
+
+    const teamAGroup = plan.teamThreads.find(
+      (g) => g.key === buildTeamThreadCollisionKey('tgt-r1', 'team-a')
+    )
+    expect(teamAGroup).toMatchObject({
+      key: 'tgt-r1:team-a',
+      targetRaceId: 'tgt-r1',
+      teamId: 'team-a',
+      defaultKeptThreadId: 'src-r1-team-a',
+      isCollision: true,
+      options: [
+        {
+          threadId: 'src-r1-team-a',
+          origin: 'source',
+          sourceRaceId: 'src-r1',
+          sourceRaceStartTime: '2026-07-11T12:00:00Z',
+        },
+        {
+          threadId: 'src-r2-team-a',
+          origin: 'source',
+          sourceRaceId: 'src-r2',
+          sourceRaceStartTime: '2026-07-11T16:00:00Z',
+        },
+        { threadId: 'tgt-r1-team-a', origin: 'target' },
+      ],
+    })
+
+    const untouchedGroup = plan.teamThreads.find((g) => g.key === 'tgt-r2:team-z')
+    expect(untouchedGroup).toMatchObject({
+      defaultKeptThreadId: 'tgt-r2-team-z',
+      isCollision: false,
+    })
+
+    const defaultResolution = resolveDiscordThreadSelections(plan)
+    expect(defaultResolution.invalidSelectionError).toBeUndefined()
+    expect(defaultResolution.keptEventThreadId).toBe('src-event-thread')
+    expect(defaultResolution.droppedEventThreads).toEqual([
+      { droppedThreadId: 'tgt-event-thread', keptThreadId: 'src-event-thread' },
+    ])
+    expect(defaultResolution.mergedTeamThreads).toEqual({
+      'tgt-r1': {
+        'team-a': 'src-r1-team-a',
+        'team-b': 'src-r1-team-b',
+        'team-c': 'src-r2-team-c',
+      },
+      'tgt-r2': {
+        'team-z': 'tgt-r2-team-z',
+      },
+    })
+    expect(defaultResolution.droppedTeamThreads).toEqual([
+      {
+        targetRaceId: 'tgt-r1',
+        teamId: 'team-a',
+        droppedThreadId: 'src-r2-team-a',
+        keptThreadId: 'src-r1-team-a',
+      },
+      {
+        targetRaceId: 'tgt-r1',
+        teamId: 'team-a',
+        droppedThreadId: 'tgt-r1-team-a',
+        keptThreadId: 'src-r1-team-a',
+      },
+    ])
+  })
+
+  it('honors explicit synced thread selections and computes dropped manual threads accordingly', () => {
+    const plan = computeDiscordThreadPlan(sourceEvent, targetEvent, raceMapping)
+    const resolution = resolveDiscordThreadSelections(plan, {
+      keptEventThreadId: 'tgt-event-thread',
+      keptTeamThreadIds: {
+        'tgt-r1:team-a': 'tgt-r1-team-a',
+      },
+    })
+
+    expect(resolution.invalidSelectionError).toBeUndefined()
+    expect(resolution.keptEventThreadId).toBe('tgt-event-thread')
+    expect(resolution.droppedEventThreads).toEqual([
+      { droppedThreadId: 'src-event-thread', keptThreadId: 'tgt-event-thread' },
+    ])
+    expect(resolution.mergedTeamThreads['tgt-r1']['team-a']).toBe('tgt-r1-team-a')
+    expect(resolution.droppedTeamThreads).toEqual([
+      {
+        targetRaceId: 'tgt-r1',
+        teamId: 'team-a',
+        droppedThreadId: 'src-r1-team-a',
+        keptThreadId: 'tgt-r1-team-a',
+      },
+      {
+        targetRaceId: 'tgt-r1',
+        teamId: 'team-a',
+        droppedThreadId: 'src-r2-team-a',
+        keptThreadId: 'tgt-r1-team-a',
+      },
+    ])
+  })
+
+  it('rejects fabricated or mismatched keptEventThreadId and keptTeamThreadIds', () => {
+    const plan = computeDiscordThreadPlan(sourceEvent, targetEvent, raceMapping)
+
+    const badEvent = resolveDiscordThreadSelections(plan, {
+      keptEventThreadId: 'arbitrary-thread-id',
+    })
+    expect(badEvent.invalidSelectionError).toMatch(/event Discord thread/i)
+
+    const badTeam = resolveDiscordThreadSelections(plan, {
+      keptTeamThreadIds: { 'tgt-r1:team-a': 'not-a-candidate' },
+    })
+    expect(badTeam.invalidSelectionError).toMatch(/team Discord threads/i)
+
+    const badKey = resolveDiscordThreadSelections(plan, {
+      keptTeamThreadIds: { 'tgt-r1:unknown-team': 'src-r1-team-a' },
+    })
+    expect(badKey.invalidSelectionError).toMatch(/team Discord threads/i)
   })
 })
