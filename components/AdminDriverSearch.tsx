@@ -2,7 +2,7 @@
 
 import Image from 'next/image'
 import { useEffect, useId, useRef, useState } from 'react'
-import { Search, Plus } from 'lucide-react'
+import { ArrowLeft, Plus, Search } from 'lucide-react'
 import { adminRegisterDriver } from '@/app/actions'
 import styles from './AdminDriverSearch.module.css'
 import LoadingOverlay from './LoadingOverlay'
@@ -10,6 +10,7 @@ import PortalDropdown from './PortalDropdown'
 import Tooltip from './Tooltip'
 
 const ALL_DRIVERS_REGISTERED_TOOLTIP = 'All drivers are already registered for this race'
+const CLASS_SEARCH_THRESHOLD = 5
 
 interface Driver {
   id: string
@@ -18,14 +19,21 @@ interface Driver {
   iracingCustomerId?: number | null
 }
 
+interface CarClassOption {
+  id: string
+  name: string
+  shortName: string
+}
+
 interface Props {
   raceId: string
   registeredUserIds: string[]
   allDrivers: Driver[]
   defaultCarClassId: string
+  carClasses?: CarClassOption[]
   buttonLabel?: string
   onDropdownToggle?: (open: boolean) => void
-  onSelectDriver?: (driver: Driver) => void
+  onSelectDriver?: (driver: Driver, carClassId: string) => void
   onSuccess?: (payload: {
     message: string
     registration?: {
@@ -55,6 +63,7 @@ export default function AdminDriverSearch({
   registeredUserIds,
   allDrivers,
   defaultCarClassId,
+  carClasses,
   buttonLabel = 'Add Driver',
   onDropdownToggle,
   onSelectDriver,
@@ -62,6 +71,8 @@ export default function AdminDriverSearch({
 }: Props) {
   const [isOpen, setIsOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [pendingDriver, setPendingDriver] = useState<Driver | null>(null)
+  const [classSearchQuery, setClassSearchQuery] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isPending, setIsPending] = useState(false)
   const tooltipId = useId()
@@ -78,40 +89,58 @@ export default function AdminDriverSearch({
     }
   }, [])
 
+  const requiresClassSelection = Boolean(carClasses && carClasses.length > 1)
+
   // Filter drivers not yet registered
   const unregisteredDrivers = allDrivers.filter((d) => !registeredUserIds.includes(d.id))
   const allDriversRegistered = unregisteredDrivers.length === 0
   if (allDriversRegistered && isOpen) {
     setIsOpen(false)
+    setPendingDriver(null)
+    setClassSearchQuery('')
   }
   const isDropdownOpen = isOpen && !allDriversRegistered
+
+  const closeDropdown = () => {
+    setIsOpen(false)
+    setPendingDriver(null)
+    setClassSearchQuery('')
+  }
 
   // Filter by search query
   const filteredDrivers = unregisteredDrivers.filter((d) =>
     d.name?.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
+  const trimmedClassQuery = classSearchQuery.trim().toLowerCase()
+  const filteredCarClasses = (carClasses ?? []).filter((cc) => {
+    if (!trimmedClassQuery) return true
+    return (
+      cc.shortName.toLowerCase().includes(trimmedClassQuery) ||
+      cc.name.toLowerCase().includes(trimmedClassQuery)
+    )
+  })
+
   useEffect(() => {
     onDropdownToggle?.(isDropdownOpen)
   }, [isDropdownOpen, onDropdownToggle])
 
-  // Handle driver selection
-  const handleSelectDriver = async (driver: Driver) => {
+  const registerDriverWithClass = async (driver: Driver, carClassId: string) => {
     try {
       if (onSelectDriver) {
-        setIsOpen(false)
+        closeDropdown()
         setSearchQuery('')
-        onSelectDriver(driver)
+        onSelectDriver(driver, carClassId)
         return
       }
-      setIsOpen(false)
+      closeDropdown()
       setSearchQuery('')
       setIsPending(true)
 
       const formData = new FormData()
       formData.append('raceId', raceId)
       formData.append('userId', driver.id)
-      formData.append('carClassId', defaultCarClassId)
+      formData.append('carClassId', carClassId)
 
       const result = await adminRegisterDriver({ message: '', timestamp: 0 }, formData)
 
@@ -131,6 +160,17 @@ export default function AdminDriverSearch({
       setIsPending(false)
     }
   }
+
+  const handleSelectDriver = (driver: Driver) => {
+    if (requiresClassSelection) {
+      setPendingDriver(driver)
+      setClassSearchQuery('')
+      return
+    }
+    void registerDriverWithClass(driver, defaultCarClassId)
+  }
+
+  const showClassStep = requiresClassSelection && pendingDriver !== null
 
   return (
     <>
@@ -153,7 +193,11 @@ export default function AdminDriverSearch({
             aria-describedby={allDriversRegistered ? tooltipId : undefined}
             onClick={() => {
               if (allDriversRegistered) return
-              setIsOpen((prev) => !prev)
+              if (isOpen) {
+                closeDropdown()
+              } else {
+                setIsOpen(true)
+              }
             }}
           >
             <Plus size={16} />
@@ -164,7 +208,7 @@ export default function AdminDriverSearch({
         <PortalDropdown
           isOpen={isDropdownOpen}
           anchorRef={dropdownRef}
-          onClose={() => setIsOpen(false)}
+          onClose={closeDropdown}
           className={styles.dropdown}
           upClassName={styles.dropdownUp}
           matchWidth
@@ -173,46 +217,116 @@ export default function AdminDriverSearch({
           flipThreshold={220}
           scrollable={false}
         >
-          <div className={styles.searchInputWrapper}>
-            <Search size={16} className={styles.searchIcon} />
-            <input
-              type="text"
-              className={styles.searchInput}
-              placeholder="Search drivers..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              autoFocus
-            />
-          </div>
-
-          <div className={styles.driverList}>
-            {filteredDrivers.length === 0 ? (
-              <div className={styles.noResults}>
-                {searchQuery ? 'No drivers match your search' : 'No available drivers'}
-              </div>
-            ) : (
-              filteredDrivers.map((driver) => (
+          {showClassStep && pendingDriver ? (
+            <>
+              <div className={styles.stepHeader}>
                 <button
-                  key={driver.id}
                   type="button"
-                  className={styles.driverItem}
-                  onClick={() => handleSelectDriver(driver)}
+                  className={styles.backButton}
+                  aria-label="Back to driver list"
+                  onClick={() => {
+                    setPendingDriver(null)
+                    setClassSearchQuery('')
+                  }}
                 >
-                  <Image
-                    src={
-                      driver.image ||
-                      `https://api.dicebear.com/9.x/avataaars/png?seed=${driver.name}`
-                    }
-                    alt={driver.name || 'User'}
-                    className={styles.avatar}
-                    width={32}
-                    height={32}
-                  />
-                  <span className={styles.driverName}>{driver.name}</span>
+                  <ArrowLeft size={16} />
                 </button>
-              ))
-            )}
-          </div>
+                <Image
+                  src={
+                    pendingDriver.image ||
+                    `https://api.dicebear.com/9.x/avataaars/png?seed=${pendingDriver.name}`
+                  }
+                  alt={pendingDriver.name || 'User'}
+                  className={styles.stepAvatar}
+                  width={24}
+                  height={24}
+                />
+                <div className={styles.stepTitleGroup}>
+                  <span className={styles.stepDriverName}>{pendingDriver.name || 'Driver'}</span>
+                  <span className={styles.stepSubtitle}>Select car class</span>
+                </div>
+              </div>
+
+              {(carClasses?.length ?? 0) > CLASS_SEARCH_THRESHOLD && (
+                <div className={styles.searchInputWrapper}>
+                  <Search size={16} className={styles.searchIcon} />
+                  <input
+                    type="text"
+                    className={styles.searchInput}
+                    placeholder="Search car classes..."
+                    value={classSearchQuery}
+                    onChange={(e) => setClassSearchQuery(e.target.value)}
+                    autoFocus
+                  />
+                </div>
+              )}
+
+              <div className={styles.driverList} role="group" aria-label="Car classes">
+                {filteredCarClasses.length === 0 ? (
+                  <div className={styles.noResults}>No car classes match your search</div>
+                ) : (
+                  filteredCarClasses.map((cc) => {
+                    const shortLabel = cc.shortName || cc.name
+                    const showFullName = Boolean(cc.name && cc.name !== shortLabel)
+                    return (
+                      <button
+                        key={cc.id}
+                        type="button"
+                        className={styles.classItem}
+                        onClick={() => void registerDriverWithClass(pendingDriver, cc.id)}
+                      >
+                        <span className={styles.classShortName}>{shortLabel}</span>
+                        {showFullName && <span className={styles.classFullName}>{cc.name}</span>}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.searchInputWrapper}>
+                <Search size={16} className={styles.searchIcon} />
+                <input
+                  type="text"
+                  className={styles.searchInput}
+                  placeholder="Search drivers..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  autoFocus
+                />
+              </div>
+
+              <div className={styles.driverList}>
+                {filteredDrivers.length === 0 ? (
+                  <div className={styles.noResults}>
+                    {searchQuery ? 'No drivers match your search' : 'No available drivers'}
+                  </div>
+                ) : (
+                  filteredDrivers.map((driver) => (
+                    <button
+                      key={driver.id}
+                      type="button"
+                      className={styles.driverItem}
+                      onClick={() => handleSelectDriver(driver)}
+                    >
+                      <Image
+                        src={
+                          driver.image ||
+                          `https://api.dicebear.com/9.x/avataaars/png?seed=${driver.name}`
+                        }
+                        alt={driver.name || 'User'}
+                        className={styles.avatar}
+                        width={32}
+                        height={32}
+                      />
+                      <span className={styles.driverName}>{driver.name}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </>
+          )}
         </PortalDropdown>
 
         {errorMessage && <div className={styles.errorMessage}>{errorMessage}</div>}
