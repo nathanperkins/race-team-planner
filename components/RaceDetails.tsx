@@ -7,6 +7,7 @@ import {
   ChevronDown,
   GripVertical,
   Lock,
+  Search,
   ShieldX,
   Trash2,
   Unlock,
@@ -37,6 +38,7 @@ import EditableCarClass from './EditableCarClass'
 import AdminDriverSearch from './AdminDriverSearch'
 import TeamPickerTrigger from './TeamPickerTrigger'
 import AddToCalendarButton from './AddToCalendarButton'
+import PortalDropdown from './PortalDropdown'
 import Tooltip from './Tooltip'
 import { saveRaceEdits } from '@/app/actions'
 import {
@@ -372,6 +374,9 @@ export default function RaceDetails({
   >(new Set())
   const [extraTeams, setExtraTeams] = useState<LocalTeam[]>([])
   const [revealedTeamIds, setRevealedTeamIds] = useState<string[]>([])
+  const [revealedUnassignedClassIds, setRevealedUnassignedClassIds] = useState<string[]>([])
+  const [isAddUnassignedClassOpen, setIsAddUnassignedClassOpen] = useState(false)
+  const [unassignedClassSearch, setUnassignedClassSearch] = useState('')
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
   const [teamsAssigned, setTeamsAssigned] = useState(!!race.teamsAssigned)
@@ -389,6 +394,7 @@ export default function RaceDetails({
   const lastDropdownState = useRef<boolean | null>(null)
   const extraTeamCounter = useRef(1)
   const teamPickerRef = useRef<HTMLDivElement | null>(null)
+  const addUnassignedClassRef = useRef<HTMLDivElement | null>(null)
   const teamOverridesRef = useRef<Map<string, { teamId: string | null; teamName?: string }>>(
     new Map()
   )
@@ -902,6 +908,9 @@ export default function RaceDetails({
       setIsDropConfirming(false)
       setExtraTeams([])
       setRevealedTeamIds([])
+      setRevealedUnassignedClassIds([])
+      setIsAddUnassignedClassOpen(false)
+      setUnassignedClassSearch('')
       setEmptyTeamCarClassOverrides({})
       setTeamOrder([])
       setTeamsAssigned(!!race.teamsAssigned)
@@ -1052,20 +1061,22 @@ export default function RaceDetails({
   )
 
   const moveRegistrationToTeamWithClass = useCallback(
-    (registrationId: string, teamId: string, classId: string) => {
+    (registrationId: string, teamId: string | null, classId: string) => {
       const carClass = carClasses.find((cc) => cc.id === classId)
       if (!carClass) return
-      const teamName = teamNameById.get(teamId) || 'Team'
+      const teamName = teamId ? teamNameById.get(teamId) || 'Team' : undefined
       if (isTempRegistrationId(registrationId)) {
         updatePendingAddition(registrationId, { teamId, carClassId: classId })
       }
       teamOverridesRef.current.set(registrationId, { teamId, teamName })
-      setEmptyTeamCarClassOverrides((prev) => {
-        if (!(teamId in prev)) return prev
-        const next = { ...prev }
-        delete next[teamId]
-        return next
-      })
+      if (teamId) {
+        setEmptyTeamCarClassOverrides((prev) => {
+          if (!(teamId in prev)) return prev
+          const next = { ...prev }
+          delete next[teamId]
+          return next
+        })
+      }
       setPendingRegistrations((prev) =>
         prev.map((reg) =>
           reg.id === registrationId
@@ -1077,7 +1088,7 @@ export default function RaceDetails({
                   shortName: carClass.shortName,
                 },
                 teamId,
-                team: { id: teamId, name: teamName },
+                team: teamId ? { id: teamId, name: teamName || 'Team' } : null,
               }
             : reg
         )
@@ -1139,6 +1150,9 @@ export default function RaceDetails({
         setIsDropConfirming(false)
         setExtraTeams([])
         setRevealedTeamIds([])
+        setRevealedUnassignedClassIds([])
+        setIsAddUnassignedClassOpen(false)
+        setUnassignedClassSearch('')
         setLockedTeamIds(new Set())
         teamOverridesRef.current = new Map()
         setPendingAdditions([])
@@ -1173,6 +1187,9 @@ export default function RaceDetails({
     setSaveError('')
     setIsAddDriverOpen(false)
     setIsDropConfirming(false)
+    setRevealedUnassignedClassIds([])
+    setIsAddUnassignedClassOpen(false)
+    setUnassignedClassSearch('')
     setTeamOrder([])
     teamOverridesRef.current = new Map()
     setPendingAdditions([])
@@ -1199,6 +1216,9 @@ export default function RaceDetails({
     )
     setExtraTeams([])
     setRevealedTeamIds([])
+    setRevealedUnassignedClassIds([])
+    setIsAddUnassignedClassOpen(false)
+    setUnassignedClassSearch('')
     setLockedTeamIds(new Set())
     setPendingAdditions([])
     setPendingDrops(new Set())
@@ -1681,42 +1701,52 @@ export default function RaceDetails({
   )
 
   const handleDropOnTeam = useCallback(
-    (teamId: string | null) => (event: DragEvent<HTMLDivElement>) => {
-      event.preventDefault()
-      const registrationId = event.dataTransfer.getData('text/plain')
-      if (!registrationId) return
-      const draggedReg = pendingRegistrations.find((reg) => reg.id === registrationId)
-      const draggedTeamId = draggedReg?.teamId ?? draggedReg?.team?.id ?? null
-      if (draggedTeamId && isTeamLocked(draggedTeamId)) {
-        return
-      }
-      if (teamId && isTeamLocked(teamId)) {
-        return
-      }
-      if (teamId === null) {
-        moveRegistrationToTeam(registrationId, null)
-        return
-      }
-      if (isTeamModalOpen) {
-        const targetTeamClass =
-          pendingRegistrations.find((reg) => (reg.teamId ?? reg.team?.id) === teamId)?.carClass
-            .id || emptyTeamCarClassOverrides[teamId]
-        if (targetTeamClass && draggedReg && draggedReg.carClass.id !== targetTeamClass) {
-          setCrossClassWarning({
-            registrationId,
-            teamId,
-            targetClassId: targetTeamClass,
-          })
+    (teamId: string | null, targetUnassignedClassId?: string) =>
+      (event: DragEvent<HTMLDivElement>) => {
+        event.preventDefault()
+        const registrationId = event.dataTransfer.getData('text/plain')
+        if (!registrationId) return
+        const draggedReg = pendingRegistrations.find((reg) => reg.id === registrationId)
+        const draggedTeamId = draggedReg?.teamId ?? draggedReg?.team?.id ?? null
+        if (draggedTeamId && isTeamLocked(draggedTeamId)) {
           return
         }
-      }
-      queueMembershipWarningOrMove(registrationId, teamId)
-    },
+        if (teamId && isTeamLocked(teamId)) {
+          return
+        }
+        if (teamId === null) {
+          if (
+            targetUnassignedClassId &&
+            draggedReg &&
+            draggedReg.carClass.id !== targetUnassignedClassId
+          ) {
+            moveRegistrationToTeamWithClass(registrationId, null, targetUnassignedClassId)
+          } else {
+            moveRegistrationToTeam(registrationId, null)
+          }
+          return
+        }
+        if (isTeamModalOpen) {
+          const targetTeamClass =
+            pendingRegistrations.find((reg) => (reg.teamId ?? reg.team?.id) === teamId)?.carClass
+              .id || emptyTeamCarClassOverrides[teamId]
+          if (targetTeamClass && draggedReg && draggedReg.carClass.id !== targetTeamClass) {
+            setCrossClassWarning({
+              registrationId,
+              teamId,
+              targetClassId: targetTeamClass,
+            })
+            return
+          }
+        }
+        queueMembershipWarningOrMove(registrationId, teamId)
+      },
     [
       emptyTeamCarClassOverrides,
       isTeamLocked,
       isTeamModalOpen,
       moveRegistrationToTeam,
+      moveRegistrationToTeamWithClass,
       pendingRegistrations,
       queueMembershipWarningOrMove,
     ]
@@ -2403,7 +2433,7 @@ export default function RaceDetails({
     const renderTeamTile = (
       teamId: string,
       teamRegistrations: typeof pendingRegistrations,
-      options?: { unassignedLabel?: string }
+      options?: { unassignedLabel?: string; unassignedClassId?: string }
     ) => {
       const ratings = teamRegistrations.map((reg) => getRegistrationRating(reg))
       const avgRating =
@@ -2418,12 +2448,14 @@ export default function RaceDetails({
         carClasses.find((cc) => cc.id === emptyTeamCarClassOverrides[teamId])?.shortName ||
         carClasses.find((cc) => cc.id === emptyTeamCarClassOverrides[teamId])?.name
       const unassignedLabel = options?.unassignedLabel
+      const unassignedClassId = options?.unassignedClassId
+      const dropTargetKey = unassignedClassId ? `unassigned:${unassignedClassId}` : teamId
 
       return (
         <div
-          key={unassignedLabel ? `${teamId}-${unassignedLabel}` : teamId}
+          key={unassignedClassId ? `unassigned-${unassignedClassId}` : (unassignedLabel ?? teamId)}
           className={`${styles.teamGroup} ${
-            dragOverTeamId === teamId ? styles.teamGroupDragOver : ''
+            dragOverTeamId === dropTargetKey ? styles.teamGroupDragOver : ''
           } ${teamId === 'unassigned' ? styles.unassignedTile : ''} ${
             isLocked ? styles.teamGroupLocked : ''
           }`}
@@ -2431,14 +2463,14 @@ export default function RaceDetails({
             if (!canAssignTeams || !allowAdminEdits) return
             if (isLocked) return
             event.preventDefault()
-            setDragOverTeamId(teamId)
+            setDragOverTeamId(dropTargetKey)
           }}
           onDragLeave={() => setDragOverTeamId(null)}
           onDrop={(event) => {
             if (!canAssignTeams || !allowAdminEdits) return
             if (isLocked) return
             setDragOverTeamId(null)
-            handleDropOnTeam(teamId === 'unassigned' ? null : teamId)(event)
+            handleDropOnTeam(teamId === 'unassigned' ? null : teamId, unassignedClassId)(event)
           }}
         >
           <div className={styles.teamGroupHeader}>
@@ -2653,8 +2685,32 @@ export default function RaceDetails({
                 )}
               </div>
             )}
+            {teamId === 'unassigned' &&
+              unassignedClassId &&
+              includeAddTeam &&
+              canAssignTeams &&
+              teamRegistrations.length === 0 && (
+                <div className={styles.teamHeaderRight}>
+                  <button
+                    type="button"
+                    className={styles.teamRemoveButton}
+                    onClick={() =>
+                      setRevealedUnassignedClassIds((prev) =>
+                        prev.filter((id) => id !== unassignedClassId)
+                      )
+                    }
+                    title="Hide empty unassigned class"
+                    aria-label="Hide empty unassigned class"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
           </div>
           <div className={teamId === 'unassigned' ? styles.unassignedGrid : undefined}>
+            {teamRegistrations.length === 0 && teamId === 'unassigned' && (
+              <p className={styles.emptyUnassignedText}>No unassigned drivers</p>
+            )}
             {teamRegistrations.map((reg) =>
               renderDriverRow(reg, {
                 allowAdminEdits,
@@ -2705,13 +2761,14 @@ export default function RaceDetails({
                 }
                 onDropdownToggle={setIsAddDriverOpen}
                 buttonLabel="Register Driver"
-                onSelectDriver={(driver) => {
+                onSelectDriver={(driver, selectedClassId) => {
                   const resolvedTeamId = teamId === 'unassigned' ? null : teamId
-                  queueDirectAddDriver(
-                    driver,
-                    resolvedTeamId,
-                    teamRegistrations[0]?.carClass.id || lastDriverCarClass
-                  )
+                  const resolvedClassId =
+                    selectedClassId ||
+                    teamRegistrations[0]?.carClass.id ||
+                    emptyTeamCarClassOverrides[teamId] ||
+                    lastDriverCarClass
+                  queueDirectAddDriver(driver, resolvedTeamId, resolvedClassId)
                 }}
                 onSuccess={({ message, registration }) => {
                   if (registration) {
@@ -2746,6 +2803,7 @@ export default function RaceDetails({
     const assignedTiles = assignedTeams.map((teamId) =>
       renderTeamTile(teamId, grouped[teamId] ?? [])
     )
+    const visibleUnassignedClassIds = new Set<string>()
     const unassignedTiles = unassignedTeams.flatMap((teamId) => {
       const unassignedRegs = grouped[teamId] ?? []
       const byClass = new Map<string, typeof pendingRegistrations>()
@@ -2755,26 +2813,145 @@ export default function RaceDetails({
         list.push(reg)
         byClass.set(key, list)
       })
+      if (isTeamModalOpen && includeAddTeam) {
+        revealedUnassignedClassIds.forEach((classId) => {
+          if (!byClass.has(classId) && carClasses.some((cc) => cc.id === classId)) {
+            byClass.set(classId, [])
+          }
+        })
+      }
+      byClass.forEach((_, classId) => visibleUnassignedClassIds.add(classId))
+
       return Array.from(byClass.entries())
         .sort(([leftClassId, leftRegs], [rightClassId, rightRegs]) => {
           const leftOrder = classOrderById.get(leftClassId) ?? Number.MAX_SAFE_INTEGER
           const rightOrder = classOrderById.get(rightClassId) ?? Number.MAX_SAFE_INTEGER
           if (leftOrder !== rightOrder) return leftOrder - rightOrder
 
+          const leftClass = carClasses.find((cc) => cc.id === leftClassId)
+          const rightClass = carClasses.find((cc) => cc.id === rightClassId)
           const leftLabel =
-            leftRegs[0]?.carClass.shortName || leftRegs[0]?.carClass.name || leftClassId
+            leftRegs[0]?.carClass.shortName ||
+            leftRegs[0]?.carClass.name ||
+            leftClass?.shortName ||
+            leftClass?.name ||
+            leftClassId
           const rightLabel =
-            rightRegs[0]?.carClass.shortName || rightRegs[0]?.carClass.name || rightClassId
+            rightRegs[0]?.carClass.shortName ||
+            rightRegs[0]?.carClass.name ||
+            rightClass?.shortName ||
+            rightClass?.name ||
+            rightClassId
           return leftLabel.localeCompare(rightLabel)
         })
-        .map(([classId, regs]) =>
-          renderTeamTile(teamId, regs, {
-            unassignedLabel: `Unassigned - ${
-              regs[0]?.carClass.shortName || regs[0]?.carClass.name || classId
-            }`,
+        .map(([classId, regs]) => {
+          const cc = carClasses.find((entry) => entry.id === classId)
+          const label =
+            regs[0]?.carClass.shortName ||
+            regs[0]?.carClass.name ||
+            cc?.shortName ||
+            cc?.name ||
+            classId
+          return renderTeamTile(teamId, regs, {
+            unassignedLabel: `Unassigned - ${label}`,
+            unassignedClassId: classId,
           })
-        )
+        })
     })
+
+    const hiddenUnassignedCarClasses =
+      isTeamModalOpen && includeAddTeam && canAssignTeams
+        ? carClasses.filter((cc) => !visibleUnassignedClassIds.has(cc.id))
+        : []
+
+    if (hiddenUnassignedCarClasses.length > 0) {
+      const trimmedQuery = unassignedClassSearch.trim().toLowerCase()
+      const filteredHiddenClasses = hiddenUnassignedCarClasses.filter((cc) => {
+        if (!trimmedQuery) return true
+        return (
+          cc.shortName.toLowerCase().includes(trimmedQuery) ||
+          cc.name.toLowerCase().includes(trimmedQuery)
+        )
+      })
+      unassignedTiles.push(
+        <div
+          key="add-unassigned-class"
+          ref={addUnassignedClassRef}
+          className={`${styles.teamGroup} ${styles.addTeamTile} ${styles.addUnassignedClassTile}`}
+        >
+          <button
+            type="button"
+            className={styles.addUnassignedClassButton}
+            onClick={() => {
+              setIsAddUnassignedClassOpen((prev) => !prev)
+              setUnassignedClassSearch('')
+            }}
+          >
+            <div className={styles.addTeamContent}>
+              <span className={styles.addTeamIcon}>+</span>
+              <span>Add Unassigned Class</span>
+            </div>
+          </button>
+          <PortalDropdown
+            isOpen={isAddUnassignedClassOpen}
+            anchorRef={addUnassignedClassRef}
+            onClose={() => {
+              setIsAddUnassignedClassOpen(false)
+              setUnassignedClassSearch('')
+            }}
+            className={styles.unassignedClassDropdown}
+            matchWidth
+            minWidth={260}
+            offset={8}
+            flipThreshold={220}
+            scrollable={false}
+          >
+            {hiddenUnassignedCarClasses.length > 5 && (
+              <div className={styles.unassignedClassSearchRow}>
+                <Search size={15} className={styles.unassignedClassSearchIcon} />
+                <input
+                  type="text"
+                  className={styles.unassignedClassSearchInput}
+                  placeholder="Search car classes..."
+                  value={unassignedClassSearch}
+                  onChange={(event) => setUnassignedClassSearch(event.target.value)}
+                  autoFocus
+                />
+              </div>
+            )}
+            <div className={styles.unassignedClassList} role="group" aria-label="Car classes">
+              {filteredHiddenClasses.length === 0 ? (
+                <div className={styles.unassignedClassEmpty}>No car classes match your search</div>
+              ) : (
+                filteredHiddenClasses.map((cc) => {
+                  const shortLabel = cc.shortName || cc.name
+                  const showFullName = Boolean(cc.name && cc.name !== shortLabel)
+                  return (
+                    <button
+                      key={cc.id}
+                      type="button"
+                      className={styles.unassignedClassOption}
+                      onClick={() => {
+                        setRevealedUnassignedClassIds((prev) =>
+                          prev.includes(cc.id) ? prev : [...prev, cc.id]
+                        )
+                        setIsAddUnassignedClassOpen(false)
+                        setUnassignedClassSearch('')
+                      }}
+                    >
+                      <span className={styles.unassignedClassShort}>{shortLabel}</span>
+                      {showFullName && (
+                        <span className={styles.unassignedClassFull}>{cc.name}</span>
+                      )}
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </PortalDropdown>
+        </div>
+      )
+    }
 
     const addTeamTile =
       includeAddTeam && canAssignTeams ? (

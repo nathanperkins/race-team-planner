@@ -1241,4 +1241,163 @@ describe('RaceDetails Assign Teams', () => {
       expect(screen.queryByRole('dialog', { name: 'Assign Teams' })).not.toBeInTheDocument()
     })
   })
+
+  describe('Multi-class unassigned drag-and-drop and + Add Unassigned Class (#324)', () => {
+    const multiCarClasses = [
+      { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+      { id: 'class-gtp', name: 'IMSA GTP', shortName: 'GTP' },
+      { id: 'class-lmp2', name: 'LMP2 Prototype', shortName: 'LMP2' },
+    ]
+
+    it('updates car class immediately when dragging a driver from Unassigned - GT3 onto Unassigned - GTP', async () => {
+      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' })
+      const future = new Date(Date.now() + 86400000)
+      const race = {
+        id: 'race-dnd-class-1',
+        startTime: future,
+        endTime: new Date(future.getTime() + 3600000),
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        teamsAssigned: false,
+        registrations: [
+          {
+            id: 'reg-gt3-driver',
+            carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            userId: 'user-1',
+            user: { name: 'Alice GT3', image: null, racerStats: [] },
+            manualDriver: null,
+            teamId: null,
+            team: null,
+          },
+          {
+            id: 'reg-gtp-driver',
+            carClass: { id: 'class-gtp', name: 'IMSA GTP', shortName: 'GTP' },
+            userId: 'user-2',
+            user: { name: 'Bob GTP', image: null, racerStats: [] },
+            manualDriver: null,
+            teamId: null,
+            team: null,
+          },
+        ],
+      }
+
+      render(
+        <RaceDetails
+          race={race}
+          {...raceEventProps}
+          userId="admin-user"
+          isAdmin
+          carClasses={multiCarClasses}
+          teams={[{ id: 'team-1', name: 'Team 1', iracingTeamId: null, memberCount: 1 }]}
+          allDrivers={[]}
+        />
+      )
+
+      fireEvent.click(screen.getByTestId('team-picker-trigger'))
+      const dialog = screen.getByRole('dialog', { name: 'Assign Teams' })
+      const gtpHeader = screen.getAllByText('Unassigned - GTP').find((el) => dialog.contains(el))!
+      const gtpTile = gtpHeader.closest('[class*="unassignedTile"]')!
+
+      fireEvent.drop(gtpTile, {
+        dataTransfer: {
+          getData: (type: string) => (type === 'text/plain' ? 'reg-gt3-driver' : ''),
+        },
+      })
+
+      // Should move immediately without showing the team cross-class confirmation dialog
+      expect(screen.queryByText('Confirm car class change')).not.toBeInTheDocument()
+      expect(gtpTile).toHaveTextContent('Alice GT3')
+      expect(gtpTile).toHaveTextContent('Bob GTP')
+
+      // Save and verify updated carClassId is persisted with teamId: null
+      fireEvent.click(screen.getByRole('button', { name: 'Save and Notify' }))
+      fireEvent.click(screen.getByLabelText('Confirm save and notify'))
+
+      await waitFor(() => {
+        expect(saveRaceEdits).toHaveBeenCalledTimes(1)
+      })
+      const submittedFormData = vi.mocked(saveRaceEdits).mock.calls[0]![0] as FormData
+      const registrationUpdates = JSON.parse(
+        (submittedFormData.get('registrationUpdates') as string) ?? '[]'
+      ) as Array<{
+        id: string
+        carClassId: string
+        teamId: string | null
+      }>
+      expect(registrationUpdates).toContainEqual({
+        id: 'reg-gt3-driver',
+        carClassId: 'class-gtp',
+        teamId: null,
+      })
+    })
+
+    it('reveals an empty unassigned car class via + Add Unassigned Class and supports dropping into it', () => {
+      const future = new Date(Date.now() + 86400000)
+      const race = {
+        id: 'race-add-unassigned-class-1',
+        startTime: future,
+        endTime: new Date(future.getTime() + 3600000),
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        teamsAssigned: false,
+        registrations: [
+          {
+            id: 'reg-gt3-only',
+            carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            userId: 'user-1',
+            user: { name: 'Alice GT3', image: null, racerStats: [] },
+            manualDriver: null,
+            teamId: null,
+            team: null,
+          },
+        ],
+      }
+
+      render(
+        <RaceDetails
+          race={race}
+          {...raceEventProps}
+          userId="admin-user"
+          isAdmin
+          carClasses={multiCarClasses}
+          teams={[{ id: 'team-1', name: 'Team 1', iracingTeamId: null, memberCount: 1 }]}
+          allDrivers={[]}
+        />
+      )
+
+      fireEvent.click(screen.getByTestId('team-picker-trigger'))
+      const dialog = screen.getByRole('dialog', { name: 'Assign Teams' })
+
+      // Empty GTP bucket is hidden by default so multi-class events stay uncluttered
+      expect(screen.queryByText('Unassigned - GTP')).not.toBeInTheDocument()
+
+      // Reveal GTP via + Add Unassigned Class
+      fireEvent.click(screen.getByRole('button', { name: /Add Unassigned Class/i }))
+      fireEvent.click(screen.getByRole('button', { name: /GTP/i }))
+
+      const gtpHeader = screen.getAllByText('Unassigned - GTP').find((el) => dialog.contains(el))!
+      const gtpTile = gtpHeader.closest('[class*="unassignedTile"]')!
+      expect(gtpTile).toHaveTextContent('No unassigned drivers')
+
+      // Empty revealed tile can be dismissed before dropping
+      fireEvent.click(screen.getByRole('button', { name: 'Hide empty unassigned class' }))
+      expect(screen.queryByText('Unassigned - GTP')).not.toBeInTheDocument()
+
+      // Reveal GTP again and drop Alice GT3 onto it
+      fireEvent.click(screen.getByRole('button', { name: /Add Unassigned Class/i }))
+      fireEvent.click(screen.getByRole('button', { name: /GTP/i }))
+      const revealedGtpTile = screen
+        .getAllByText('Unassigned - GTP')
+        .find((el) => dialog.contains(el))!
+        .closest('[class*="unassignedTile"]')!
+
+      fireEvent.drop(revealedGtpTile, {
+        dataTransfer: {
+          getData: (type: string) => (type === 'text/plain' ? 'reg-gt3-only' : ''),
+        },
+      })
+
+      expect(revealedGtpTile).toHaveTextContent('Alice GT3')
+    })
+  })
 })
