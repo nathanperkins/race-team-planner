@@ -2,6 +2,13 @@ npx prettier --check .
 if command -v terraform >/dev/null 2>&1; then
   terraform fmt -check -diff terraform/*.tf
 fi
+
+staged_files=$(git -c core.quotepath=false diff --cached --no-renames --name-only --diff-filter=ACMRD)
+if [ -n "$staged_files" ] && ! printf '%s\n' "$staged_files" | grep -ivEq '\.md$'; then
+  echo "Docs-only commit (*.md); skipping lint, build, and tests."
+  exit 0
+fi
+
 npm run lint
 npm run build
 npm test -- --run

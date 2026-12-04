@@ -101,16 +101,16 @@ Claude will automatically delegate to the specialized code-reviewer for thorough
 1. Write code
 2. Ask: "Use code-reviewer to review"
 3. Fix issues
-4. Run: `npm run format && git hook run pre-commit`
-5. Commit
+4. Run `npm run format`
+5. Commit (`.husky/pre-commit` runs the full quality gate automatically)
 
 ### Focused Workflow
 
 1. Security-sensitive change → `/security-review`
 2. Performance-critical change → `/perf-review`
 3. New feature → `/test-review`
-4. Run quality checks
-5. Commit
+4. Run `npm run format`
+5. Commit (`.husky/pre-commit` runs the full quality gate automatically)
 
 ## Review Coverage
 
@@ -152,30 +152,30 @@ Claude will automatically delegate to the specialized code-reviewer for thorough
 
 ## Integration with Project
 
-### Follows CLAUDE.md
+### Follows AGENTS.md
 
 - Uses GitHub Issues (gh) for tracking
-- No `Co-Authored-By` trailers
+- No `Co-Authored-By` trailers (enforced by `.husky/commit-msg`)
 - TDD workflow
-- Quality gate before commit
+- Quality gate on commit (`.husky/pre-commit`)
 - Proper commit messages
 
 ### Quality Checks
 
-```bash
-npm run format && git hook run pre-commit
-```
+`.husky/pre-commit` runs automatically on `git commit`:
 
-Runs:
+- Prettier formatting check (`prettier --check .`)
+- Terraform formatting check (`terraform fmt -check`)
+- ESLint (`npm run lint`) — skipped on docs-only `*.md` commits
+- Next.js build (`npm run build`) — skipped on docs-only `*.md` commits
+- Vitest test suite (`npm test -- --run`) — skipped on docs-only `*.md` commits
 
-- Prettier formatting
-- ESLint
-- TypeScript compilation
-- All tests (237 tests)
+Run `npm run format` before staging & committing (or `npm run format && git hook run pre-commit` only when verifying without committing).
 
 ### Commit Process
 
 ```bash
+npm run format
 git add .
 git commit -m "message"
 git push

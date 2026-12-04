@@ -158,7 +158,7 @@ npx prisma generate
 
 ### Pre-Submission Testing
 
-Before submitting changes, run the following to ensure code quality. **Note**: These checks run automatically via a Git pre-commit hook.
+Run `npm run format` to apply Prettier (and Terraform) formatting before staging changes. On `git commit`, `.husky/pre-commit` automatically checks formatting, lint, build, and tests (docs-only `*.md` commits still check formatting and skip lint, build, and tests):
 
 - **Formatting**:
   ```bash
@@ -171,6 +171,10 @@ Before submitting changes, run the following to ensure code quality. **Note**: T
 - **Build Check**:
   ```bash
   npm run build
+  ```
+- **Tests**:
+  ```bash
+  npm test -- --run
   ```
 
 ## Deployment
