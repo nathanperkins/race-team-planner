@@ -31,7 +31,12 @@ vi.mock('./AdminDriverSearch', () => {
   return {
     default: (props: {
       allDrivers?: Array<{ id: string; name: string | null; image: string | null }>
-      onSelectDriver?: (driver: { id: string; name: string | null; image: string | null }) => void
+      defaultCarClassId?: string
+      carClasses?: Array<{ id: string; name: string; shortName: string }>
+      onSelectDriver?: (
+        driver: { id: string; name: string | null; image: string | null },
+        carClassId: string
+      ) => void
       onSuccess?: (payload: {
         message: string
         registration?: {
@@ -48,11 +53,14 @@ vi.mock('./AdminDriverSearch', () => {
       return (
         <button
           data-testid={props.onSelectDriver ? 'admin-driver-search-select' : 'admin-driver-search'}
+          data-car-class-id={props.defaultCarClassId ?? ''}
+          data-has-car-classes={props.carClasses ? 'true' : 'false'}
           onClick={() => {
             const fallback = { id: 'mock-driver', name: 'Mock Driver', image: null }
             const pool = props.allDrivers ?? []
+            const resolvedClassId = props.defaultCarClassId ?? 'class-1'
             if (pool.length === 0) {
-              props.onSelectDriver?.(fallback)
+              props.onSelectDriver?.(fallback, resolvedClassId)
               if (!props.onSelectDriver) {
                 props.onSuccess?.({
                   message: `${fallback.name} Added!`,
@@ -71,7 +79,7 @@ vi.mock('./AdminDriverSearch', () => {
             }
             const selected = pool[Math.min(pickIndex, pool.length - 1)] ?? fallback
             pickIndex += 1
-            props.onSelectDriver?.(selected)
+            props.onSelectDriver?.(selected, resolvedClassId)
             if (!props.onSelectDriver) {
               props.onSuccess?.({
                 message: `${selected.name || 'Driver'} Added!`,
@@ -507,7 +515,8 @@ describe('RaceDetails Assign Teams', () => {
     if (unlockButton) {
       fireEvent.click(unlockButton)
     }
-    fireEvent.click(await screen.findByTestId('admin-driver-search-select'))
+    const teamAddButtons = await screen.findAllByTestId('admin-driver-search-select')
+    fireEvent.click(teamAddButtons[0]!)
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/api/drivers/a-new')
@@ -1398,6 +1407,104 @@ describe('RaceDetails Assign Teams', () => {
       })
 
       expect(revealedGtpTile).toHaveTextContent('Alice GT3')
+    })
+
+    it('registers a driver directly into a specific Unassigned car class tile and persists teamId: null (#325)', async () => {
+      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' })
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ racerStats: [] }),
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const future = new Date(Date.now() + 86400000)
+      const race = {
+        id: 'race-add-to-unassigned-1',
+        startTime: future,
+        endTime: new Date(future.getTime() + 3600000),
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        teamsAssigned: false,
+        registrations: [
+          {
+            id: 'reg-gt3-1',
+            carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            userId: 'user-1',
+            user: { name: 'Alice GT3', image: null, racerStats: [] },
+            manualDriver: null,
+            teamId: null,
+            team: null,
+          },
+        ],
+      }
+
+      try {
+        render(
+          <RaceDetails
+            race={race}
+            {...raceEventProps}
+            userId="admin-user"
+            isAdmin
+            carClasses={multiCarClasses}
+            teams={[{ id: 'team-1', name: 'Team 1', iracingTeamId: null, memberCount: 1 }]}
+            allDrivers={[{ id: 'user-new-gtp', name: 'New GTP Driver', image: null }]}
+          />
+        )
+
+        fireEvent.click(screen.getByTestId('team-picker-trigger'))
+        const dialog = screen.getByRole('dialog', { name: 'Assign Teams' })
+
+        // Reveal empty Unassigned - GTP tile via + Add Unassigned Class
+        fireEvent.click(screen.getByRole('button', { name: /Add Unassigned Class/i }))
+        fireEvent.click(screen.getByRole('button', { name: /GTP/i }))
+
+        const gtpTile = screen
+          .getAllByText('Unassigned - GTP')
+          .find((el) => dialog.contains(el))!
+          .closest('[class*="unassignedTile"]')!
+
+        // Register Driver inside Unassigned - GTP is 1-click locked to class-gtp (no carClasses picker)
+        const gtpAddButton = gtpTile.querySelector(
+          '[data-testid="admin-driver-search-select"]'
+        ) as HTMLButtonElement
+        expect(gtpAddButton).toBeTruthy()
+        expect(gtpAddButton).toHaveAttribute('data-car-class-id', 'class-gtp')
+        expect(gtpAddButton).toHaveAttribute('data-has-car-classes', 'false')
+
+        fireEvent.click(gtpAddButton)
+
+        await waitFor(() => {
+          expect(gtpTile).toHaveTextContent('New GTP Driver')
+        })
+
+        // Empty newly-added team without a class should enable 2-step carClasses picker
+        fireEvent.click(screen.getByText('Add Team'))
+        const emptyTeamAddButton = dialog.querySelector(
+          '[data-testid="admin-driver-search-select"][data-has-car-classes="true"]'
+        )
+        expect(emptyTeamAddButton).toBeTruthy()
+
+        // Save and verify pendingAdditions persists teamId: null + carClassId: 'class-gtp'
+        fireEvent.click(screen.getByRole('button', { name: 'Save and Notify' }))
+        fireEvent.click(screen.getByLabelText('Confirm save and notify'))
+
+        await waitFor(() => {
+          expect(saveRaceEdits).toHaveBeenCalledTimes(1)
+        })
+        const submittedFormData = vi.mocked(saveRaceEdits).mock.calls[0]![0] as FormData
+        const pendingAdditions = JSON.parse(
+          (submittedFormData.get('pendingAdditions') as string) ?? '[]'
+        ) as Array<{ userId: string; carClassId: string; teamId: string | null }>
+        expect(pendingAdditions).toContainEqual(
+          expect.objectContaining({
+            userId: 'user-new-gtp',
+            carClassId: 'class-gtp',
+            teamId: null,
+          })
+        )
+      } finally {
+        vi.unstubAllGlobals()
+      }
     })
   })
 })

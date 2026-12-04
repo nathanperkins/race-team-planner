@@ -2748,39 +2748,44 @@ export default function RaceDetails({
               </div>
             </div>
           )}
-          {includeAddTeam && canAssignTeams && teamId !== 'unassigned' && !isLocked && (
+          {includeAddTeam && canAssignTeams && !isLocked && (
             <div className={styles.addDriverInline}>
-              <AdminDriverSearch
-                raceId={race.id}
-                registeredUserIds={registeredUserIds}
-                allDrivers={allDrivers}
-                defaultCarClassId={
+              {(() => {
+                const resolvedTileClassId =
+                  unassignedClassId ||
                   teamRegistrations[0]?.carClass.id ||
-                  emptyTeamCarClassOverrides[teamId] ||
-                  lastDriverCarClass
-                }
-                onDropdownToggle={setIsAddDriverOpen}
-                buttonLabel="Register Driver"
-                onSelectDriver={(driver, selectedClassId) => {
-                  const resolvedTeamId = teamId === 'unassigned' ? null : teamId
-                  const resolvedClassId =
-                    selectedClassId ||
-                    teamRegistrations[0]?.carClass.id ||
-                    emptyTeamCarClassOverrides[teamId] ||
-                    lastDriverCarClass
-                  queueDirectAddDriver(driver, resolvedTeamId, resolvedClassId)
-                }}
-                onSuccess={({ message, registration }) => {
-                  if (registration) {
-                    upsertRegistration(registration, {
-                      teamId: teamId === 'unassigned' ? null : teamId,
-                      teamName: teamNameById.get(teamId) || 'Team',
-                    })
-                  }
-                  setAddDriverMessage(message.replace(/\s+Added!$/, ''))
-                  setTimeout(() => setAddDriverMessage(''), 3000)
-                }}
-              />
+                  emptyTeamCarClassOverrides[teamId]
+                const resolvedDefaultClassId = resolvedTileClassId || lastDriverCarClass
+                return (
+                  <AdminDriverSearch
+                    raceId={race.id}
+                    registeredUserIds={registeredUserIds}
+                    allDrivers={allDrivers}
+                    defaultCarClassId={resolvedDefaultClassId}
+                    carClasses={!resolvedTileClassId ? carClasses : undefined}
+                    onDropdownToggle={setIsAddDriverOpen}
+                    buttonLabel="Register Driver"
+                    onSelectDriver={(driver, selectedClassId) => {
+                      const resolvedTeamId = teamId === 'unassigned' ? null : teamId
+                      queueDirectAddDriver(
+                        driver,
+                        resolvedTeamId,
+                        selectedClassId || resolvedDefaultClassId
+                      )
+                    }}
+                    onSuccess={({ message, registration }) => {
+                      if (registration) {
+                        upsertRegistration(registration, {
+                          teamId: teamId === 'unassigned' ? null : teamId,
+                          teamName: teamNameById.get(teamId) || 'Team',
+                        })
+                      }
+                      setAddDriverMessage(message.replace(/\s+Added!$/, ''))
+                      setTimeout(() => setAddDriverMessage(''), 3000)
+                    }}
+                  />
+                )
+              })()}
             </div>
           )}
           {isLocked && (
