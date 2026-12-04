@@ -10,6 +10,7 @@ The most notable changes to this project are documented here.
 
 - **Select car class in admin Add Driver dropdown** - Added a two-step driver → car class picker inside the admin **+ Add Driver** dropdown on multi-class events (with scrollable/searchable class filtering for events with many classes) so admins can register drivers directly into any car class instead of defaulting to the first class ([#323](https://github.com/nathanperkins/race-team-planner/issues/323) by [Nathan])
 - **Fix: Dragging drivers between car classes in Pick Teams** - Fixed dropping drivers onto `Unassigned - <Class>` tiles so their car class updates immediately (along with per-tile drag-over highlights and honoring empty-team class overrides), and added a **+ Add Unassigned Class** picker tile to reveal empty class buckets on demand without cluttering multi-class events ([#324](https://github.com/nathanperkins/race-team-planner/issues/324) by [Nathan])
+- **Register drivers directly into Unassigned car classes in Pick Teams** - Added a **Register Driver** button directly inside each `Unassigned - <Class>` tile in Pick Teams (1-click into that tile's class) and enabled the two-step driver → car class picker on empty team tiles whose car class has not been set yet ([#325](https://github.com/nathanperkins/race-team-planner/issues/325) by [Nathan])
 
 ## Version 1.7.2 {#version-1.7.2}
 
