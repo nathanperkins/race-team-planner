@@ -575,7 +575,7 @@ describe('RaceDetails Assign Teams', () => {
     vi.unstubAllGlobals()
   }, 15000)
 
-  it.skip('splits an oversized same-class team when max/team is set to 1', async () => {
+  it('splits an oversized same-class team when max/team is set to 1', async () => {
     const mockRace = {
       id: 'race-assign-3',
       startTime: new Date('2027-01-01T10:00:00Z'),
@@ -656,6 +656,11 @@ describe('RaceDetails Assign Teams', () => {
     expect(modal).toBeTruthy()
     const maxInput = modal!.querySelector('input[type="number"]') as HTMLInputElement | null
     expect(maxInput).toBeTruthy()
+
+    // Assigned teams start locked when teamsAssigned is true; unlock them so rebalance can split
+    modal!.querySelectorAll<HTMLButtonElement>('button[title="Unlock team"]').forEach((button) => {
+      fireEvent.click(button)
+    })
 
     fireEvent.change(maxInput!, { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Form/Rebalance Teams' }))

@@ -844,7 +844,7 @@ describe('RaceDetails', () => {
     expect(discordTooltip).toBeDefined()
   })
 
-  it.skip('warns admins when assigning a driver to a team roster they are not on, then allows continue', async () => {
+  it('warns admins when assigning a driver to a team roster they are not on, then allows continue', async () => {
     const mockRace = {
       id: 'race-team-membership-warning',
       startTime: new Date('2027-01-01T10:00:00Z'),
@@ -884,7 +884,7 @@ describe('RaceDetails', () => {
       ],
     }
 
-    const { container } = render(
+    render(
       <RaceDetails
         race={mockRace}
         {...raceEventProps}
@@ -917,6 +917,9 @@ describe('RaceDetails', () => {
       expect(teamTile).toBeTruthy()
     })
     expect(teamTile).toBeTruthy()
+
+    // Assigned teams start locked when teamsAssigned is true; unlock Team 1 to allow dropping
+    fireEvent.click(within(teamTile as HTMLElement).getByTitle('Unlock team'))
 
     const reg1Driver = within(teamModal!).getByText('User 1')
     const dragSource = reg1Driver.closest(`.${styles.driverRow}`) as HTMLElement | null
@@ -952,7 +955,10 @@ describe('RaceDetails', () => {
       expect(screen.queryByText('Driver Not On Team Roster')).not.toBeInTheDocument()
     })
 
-    expect(container.querySelector('button[title="Move to unassigned"]')).toBeInTheDocument()
+    expect(within(teamTile as HTMLElement).getByText('User 1')).toBeInTheDocument()
+    expect(
+      within(teamTile as HTMLElement).getAllByTitle('Move to unassigned').length
+    ).toBeGreaterThanOrEqual(2)
   })
 
   it('shows the add-to-calendar button for upcoming races', () => {
