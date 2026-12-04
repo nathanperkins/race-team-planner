@@ -24,7 +24,7 @@ import { mergeEventSchema, type MergeEventPayload } from './mergeEventSchema'
 
 const logger = createLogger('merge-event-actions')
 
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
 const MAX_PAST_MERGE_TARGETS = 50
 
 export interface MergeEventCandidate extends MergeEventInput {
@@ -179,13 +179,13 @@ export async function getMergeTargetEvents(
     )
 
     const includePast = Boolean(options?.includePast)
-    const thirtyDaysAgo = new Date(Date.now() - THIRTY_DAYS_MS)
+    const sevenDaysAgo = new Date(Date.now() - SEVEN_DAYS_MS)
 
     const targetEvents = await prisma.event.findMany({
       where: {
         externalId: { not: null },
         id: { not: sourceEventId },
-        ...(includePast ? {} : { endTime: { gte: thirtyDaysAgo } }),
+        ...(includePast ? {} : { endTime: { gte: sevenDaysAgo } }),
       },
       ...(includePast
         ? { orderBy: { startTime: 'desc' as const }, take: MAX_PAST_MERGE_TARGETS }

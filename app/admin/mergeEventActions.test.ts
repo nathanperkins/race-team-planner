@@ -197,6 +197,43 @@ describe('mergeEventActions', () => {
         })
       )
     })
+
+    it('limits default target synced events lookback to 7 days (1 week) when includePast is false', async () => {
+      const fixedNow = new Date('2026-07-15T12:00:00.000Z')
+      vi.useFakeTimers()
+      vi.setSystemTime(fixedNow)
+
+      try {
+        mockPrisma.event.findUnique.mockResolvedValue({
+          id: 'evt_src',
+          name: 'Manual Daytona',
+          track: 'Daytona',
+          trackConfig: null,
+          startTime: new Date('2026-07-11T12:00:00Z'),
+          endTime: new Date('2026-07-12T12:00:00Z'),
+          externalId: null,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [],
+          races: [],
+        })
+        mockPrisma.event.findMany.mockResolvedValue([])
+
+        const result = await getMergeTargetEvents('evt_src')
+        expect(result.success).toBe(true)
+        expect(mockPrisma.event.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              externalId: { not: null },
+              id: { not: 'evt_src' },
+              endTime: { gte: new Date('2026-07-08T12:00:00.000Z') },
+            }),
+          })
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   describe('mergeCustomEventIntoSyncedEvent', () => {
