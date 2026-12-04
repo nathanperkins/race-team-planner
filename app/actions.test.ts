@@ -3302,6 +3302,53 @@ describe('saveRaceEdits - registration operations', () => {
     expect(calls).toContain('race.update')
     expect(calls.indexOf('loadCarClassIds')).toBeLessThan(calls.indexOf('race.update'))
   })
+
+  it('pre-generates UUIDs for new teams in a single createMany without a follow-up team.findMany', async () => {
+    vi.mocked(prisma.team.findMany).mockResolvedValue([
+      { id: 'existing-team-1', name: 'New Squad', iracingTeamId: -100 },
+    ] as any)
+    vi.mocked(prisma.team.createMany).mockResolvedValue({ count: 1 } as any)
+    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: 'user-1' }] as any)
+
+    const fd = baseFormData()
+    fd.set('newTeams', JSON.stringify([{ id: 'temp-team-1', name: 'New Squad' }]))
+    fd.set(
+      'pendingAdditions',
+      JSON.stringify([{ userId: 'user-1', carClassId: 'class-1', teamId: 'temp-team-1' }])
+    )
+
+    const result = await saveRaceEdits(fd)
+
+    expect(result.message).toBe('Success')
+    expect(prisma.team.findMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ iracingTeamId: expect.anything() }),
+      })
+    )
+    expect(prisma.team.createMany).toHaveBeenCalledTimes(1)
+
+    const createManyArg = vi.mocked(prisma.team.createMany).mock.calls[0]?.[0] as {
+      data: Array<{ id: string; name: string; iracingTeamId: number }>
+    }
+    expect(createManyArg.data).toHaveLength(1)
+    const createdTeam = createManyArg.data[0]
+    expect(createdTeam.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    )
+    expect(createdTeam.name).toBe('New Squad 2')
+    expect(createdTeam.iracingTeamId).toBeLessThan(0)
+
+    expect(prisma.registration.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          userId: 'user-1',
+          raceId: 'race-1',
+          carClassId: 'class-1',
+          teamId: createdTeam.id,
+        },
+      ],
+    })
+  })
 })
 
 describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)', () => {

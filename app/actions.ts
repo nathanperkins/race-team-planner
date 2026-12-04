@@ -1,5 +1,6 @@
 'use server'
 
+import { randomUUID } from 'node:crypto'
 import { auth } from '@/lib/auth'
 import { isVerifiedAdmin } from '@/lib/auth-guards'
 import prisma from '@/lib/prisma'
@@ -1410,45 +1411,21 @@ async function processTeamEdits(
       baseId -= 1
       existingTeamIds.add(iracingTeamId)
 
+      const id = randomUUID()
+      if (team.id) {
+        tempTeamMap.set(team.id, id)
+      }
+
       return {
+        id,
         name,
         iracingTeamId,
-        tempId: team.id,
       }
     })
 
-    // Create all teams in a single batch (remove tempId from data)
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const teamsData = teamsToCreate.map(({ tempId: _, ...rest }) => rest)
+    // Create all teams in a single batch with pre-generated IDs
     await prisma.team.createMany({
-      data: teamsData,
-    })
-
-    // TODO: Avoid this follow-up findMany by pre-generating UUIDs client-side
-    // and passing them as `id` fields in the createMany data, which would reduce
-    // new team creation from 2 round-trips to 1.
-    // Fetch all teams created in this batch to get their IDs
-    const createdTeams = await prisma.team.findMany({
-      where: {
-        iracingTeamId: {
-          in: teamsToCreate.map((t) => t.iracingTeamId),
-        },
-      },
-      select: { id: true, iracingTeamId: true },
-    })
-
-    // Map tempIds to actual team IDs
-    const createdTeamMap = new Map<number, string>(
-      createdTeams.map((team) => [team.iracingTeamId, team.id])
-    )
-
-    teamsToCreate.forEach((teamData, index) => {
-      if (teamData.tempId) {
-        const teamId = createdTeamMap.get(teamsData[index].iracingTeamId)
-        if (teamId) {
-          tempTeamMap.set(teamData.tempId, teamId)
-        }
-      }
+      data: teamsToCreate,
     })
   }
 
@@ -1957,35 +1934,52 @@ export async function saveRaceEdits(formData: FormData) {
   }
 }
 
-function racesWithTeams(
-  // TODO: extract input/output into shared types to simplify this signature
-  races: Array<{
+interface RaceWithTeamsRegistrationInput {
+  id: string
+  teamId?: string | null
+  team?: { id: string; name: string; alias?: string | null } | null
+  carClass: { name: string; shortName?: string | null }
+  user?: {
+    name?: string | null
+    image?: string | null
+    accounts?: Array<{ provider: string; providerAccountId: string }>
+  } | null
+  manualDriver?: { name?: string | null } | null
+}
+
+interface RaceWithTeamsInput {
+  id: string
+  startTime: Date
+  registrations: RaceWithTeamsRegistrationInput[]
+  event: {
     id: string
-    startTime: Date
-    registrations: Array<{
-      teamId?: string | null
-      team?: { id: string; name: string; alias?: string | null } | null
-      carClass: { name: string; shortName?: string | null }
-      user?: {
-        name?: string | null
-        image?: string | null
-        accounts?: Array<{ provider: string; providerAccountId: string }>
-      } | null
-      manualDriver?: { name?: string | null } | null
-      id: string
-    }>
-    event: {
-      id: string
-      name: string
-      track?: string | null | undefined
-      trackConfig?: string | null | undefined
-      tempValue?: number | null | undefined
-      precipChance?: number | null | undefined
-      carClasses: Array<{ name: string }>
-      customCarClasses: string[]
-    }
+    name: string
+    track?: string | null
+    trackConfig?: string | null
+    tempValue?: number | null
+    precipChance?: number | null
+    carClasses: Array<{ name: string }>
+    customCarClasses: string[]
+  }
+}
+
+interface RaceTeamSummary {
+  id: string
+  name: string
+  alias: string | null
+  carClass: { name: string; shortName?: string | null } | null
+  registrations: Array<{
+    id: string
+    user: {
+      name: string | null
+      image: string | null
+      accounts: Array<{ provider: string; providerAccountId: string }>
+    } | null
+    manualDriver: { name: string } | null
   }>
-): Array<{
+}
+
+interface RaceWithTeamsOutput {
   id: string
   startTime: Date
   event: {
@@ -1998,42 +1992,13 @@ function racesWithTeams(
     carClasses: Array<{ name: string }>
     customCarClasses: string[]
   }
-  teams: Array<{
-    id: string
-    name: string
-    alias: string | null
-    carClass: { name: string; shortName?: string | null } | null
-    registrations: Array<{
-      id: string
-      user: {
-        name: string | null
-        image: string | null
-        accounts: Array<{ provider: string; providerAccountId: string }>
-      } | null
-      manualDriver: { name: string } | null
-    }>
-  }>
-}> {
+  teams: RaceTeamSummary[]
+}
+
+function racesWithTeams(races: RaceWithTeamsInput[]): RaceWithTeamsOutput[] {
   return races.map((race) => {
     // Group registrations by team — must be declared per-race to avoid accumulation
-    const teamMap = new Map<
-      string,
-      {
-        id: string
-        name: string
-        alias: string | null
-        carClass: { name: string; shortName?: string | null } | null
-        registrations: Array<{
-          id: string
-          user: {
-            name: string | null
-            image: string | null
-            accounts: Array<{ provider: string; providerAccountId: string }>
-          } | null
-          manualDriver: { name: string } | null
-        }>
-      }
-    >()
+    const teamMap = new Map<string, RaceTeamSummary>()
     race.registrations.forEach((reg) => {
       if (reg.team && reg.teamId) {
         if (!teamMap.has(reg.teamId)) {
