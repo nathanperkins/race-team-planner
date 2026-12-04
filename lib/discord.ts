@@ -1681,3 +1681,107 @@ export async function renameDiscordThread(
     return false
   }
 }
+
+export type DiscordThreadActionStatus = 'ok' | 'not_found' | 'error'
+
+const DISCORD_SUPPRESS_NOTIFICATIONS_FLAG = 1 << 12 // 4096
+
+/**
+ * Posts a silent plain-text message to an existing Discord thread (no push/badge notifications
+ * and no user/role pings). Returns `'not_found'` if the thread was already deleted (404).
+ */
+export async function postSilentThreadMessage(
+  threadId: string,
+  content: string,
+  botToken: string
+): Promise<DiscordThreadActionStatus> {
+  const trimmedContent = content.trim()
+  if (!threadId || !trimmedContent || !botToken) {
+    return 'error'
+  }
+
+  try {
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${threadId}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bot ${botToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        content: trimmedContent,
+        flags: DISCORD_SUPPRESS_NOTIFICATIONS_FLAG,
+        allowed_mentions: { parse: [] as string[] },
+      }),
+    })
+
+    if (response.status === 404) {
+      return 'not_found'
+    }
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      logger.warn(
+        {
+          threadId,
+          status: response.status,
+          statusText: response.statusText,
+          errorText,
+        },
+        'Failed to post silent Discord thread message'
+      )
+      return 'error'
+    }
+
+    return 'ok'
+  } catch (error) {
+    logger.warn({ err: error, threadId }, 'Error posting silent Discord thread message')
+    return 'error'
+  }
+}
+
+/**
+ * Archives and locks an existing Discord thread (`archived: true, locked: true`) so members
+ * cannot accidentally reply in a superseded thread. Returns `'not_found'` on 404.
+ */
+export async function archiveAndLockDiscordThread(
+  threadId: string,
+  botToken: string
+): Promise<DiscordThreadActionStatus> {
+  if (!threadId || !botToken) {
+    return 'error'
+  }
+
+  try {
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${threadId}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bot ${botToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ archived: true, locked: true }),
+    })
+
+    if (response.status === 404) {
+      return 'not_found'
+    }
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      logger.warn(
+        {
+          threadId,
+          status: response.status,
+          statusText: response.statusText,
+          errorText,
+        },
+        'Failed to archive and lock Discord thread'
+      )
+      return 'error'
+    }
+
+    return 'ok'
+  } catch (error) {
+    logger.warn({ err: error, threadId }, 'Error archiving and locking Discord thread')
+    return 'error'
+  }
+}

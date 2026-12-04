@@ -403,7 +403,7 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
     expect(updatedTargetEvent.discordTeamsThreadId).toBe('src-event-thread-1')
     expect(updatedTargetEvent.discordTeamThreads).toEqual({
       [tgtRace1.id]: {
-        [teamAlpha.id]: 'tgt-alpha-thread', // target won on collision
+        [teamAlpha.id]: 'src-alpha-thread', // manual event thread wins by default on collision
         [teamBeta.id]: 'src-beta-thread',
         [teamGamma.id]: 'src-gamma-thread',
       },
@@ -422,7 +422,128 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
 
     expect(mockRefreshMergedEventDiscordThreads).toHaveBeenCalledWith(
       targetEvent.id,
-      'Admin Tester'
+      'Admin Tester',
+      {
+        sourceEventName: 'Manual Daytona Placeholder',
+        droppedThreads: [
+          {
+            kind: 'team',
+            droppedThreadId: 'tgt-alpha-thread',
+            keptThreadId: 'src-alpha-thread',
+            raceId: tgtRace1.id,
+            teamId: teamAlpha.id,
+          },
+        ],
+      }
+    )
+  })
+
+  it('persists explicitly selected synced event and team Discord threads and reports dropped manual threads', async () => {
+    const teamAlpha = await testPrisma.team.create({
+      data: { name: 'Team Alpha Sync Choice', iracingTeamId: -2001 },
+    })
+    const customClass = await testPrisma.carClass.create({
+      data: { externalId: -20, name: 'Custom GT3', shortName: 'GT3' },
+    })
+    const syncedClass = await testPrisma.carClass.create({
+      data: { externalId: 600, name: 'Synced GT3', shortName: 'GT3' },
+    })
+
+    const sourceEvent = await testPrisma.event.create({
+      data: {
+        name: 'Manual Sebring',
+        track: 'Sebring',
+        startTime: new Date('2026-08-11T12:00:00Z'),
+        endTime: new Date('2026-08-12T00:00:00Z'),
+        customCarClasses: ['GT3'],
+        discordTeamsThreadId: 'src-sebring-evt-thread',
+        carClasses: { connect: [{ id: customClass.id }] },
+        races: {
+          create: [
+            {
+              startTime: new Date('2026-08-11T12:00:00Z'),
+              endTime: new Date('2026-08-12T00:00:00Z'),
+            },
+          ],
+        },
+      },
+      include: { races: true },
+    })
+
+    const targetEvent = await testPrisma.event.create({
+      data: {
+        externalId: 'ir-sebring-2026',
+        name: 'iRacing Sebring 12',
+        track: 'Sebring',
+        startTime: new Date('2026-08-11T12:00:00Z'),
+        endTime: new Date('2026-08-12T00:00:00Z'),
+        customCarClasses: [],
+        discordTeamsThreadId: 'tgt-sebring-evt-thread',
+        carClasses: { connect: [{ id: syncedClass.id }] },
+        races: {
+          create: [
+            {
+              externalId: 'ir-sebring-r1',
+              startTime: new Date('2026-08-11T12:00:00Z'),
+              endTime: new Date('2026-08-12T00:00:00Z'),
+            },
+          ],
+        },
+      },
+      include: { races: true },
+    })
+
+    const srcRace = sourceEvent.races[0]
+    const tgtRace = targetEvent.races[0]
+
+    await testPrisma.event.update({
+      where: { id: sourceEvent.id },
+      data: { discordTeamThreads: { [srcRace.id]: { [teamAlpha.id]: 'src-sebring-alpha' } } },
+    })
+    await testPrisma.event.update({
+      where: { id: targetEvent.id },
+      data: { discordTeamThreads: { [tgtRace.id]: { [teamAlpha.id]: 'tgt-sebring-alpha' } } },
+    })
+
+    const mergeResult = await mergeCustomEventIntoSyncedEvent({
+      sourceEventId: sourceEvent.id,
+      targetEventId: targetEvent.id,
+      raceMapping: { [srcRace.id]: tgtRace.id },
+      carClassMapping: { [customClass.id]: syncedClass.id },
+      keptEventThreadId: 'tgt-sebring-evt-thread',
+      keptTeamThreadIds: { [`${tgtRace.id}:${teamAlpha.id}`]: 'tgt-sebring-alpha' },
+    })
+
+    expect(mergeResult.success).toBe(true)
+
+    const updatedTarget = await testPrisma.event.findUniqueOrThrow({
+      where: { id: targetEvent.id },
+    })
+    expect(updatedTarget.discordTeamsThreadId).toBe('tgt-sebring-evt-thread')
+    expect(updatedTarget.discordTeamThreads).toEqual({
+      [tgtRace.id]: { [teamAlpha.id]: 'tgt-sebring-alpha' },
+    })
+
+    expect(mockRefreshMergedEventDiscordThreads).toHaveBeenCalledWith(
+      targetEvent.id,
+      'Admin Tester',
+      {
+        sourceEventName: 'Manual Sebring',
+        droppedThreads: [
+          {
+            kind: 'event',
+            droppedThreadId: 'src-sebring-evt-thread',
+            keptThreadId: 'tgt-sebring-evt-thread',
+          },
+          {
+            kind: 'team',
+            droppedThreadId: 'src-sebring-alpha',
+            keptThreadId: 'tgt-sebring-alpha',
+            raceId: tgtRace.id,
+            teamId: teamAlpha.id,
+          },
+        ],
+      }
     )
   })
 

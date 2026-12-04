@@ -19,6 +19,8 @@ import {
   refreshAllTeamThreads,
   addUsersToThread,
   renameDiscordThread,
+  postSilentThreadMessage,
+  archiveAndLockDiscordThread,
 } from './discord'
 import {
   getDiscordEmbedCharCount,
@@ -3308,5 +3310,102 @@ describe('sendNewEventsNotification', () => {
       ).reduce((sum, embed) => sum + getDiscordEmbedCharCount(embed), 0)
       expect(combinedChars).toBeLessThanOrEqual(6000)
     })
+  })
+})
+
+describe('postSilentThreadMessage', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('posts a silent message with flags 4096 and empty allowed_mentions and returns ok', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+
+    const status = await postSilentThreadMessage('thread-99', 'Moved to <#thread-100>', 'bot-tok')
+    expect(status).toBe('ok')
+    expect(fetch).toHaveBeenCalledWith(
+      'https://discord.com/api/v10/channels/thread-99/messages',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bot bot-tok',
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({
+          content: 'Moved to <#thread-100>',
+          flags: 4096,
+          allowed_mentions: { parse: [] },
+        }),
+      })
+    )
+  })
+
+  it('returns not_found on 404 without retrying and error on 500 or thrown network error', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+    expect(await postSilentThreadMessage('thread-missing', 'Hi', 'bot-tok')).toBe('not_found')
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      statusText: 'Internal Server Error',
+      text: async () => 'err',
+    } as Response)
+    expect(await postSilentThreadMessage('thread-err', 'Hi', 'bot-tok')).toBe('error')
+
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('Network fail'))
+    expect(await postSilentThreadMessage('thread-net', 'Hi', 'bot-tok')).toBe('error')
+  })
+})
+
+describe('archiveAndLockDiscordThread', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('patches thread with archived: true and locked: true and returns ok', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+
+    const status = await archiveAndLockDiscordThread('thread-99', 'bot-tok')
+    expect(status).toBe('ok')
+    expect(fetch).toHaveBeenCalledWith(
+      'https://discord.com/api/v10/channels/thread-99',
+      expect.objectContaining({
+        method: 'PATCH',
+        headers: expect.objectContaining({
+          Authorization: 'Bot bot-tok',
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({ archived: true, locked: true }),
+      })
+    )
+  })
+
+  it('returns not_found on 404 and error on 403 or thrown network error', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+    expect(await archiveAndLockDiscordThread('thread-missing', 'bot-tok')).toBe('not_found')
+
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+      text: async () => 'Missing permissions',
+    } as Response)
+    expect(await archiveAndLockDiscordThread('thread-403', 'bot-tok')).toBe('error')
+
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('timeout'))
+    expect(await archiveAndLockDiscordThread('thread-net', 'bot-tok')).toBe('error')
   })
 })

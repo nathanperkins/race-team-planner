@@ -123,6 +123,8 @@ describe('MergeEventModal', () => {
       success: true,
       sourceEvent: mockSourceEvent,
       targets: [mockTargetEvent],
+      discordGuildId: 'guild-123',
+      teamNamesById: { 'team-1': 'Team Red' },
     })
     mockMergeCustomEventIntoSyncedEvent.mockResolvedValue({
       success: true,
@@ -150,10 +152,22 @@ describe('MergeEventModal', () => {
     expect(screen.getByText(/1 duplicate driver conflict/i)).toBeInTheDocument()
     expect(screen.getByText('Alice')).toBeInTheDocument()
 
-    // Both events have Discord threads -> warning displayed
+    // Both events have Discord threads -> selector displayed defaulting to manual thread with clickable links
     expect(
       screen.getByText(/Both events already have a Discord discussion thread/i)
     ).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Keep manual event thread/i })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /Keep synced event thread/i })).not.toBeChecked()
+    expect(
+      screen.getByRole('link', { name: /Open manual event discussion thread in Discord/i })
+    ).toHaveAttribute('href', 'https://discord.com/channels/guild-123/src-event-thread')
+    expect(
+      screen.getByRole('link', { name: /Open synced event discussion thread in Discord/i })
+    ).toHaveAttribute('href', 'https://discord.com/channels/guild-123/tgt-event-thread')
+    // Non-colliding team thread also displays with team name and clickable link
+    expect(
+      screen.getByRole('link', { name: /Open thread for Team Red in Discord/i })
+    ).toHaveAttribute('href', 'https://discord.com/channels/guild-123/src-team-thread')
 
     // Merge button is disabled until unmapped PROTO class is mapped
     expect(screen.getByRole('button', { name: /Merge Event/i })).toBeDisabled()
@@ -173,9 +187,11 @@ describe('MergeEventModal', () => {
     const mergeButton = screen.getByRole('button', { name: /Merge Event/i })
     expect(mergeButton).toBeEnabled()
 
-    // Click Merge -> destructive WarningDialog opens
+    // Click Merge -> destructive WarningDialog opens with dropped Discord thread count
     await user.click(mergeButton)
-    expect(screen.getByRole('dialog', { name: 'Merge & Delete Manual Event?' })).toBeInTheDocument()
+    const confirmDialog = screen.getByRole('dialog', { name: 'Merge & Delete Manual Event?' })
+    expect(confirmDialog).toBeInTheDocument()
+    expect(confirmDialog).toHaveTextContent(/redirect & close 1 dropped Discord thread/i)
 
     // Pressing Escape closes the WarningDialog, NOT the MergeEventModal
     await user.keyboard('{Escape}')
@@ -194,11 +210,66 @@ describe('MergeEventModal', () => {
         targetEventId: 'tgt_evt_1',
         raceMapping: { 'src-r1': 'tgt-r1' },
         carClassMapping: { 'src-gt3': 'tgt-gt3', 'src-mystery': 'tgt-gtp' },
+        keptEventThreadId: 'src-event-thread',
       })
     })
     expect(onMerged).toHaveBeenCalledWith(
       expect.objectContaining({ success: true, targetEventId: 'tgt_evt_1' })
     )
+  })
+
+  it('lets admins choose synced threads for colliding event and team threads and submits both choices', async () => {
+    const user = userEvent.setup()
+    mockGetMergeTargetEvents.mockResolvedValueOnce({
+      success: true,
+      sourceEvent: mockSourceEvent,
+      targets: [
+        {
+          ...mockTargetEvent,
+          discordTeamThreads: { 'tgt-r1': { 'team-1': 'tgt-team-thread' } },
+        },
+      ],
+      discordGuildId: 'guild-123',
+      teamNamesById: { 'team-1': 'Team Red' },
+    })
+
+    renderModal()
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Target car class for PROTO')).toBeInTheDocument()
+    })
+
+    // Both event and team thread collisions default to manual thread
+    expect(screen.getByRole('radio', { name: /Keep manual event thread/i })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /Keep manual team thread/i })).toBeChecked()
+    expect(
+      screen.getByRole('link', { name: /Open manual thread for Team Red in Discord/i })
+    ).toHaveAttribute('href', 'https://discord.com/channels/guild-123/src-team-thread')
+    expect(
+      screen.getByRole('link', { name: /Open synced thread for Team Red in Discord/i })
+    ).toHaveAttribute('href', 'https://discord.com/channels/guild-123/tgt-team-thread')
+
+    // Switch both to keep synced threads
+    await user.click(screen.getByRole('radio', { name: /Keep synced event thread/i }))
+    await user.click(screen.getByRole('radio', { name: /Keep synced team thread/i }))
+    await user.selectOptions(screen.getByLabelText('Target car class for PROTO'), 'tgt-gtp')
+
+    await user.click(screen.getByRole('button', { name: /Merge Event/i }))
+    const confirmDialog = screen.getByRole('dialog', { name: 'Merge & Delete Manual Event?' })
+    expect(confirmDialog).toHaveTextContent(/redirect & close 2 dropped Discord threads/i)
+
+    await user.click(screen.getByRole('button', { name: 'Merge & Delete' }))
+
+    await waitFor(() => {
+      expect(mockMergeCustomEventIntoSyncedEvent).toHaveBeenCalledWith({
+        sourceEventId: 'src_evt_1',
+        targetEventId: 'tgt_evt_1',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { 'src-gt3': 'tgt-gt3', 'src-mystery': 'tgt-gtp' },
+        keptEventThreadId: 'tgt-event-thread',
+        keptTeamThreadIds: { 'tgt-r1:team-1': 'tgt-team-thread' },
+      })
+    })
   })
 
   it('re-queries targets when Include past events toggle is changed', async () => {
