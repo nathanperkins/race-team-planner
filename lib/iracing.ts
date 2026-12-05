@@ -242,19 +242,14 @@ export function validateIRacingDataLink(link: string): URL {
 
 let cachedToken: string | null = null
 let tokenExpiry: number = 0
+let inFlightTokenPromise: Promise<string | null> | null = null
 
-async function getAccessToken(): Promise<string | null> {
-  // Return cached token if still valid (with 5 minute buffer)
-  if (cachedToken && Date.now() < tokenExpiry - 300000) {
-    return cachedToken
-  }
-  const clientId = process.env.IRACING_CLIENT_ID
-  const clientSecret = process.env.IRACING_CLIENT_SECRET
-  const username = process.env.IRACING_USERNAME
-  const password = process.env.IRACING_PASSWORD
-
-  if (!clientId || !clientSecret || !username || !password) return null
-
+async function fetchAccessToken(
+  clientId: string,
+  clientSecret: string,
+  username: string,
+  password: string
+): Promise<string | null> {
   try {
     const maskedSecret = maskCredential(clientSecret, clientId)
     const maskedPassword = maskCredential(password, username)
@@ -296,6 +291,11 @@ async function getAccessToken(): Promise<string | null> {
     }
     const data = await response.json()
 
+    if (typeof data.access_token !== 'string' || data.access_token.length === 0) {
+      logger.error('iRacing OAuth response missing access_token')
+      return null
+    }
+
     // Cache the token with expiry (iRacing tokens typically last 1 hour)
     cachedToken = data.access_token
     tokenExpiry = Date.now() + (data.expires_in || 3600) * 1000
@@ -306,6 +306,32 @@ async function getAccessToken(): Promise<string | null> {
     logger.error({ err: error }, 'Exception during token fetch')
     return null
   }
+}
+
+async function getAccessToken(): Promise<string | null> {
+  // Return cached token if still valid (with 5 minute buffer)
+  if (cachedToken && Date.now() < tokenExpiry - 300000) {
+    return cachedToken
+  }
+  const clientId = process.env.IRACING_CLIENT_ID
+  const clientSecret = process.env.IRACING_CLIENT_SECRET
+  const username = process.env.IRACING_USERNAME
+  const password = process.env.IRACING_PASSWORD
+
+  if (!clientId || !clientSecret || !username || !password) return null
+
+  if (inFlightTokenPromise) {
+    return inFlightTokenPromise
+  }
+
+  const tokenPromise = fetchAccessToken(clientId, clientSecret, username, password).finally(() => {
+    if (inFlightTokenPromise === tokenPromise) {
+      inFlightTokenPromise = null
+    }
+  })
+
+  inFlightTokenPromise = tokenPromise
+  return tokenPromise
 }
 
 async function fetchFromIRacing(endpoint: string, token: string) {

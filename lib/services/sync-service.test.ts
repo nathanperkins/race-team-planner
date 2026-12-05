@@ -6,6 +6,8 @@ import {
   fetchDriverStats,
   fetchSpecialEvents,
   fetchTeamMembers,
+  type IRacingLicense,
+  type IRacingMemberInfo,
 } from '@/lib/iracing'
 import { sendNewEventsNotification } from '@/lib/discord'
 import {
@@ -54,6 +56,8 @@ vi.mock('@/lib/prisma', () => ({
       update: vi.fn(),
     },
     carClass: {
+      findMany: vi.fn(),
+      createMany: vi.fn(),
       upsert: vi.fn(),
     },
     event: {
@@ -70,13 +74,17 @@ vi.mock('@/lib/prisma', () => ({
       update: vi.fn(),
     },
     racerStats: {
+      findMany: vi.fn(),
       upsert: vi.fn(),
     },
     team: {
       findMany: vi.fn(),
+      findUnique: vi.fn(),
       update: vi.fn(),
     },
     teamMember: {
+      findMany: vi.fn(),
+      createMany: vi.fn(),
       upsert: vi.fn(),
     },
     teamMemberRole: {
@@ -90,31 +98,71 @@ vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
 }))
 
-import { runIRacingSync, syncSingleTeamMembers } from './sync-service'
+import {
+  runIRacingSync,
+  SYNC_API_CONCURRENCY,
+  SYNC_DB_CONCURRENCY,
+  syncSingleTeamMembers,
+  syncUserStats,
+} from './sync-service'
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function makeLicense(overrides: Partial<IRacingLicense> = {}): IRacingLicense {
+  return {
+    categoryId: 5,
+    category: 'Sports Car',
+    categoryName: 'Sports Car',
+    licenseLevel: 19,
+    safetyRating: 3.55,
+    cpi: 80.5,
+    irating: 2500,
+    ttRating: 1350,
+    mprNumRaces: 4,
+    color: '0153db',
+    groupName: 'Class A',
+    groupId: 5,
+    proPromotable: false,
+    seq: 2,
+    mprNumTts: 0,
+    ...overrides,
+  }
+}
+
+function setupDefaultTransactionMock() {
+  vi.mocked(prisma.$transaction).mockImplementation(async (arg: unknown) => {
+    if (Array.isArray(arg)) {
+      return Promise.all(arg)
+    }
+    if (typeof arg === 'function') {
+      return arg(prisma as never)
+    }
+    return []
+  })
+}
 
 describe('syncSingleTeamMembers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetMockLogger()
-    vi.mocked(prisma.$transaction).mockImplementation(async (arg: unknown) => {
-      if (Array.isArray(arg)) {
-        return Promise.all(arg)
-      }
-      if (typeof arg === 'function') {
-        return arg(prisma as never)
-      }
-      return []
-    })
+    setupDefaultTransactionMock()
+    vi.mocked(prisma.team.findUnique).mockResolvedValue(null as never)
   })
 
-  it('upserts team members and atomically updates roles and enrolled user connections', async () => {
+  it('batch-syncs team members and atomically updates roles and enrolled user connections', async () => {
     vi.mocked(fetchTeamMembers).mockResolvedValue([
       { custId: 1001, displayName: 'Alice Owner', owner: true, admin: true },
       { custId: 1002, displayName: 'Bob Driver', owner: false, admin: false },
     ])
-    vi.mocked(prisma.teamMember.upsert)
-      .mockResolvedValueOnce({ id: 'tm-1', custId: 1001, displayName: 'Alice Owner' } as never)
-      .mockResolvedValueOnce({ id: 'tm-2', custId: 1002, displayName: 'Bob Driver' } as never)
+    vi.mocked(prisma.teamMember.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        { id: 'tm-1', custId: 1001, displayName: 'Alice Owner' },
+        { id: 'tm-2', custId: 1002, displayName: 'Bob Driver' },
+      ] as never)
+    vi.mocked(prisma.teamMember.createMany).mockResolvedValue({ count: 2 } as never)
     vi.mocked(prisma.teamMemberRole.deleteMany).mockResolvedValue({ count: 1 } as never)
     vi.mocked(prisma.teamMemberRole.createMany).mockResolvedValue({ count: 2 } as never)
     vi.mocked(prisma.team.update).mockResolvedValue({} as never)
@@ -129,7 +177,14 @@ describe('syncSingleTeamMembers', () => {
     expect(result).toEqual({ synced: true, memberCount: 2 })
     expect(fetchTeamMembers).toHaveBeenCalledWith(-330963)
     expect(prisma.user.findMany).not.toHaveBeenCalled()
-    expect(prisma.teamMember.upsert).toHaveBeenCalledTimes(2)
+    expect(prisma.teamMember.createMany).toHaveBeenCalledWith({
+      data: [
+        { custId: 1001, displayName: 'Alice Owner' },
+        { custId: 1002, displayName: 'Bob Driver' },
+      ],
+      skipDuplicates: true,
+    })
+    expect(prisma.teamMember.upsert).not.toHaveBeenCalled()
     expect(prisma.teamMemberRole.deleteMany).toHaveBeenCalledWith({
       where: { teamId: 'team-db-1' },
     })
@@ -152,12 +207,83 @@ describe('syncSingleTeamMembers', () => {
     })
   })
 
+  it('skips DB writes when TeamMember displayNames, roles, and relations are unchanged', async () => {
+    vi.mocked(fetchTeamMembers).mockResolvedValue([
+      { custId: 1001, displayName: 'Alice Owner', owner: true, admin: false },
+      { custId: 1002, displayName: 'Bob Driver', owner: false, admin: true },
+    ])
+    vi.mocked(prisma.teamMember.findMany).mockResolvedValue([
+      { id: 'tm-1', custId: 1001, displayName: 'Alice Owner' },
+      { id: 'tm-2', custId: 1002, displayName: 'Bob Driver' },
+    ] as never)
+    vi.mocked(prisma.team.findUnique).mockResolvedValue({
+      id: 'team-db-1',
+      iracingTeamId: -330963,
+      teamMembers: [{ id: 'tm-1' }, { id: 'tm-2' }],
+      members: [{ id: 'user-alice' }],
+      roles: [
+        { teamMemberId: 'tm-1', isOwner: true, isAdmin: false },
+        { teamMemberId: 'tm-2', isOwner: false, isAdmin: true },
+      ],
+    } as never)
+
+    const result = await syncSingleTeamMembers('team-db-1', -330963, [
+      { id: 'user-alice', iracingCustomerId: 1001 },
+    ])
+
+    expect(result).toEqual({ synced: true, memberCount: 2 })
+    expect(prisma.teamMember.createMany).not.toHaveBeenCalled()
+    expect(prisma.teamMember.upsert).not.toHaveBeenCalled()
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(prisma.teamMemberRole.deleteMany).not.toHaveBeenCalled()
+    expect(prisma.teamMemberRole.createMany).not.toHaveBeenCalled()
+    expect(prisma.team.update).not.toHaveBeenCalled()
+  })
+
+  it('updates only renamed members and changed roles without touching unchanged team relations', async () => {
+    vi.mocked(fetchTeamMembers).mockResolvedValue([
+      { custId: 1001, displayName: 'Alice Renamed', owner: true, admin: true },
+    ])
+    vi.mocked(prisma.teamMember.findMany).mockResolvedValue([
+      { id: 'tm-1', custId: 1001, displayName: 'Alice Old' },
+    ] as never)
+    vi.mocked(prisma.teamMember.upsert).mockResolvedValue({
+      id: 'tm-1',
+      custId: 1001,
+      displayName: 'Alice Renamed',
+    } as never)
+    vi.mocked(prisma.team.findUnique).mockResolvedValue({
+      id: 'team-db-1',
+      iracingTeamId: -330963,
+      teamMembers: [{ id: 'tm-1' }],
+      members: [{ id: 'user-alice' }],
+      roles: [{ teamMemberId: 'tm-1', isOwner: true, isAdmin: false }],
+    } as never)
+    vi.mocked(prisma.teamMemberRole.deleteMany).mockResolvedValue({ count: 1 } as never)
+    vi.mocked(prisma.teamMemberRole.createMany).mockResolvedValue({ count: 1 } as never)
+
+    const result = await syncSingleTeamMembers('team-db-1', -330963, [
+      { id: 'user-alice', iracingCustomerId: 1001 },
+    ])
+
+    expect(result).toEqual({ synced: true, memberCount: 1 })
+    expect(prisma.teamMember.upsert).toHaveBeenCalledTimes(1)
+    expect(prisma.teamMemberRole.deleteMany).toHaveBeenCalledWith({
+      where: { teamId: 'team-db-1' },
+    })
+    expect(prisma.teamMemberRole.createMany).toHaveBeenCalledWith({
+      data: [{ teamMemberId: 'tm-1', teamId: 'team-db-1', isOwner: true, isAdmin: true }],
+    })
+    expect(prisma.team.update).not.toHaveBeenCalled()
+  })
+
   it('preserves cached team memberships when fetchTeamMembers returns an empty array', async () => {
     vi.mocked(fetchTeamMembers).mockResolvedValue([])
 
     const result = await syncSingleTeamMembers('team-db-1', 55555)
 
     expect(result).toEqual({ synced: false, memberCount: 0 })
+    expect(prisma.teamMember.findMany).not.toHaveBeenCalled()
     expect(prisma.teamMember.upsert).not.toHaveBeenCalled()
     expect(prisma.teamMemberRole.deleteMany).not.toHaveBeenCalled()
     expect(prisma.team.update).not.toHaveBeenCalled()
@@ -178,24 +304,18 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
     vi.clearAllMocks()
     resetMockLogger()
     mockFeatures.iracingSync = true
-    vi.mocked(prisma.$transaction).mockImplementation(async (arg: unknown) => {
-      if (Array.isArray(arg)) {
-        return Promise.all(arg)
-      }
-      if (typeof arg === 'function') {
-        return arg(prisma as never)
-      }
-      return []
-    })
+    setupDefaultTransactionMock()
     vi.mocked(prisma.syncLog.create).mockResolvedValue({ id: 'sync-log-1' } as never)
     vi.mocked(prisma.syncLog.update).mockResolvedValue({} as never)
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.event.count).mockResolvedValue(5)
     vi.mocked(prisma.event.findMany).mockResolvedValue([])
     vi.mocked(fetchSpecialEvents).mockResolvedValue([])
     vi.mocked(fetchCarClasses).mockResolvedValue([])
     vi.mocked(prisma.user.findMany).mockResolvedValue([
-      { id: 'user-1', iracingCustomerId: 1001 },
+      { id: 'user-1', iracingCustomerId: 1001, iracingName: null },
     ] as never)
+    vi.mocked(prisma.racerStats.findMany).mockResolvedValue([] as never)
     vi.mocked(fetchDriverStats).mockResolvedValue({
       custId: 1001,
       displayName: 'Driver One',
@@ -213,8 +333,8 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
 
   it('syncs real iRacing teams (including negative team IDs) during scheduled sync and continues past individual team failures', async () => {
     vi.mocked(prisma.team.findMany).mockResolvedValue([
-      { id: 'team-1', iracingTeamId: -330963 },
-      { id: 'team-2', iracingTeamId: -330964 },
+      { id: 'team-1', iracingTeamId: -330963, teamMembers: [], members: [], roles: [] },
+      { id: 'team-2', iracingTeamId: -330964, teamMembers: [], members: [], roles: [] },
     ] as never)
 
     vi.mocked(fetchTeamMembers)
@@ -223,11 +343,10 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
         { custId: 1001, displayName: 'Driver One', owner: true, admin: false },
       ])
 
-    vi.mocked(prisma.teamMember.upsert).mockResolvedValue({
-      id: 'tm-1',
-      custId: 1001,
-      displayName: 'Driver One',
-    } as never)
+    vi.mocked(prisma.teamMember.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ id: 'tm-1', custId: 1001, displayName: 'Driver One' }] as never)
+    vi.mocked(prisma.teamMember.createMany).mockResolvedValue({ count: 1 } as never)
     vi.mocked(prisma.teamMemberRole.deleteMany).mockResolvedValue({ count: 0 } as never)
     vi.mocked(prisma.teamMemberRole.createMany).mockResolvedValue({ count: 1 } as never)
     vi.mocked(prisma.team.update).mockResolvedValue({} as never)
@@ -238,11 +357,17 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
       where: {
         OR: [{ iracingTeamId: { gt: 0 } }, { teamMembers: { some: {} } }],
       },
-      select: { id: true, iracingTeamId: true },
+      select: {
+        id: true,
+        iracingTeamId: true,
+        teamMembers: { select: { id: true } },
+        members: { select: { id: true } },
+        roles: { select: { teamMemberId: true, isOwner: true, isAdmin: true } },
+      },
     })
     expect(fetchTeamMembers).toHaveBeenCalledTimes(2)
-    expect(fetchTeamMembers).toHaveBeenNthCalledWith(1, -330963)
-    expect(fetchTeamMembers).toHaveBeenNthCalledWith(2, -330964)
+    expect(fetchTeamMembers).toHaveBeenCalledWith(-330963)
+    expect(fetchTeamMembers).toHaveBeenCalledWith(-330964)
     expect(result).toEqual({
       success: true,
       eventsCount: 0,
@@ -250,6 +375,14 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
       carClassesCount: 0,
       usersCount: 1,
       teamsCount: 1,
+      phaseDurationsMs: {
+        fetchGlobal: expect.any(Number),
+        carClasses: expect.any(Number),
+        events: expect.any(Number),
+        users: expect.any(Number),
+        teams: expect.any(Number),
+        totalMs: expect.any(Number),
+      },
     })
     expect(prisma.syncLog.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -319,18 +452,13 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     mockFeatures.iracingSync = true
     vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
 
-    vi.mocked(prisma.$transaction).mockImplementation(async (arg: unknown) => {
-      if (Array.isArray(arg)) {
-        return Promise.all(arg)
-      }
-      if (typeof arg === 'function') {
-        return arg(prisma as never)
-      }
-      return []
-    })
+    setupDefaultTransactionMock()
     vi.mocked(prisma.syncLog.create).mockResolvedValue({ id: 'sync-log-42' } as never)
     vi.mocked(prisma.syncLog.update).mockResolvedValue({} as never)
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.carClass.createMany).mockResolvedValue({ count: 0 } as never)
     vi.mocked(prisma.user.findMany).mockResolvedValue([])
+    vi.mocked(prisma.racerStats.findMany).mockResolvedValue([])
     vi.mocked(prisma.team.findMany).mockResolvedValue([])
     vi.mocked(prisma.race.upsert).mockResolvedValue({} as never)
     vi.mocked(sendNewEventsNotification).mockResolvedValue(true)
@@ -347,9 +475,12 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
       { carClassId: 2, name: 'LMP2', shortName: 'LMP2' },
       { carClassId: 1, name: 'GT3', shortName: 'GT3' },
     ])
-    vi.mocked(prisma.carClass.upsert)
-      .mockResolvedValueOnce({ id: 'cc-lmp2' } as never)
-      .mockResolvedValueOnce({ id: 'cc-gt3' } as never)
+    vi.mocked(prisma.carClass.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        { id: 'cc-lmp2', externalId: 2, name: 'LMP2', shortName: 'LMP2' },
+        { id: 'cc-gt3', externalId: 1, name: 'GT3', shortName: 'GT3' },
+      ] as never)
 
     vi.mocked(fetchSpecialEvents).mockResolvedValue([
       {
@@ -405,15 +536,51 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     ])
 
     vi.mocked(prisma.event.count).mockResolvedValue(3)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([{ externalId: 'existing-ev' }] as never)
-    vi.mocked(prisma.event.upsert)
-      .mockResolvedValueOnce({ id: 'db-existing' } as never)
-      .mockResolvedValueOnce({ id: 'db-daytona' } as never)
-      .mockResolvedValueOnce({ id: 'db-daytona' } as never)
-      .mockResolvedValueOnce({ id: 'db-past' } as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'db-existing',
+        externalId: 'existing-ev',
+        name: 'Existing Event',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Sebring',
+        trackConfig: null,
+        description: '',
+        licenseGroup: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            externalId: 'r-0',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-existing',
+          },
+        ],
+      },
+    ] as never)
+
+    const idByExternalId: Record<string, string> = {
+      'existing-ev': 'db-existing',
+      'new-upcoming': 'db-daytona',
+      'new-past': 'db-past',
+    }
+    vi.mocked(prisma.event.upsert).mockImplementation((async (args: {
+      where: { externalId: string }
+    }) => ({
+      id: idByExternalId[args.where.externalId],
+    })) as never)
 
     const result = await runIRacingSync(SyncSource.MANUAL)
 
+    // Unchanged existing-ev and duplicate new-upcoming entry are skipped (only 2 event upserts)
+    expect(prisma.event.upsert).toHaveBeenCalledTimes(2)
     expect(prisma.event.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { externalId: 'new-upcoming' },
@@ -424,7 +591,7 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     expect(prisma.event.count).toHaveBeenCalledWith({
       where: { externalId: { not: null } },
     })
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       success: true,
       eventsCount: 4,
       newEventsCount: 1,
@@ -506,14 +673,21 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     expect(handleCronSyncRecoveryAlert).toHaveBeenCalledTimes(1)
   })
 
-  it('logs CRON failure at warn and calls handleCronSyncFailureAlert, while MANUAL failure logs at error and skips alerting', async () => {
+  it('logs CRON failure at warn with phaseDurationsMs and calls handleCronSyncFailureAlert, while MANUAL failure logs at error and skips alerting', async () => {
     const boom = new Error('iRacing API 503')
     vi.mocked(fetchSpecialEvents).mockRejectedValueOnce(boom)
 
     const cronResult = await runIRacingSync(SyncSource.CRON)
     expect(cronResult).toEqual({ success: false, error: 'iRacing API 503' })
     expect(mockLogger.warn).toHaveBeenCalledWith(
-      { err: boom, source: SyncSource.CRON },
+      {
+        err: boom,
+        source: SyncSource.CRON,
+        phaseDurationsMs: expect.objectContaining({
+          fetchGlobal: expect.any(Number),
+          totalMs: expect.any(Number),
+        }),
+      },
       'Failed to sync iRacing data'
     )
     expect(mockLogger.error).not.toHaveBeenCalled()
@@ -530,9 +704,738 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     const manualResult = await runIRacingSync(SyncSource.MANUAL)
     expect(manualResult).toEqual({ success: false, error: 'Manual error' })
     expect(mockLogger.error).toHaveBeenCalledWith(
-      { err: manualBoom, source: SyncSource.MANUAL },
+      {
+        err: manualBoom,
+        source: SyncSource.MANUAL,
+        phaseDurationsMs: expect.objectContaining({
+          fetchGlobal: expect.any(Number),
+          totalMs: expect.any(Number),
+        }),
+      },
       'Failed to sync iRacing data'
     )
     expect(handleCronSyncFailureAlert).not.toHaveBeenCalled()
+  })
+})
+
+describe('runIRacingSync performance optimizations (issue #228)', () => {
+  const futureStart = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+  const futureEnd = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetMockLogger()
+    mockFeatures.iracingSync = true
+    setupDefaultTransactionMock()
+    vi.mocked(prisma.syncLog.create).mockResolvedValue({ id: 'sync-log-perf' } as never)
+    vi.mocked(prisma.syncLog.update).mockResolvedValue({} as never)
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.carClass.createMany).mockResolvedValue({ count: 0 } as never)
+    vi.mocked(prisma.event.count).mockResolvedValue(5)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.user.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.racerStats.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.team.findMany).mockResolvedValue([] as never)
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([])
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(sendNewEventsNotification).mockResolvedValue(true)
+    vi.mocked(handleCronSyncFailureAlert).mockResolvedValue(undefined)
+    vi.mocked(handleCronSyncRecoveryAlert).mockResolvedValue(undefined)
+  })
+
+  it('skips unchanged car classes, batch-creates new ones, and updates only modified ones', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([
+      { carClassId: 1, name: 'GT3', shortName: 'GT3' }, // unchanged
+      { carClassId: 2, name: 'LMP2 Updated', shortName: 'LMP2' }, // modified
+      { carClassId: 3, name: 'GTP', shortName: 'GTP' }, // new
+      { carClassId: 4, name: 'GT4', shortName: 'GT4' }, // new
+    ])
+
+    vi.mocked(prisma.carClass.findMany)
+      .mockResolvedValueOnce([
+        { id: 'cc-1', externalId: 1, name: 'GT3', shortName: 'GT3' },
+        { id: 'cc-2', externalId: 2, name: 'LMP2 Old', shortName: 'LMP2' },
+      ] as never)
+      .mockResolvedValueOnce([
+        { id: 'cc-3', externalId: 3, name: 'GTP', shortName: 'GTP' },
+        { id: 'cc-4', externalId: 4, name: 'GT4', shortName: 'GT4' },
+      ] as never)
+
+    vi.mocked(prisma.carClass.createMany).mockResolvedValue({ count: 2 } as never)
+    vi.mocked(prisma.carClass.upsert).mockResolvedValue({
+      id: 'cc-2',
+      externalId: 2,
+    } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    expect(prisma.carClass.createMany).toHaveBeenCalledTimes(1)
+    expect(prisma.carClass.createMany).toHaveBeenCalledWith({
+      data: [
+        { externalId: 3, name: 'GTP', shortName: 'GTP' },
+        { externalId: 4, name: 'GT4', shortName: 'GT4' },
+      ],
+      skipDuplicates: true,
+    })
+    expect(prisma.carClass.upsert).toHaveBeenCalledTimes(1)
+    expect(prisma.carClass.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 2 },
+        update: { name: 'LMP2 Updated', shortName: 'LMP2' },
+      })
+    )
+  })
+
+  it('performs zero car class writes when all car classes are unchanged', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([
+      { carClassId: 1, name: 'GT3', shortName: 'GT3' },
+      { carClassId: 2, name: 'LMP2', shortName: 'LMP2' },
+    ])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-1', externalId: 1, name: 'GT3', shortName: 'GT3' },
+      { id: 'cc-2', externalId: 2, name: 'LMP2', shortName: 'LMP2' },
+    ] as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, carClassesCount: 2 })
+    expect(prisma.carClass.findMany).toHaveBeenCalledTimes(1)
+    expect(prisma.carClass.createMany).not.toHaveBeenCalled()
+    expect(prisma.carClass.upsert).not.toHaveBeenCalled()
+  })
+
+  it('skips unchanged events, updates only changed races on unchanged events, and omits redundant carClasses M2M set', async () => {
+    const shiftedRaceEnd = new Date(Date.now() + 9 * 24 * 60 * 60 * 1000).toISOString()
+
+    vi.mocked(fetchCarClasses).mockResolvedValue([{ carClassId: 1, name: 'GT3', shortName: 'GT3' }])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-gt3', externalId: 1, name: 'GT3', shortName: 'GT3' },
+    ] as never)
+
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      // Event 1: completely unchanged
+      {
+        externalId: 'ev-unchanged',
+        name: 'Spa 24h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Spa',
+        description: 'Endurance',
+        carClassIds: [1],
+        races: [{ externalId: 'r-unchanged', startTime: futureStart, endTime: futureEnd }],
+      },
+      // Event 2: event metadata + car classes unchanged, only 1 race added
+      {
+        externalId: 'ev-race-only',
+        name: 'Sebring 12h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Sebring',
+        description: 'Endurance',
+        carClassIds: [1],
+        races: [
+          { externalId: 'r-existing', startTime: futureStart, endTime: futureEnd },
+          { externalId: 'r-added', startTime: futureStart, endTime: shiftedRaceEnd },
+        ],
+      },
+      // Event 3: metadata changed (tempValue), carClasses unchanged, races unchanged
+      {
+        externalId: 'ev-meta-only',
+        name: 'Daytona 24h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Daytona',
+        description: 'Endurance',
+        tempValue: 79,
+        carClassIds: [1],
+        races: [{ externalId: 'r-meta', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'db-ev-1',
+        externalId: 'ev-unchanged',
+        name: 'Spa 24h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Spa',
+        trackConfig: null,
+        description: 'Endurance',
+        licenseGroup: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            externalId: 'r-unchanged',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-ev-1',
+          },
+        ],
+      },
+      {
+        id: 'db-ev-2',
+        externalId: 'ev-race-only',
+        name: 'Sebring 12h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Sebring',
+        trackConfig: null,
+        description: 'Endurance',
+        licenseGroup: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            externalId: 'r-existing',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-ev-2',
+          },
+        ],
+      },
+      {
+        id: 'db-ev-3',
+        externalId: 'ev-meta-only',
+        name: 'Daytona 24h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Daytona',
+        trackConfig: null,
+        description: 'Endurance',
+        licenseGroup: null,
+        tempValue: 72,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            externalId: 'r-meta',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-ev-3',
+          },
+        ],
+      },
+    ] as never)
+
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'db-ev-3' } as never)
+    vi.mocked(prisma.race.upsert).mockResolvedValue({} as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    // Only ev-meta-only triggers event.upsert (ev-unchanged and ev-race-only skip it)
+    expect(prisma.event.upsert).toHaveBeenCalledTimes(1)
+    const eventUpsertArg = vi.mocked(prisma.event.upsert).mock.calls[0][0]
+    expect(eventUpsertArg.where).toEqual({ externalId: 'ev-meta-only' })
+    expect(eventUpsertArg.update).not.toHaveProperty('carClasses')
+
+    // Only r-added triggers race.upsert (r-unchanged, r-existing, and r-meta are skipped)
+    expect(prisma.race.upsert).toHaveBeenCalledTimes(1)
+    expect(prisma.race.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'r-added' },
+        create: expect.objectContaining({ eventId: 'db-ev-2' }),
+      })
+    )
+  })
+
+  it('bounds concurrent event upserts to SYNC_DB_CONCURRENCY while serializing duplicate externalIds', async () => {
+    const events = Array.from({ length: 10 }, (_, i) => ({
+      externalId: `ev-${i}`,
+      name: `Event ${i}`,
+      startTime: futureStart,
+      endTime: futureEnd,
+      track: 'Spa',
+      description: '',
+      carClassIds: [],
+      races: [],
+    }))
+    vi.mocked(fetchSpecialEvents).mockResolvedValue(events)
+
+    let inFlight = 0
+    let maxInFlight = 0
+    vi.mocked(prisma.event.upsert).mockImplementation((async (args: {
+      where: { externalId: string }
+    }) => {
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      await delay(10)
+      inFlight -= 1
+      return { id: `db-${args.where.externalId}` }
+    }) as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    expect(prisma.event.upsert).toHaveBeenCalledTimes(10)
+    expect(maxInFlight).toBe(SYNC_DB_CONCURRENCY)
+  })
+
+  it('serializes duplicate externalIds within the same batch even when the second entry modifies fields', async () => {
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'dup-ev',
+        name: 'Dup Event',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Spa',
+        description: '',
+        tempValue: 70,
+        carClassIds: [],
+        races: [],
+      },
+      {
+        externalId: 'dup-ev',
+        name: 'Dup Event',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Spa',
+        description: '',
+        tempValue: 75,
+        carClassIds: [],
+        races: [],
+      },
+    ])
+
+    let activeForDup = 0
+    let maxConcurrentForDup = 0
+    const tempsWritten: Array<number | undefined> = []
+
+    vi.mocked(prisma.event.upsert).mockImplementation((async (args: {
+      update: { tempValue?: number }
+    }) => {
+      activeForDup += 1
+      maxConcurrentForDup = Math.max(maxConcurrentForDup, activeForDup)
+      tempsWritten.push(args.update.tempValue)
+      await delay(10)
+      activeForDup -= 1
+      return { id: 'db-dup-ev' }
+    }) as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, eventsCount: 2, newEventsCount: 1 })
+    expect(maxConcurrentForDup).toBe(1)
+    expect(tempsWritten).toEqual([70, 75])
+    expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it('reconciles car classes if post-createMany lookup finds a concurrently inserted stale row', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([
+      { carClassId: 99, name: 'Fresh Name', shortName: 'FN' },
+    ])
+    vi.mocked(prisma.carClass.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        { id: 'cc-99', externalId: 99, name: 'Stale Name', shortName: 'FN' },
+      ] as never)
+    vi.mocked(prisma.carClass.createMany).mockResolvedValue({ count: 0 } as never)
+    vi.mocked(prisma.carClass.upsert).mockResolvedValue({
+      id: 'cc-99',
+      externalId: 99,
+    } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, carClassesCount: 1 })
+    expect(prisma.carClass.upsert).toHaveBeenCalledTimes(1)
+    expect(prisma.carClass.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 99 },
+        update: { name: 'Fresh Name', shortName: 'FN' },
+      })
+    )
+  })
+
+  it('caps concurrent user stats fetches to SYNC_API_CONCURRENCY, avoids N+1 user lookups, and isolates per-user failures', async () => {
+    const users = Array.from({ length: 10 }, (_, i) => ({
+      id: `user-${i}`,
+      iracingCustomerId: 2000 + i,
+      iracingName: `Driver ${i}`,
+    }))
+    vi.mocked(prisma.user.findMany).mockResolvedValue(users as never)
+    vi.mocked(prisma.racerStats.findMany).mockResolvedValue([] as never)
+
+    let inFlight = 0
+    let maxInFlight = 0
+    const succeededCustIds: number[] = []
+
+    vi.mocked(fetchDriverStats).mockImplementation(async (custId: number) => {
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      await delay(10)
+      inFlight -= 1
+
+      if (custId === 2002 || custId === 2007) {
+        throw new Error(`iRacing error for ${custId}`)
+      }
+      succeededCustIds.push(custId)
+      return {
+        custId,
+        displayName: `Driver ${custId - 2000}`,
+        licenses: { sports_car: makeLicense() },
+      }
+    })
+    vi.mocked(prisma.racerStats.upsert).mockResolvedValue({} as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, usersCount: 10 })
+    expect(maxInFlight).toBe(SYNC_API_CONCURRENCY)
+    expect(prisma.user.findUnique).not.toHaveBeenCalled()
+    expect(prisma.user.update).not.toHaveBeenCalled() // displayNames already matched
+    expect(succeededCustIds).toHaveLength(8)
+    expect(prisma.racerStats.upsert).toHaveBeenCalledTimes(8)
+    expect(mockLogger.error).toHaveBeenCalledTimes(2)
+  })
+
+  it('skips unchanged user stats writes and writes only changed license categories', async () => {
+    const sportsCar = makeLicense({ categoryId: 5, irating: 2500 })
+    const formulaCar = makeLicense({
+      categoryId: 6,
+      category: 'Formula Car',
+      categoryName: 'Formula Car',
+      irating: 1800,
+    })
+
+    vi.mocked(prisma.user.findMany).mockResolvedValue([
+      { id: 'user-unchanged', iracingCustomerId: 3001, iracingName: 'Steady Driver' },
+      { id: 'user-one-change', iracingCustomerId: 3002, iracingName: 'Improving Driver' },
+      { id: 'user-multi-change', iracingCustomerId: 3003, iracingName: 'Old Name' },
+    ] as never)
+
+    vi.mocked(prisma.racerStats.findMany).mockResolvedValue([
+      {
+        userId: 'user-unchanged',
+        categoryId: 5,
+        category: sportsCar.category,
+        irating: 2500,
+        licenseLevel: sportsCar.licenseLevel,
+        licenseGroup: sportsCar.groupId,
+        safetyRating: sportsCar.safetyRating,
+        cpi: sportsCar.cpi,
+        ttRating: sportsCar.ttRating,
+        mprNumRaces: sportsCar.mprNumRaces,
+        color: sportsCar.color,
+        groupName: sportsCar.groupName,
+      },
+      {
+        userId: 'user-one-change',
+        categoryId: 5,
+        category: sportsCar.category,
+        irating: 2500,
+        licenseLevel: sportsCar.licenseLevel,
+        licenseGroup: sportsCar.groupId,
+        safetyRating: sportsCar.safetyRating,
+        cpi: sportsCar.cpi,
+        ttRating: sportsCar.ttRating,
+        mprNumRaces: sportsCar.mprNumRaces,
+        color: sportsCar.color,
+        groupName: sportsCar.groupName,
+      },
+      {
+        userId: 'user-one-change',
+        categoryId: 6,
+        category: formulaCar.category,
+        irating: 1800,
+        licenseLevel: formulaCar.licenseLevel,
+        licenseGroup: formulaCar.groupId,
+        safetyRating: formulaCar.safetyRating,
+        cpi: formulaCar.cpi,
+        ttRating: formulaCar.ttRating,
+        mprNumRaces: formulaCar.mprNumRaces,
+        color: formulaCar.color,
+        groupName: formulaCar.groupName,
+      },
+    ] as never)
+
+    vi.mocked(fetchDriverStats).mockImplementation(
+      async (custId: number): Promise<IRacingMemberInfo> => {
+        if (custId === 3001) {
+          return {
+            custId,
+            displayName: 'Steady Driver',
+            licenses: { sports_car: sportsCar },
+          }
+        }
+        if (custId === 3002) {
+          return {
+            custId,
+            displayName: 'Improving Driver',
+            licenses: {
+              sports_car: sportsCar, // unchanged
+              formula_car: { ...formulaCar, irating: 1950 }, // changed!
+            },
+          }
+        }
+        return {
+          custId,
+          displayName: 'New Name', // name changed + 1 new license
+          licenses: { sports_car: sportsCar },
+        }
+      }
+    )
+    vi.mocked(prisma.user.update).mockResolvedValue({} as never)
+    vi.mocked(prisma.racerStats.upsert).mockResolvedValue({} as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    // Batch preload happened once for all users
+    expect(prisma.racerStats.findMany).toHaveBeenCalledTimes(1)
+    expect(prisma.racerStats.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: { in: ['user-unchanged', 'user-one-change', 'user-multi-change'] } },
+      })
+    )
+    // Only user-multi-change updated iracingName
+    expect(prisma.user.update).toHaveBeenCalledTimes(1)
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-multi-change' },
+      data: { iracingName: 'New Name' },
+    })
+    // Only formula_car for user-one-change + sports_car for user-multi-change upserted (2 total, not 4)
+    expect(prisma.racerStats.upsert).toHaveBeenCalledTimes(2)
+    // Only user-multi-change had >1 op so only 1 $transaction ran
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1)
+    // Unchanged user did not trigger per-user revalidatePath; /roster only revalidated once at end
+    expect(revalidatePath).not.toHaveBeenCalledWith('/users/user-unchanged')
+    expect(revalidatePath).toHaveBeenCalledWith('/users/user-one-change')
+    expect(revalidatePath).toHaveBeenCalledWith('/users/user-multi-change')
+    expect(
+      vi.mocked(revalidatePath).mock.calls.filter(([path]) => path === '/roster')
+    ).toHaveLength(1)
+  })
+
+  it('caps concurrent team fetches, deduplicates overlapping TeamMembers in one batch, and skips unchanged teams', async () => {
+    const teams = Array.from({ length: 8 }, (_, i) => ({
+      id: `team-${i}`,
+      iracingTeamId: -400000 - i,
+      // Teams 0..5 are already up to date; teams 6..7 have new membership
+      teamMembers: i < 6 ? [{ id: 'tm-shared' }] : [],
+      members: i < 6 ? [{ id: 'user-shared' }] : [],
+      roles: i < 6 ? [{ teamMemberId: 'tm-shared', isOwner: true, isAdmin: false }] : [],
+    }))
+
+    vi.mocked(prisma.user.findMany).mockResolvedValue([
+      { id: 'user-shared', iracingCustomerId: 5001, iracingName: 'Shared Driver' },
+    ] as never)
+    vi.mocked(fetchDriverStats).mockResolvedValue({
+      custId: 5001,
+      displayName: 'Shared Driver',
+      licenses: {},
+    })
+    vi.mocked(prisma.team.findMany).mockResolvedValue(teams as never)
+
+    let inFlight = 0
+    let maxInFlight = 0
+    vi.mocked(fetchTeamMembers).mockImplementation(async () => {
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      await delay(10)
+      inFlight -= 1
+      return [{ custId: 5001, displayName: 'Shared Driver', owner: true, admin: false }]
+    })
+
+    // Shared member already exists with same displayName
+    vi.mocked(prisma.teamMember.findMany).mockResolvedValue([
+      { id: 'tm-shared', custId: 5001, displayName: 'Shared Driver' },
+    ] as never)
+    vi.mocked(prisma.teamMemberRole.deleteMany).mockResolvedValue({ count: 0 } as never)
+    vi.mocked(prisma.teamMemberRole.createMany).mockResolvedValue({ count: 1 } as never)
+    vi.mocked(prisma.team.update).mockResolvedValue({} as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, teamsCount: 8 })
+    expect(maxInFlight).toBe(SYNC_API_CONCURRENCY)
+    // Single deduplicated lookup across all 8 overlapping teams; 0 creates, 0 upserts
+    expect(prisma.teamMember.findMany).toHaveBeenCalledTimes(1)
+    expect(prisma.teamMember.findMany).toHaveBeenCalledWith({
+      where: { custId: { in: [5001] } },
+      select: { id: true, custId: true, displayName: true },
+    })
+    expect(prisma.teamMember.createMany).not.toHaveBeenCalled()
+    expect(prisma.teamMember.upsert).not.toHaveBeenCalled()
+    // Only teams 6 and 7 needed DB updates (teams 0..5 were unchanged and skipped)
+    expect(prisma.team.update).toHaveBeenCalledTimes(2)
+    expect(prisma.teamMemberRole.deleteMany).toHaveBeenCalledTimes(2)
+  })
+
+  it('isolates per-team DB write errors without aborting remaining teams', async () => {
+    vi.mocked(prisma.team.findMany).mockResolvedValue([
+      { id: 'team-fail', iracingTeamId: -500001, teamMembers: [], members: [], roles: [] },
+      { id: 'team-ok', iracingTeamId: -500002, teamMembers: [], members: [], roles: [] },
+    ] as never)
+    vi.mocked(fetchTeamMembers).mockResolvedValue([
+      { custId: 6001, displayName: 'Driver Six', owner: true, admin: false },
+    ])
+    vi.mocked(prisma.teamMember.findMany).mockResolvedValue([
+      { id: 'tm-6001', custId: 6001, displayName: 'Driver Six' },
+    ] as never)
+    vi.mocked(prisma.teamMemberRole.deleteMany).mockImplementation((async (args: {
+      where: { teamId: string }
+    }) => {
+      if (args.where.teamId === 'team-fail') {
+        throw new Error('Deadlock on team-fail')
+      }
+      return { count: 0 }
+    }) as never)
+    vi.mocked(prisma.teamMemberRole.createMany).mockResolvedValue({ count: 1 } as never)
+    vi.mocked(prisma.team.update).mockResolvedValue({} as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, teamsCount: 1 })
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: 'team-fail', iracingTeamId: -500001 }),
+      'Failed to sync memberships for team'
+    )
+  })
+
+  it('keeps overall sync successful if batch TeamMember sync fails', async () => {
+    vi.mocked(prisma.team.findMany).mockResolvedValue([
+      { id: 'team-1', iracingTeamId: -600001, teamMembers: [], members: [], roles: [] },
+    ] as never)
+    vi.mocked(fetchTeamMembers).mockResolvedValue([
+      { custId: 7001, displayName: 'Driver Seven', owner: true, admin: false },
+    ])
+    vi.mocked(prisma.teamMember.findMany).mockRejectedValueOnce(new Error('DB transient error'))
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, teamsCount: 0 })
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ source: SyncSource.CRON, teamsAffected: 1 }),
+      'Failed to sync team member records'
+    )
+  })
+
+  it('logs structured phaseDurationsMs, counts, skipped, and failures on sync completion', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([{ carClassId: 1, name: 'GT3', shortName: 'GT3' }])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-1', externalId: 1, name: 'GT3', shortName: 'GT3' },
+    ] as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    if (!result.success) return
+
+    expect(result.phaseDurationsMs).toEqual({
+      fetchGlobal: expect.any(Number),
+      carClasses: expect.any(Number),
+      events: expect.any(Number),
+      users: expect.any(Number),
+      teams: expect.any(Number),
+      totalMs: expect.any(Number),
+    })
+
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: SyncSource.CRON,
+        phaseDurationsMs: expect.objectContaining({
+          fetchGlobal: expect.any(Number),
+          carClasses: expect.any(Number),
+          events: expect.any(Number),
+          users: expect.any(Number),
+          teams: expect.any(Number),
+          totalMs: expect.any(Number),
+        }),
+        counts: expect.objectContaining({
+          carClasses: 1,
+          events: 0,
+          users: 0,
+          teams: 0,
+        }),
+        skipped: expect.objectContaining({
+          carClassesUnchanged: 1,
+          eventsUnchanged: 0,
+          usersUnchanged: 0,
+          teamsUnchanged: 0,
+        }),
+        failures: {
+          usersFailed: 0,
+          teamsFailed: 0,
+        },
+      }),
+      expect.stringContaining('[CRON] Completed iRacing sync in ')
+    )
+  })
+})
+
+describe('syncUserStats standalone', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetMockLogger()
+    setupDefaultTransactionMock()
+  })
+
+  it('skips unchanged writes while still revalidating /roster and /users/:id', async () => {
+    const lic = makeLicense()
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      iracingCustomerId: 7777,
+      iracingName: 'Solo Driver',
+    } as never)
+    vi.mocked(prisma.racerStats.findMany).mockResolvedValue([
+      {
+        categoryId: lic.categoryId,
+        category: lic.category,
+        irating: lic.irating,
+        licenseLevel: lic.licenseLevel,
+        licenseGroup: lic.groupId,
+        safetyRating: lic.safetyRating,
+        cpi: lic.cpi,
+        ttRating: lic.ttRating,
+        mprNumRaces: lic.mprNumRaces,
+        color: lic.color,
+        groupName: lic.groupName,
+      },
+    ] as never)
+    vi.mocked(fetchDriverStats).mockResolvedValue({
+      custId: 7777,
+      displayName: 'Solo Driver',
+      licenses: { sports_car: lic },
+    })
+
+    const result = await syncUserStats('user-solo')
+
+    expect(result).toEqual({ success: true, count: 1 })
+    expect(prisma.user.update).not.toHaveBeenCalled()
+    expect(prisma.racerStats.upsert).not.toHaveBeenCalled()
+    expect(revalidatePath).toHaveBeenCalledWith('/roster')
+    expect(revalidatePath).toHaveBeenCalledWith('/users/user-solo')
+  })
+
+  it('throws UserFacingError when user has no iracingCustomerId', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      iracingCustomerId: null,
+      iracingName: null,
+    } as never)
+
+    await expect(syncUserStats('user-no-id')).rejects.toThrow(
+      'User does not have an iRacing Customer ID set.'
+    )
+    expect(fetchDriverStats).not.toHaveBeenCalled()
   })
 })

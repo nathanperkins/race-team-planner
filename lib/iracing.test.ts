@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transformSeasonsToEvents, validateIRacingDataLink } from './iracing'
 
 // Helper to build a minimal season that matches the "team endurance" criteria
@@ -208,5 +208,111 @@ describe('validateIRacingDataLink', () => {
     for (const url of disallowed) {
       expect(() => validateIRacingDataLink(url)).toThrow()
     }
+  })
+})
+
+describe('getAccessToken coalescing', () => {
+  const originalFetch = globalThis.fetch
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.stubEnv('IRACING_CLIENT_ID', 'test-client')
+    vi.stubEnv('IRACING_CLIENT_SECRET', 'test-secret')
+    vi.stubEnv('IRACING_USERNAME', 'test-user')
+    vi.stubEnv('IRACING_PASSWORD', 'test-pass')
+  })
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+    vi.unstubAllEnvs()
+  })
+
+  it('coalesces concurrent cold-start OAuth token requests into a single token POST', async () => {
+    let oauthCalls = 0
+    let resolveOAuth!: (res: Response) => void
+    const oauthDeferred = new Promise<Response>((resolve) => {
+      resolveOAuth = resolve
+    })
+
+    globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        oauthCalls += 1
+        return oauthDeferred
+      }
+      if (url.includes('/data/carclass/get')) {
+        return new Response(JSON.stringify([{ car_class_id: 1, name: 'GT3', short_name: 'GT3' }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.includes('/data/member/get')) {
+        return new Response(
+          JSON.stringify({
+            members: [{ cust_id: 101, display_name: 'Driver', licenses: [] }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    }) as typeof fetch
+
+    const iracing = await import('./iracing')
+
+    const pending = Promise.all([
+      iracing.fetchCarClasses(),
+      iracing.fetchDriverStats(101),
+      iracing.fetchDriverStats(102),
+    ])
+
+    // Flush microtasks so all three callers reach getAccessToken before resolving OAuth
+    await new Promise((r) => setTimeout(r, 10))
+    expect(oauthCalls).toBe(1)
+
+    resolveOAuth(
+      new Response(JSON.stringify({ access_token: 'shared-token', expires_in: 3600 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
+
+    const [carClasses, driver1, driver2] = await pending
+    expect(oauthCalls).toBe(1)
+    expect(carClasses).toEqual([{ carClassId: 1, name: 'GT3', shortName: 'GT3' }])
+    expect(driver1?.displayName).toBe('Driver')
+    expect(driver2?.displayName).toBe('Driver')
+  })
+
+  it('clears in-flight token promise after an OAuth failure so subsequent calls can retry', async () => {
+    let oauthCalls = 0
+    globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        oauthCalls += 1
+        if (oauthCalls === 1) {
+          return new Response(JSON.stringify({ error: 'server_error' }), { status: 503 })
+        }
+        return new Response(JSON.stringify({ access_token: 'recovered-token', expires_in: 3600 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.includes('/data/carclass/get')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    }) as typeof fetch
+
+    const iracing = await import('./iracing')
+
+    await expect(iracing.fetchCarClasses()).rejects.toThrow('Authentication failed')
+    expect(oauthCalls).toBe(1)
+
+    const classes = await iracing.fetchCarClasses()
+    expect(classes).toEqual([])
+    expect(oauthCalls).toBe(2)
   })
 })

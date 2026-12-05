@@ -86,6 +86,37 @@ describe('GET /api/cron/sync', () => {
     expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
   })
 
+  it('includes phaseDurationsMs in the response when returned by runIRacingSync', async () => {
+    const phaseDurationsMs = {
+      fetchGlobal: 120,
+      carClasses: 15,
+      events: 40,
+      users: 350,
+      teams: 200,
+      totalMs: 740,
+    }
+    mockRunIRacingSync.mockResolvedValue({
+      success: true,
+      eventsCount: 3,
+      newEventsCount: 0,
+      carClassesCount: 2,
+      usersCount: 10,
+      teamsCount: 4,
+      phaseDurationsMs,
+    })
+
+    const req = new NextRequest('http://localhost/api/cron/sync', {
+      headers: { authorization: 'Bearer test-secret' },
+    })
+
+    const res = await GET(req)
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body.phaseDurationsMs).toEqual(phaseDurationsMs)
+    expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
+  })
+
   it('flushes telemetry and returns generic 500 error without leaking raw failure details when sync fails', async () => {
     mockRunIRacingSync.mockResolvedValue({
       success: false,
