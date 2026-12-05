@@ -505,6 +505,8 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
         carClassIds: [2, 1],
         durationMins: 1440,
         raceWeekNum: 3,
+        seriesId: 444,
+        seasonId: 5123,
         tempValue: 74,
         precipChance: 15,
       },
@@ -521,6 +523,8 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
         carClassIds: [2, 1],
         durationMins: 1440,
         raceWeekNum: 3,
+        seriesId: 444,
+        seasonId: 5123,
       },
       // New but already ended -> should NOT notify
       {
@@ -584,8 +588,8 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     expect(prisma.event.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { externalId: 'new-upcoming' },
-        create: expect.objectContaining({ raceWeekNum: 3 }),
-        update: expect.objectContaining({ raceWeekNum: 3 }),
+        create: expect.objectContaining({ raceWeekNum: 3, seriesId: 444, seasonId: 5123 }),
+        update: expect.objectContaining({ raceWeekNum: 3, seriesId: 444, seasonId: 5123 }),
       })
     )
     expect(prisma.event.count).toHaveBeenCalledWith({
@@ -822,6 +826,8 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
         endTime: futureEnd,
         track: 'Spa',
         description: 'Endurance',
+        seriesId: 444,
+        seasonId: 5123,
         carClassIds: [1],
         races: [{ externalId: 'r-unchanged', startTime: futureStart, endTime: futureEnd }],
       },
@@ -871,6 +877,8 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
         precipChance: null,
         durationMins: null,
         raceWeekNum: null,
+        seriesId: 444,
+        seasonId: 5123,
         carClasses: [{ id: 'cc-gt3' }],
         races: [
           {
@@ -957,6 +965,75 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
         create: expect.objectContaining({ eventId: 'db-ev-2' }),
       })
     )
+  })
+
+  it('upserts existing event when seriesId or seasonId changes from null to populated', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([{ carClassId: 1, name: 'GT3', shortName: 'GT3' }])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-gt3', externalId: 1, name: 'GT3', shortName: 'GT3' },
+    ] as never)
+
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_444_5123_w1',
+        name: 'Spa 24h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Spa',
+        description: 'Endurance',
+        seriesId: 444,
+        seasonId: 5123,
+        carClassIds: [1],
+        races: [{ externalId: 'r-1', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'db-ev-backfill',
+        externalId: 'ir_444_5123_w1',
+        name: 'Spa 24h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Spa',
+        trackConfig: null,
+        description: 'Endurance',
+        licenseGroup: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        seriesId: null,
+        seasonId: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            externalId: 'r-1',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-ev-backfill',
+          },
+        ],
+      },
+    ] as never)
+
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'db-ev-backfill' } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    expect(prisma.event.upsert).toHaveBeenCalledTimes(1)
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ir_444_5123_w1' },
+        update: expect.objectContaining({ seriesId: 444, seasonId: 5123 }),
+        create: expect.objectContaining({ seriesId: 444, seasonId: 5123 }),
+      })
+    )
+    expect(prisma.race.upsert).not.toHaveBeenCalled()
   })
 
   it('bounds concurrent event upserts to SYNC_DB_CONCURRENCY while serializing duplicate externalIds', async () => {

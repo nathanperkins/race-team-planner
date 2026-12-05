@@ -112,6 +112,8 @@ interface ExistingEventSnapshot {
   precipChance?: number | null
   durationMins?: number | null
   raceWeekNum?: number | null
+  seriesId?: number | null
+  seasonId?: number | null
   carClasses?: Array<{ id: string }>
   races?: ExistingRaceSnapshot[]
 }
@@ -227,7 +229,9 @@ function hasEventMetadataChanged(
     hasScalarChanged(existing.skies, event.skies) ||
     hasScalarChanged(existing.precipChance, event.precipChance) ||
     hasScalarChanged(existing.durationMins, event.durationMins) ||
-    hasScalarChanged(existing.raceWeekNum, event.raceWeekNum)
+    hasScalarChanged(existing.raceWeekNum, event.raceWeekNum) ||
+    hasScalarChanged(existing.seriesId, event.seriesId) ||
+    hasScalarChanged(existing.seasonId, event.seasonId)
   )
 }
 
@@ -445,6 +449,8 @@ async function syncEvents(
             precipChance: true,
             durationMins: true,
             raceWeekNum: true,
+            seriesId: true,
+            seasonId: true,
             carClasses: { select: { id: true } },
             races: {
               select: {
@@ -626,6 +632,8 @@ async function syncEvents(
                 precipChance: event.precipChance,
                 durationMins: event.durationMins,
                 raceWeekNum: event.raceWeekNum,
+                seriesId: event.seriesId,
+                seasonId: event.seasonId,
                 ...(!currentSnapshot || carClassesChanged
                   ? {
                       carClasses: {
@@ -650,6 +658,8 @@ async function syncEvents(
                 precipChance: event.precipChance,
                 durationMins: event.durationMins,
                 raceWeekNum: event.raceWeekNum,
+                seriesId: event.seriesId,
+                seasonId: event.seasonId,
                 carClasses: {
                   connect: dbCarClassIds.map((id) => ({ id })),
                 },
@@ -732,6 +742,10 @@ async function syncEvents(
             event.raceWeekNum !== undefined
               ? event.raceWeekNum
               : (currentSnapshot?.raceWeekNum ?? null),
+          seriesId:
+            event.seriesId !== undefined ? event.seriesId : (currentSnapshot?.seriesId ?? null),
+          seasonId:
+            event.seasonId !== undefined ? event.seasonId : (currentSnapshot?.seasonId ?? null),
           carClasses: dbCarClassIds.map((id) => ({ id })),
           races: Array.from(updatedRaces.values()),
         }

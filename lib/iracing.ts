@@ -29,6 +29,8 @@ export interface IRacingEvent {
   precipChance?: number
   durationMins?: number
   raceWeekNum?: number
+  seriesId?: number
+  seasonId?: number
 }
 
 export interface IRacingCarClass {
@@ -682,6 +684,21 @@ export function transformSeasonsToEvents(seasons: any[], now: Date = new Date())
           week.race_week_num >= 0
             ? week.race_week_num + 1
             : undefined
+        const maxPgInt = 2_147_483_647
+        const seriesId =
+          typeof season.series_id === 'number' &&
+          Number.isInteger(season.series_id) &&
+          season.series_id > 0 &&
+          season.series_id <= maxPgInt
+            ? season.series_id
+            : undefined
+        const seasonId =
+          typeof season.season_id === 'number' &&
+          Number.isInteger(season.season_id) &&
+          season.season_id > 0 &&
+          season.season_id <= maxPgInt
+            ? season.season_id
+            : undefined
 
         events.push({
           externalId: `ir_${season.series_id}_${season.season_id}_w${week.race_week_num}`,
@@ -701,6 +718,8 @@ export function transformSeasonsToEvents(seasons: any[], now: Date = new Date())
           precipChance: week.weather?.weather_summary?.precip_chance,
           durationMins,
           raceWeekNum,
+          seriesId,
+          seasonId,
         })
       }
     }

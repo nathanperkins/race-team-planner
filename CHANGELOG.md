@@ -6,16 +6,20 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-05">December 5, 2026</time>**
 
-[4 issues completed][Milestone 10] by **[Nathan]**.
+[5 issues completed][Milestone 10] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8 restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
+Version 1.8 restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, lays the database foundation for race results and Hall of Fame tracking, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
 
 ### Events
 
 - **Upcoming events sorting** - Restored and rebuilt sorting on the Upcoming Events page with **Date (Soonest)** (grouped by week), **Most Registrations**, **Name (A–Z)**, and **Duration (Longest)** (cross-week sorted view with season/week badges), preserving active filters and URL parameters ([#19](https://github.com/nathanperkins/race-team-planner/issues/19) by [Nathan])
 - **Overlapping race registration warnings** - Added non-blocking schedule overlap detection and accessible amber warnings (banner + confirmation dialog) when registering for or viewing upcoming race timeslots that overlap an existing registration, listing conflicting event names and timezone-adjusted times while still allowing intentional registration ([#224](https://github.com/nathanperkins/race-team-planner/issues/224) by [Nathan])
+
+### Race Results & Hall of Fame
+
+- **Race Results database foundation** - Added `RaceResult` and `RaceResultDriver` models, race results sync tracking on `Race`, and `seriesId`/`seasonId` persistence and SQL backfill on `Event` to power automated results ingestion, Hall of Fame, and Trophy Room ([#339](https://github.com/nathanperkins/race-team-planner/issues/339) by [Nathan])
 
 ### Discord Notifications
 

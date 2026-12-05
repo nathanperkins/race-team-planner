@@ -23,7 +23,8 @@ model User {
   accounts            Account[]
   racerStats          RacerStats[]
   registrations       Registration[]
-  teams               Team[]         @relation("UserTeams")
+  teams               Team[]             @relation("UserTeams")
+  raceResultDrivers   RaceResultDriver[]
 }
 
 model RacerStats {
@@ -83,12 +84,17 @@ model Event {
   trackConfig          String?
   /// 1-based iRacing series race week number (differs from calendar week for biweekly/non-weekly series)
   raceWeekNum          Int?
+  /// iRacing series ID (populated during sync and backfilled from externalId)
+  seriesId             Int?
+  /// iRacing season ID (populated during sync and backfilled from externalId)
+  seasonId             Int?
   /// For custom events, user-typed car class names
   customCarClasses     String[]
   discordTeamsThreadId String?
   discordTeamThreads   Json?
   races                Race[]
-  carClasses           CarClass[] @relation("CarClassToEvent")
+  carClasses           CarClass[]   @relation("CarClassToEvent")
+  raceResults          RaceResult[]
 }
 
 model Race {
@@ -100,13 +106,18 @@ model Race {
   discordTeamsSnapshot   Json?
   maxDriversPerTeam      Int?
   teamAssignmentStrategy TeamAssignmentStrategy @default(BALANCED_IRATING)
+  resultsSyncStatus      ResultsSyncStatus      @default(PENDING)
+  resultsSyncedAt        DateTime?
+  resultsLastCheckedAt   DateTime?
   eventId                String
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
   event                  Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
   registrations          Registration[]
+  raceResults            RaceResult[]
 
   @@unique([eventId, startTime])
+  @@index([resultsSyncStatus, endTime])
 }
 
 enum TeamAssignmentStrategy {
@@ -152,6 +163,7 @@ model CarClass {
   updatedAt     DateTime       @updatedAt
   registrations Registration[]
   events        Event[]        @relation("CarClassToEvent")
+  raceResults   RaceResult[]
 }
 
 model SyncLog {
@@ -175,6 +187,7 @@ model Team {
   roles         TeamMemberRole[]
   teamMembers   TeamMember[]     @relation("TeamToTeamMember")
   members       User[]           @relation("UserTeams")
+  raceResults   RaceResult[]
 }
 
 model TeamMember {
@@ -204,6 +217,74 @@ model TeamMemberRole {
   @@index([teamId])
 }
 
+model RaceResult {
+  id                    String             @id @default(cuid())
+  subsessionId          Int
+  /// Signed iRacing team ID (real iRacing team IDs are negative integers)
+  iracingTeamId         Int
+  raceId                String?
+  eventId               String?
+  teamId                String?
+  carClassId            String?
+  eventName             String
+  seriesName            String
+  trackName             String
+  trackConfig           String?
+  carClassName          String
+  teamName              String
+  startTime             DateTime
+  /// Race-only duration in minutes (powers Dentistry Award incidents/hour calculation)
+  raceDurationMins      Int?
+  /// 1-based overall finish position
+  finishPosition        Int
+  /// 1-based class finish position
+  finishPositionInClass Int
+  carsInClass           Int
+  carsOverall           Int
+  strengthOfField       Int
+  lapsComplete          Int
+  incidents             Int
+  reasonOut             String?
+  reasonOutId           Int?
+  isDisqualified        Boolean            @default(false)
+  isFinished            Boolean            @default(true)
+  isOfficial            Boolean            @default(true)
+  source                RaceResultSource   @default(AUTO_SYNC)
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  race                  Race?              @relation(fields: [raceId], references: [id], onDelete: SetNull)
+  event                 Event?             @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  team                  Team?              @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  carClass              CarClass?          @relation(fields: [carClassId], references: [id], onDelete: SetNull)
+  drivers               RaceResultDriver[]
+
+  @@unique([subsessionId, iracingTeamId])
+  @@index([startTime])
+  @@index([isDisqualified, isFinished, startTime])
+  @@index([eventId])
+  @@index([raceId])
+  @@index([teamId])
+  @@index([carClassId])
+}
+
+model RaceResultDriver {
+  id           String     @id @default(cuid())
+  raceResultId String
+  custId       Int
+  userId       String?
+  displayName  String
+  lapsComplete Int        @default(0)
+  incidents    Int        @default(0)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  raceResult   RaceResult @relation(fields: [raceResultId], references: [id], onDelete: Cascade)
+  user         User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([raceResultId, custId])
+  @@index([userId])
+  @@index([custId])
+}
+
 enum UserRole {
   USER
   ADMIN
@@ -218,4 +299,17 @@ enum SyncStatus {
 enum SyncSource {
   MANUAL
   CRON
+}
+
+enum ResultsSyncStatus {
+  PENDING
+  COMPLETE
+  EXHAUSTED
+  SKIPPED
+}
+
+enum RaceResultSource {
+  AUTO_SYNC
+  BACKFILL
+  ADMIN_IMPORT
 }
