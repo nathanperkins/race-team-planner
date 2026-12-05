@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.8 {#version-1.8}
+
+**Released on <time datetime="2026-12-04">December 4, 2026</time>**
+
+[1 issue completed][Milestone 10] by **[Nathan]**.
+
+### Highlights
+
+Version 1.8 adds concise "How to Sign Up" instructions to new race registration Discord notifications so teammates can jump straight into signing up for events.
+
+### Discord Notifications
+
+- **"How to Sign Up" in new registration notifications** - Added a concise "How to Sign Up" section to new race registration notifications in the main Discord notifications channel with step-by-step instructions, a direct link to the event page, and an optional User Guide link when `USER_GUIDE_URL` is configured ([#47](https://github.com/nathanperkins/race-team-planner/issues/47) by [Nathan])
+
 ## Version 1.7.4 {#version-1.7.4}
 
 **Released on <time datetime="2026-12-04">December 4, 2026</time>**
@@ -479,6 +493,7 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 7]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 8]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 9]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.6.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 10]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.8%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 11]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 12]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 13]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.3%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue

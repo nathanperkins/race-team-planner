@@ -77,6 +77,7 @@ export interface RegistrationNotificationData {
   carClassId?: string
   carClassName: string
   eventUrl: string
+  userGuideUrl?: string
   discordUser?: { id: string; name: string }
   otherRegisteredDrivers?: Array<{
     name: string
@@ -571,6 +572,98 @@ export function buildWeeklyScheduleEmbeds(events: WeeklyScheduleEvent[]) {
   })
 }
 
+export const DEFAULT_APP_BASE_URL = 'http://localhost:3000'
+
+function hasControlOrWhitespace(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x20 || code === 0x7f) {
+      return true
+    }
+  }
+  return /\s/.test(value)
+}
+
+/**
+ * Resolve the application's base URL from `NEXTAUTH_URL` (or an explicit value),
+ * trimming whitespace, validating an HTTP(S) URL, stripping trailing slashes,
+ * and falling back to `http://localhost:3000`.
+ */
+export function resolveAppBaseUrl(rawUrl: string | undefined = process.env.NEXTAUTH_URL): string {
+  const trimmed = rawUrl?.trim()
+  if (!trimmed || hasControlOrWhitespace(trimmed)) {
+    return DEFAULT_APP_BASE_URL
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return DEFAULT_APP_BASE_URL
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '')
+    return `${parsed.origin}${cleanPath}`
+  } catch {
+    return DEFAULT_APP_BASE_URL
+  }
+}
+
+function toSafeDiscordHttpUrl(rawUrl?: string): string | null {
+  const trimmed = rawUrl?.trim()
+  if (!trimmed || hasControlOrWhitespace(trimmed)) {
+    return null
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null
+    }
+    return trimmed
+      .replace(/\(/g, '%28')
+      .replace(/\)/g, '%29')
+      .replace(/</g, '%3C')
+      .replace(/>/g, '%3E')
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Build concise, Discord-formatted "How to Sign Up" instructions for race
+ * registration notifications, linking directly to the event page (when a valid
+ * HTTP(S) URL is available) and optionally to the User Guide video.
+ */
+export function buildHowToSignUpInstructions(options?: {
+  eventUrl?: string
+  userGuideUrl?: string
+  includeJoinButtonHint?: boolean
+}): string {
+  const safeEventUrl = toSafeDiscordHttpUrl(options?.eventUrl)
+  const safeUserGuideUrl = toSafeDiscordHttpUrl(options?.userGuideUrl)
+  const includeJoinButtonHint = options?.includeJoinButtonHint ?? true
+
+  let stepOne: string
+  if (includeJoinButtonHint && safeEventUrl) {
+    stepOne = `1. Click **Join Event** below (or open the [event page](${safeEventUrl})) and sign in with Discord.`
+  } else if (includeJoinButtonHint) {
+    stepOne = '1. Click **Join Event** below and sign in with Discord.'
+  } else if (safeEventUrl) {
+    stepOne = `1. Open the [event page](${safeEventUrl}) and sign in with Discord.`
+  } else {
+    stepOne = '1. Open the planner app and sign in with Discord.'
+  }
+
+  const lines = [
+    stepOne,
+    '2. First time? Link your iRacing Customer ID and agree to Team Expectations.',
+    '3. Click **Register** on a timeslot and choose your car class.',
+  ]
+
+  if (safeUserGuideUrl) {
+    lines.push(`📖 Need a walkthrough? Watch the [User Guide](${safeUserGuideUrl}).`)
+  }
+
+  return lines.join('\n')
+}
+
 export function buildRegistrationEmbed(
   data: RegistrationNotificationData,
   appTitle: string,
@@ -578,6 +671,7 @@ export function buildRegistrationEmbed(
     includeRegisteredDrivers?: boolean
     includeJoinEventLink?: boolean
     includeDiscussionLink?: boolean
+    includeHowToSignUp?: boolean
   }
 ) {
   const unixTimestamp = Math.floor(data.raceStartTime.getTime() / 1000)
@@ -621,6 +715,18 @@ export function buildRegistrationEmbed(
       const label = racer.discordId ? `<@${racer.discordId}>` : racer.name
       descriptionLines.push(`- ${label}`)
     })
+
+    if (options?.includeHowToSignUp ?? true) {
+      descriptionLines.push('')
+      descriptionLines.push('📝 **How to Sign Up**')
+      descriptionLines.push(
+        buildHowToSignUpInstructions({
+          eventUrl: data.eventUrl,
+          userGuideUrl: data.userGuideUrl,
+          includeJoinButtonHint: true,
+        })
+      )
+    }
 
     const embed: {
       title: string
@@ -678,6 +784,18 @@ export function buildRegistrationEmbed(
     fields.push({
       name: '🔗 Join Event',
       value: `[Open Event Page](${data.eventUrl})`,
+      inline: false,
+    })
+  }
+
+  if (options?.includeHowToSignUp) {
+    fields.push({
+      name: '📝 How to Sign Up',
+      value: buildHowToSignUpInstructions({
+        eventUrl: data.eventUrl,
+        userGuideUrl: data.userGuideUrl,
+        includeJoinButtonHint: false,
+      }),
       inline: false,
     })
   }

@@ -2233,6 +2233,78 @@ describe('registerForRace', () => {
     expect(embed.description).toContain('Manual Unassigned')
     expect(embed.description).not.toContain('LMP2 Driver')
     expect(embed.description).not.toContain('<@discord-lmp2>')
+    expect(embed.description).toContain('📝 **How to Sign Up**')
+    expect(embed.description).toContain(
+      '[event page](http://localhost:3000/events?eventId=event-123)'
+    )
+  })
+
+  it('uses normalized NEXTAUTH_URL in registration notification How to Sign Up link when set', async () => {
+    process.env.NEXTAUTH_URL = 'https://planner.example.com/'
+    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      id: 'event-123',
+      name: 'GT3 Challenge',
+      discordTeamsThreadId: 'existing-thread-id',
+      discordTeamThreads: null,
+      carClasses: [{ name: 'GT3' }],
+      customCarClasses: [],
+    } as any)
+    vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
+      ok: true,
+      threadId: 'existing-thread-id',
+    })
+
+    const formData = new FormData()
+    formData.set('raceId', 'race-123')
+    formData.set('carClassId', 'class-1')
+
+    const result = await registerForRace({ message: '' }, formData)
+    expect(result).toEqual({ message: 'Success' })
+
+    const notificationData = vi.mocked(sendRegistrationNotification).mock.calls[0]?.[0]
+    expect(notificationData?.eventUrl).toBe('https://planner.example.com/events?eventId=event-123')
+
+    const embed = buildRegistrationEmbed(notificationData, 'Test App', {
+      includeRegisteredDrivers: true,
+    })
+    expect(embed.description).toContain('📝 **How to Sign Up**')
+    expect(embed.description).toContain(
+      '[event page](https://planner.example.com/events?eventId=event-123)'
+    )
+  })
+
+  it('falls back to localhost event URL in registration notification when NEXTAUTH_URL is unset', async () => {
+    delete process.env.NEXTAUTH_URL
+    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      id: 'event-123',
+      name: 'GT3 Challenge',
+      discordTeamsThreadId: 'existing-thread-id',
+      discordTeamThreads: null,
+      carClasses: [{ name: 'GT3' }],
+      customCarClasses: [],
+    } as any)
+    vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
+      ok: true,
+      threadId: 'existing-thread-id',
+    })
+
+    const formData = new FormData()
+    formData.set('raceId', 'race-123')
+    formData.set('carClassId', 'class-1')
+
+    const result = await registerForRace({ message: '' }, formData)
+    expect(result).toEqual({ message: 'Success' })
+
+    const notificationData = vi.mocked(sendRegistrationNotification).mock.calls[0]?.[0]
+    expect(notificationData?.eventUrl).toBe('http://localhost:3000/events?eventId=event-123')
+
+    const embed = buildRegistrationEmbed(notificationData, 'Test App', {
+      includeRegisteredDrivers: true,
+    })
+    expect(embed.description).toContain('📝 **How to Sign Up**')
+    expect(embed.description).toContain(
+      '[event page](http://localhost:3000/events?eventId=event-123)'
+    )
   })
 })
 
@@ -2607,6 +2679,10 @@ describe('adminRegisterDriver', () => {
     })
     expect(embed.description).toContain('<@discord-new>')
     expect(embed.description).toContain('<@discord-team>')
+    expect(embed.description).toContain('📝 **How to Sign Up**')
+    expect(embed.description).toContain(
+      '[event page](http://localhost:3000/events?eventId=event-123)'
+    )
     expect(prisma.registration.create).toHaveBeenCalledWith({
       data: {
         userId: 'user-2',
