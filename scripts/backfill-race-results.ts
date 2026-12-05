@@ -1,0 +1,196 @@
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { config as loadDotenv } from 'dotenv'
+import { RaceResultSource, ResultsSyncStatus } from '../lib/generated/prisma/enums'
+import { createLogger } from '../lib/logger'
+import type {
+  RaceResultsSyncResult,
+  RunRaceResultsSyncOptions,
+} from '../lib/services/results-sync-service'
+
+const logger = createLogger('backfill-race-results')
+
+export const DEFAULT_BACKFILL_PACE_MS = 500
+
+export interface BackfillCliOptions {
+  dryRun: boolean
+  since?: Date
+  includeExhausted: boolean
+  paceMs: number
+  help: boolean
+}
+
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
+
+export function parseIsoDateOnlyUtc(value: string): Date {
+  const match = DATE_ONLY_PATTERN.exec(value)
+  if (!match) {
+    throw new Error(`Invalid --since date "${value}". Expected YYYY-MM-DD format.`)
+  }
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const parsed = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0))
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    throw new Error(`Invalid calendar date for --since: "${value}".`)
+  }
+  return parsed
+}
+
+export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
+  const options: BackfillCliOptions = {
+    dryRun: false,
+    includeExhausted: false,
+    paceMs: DEFAULT_BACKFILL_PACE_MS,
+    help: false,
+  }
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (arg === '--dry-run') {
+      options.dryRun = true
+    } else if (arg === '--include-exhausted') {
+      options.includeExhausted = true
+    } else if (arg === '--help' || arg === '-h') {
+      options.help = true
+    } else if (arg.startsWith('--since=')) {
+      options.since = parseIsoDateOnlyUtc(arg.slice('--since='.length))
+    } else if (arg === '--since') {
+      const next = argv[i + 1]
+      if (!next) {
+        throw new Error('Missing value for --since. Expected YYYY-MM-DD.')
+      }
+      options.since = parseIsoDateOnlyUtc(next)
+      i += 1
+    } else if (arg.startsWith('--pace-ms=')) {
+      const raw = arg.slice('--pace-ms='.length)
+      if (!/^\d+$/.test(raw)) {
+        throw new Error(`Invalid --pace-ms value "${raw}". Expected a non-negative integer.`)
+      }
+      options.paceMs = Number.parseInt(raw, 10)
+    } else if (arg === '--pace-ms') {
+      const next = argv[i + 1]
+      if (!next || !/^\d+$/.test(next)) {
+        throw new Error('Invalid or missing value for --pace-ms. Expected a non-negative integer.')
+      }
+      options.paceMs = Number.parseInt(next, 10)
+      i += 1
+    } else {
+      throw new Error(`Unknown option: ${arg}`)
+    }
+  }
+
+  return options
+}
+
+export interface RunBackfillDependencies {
+  syncFn?: (options?: RunRaceResultsSyncOptions) => Promise<RaceResultsSyncResult>
+}
+
+export async function runBackfill(
+  argv: readonly string[],
+  deps?: RunBackfillDependencies
+): Promise<number> {
+  const parsed = parseBackfillArgs(argv)
+
+  if (parsed.help) {
+    logger.info(
+      'Usage: npx tsx scripts/backfill-race-results.ts [--dry-run] [--since=YYYY-MM-DD] [--include-exhausted] [--pace-ms=500]'
+    )
+    return 0
+  }
+
+  const syncFn =
+    deps?.syncFn ?? (await import('../lib/services/results-sync-service')).runRaceResultsSync
+
+  const includeStatuses = parsed.includeExhausted
+    ? [ResultsSyncStatus.PENDING, ResultsSyncStatus.EXHAUSTED]
+    : [ResultsSyncStatus.PENDING]
+
+  logger.info(
+    {
+      dryRun: parsed.dryRun,
+      since: parsed.since?.toISOString() ?? null,
+      includeStatuses,
+      paceMs: parsed.paceMs,
+    },
+    parsed.dryRun
+      ? '[DRY RUN] Starting historical iRacing race results backfill'
+      : 'Starting historical iRacing race results backfill'
+  )
+
+  const result = await syncFn({
+    source: RaceResultSource.BACKFILL,
+    lookbackHours: null,
+    since: parsed.since,
+    includeStatuses,
+    dryRun: parsed.dryRun,
+    paceDelayMs: parsed.paceMs,
+    skipRevalidate: true,
+  })
+
+  if (!result.success) {
+    logger.error({ error: result.error }, 'Historical iRacing race results backfill failed')
+    return 1
+  }
+
+  for (const match of result.matches) {
+    logger.info(
+      {
+        dryRun: parsed.dryRun,
+        raceId: match.raceId,
+        eventName: match.eventName,
+        subsessionId: match.subsessionId,
+        iracingTeamId: match.iracingTeamId,
+        teamName: match.teamName,
+        finishPositionInClass: match.finishPositionInClass,
+        carsInClass: match.carsInClass,
+        created: match.created,
+      },
+      `${parsed.dryRun ? '[DRY RUN] ' : ''}Matched result: ${match.eventName} (${match.teamName}, P${match.finishPositionInClass}/${match.carsInClass}, subsession ${match.subsessionId})`
+    )
+  }
+
+  logger.info(
+    {
+      dryRun: result.dryRun,
+      skipped: result.skipped,
+      racesChecked: result.racesChecked,
+      racesCompleted: result.racesCompleted,
+      racesExhausted: result.racesExhausted,
+      subsessionsFetched: result.subsessionsFetched,
+      resultsMatched: result.resultsMatched,
+      resultsCreated: result.resultsCreated,
+      resultsUpdated: result.resultsUpdated,
+      errorsCount: result.errorsCount,
+      durationMs: result.durationMs,
+    },
+    `${result.dryRun ? '[DRY RUN] ' : ''}Historical race results backfill complete`
+  )
+
+  return result.errorsCount > 0 ? 1 : 0
+}
+
+const isDirectRun =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
+
+if (isDirectRun) {
+  loadDotenv()
+  void (async () => {
+    const { default: prisma } = await import('../lib/prisma')
+    try {
+      const exitCode = await runBackfill(process.argv.slice(2))
+      await prisma.$disconnect()
+      process.exit(exitCode)
+    } catch (error) {
+      logger.error({ err: error }, 'Backfill script crashed')
+      await prisma.$disconnect()
+      process.exit(1)
+    }
+  })()
+}

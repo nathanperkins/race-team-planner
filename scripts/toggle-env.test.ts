@@ -179,6 +179,7 @@ exit 2
   const multiRegionEnabledJobs: FakeJob[] = [
     { name: 'race-team-planner-db-backup-hourly', location: 'us-west1', state: 'ENABLED' },
     { name: 'race-team-planner-sync-job', location: 'us-central1', state: 'ENABLED' },
+    { name: 'race-team-planner-sync-results', location: 'us-central1', state: 'ENABLED' },
     { name: 'race-team-planner-weekly-notification', location: 'us-central1', state: 'ENABLED' },
     { name: 'race-team-planner-db-restore-test-weekly', location: 'us-central1', state: 'ENABLED' },
     // Unrelated job in the same project should never be touched
@@ -224,6 +225,9 @@ exit 2
     )
     expect(result.gcloudCalls).toContain(
       'scheduler jobs pause race-team-planner-sync-job --location=us-central1 --project=my-staging-project'
+    )
+    expect(result.gcloudCalls).toContain(
+      'scheduler jobs pause race-team-planner-sync-results --location=us-central1 --project=my-staging-project'
     )
     expect(result.gcloudCalls).toContain(
       'scheduler jobs pause race-team-planner-weekly-notification --location=us-central1 --project=my-staging-project'
@@ -294,6 +298,9 @@ exit 2
     )
     expect(result.gcloudCalls).toContain(
       'scheduler jobs resume race-team-planner-sync-job --location=us-central1 --project=my-staging-project'
+    )
+    expect(result.gcloudCalls).toContain(
+      'scheduler jobs resume race-team-planner-sync-results --location=us-central1 --project=my-staging-project'
     )
     expect(result.gcloudCalls).toContain(
       'scheduler jobs resume race-team-planner-weekly-notification --location=us-central1 --project=my-staging-project'

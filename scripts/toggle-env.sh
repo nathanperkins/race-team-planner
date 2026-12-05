@@ -188,6 +188,7 @@ fi
 
 EXPECTED_SCHEDULER_JOBS=(
   "${APP_NAME}-sync-job"
+  "${APP_NAME}-sync-results"
   "${APP_NAME}-weekly-notification"
   "${APP_NAME}-db-backup-hourly"
   "${APP_NAME}-db-restore-test-weekly"

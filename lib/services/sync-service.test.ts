@@ -14,6 +14,7 @@ import {
   handleCronSyncFailureAlert,
   handleCronSyncRecoveryAlert,
 } from '@/lib/services/sync-alerting'
+import { reconcileUnlinkedDriverLinks } from '@/lib/services/results-sync-service'
 import { revalidatePath } from 'next/cache'
 import { mockLogger, resetMockLogger } from '@/lib/test-helpers/mock-logger'
 
@@ -46,6 +47,10 @@ vi.mock('@/lib/discord', () => ({
 vi.mock('@/lib/services/sync-alerting', () => ({
   handleCronSyncFailureAlert: vi.fn(),
   handleCronSyncRecoveryAlert: vi.fn(),
+}))
+
+vi.mock('@/lib/services/results-sync-service', () => ({
+  reconcileUnlinkedDriverLinks: vi.fn().mockResolvedValue({ linkedCount: 0 }),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -328,6 +333,7 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
     vi.mocked(sendNewEventsNotification).mockResolvedValue(true)
     vi.mocked(handleCronSyncFailureAlert).mockResolvedValue(undefined)
     vi.mocked(handleCronSyncRecoveryAlert).mockResolvedValue(undefined)
+    vi.mocked(reconcileUnlinkedDriverLinks).mockResolvedValue({ linkedCount: 0 })
   })
 
   afterEach(() => {
@@ -356,6 +362,9 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
 
     const result = await runIRacingSync(SyncSource.CRON)
 
+    expect(reconcileUnlinkedDriverLinks).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'user-1', iracingCustomerId: 1001 }),
+    ])
     expect(prisma.team.findMany).toHaveBeenCalledWith({
       where: {
         OR: [{ iracingTeamId: { gt: 0 } }, { teamMembers: { some: {} } }],
