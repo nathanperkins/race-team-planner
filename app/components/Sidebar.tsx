@@ -184,6 +184,12 @@ function MainSection({
           <span>Hall of Fame</span>
         </span>
       </NavLink>
+      <NavLink
+        href="/trophy-room"
+        label="Trophy Room"
+        isActive={checkActive('/trophy-room')}
+        onClick={onLinkClick}
+      />
 
       <div className={styles.navDivider} />
 

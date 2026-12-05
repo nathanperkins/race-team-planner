@@ -139,4 +139,30 @@ describe('proxy', () => {
     expect(mockRedirect).not.toHaveBeenCalled()
     expect(result).toBeUndefined()
   })
+
+  it('protects /trophy-room for unauthenticated and onboarding-incomplete users', () => {
+    const unauthReq = {
+      nextUrl: new URL('http://localhost/trophy-room'),
+      auth: null,
+    } as any
+    handleProxy(unauthReq)
+    expect(mockRedirect).toHaveBeenCalledTimes(1)
+    const loginTarget = mockRedirect.mock.calls[0][0] as URL
+    expect(loginTarget.pathname).toBe('/login')
+    expect(loginTarget.searchParams.get('callbackUrl')).toBe('/trophy-room')
+
+    mockRedirect.mockClear()
+    const incompleteReq = {
+      nextUrl: new URL('http://localhost/trophy-room'),
+      auth: { user: { id: '123' } },
+    } as any
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.NO_CUSTOMER_ID)
+    handleProxy(incompleteReq)
+    expect(mockRedirect).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/profile' }))
+
+    mockRedirect.mockClear()
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.COMPLETE)
+    expect(handleProxy(incompleteReq)).toBeUndefined()
+    expect(mockRedirect).not.toHaveBeenCalled()
+  })
 })
