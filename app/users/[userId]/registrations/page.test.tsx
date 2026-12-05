@@ -20,6 +20,9 @@ vi.mock('@/lib/prisma', () => ({
     registration: {
       findMany: vi.fn(),
     },
+    raceResultDriver: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
   },
 }))
 
@@ -34,6 +37,11 @@ vi.mock('@/components/EditableCarClass', () => ({
 }))
 vi.mock('@/components/EditableRaceTime', () => ({
   default: () => <div data-testid="editable-race-time" />,
+}))
+vi.mock('@/components/FormattedDate', () => ({
+  default: ({ date }: { date: Date | string }) => (
+    <span data-testid="formatted-date">{new Date(date).toISOString().slice(0, 10)}</span>
+  ),
 }))
 vi.mock('@/components/AddToCalendarButton', () => ({
   default: (props: any) => (
@@ -500,5 +508,163 @@ describe('Overlapping registration warnings on registrations page', () => {
     expect(
       screen.queryByRole('status', { name: /Schedule overlap warning/i })
     ).not.toBeInTheDocument()
+  })
+})
+
+describe('Verified iRacing race participations on Completed Registrations (#343)', () => {
+  const viewerSession = {
+    user: { id: 'viewer-2', name: 'Teammate Viewer', role: 'USER' },
+    expires: '2027-01-01T00:00:00.000Z',
+  } as any
+  const targetUser = { id: 'driver-1', name: 'Maya Lin' } as any
+  const now = new Date('2026-12-01T00:00:00Z')
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('merges matching raceId without duplication, shows verified team on swap, renders standalone backfilled/imported races, and exposes iRacing links to non-owner teammates', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+    const { RaceResultSource } = await import('@/lib/generated/prisma/enums')
+
+    vi.setSystemTime(now)
+    vi.mocked(auth as any).mockResolvedValue(viewerSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(targetUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      {
+        id: 'reg-glen',
+        raceId: 'race-glen',
+        carClassId: 'cc-gt3',
+        teamId: 'team-blue',
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        team: { id: 'team-blue', name: 'APEX Blue', alias: 'Blue' },
+        race: {
+          id: 'race-glen',
+          eventId: 'evt-glen',
+          startTime: new Date('2026-11-22T18:00:00Z'),
+          endTime: new Date('2026-11-23T00:00:00Z'),
+          teamsAssigned: true,
+          event: {
+            id: 'evt-glen',
+            name: 'IMSA Endurance — 6 Hours of the Glen',
+            track: 'Watkins Glen International',
+            trackConfig: 'Boot',
+            discordTeamsThreadId: null,
+            carClasses: [],
+            races: [{ id: 'race-glen', startTime: new Date('2026-11-22T18:00:00Z') }],
+            durationMins: 360,
+            tempValue: null,
+            tempUnits: null,
+            relHumidity: null,
+          },
+        },
+      },
+    ] as any)
+
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
+      // Matches reg-glen by raceId, with last-minute team swap Blue -> Red
+      {
+        id: 'vrd-glen',
+        raceResult: {
+          id: 'rr-glen',
+          subsessionId: 81492031,
+          raceId: 'race-glen',
+          eventId: 'evt-glen',
+          teamId: 'team-red',
+          eventName: 'IMSA Endurance — 6 Hours of the Glen',
+          trackName: 'Watkins Glen International',
+          trackConfig: 'Boot',
+          carClassName: 'GT3',
+          teamName: 'APEX Red',
+          startTime: new Date('2026-11-22T18:00:00Z'),
+          source: RaceResultSource.AUTO_SYNC,
+          team: { name: 'APEX Red', alias: 'Red' },
+          carClass: { shortName: 'GT3', name: 'GT3 Class' },
+        },
+      },
+      // Standalone admin-imported historical race with no Registration or Event link
+      {
+        id: 'vrd-daytona',
+        raceResult: {
+          id: 'rr-daytona',
+          subsessionId: 71122004,
+          raceId: null,
+          eventId: null,
+          teamId: null,
+          eventName: 'Daytona 24 Hour Special Event (2025)',
+          trackName: 'Daytona International Speedway',
+          trackConfig: 'Road Course',
+          carClassName: 'GTP',
+          teamName: 'APEX Gold',
+          startTime: new Date('2025-01-18T12:00:00Z'),
+          source: RaceResultSource.ADMIN_IMPORT,
+          team: null,
+          carClass: null,
+        },
+      },
+    ] as any)
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'driver-1' }),
+      searchParams: Promise.resolve({ filter: 'completed' }),
+    })
+    render(jsx)
+
+    // Only 2 rows total (reg-glen merged with vrd-glen -> no duplicate!) + standalone Daytona
+    const rows = screen.getAllByRole('row')
+    // 1 thead row + 2 tbody rows
+    expect(rows).toHaveLength(3)
+
+    // Merged Watkins Glen row displays swapped verified team ("Red") instead of "Blue"
+    expect(screen.getByText('IMSA Endurance — 6 Hours of the Glen')).toBeInTheDocument()
+    expect(screen.getByText('Red')).toBeInTheDocument()
+    expect(screen.queryByText('Blue')).not.toBeInTheDocument()
+
+    // Standalone admin-imported Daytona row displays cleanly even without Event link
+    expect(screen.getByText('Daytona 24 Hour Special Event (2025)')).toBeInTheDocument()
+    expect(screen.getByText('Daytona International Speedway (Road Course)')).toBeInTheDocument()
+    expect(screen.getByText('APEX Gold')).toBeInTheDocument()
+
+    // Both rows show Verified Result badge and official iRacing Result links even for non-owner viewer
+    expect(screen.getAllByText('Verified Result')).toHaveLength(2)
+    const iracingLinks = screen.getAllByRole('link', { name: /iRacing Result/i })
+    expect(iracingLinks).toHaveLength(2)
+    expect(iracingLinks[0]).toHaveAttribute(
+      'href',
+      'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=81492031'
+    )
+    expect(iracingLinks[0]).toHaveAttribute('target', '_blank')
+    expect(iracingLinks[0]).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(iracingLinks[1]).toHaveAttribute(
+      'href',
+      'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=71122004'
+    )
+
+    // Back-link to Hall of Fame is present on completed view
+    expect(screen.getByRole('link', { name: 'Hall of Fame' })).toHaveAttribute(
+      'href',
+      '/hall-of-fame'
+    )
+  })
+
+  it('skips querying raceResultDriver when filter=upcoming', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.clearAllMocks()
+    vi.setSystemTime(now)
+    vi.mocked(auth as any).mockResolvedValue(viewerSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(targetUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+
+    const UserRegistrationsPage = (await import('./page')).default
+    await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'driver-1' }),
+      searchParams: Promise.resolve({ filter: 'upcoming' }),
+    })
+
+    expect(prisma.raceResultDriver.findMany).not.toHaveBeenCalled()
   })
 })

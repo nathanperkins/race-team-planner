@@ -1,0 +1,244 @@
+import React from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+
+const mockRedirect = vi.fn((path: string) => {
+  throw new Error(`NEXT_REDIRECT:${path}`)
+})
+
+vi.mock('next/navigation', () => ({
+  redirect: (path: string) => mockRedirect(path),
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
+vi.mock('@/lib/auth', () => ({
+  auth: vi.fn(),
+}))
+
+vi.mock('@/lib/prisma', () => ({
+  default: {
+    raceResultDriver: {
+      findMany: vi.fn(),
+    },
+  },
+}))
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    className,
+  }: {
+    href: string
+    children: React.ReactNode
+    className?: string
+  }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ),
+}))
+
+vi.mock('next/image', () => ({
+  default: ({ src, alt, className }: { src: string; alt: string; className?: string }) => (
+    <img src={src} alt={alt} className={className} />
+  ),
+}))
+
+vi.mock('@/components/FormattedDate', () => ({
+  default: ({ date }: { date: Date | string }) => (
+    <span>{new Date(date).toISOString().slice(0, 10)}</span>
+  ),
+}))
+
+import { auth } from '@/lib/auth'
+import prisma from '@/lib/prisma'
+import HallOfFamePage from './page'
+
+const mockAuth = auth as unknown as ReturnType<typeof vi.fn>
+
+describe('HallOfFamePage', () => {
+  const mockSession = {
+    user: { id: 'u1', name: 'Nathan Perkins', role: 'USER' },
+    expires: '2027-01-01T00:00:00.000Z',
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('redirects unauthenticated users to /login', async () => {
+    mockAuth.mockResolvedValue(null)
+
+    await expect(HallOfFamePage({})).rejects.toThrow('NEXT_REDIRECT:/login')
+    expect(mockRedirect).toHaveBeenCalledWith('/login')
+    expect(prisma.raceResultDriver.findMany).not.toHaveBeenCalled()
+  })
+
+  it('renders empty state when no registered participations exist', async () => {
+    mockAuth.mockResolvedValue(mockSession)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+    const jsx = await HallOfFamePage({})
+    render(jsx)
+
+    expect(screen.getByRole('heading', { name: 'Hall of Fame' })).toBeInTheDocument()
+    expect(screen.getByText('No race participations recorded yet')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Browse Upcoming Events' })).toHaveAttribute(
+      'href',
+      '/events'
+    )
+  })
+
+  it('renders top-3 spotlight cards, competition-ranked standings, completed registrations links, and queries non-PII fields only', async () => {
+    mockAuth.mockResolvedValue(mockSession)
+
+    const u1 = {
+      id: 'u1',
+      name: 'Nathan Perkins',
+      image: null,
+      iracingName: null,
+      racerStats: [{ categoryId: 5, groupName: 'Class A', safetyRating: 3.84, irating: 2410 }],
+    }
+    const u2 = {
+      id: 'u2',
+      name: 'Maya Lin',
+      image: 'https://cdn.discordapp.com/avatars/1/2.png',
+      iracingName: null,
+      racerStats: [{ categoryId: 5, groupName: 'Class A', safetyRating: 4.12, irating: 2890 }],
+    }
+    const u3 = {
+      id: 'u3',
+      name: 'Steven Case',
+      image: null,
+      iracingName: null,
+      racerStats: [{ categoryId: 5, groupName: 'Class B', safetyRating: 3.42, irating: 2180 }],
+    }
+    const u4 = {
+      id: 'u4',
+      name: 'Devon Brooks',
+      image: null,
+      iracingName: null,
+      racerStats: [],
+    }
+
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
+      // Nathan: 3 subsessions (including 2 timeslots on the same weekend)
+      {
+        userId: 'u1',
+        raceResultId: 'rr1',
+        raceResult: { subsessionId: 81001, startTime: new Date('2026-11-22T12:00:00Z') },
+        user: u1,
+      },
+      {
+        userId: 'u1',
+        raceResultId: 'rr2',
+        raceResult: { subsessionId: 81002, startTime: new Date('2026-11-22T18:00:00Z') },
+        user: u1,
+      },
+      {
+        userId: 'u1',
+        raceResultId: 'rr3',
+        raceResult: { subsessionId: 79001, startTime: new Date('2026-07-19T12:00:00Z') },
+        user: u1,
+      },
+      // Maya & Steven: tied at 2 points -> T-2 (Maya before Steven alphabetically)
+      {
+        userId: 'u2',
+        raceResultId: 'rr1',
+        raceResult: { subsessionId: 81001, startTime: new Date('2026-11-22T12:00:00Z') },
+        user: u2,
+      },
+      {
+        userId: 'u2',
+        raceResultId: 'rr3',
+        raceResult: { subsessionId: 79001, startTime: new Date('2026-07-19T12:00:00Z') },
+        user: u2,
+      },
+      {
+        userId: 'u3',
+        raceResultId: 'rr1',
+        raceResult: { subsessionId: 81001, startTime: new Date('2026-11-22T12:00:00Z') },
+        user: u3,
+      },
+      {
+        userId: 'u3',
+        raceResultId: 'rr4',
+        raceResult: { subsessionId: 71001, startTime: new Date('2025-01-18T12:00:00Z') },
+        user: u3,
+      },
+      // Devon: 1 point -> rank 4
+      {
+        userId: 'u4',
+        raceResultId: 'rr4',
+        raceResult: { subsessionId: 71001, startTime: new Date('2025-01-18T12:00:00Z') },
+        user: u4,
+      },
+    ] as never)
+
+    const jsx = await HallOfFamePage({})
+    render(jsx)
+
+    // Verify Prisma query filters to registered users and excludes PII (email)
+    const queryArg = vi.mocked(prisma.raceResultDriver.findMany).mock.calls[0][0] as {
+      where: unknown
+      select: { user: { select: Record<string, unknown> } }
+    }
+    expect(queryArg.where).toEqual({ userId: { not: null } })
+    expect(queryArg.select.user.select).not.toHaveProperty('email')
+
+    // Spotlight section shows top 3 with #1 and T-#2 badges linking to completed registrations
+    const spotlight = screen.getByLabelText('Top participation leaders')
+    const spotlightLinks = within(spotlight).getAllByRole('link')
+    expect(spotlightLinks).toHaveLength(3)
+    expect(spotlightLinks[0]).toHaveAttribute('href', '/users/u1/registrations?filter=completed')
+    expect(within(spotlightLinks[0]).getByText('#1')).toBeInTheDocument()
+    expect(within(spotlightLinks[1]).getByText('T-#2')).toBeInTheDocument()
+    expect(within(spotlightLinks[2]).getByText('T-#2')).toBeInTheDocument()
+
+    // Full standings list shows 1, T-2, T-2, 4 in order
+    const standingsSection = screen.getByLabelText('Driver standings')
+    const listItems = within(standingsSection).getAllByRole('listitem')
+    expect(listItems).toHaveLength(4)
+    expect(listItems[0]).toHaveTextContent(/1.*Nathan Perkins.*3races/)
+    expect(listItems[1]).toHaveTextContent(/T-2.*Maya Lin.*2races/)
+    expect(listItems[2]).toHaveTextContent(/T-2.*Steven Case.*2races/)
+    expect(listItems[3]).toHaveTextContent(/4.*Devon Brooks.*1race/)
+    expect(within(listItems[3]).getByRole('link')).toHaveAttribute(
+      'href',
+      '/users/u4/registrations?filter=completed'
+    )
+  })
+
+  it('filters standings by iRacing Season search param', async () => {
+    mockAuth.mockResolvedValue(mockSession)
+    const u1 = { id: 'u1', name: 'Nathan Perkins', image: null, iracingName: null, racerStats: [] }
+    const u2 = { id: 'u2', name: 'Maya Lin', image: null, iracingName: null, racerStats: [] }
+
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
+      {
+        userId: 'u1',
+        raceResultId: 'rr1',
+        raceResult: { subsessionId: 81001, startTime: new Date('2026-11-22T12:00:00Z') },
+        user: u1,
+      },
+      {
+        userId: 'u2',
+        raceResultId: 'rr2',
+        raceResult: { subsessionId: 71001, startTime: new Date('2025-01-18T12:00:00Z') },
+        user: u2,
+      },
+    ] as never)
+
+    const jsx = await HallOfFamePage({
+      searchParams: Promise.resolve({ timeframe: 'season', season: '2026-S4' }),
+    })
+    render(jsx)
+
+    expect(screen.getByText('Driver Standings (2026 S4)')).toBeInTheDocument()
+    const standingsSection = screen.getByLabelText('Driver standings')
+    expect(within(standingsSection).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(standingsSection).getByText('Nathan Perkins')).toBeInTheDocument()
+    expect(within(standingsSection).queryByText('Maya Lin')).not.toBeInTheDocument()
+  })
+})

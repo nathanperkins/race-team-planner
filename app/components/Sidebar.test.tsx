@@ -141,6 +141,23 @@ describe('Sidebar User Guide link', () => {
   })
 })
 
+describe('Sidebar Hall of Fame link', () => {
+  it('renders Hall of Fame link directly below Roster pointing to /hall-of-fame', () => {
+    setup()
+    render(<Sidebar session={completeSession as any} />)
+
+    const hofLink = screen.getByRole('link', { name: 'Hall of Fame' })
+    expect(hofLink).toBeInTheDocument()
+    expect(hofLink).toHaveAttribute('href', '/hall-of-fame')
+
+    const links = screen.getAllByRole('link').map((el) => el.textContent)
+    const rosterIdx = links.indexOf('Roster')
+    const hofIdx = links.indexOf('Hall of Fame')
+    expect(rosterIdx).toBeGreaterThanOrEqual(0)
+    expect(hofIdx).toBe(rosterIdx + 1)
+  })
+})
+
 describe('Sidebar version footer', () => {
   it('displays the app version within the copyright message', async () => {
     const { appVersion } = await import('@/lib/version')
