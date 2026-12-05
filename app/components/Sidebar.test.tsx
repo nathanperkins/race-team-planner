@@ -158,6 +158,44 @@ describe('Sidebar Hall of Fame link', () => {
   })
 })
 
+describe('Sidebar Trophy Room link', () => {
+  it('renders Trophy Room link directly below Hall of Fame and before Team Expectations', () => {
+    setup()
+    render(<Sidebar session={completeSession as any} />)
+
+    const link = screen.getByRole('link', { name: 'Trophy Room' })
+    expect(link).toBeInTheDocument()
+    expect(link).toHaveAttribute('href', '/trophy-room')
+
+    const links = screen.getAllByRole('link').map((el) => el.textContent)
+    const rosterIdx = links.indexOf('Roster')
+    const hofIdx = links.indexOf('Hall of Fame')
+    const trophyIdx = links.indexOf('Trophy Room')
+    const expectationsIdx = links.indexOf('Team Expectations')
+
+    expect(rosterIdx).toBeGreaterThanOrEqual(0)
+    expect(hofIdx).toBe(rosterIdx + 1)
+    expect(trophyIdx).toBe(hofIdx + 1)
+    expect(expectationsIdx).toBeGreaterThan(trophyIdx)
+  })
+
+  it('hides Trophy Room link during incomplete onboarding', () => {
+    setup()
+    render(
+      <Sidebar
+        session={
+          {
+            ...completeSession,
+            user: { ...completeSession.user, iracingCustomerId: null },
+          } as any
+        }
+      />
+    )
+
+    expect(screen.queryByRole('link', { name: 'Trophy Room' })).not.toBeInTheDocument()
+  })
+})
+
 describe('Sidebar version footer', () => {
   it('displays the app version within the copyright message', async () => {
     const { appVersion } = await import('@/lib/version')

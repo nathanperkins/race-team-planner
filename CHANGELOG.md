@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-05">December 5, 2026</time>**
 
-[9 issues completed][Milestone 10] by **[Nathan]**.
+[10 issues completed][Milestone 10] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8 launches the members-only **Hall of Fame** participation leaderboard with verified iRacing race results on completed registrations, introduces automated post-race iRacing results syncing, driver auto-linking, and historical backfill on top of a new Race Results database and API client foundation, introduces self-serve iRacing team membership syncing with required-team onboarding guidance, restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
+Version 1.8 launches the members-only **Hall of Fame** participation leaderboard and **Trophy Room** (celebrating team Podium Trophies and clean-driving Dentistry Awards) with verified iRacing race results on completed registrations, introduces automated post-race iRacing results syncing, driver auto-linking, and historical backfill on top of a new Race Results database and API client foundation, introduces self-serve iRacing team membership syncing with required-team onboarding guidance, restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
 
 ### Onboarding & Team Management
 
@@ -27,6 +27,7 @@ Version 1.8 launches the members-only **Hall of Fame** participation leaderboard
 - **iRacing race results Data API client** - Extended the iRacing Data API client with SSRF-validated chunked S3 series search (`searchSeriesResults`) and subsession result parsing (`fetchSubsessionResult`) supporting negative team IDs, 1-based class/overall finish normalization, class field sizes, race duration derivation, 0-lap registered drivers, and deterministic local development mocks ([#340](https://github.com/nathanperkins/race-team-planner/issues/340) by [Nathan])
 - **Automated post-race iRacing results sync & historical backfill** - Added a 30-minute Cloud Scheduler cron job (`GET /api/cron/sync-results`) with a fast no-op path, 24-hour lookback and grace window, multi-split/swapped-team/swapped-timeslot matching, retroactive `RaceResultDriver` auto-linking when users update their iRacing Customer ID or during sync, and a historical CLI backfill script (`scripts/backfill-race-results.ts`) ([#341](https://github.com/nathanperkins/race-team-planner/issues/341) by [Nathan])
 - **Hall of Fame & Verified Completed Races** - Added the members-only `/hall-of-fame` participation leaderboard (1 point per tracked race subsession for registered members across All-Time, Calendar Year, and iRacing Season timeframes with competition tie ranking), Sidebar navigation, and verified iRacing race results with official result links on `/users/[userId]/registrations?filter=completed` ([#343](https://github.com/nathanperkins/race-team-planner/issues/343) by [Nathan])
+- **Trophy Room & Dentistry Awards** - Added the members-only `/trophy-room` 2D card showcase celebrating team Podium Trophies (P1–P3 in class, with class field size) and clean-driving Dentistry Awards (Gold `< 2x/hr`, Silver `< 4x/hr`, Bronze `< 6x/hr`) on separate cards in newest-first chronological order, plus reusable eligibility helpers in `lib/trophy-utils.ts` and Sidebar navigation ([#344](https://github.com/nathanperkins/race-team-planner/issues/344) by [Nathan])
 
 ### Discord Notifications
 

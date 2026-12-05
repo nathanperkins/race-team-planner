@@ -1,0 +1,447 @@
+.container {
+  min-height: 100vh;
+  padding: 1.25rem 1rem 4rem;
+  font-family: var(--font-geist-sans), sans-serif;
+  color: #f8fafc;
+  background-color: #0f172a;
+}
+
+@media (min-width: 640px) {
+  .container {
+    padding: 2rem 2rem 5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .container {
+    padding: 2.75rem 3.25rem 5rem;
+  }
+}
+
+.content {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.header {
+  margin-bottom: 2rem;
+}
+
+.title {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+  margin: 0;
+}
+
+@media (min-width: 640px) {
+  .title {
+    font-size: 2.125rem;
+  }
+}
+
+.subtitle {
+  margin-top: 0.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: #94a3b8;
+  max-width: 46rem;
+}
+
+/* Unified chronological grid (newest-first) */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+  align-items: stretch;
+}
+
+@media (min-width: 768px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Base 2D metallic card */
+.card {
+  position: relative;
+  border-radius: 1rem;
+  border: 1px solid #334155;
+  background-color: #1e293b;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+  min-width: 0;
+}
+
+.card:hover {
+  transform: translateY(-2px);
+}
+
+/* Podium metallic treatments */
+.podiumGold {
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.17) 0%, #1e293b 54%);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.podiumGold:hover {
+  border-color: rgba(251, 191, 36, 0.78);
+  box-shadow: 0 12px 28px -8px rgba(245, 158, 11, 0.22);
+}
+
+.podiumSilver {
+  background: linear-gradient(155deg, rgba(203, 213, 225, 0.16) 0%, #1e293b 54%);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.podiumSilver:hover {
+  border-color: rgba(203, 213, 225, 0.75);
+  box-shadow: 0 12px 28px -8px rgba(148, 163, 184, 0.2);
+}
+
+.podiumBronze {
+  background: linear-gradient(155deg, rgba(217, 119, 6, 0.18) 0%, #1e293b 54%);
+  border-color: rgba(217, 119, 6, 0.45);
+}
+
+.podiumBronze:hover {
+  border-color: rgba(245, 158, 11, 0.7);
+  box-shadow: 0 12px 28px -8px rgba(217, 119, 6, 0.2);
+}
+
+/* Dentistry Award metallic + clean-driving accent treatments */
+.dentistryGold {
+  background: linear-gradient(
+    155deg,
+    rgba(245, 158, 11, 0.15) 0%,
+    rgba(16, 185, 129, 0.08) 38%,
+    #1e293b 66%
+  );
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+.dentistryGold:hover {
+  border-color: rgba(251, 191, 36, 0.75);
+  box-shadow: 0 12px 28px -8px rgba(245, 158, 11, 0.18);
+}
+
+.dentistrySilver {
+  background: linear-gradient(
+    155deg,
+    rgba(203, 213, 225, 0.15) 0%,
+    rgba(56, 189, 248, 0.08) 38%,
+    #1e293b 66%
+  );
+  border-color: rgba(148, 163, 184, 0.42);
+}
+
+.dentistrySilver:hover {
+  border-color: rgba(203, 213, 225, 0.72);
+  box-shadow: 0 12px 28px -8px rgba(148, 163, 184, 0.18);
+}
+
+.dentistryBronze {
+  background: linear-gradient(
+    155deg,
+    rgba(217, 119, 6, 0.16) 0%,
+    rgba(16, 185, 129, 0.07) 38%,
+    #1e293b 66%
+  );
+  border-color: rgba(217, 119, 6, 0.42);
+}
+
+.dentistryBronze:hover {
+  border-color: rgba(234, 88, 12, 0.72);
+  box-shadow: 0 12px 28px -8px rgba(217, 119, 6, 0.18);
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+}
+
+.cardTop {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.875rem;
+}
+
+.emblem {
+  width: 3rem;
+  height: 3rem;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+}
+
+.cardHeading {
+  min-width: 0;
+  flex: 1;
+}
+
+.badgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: 0.45rem;
+}
+
+.primaryBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1875rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.3;
+  border: 1px solid transparent;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.badgeGold {
+  background-color: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.badgeSilver {
+  background-color: rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.badgeBronze {
+  background-color: rgba(217, 119, 6, 0.22);
+  color: #fdba74;
+  border-color: rgba(217, 119, 6, 0.5);
+}
+
+.secondaryPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1875rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+  background-color: rgba(15, 23, 42, 0.78);
+  border: 1px solid #334155;
+  color: #cbd5e1;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.eventName {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #f8fafc;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.metaBlock {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  color: #94a3b8;
+}
+
+.trackName {
+  color: #e2e8f0;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.raceDate {
+  color: #94a3b8;
+}
+
+.sof {
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Drivers list (celebratory only — no stats, no links, no filters) */
+.driversSection {
+  margin-top: 1rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.driversLabel {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  margin-bottom: 0.5rem;
+}
+
+.driverList {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+}
+
+.driverPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25;
+  background-color: rgba(15, 23, 42, 0.8);
+  border: 1px solid #334155;
+  color: #f1f5f9;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.noDrivers {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  margin: 0;
+}
+
+/* Footer: iRacing Season + Official Result link */
+.cardFooter {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+}
+
+.seasonLabel {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.resultLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: #60a5fa;
+  font-weight: 500;
+  text-decoration: none;
+  border-radius: 0.25rem;
+  transition: color 0.15s ease;
+}
+
+.resultLink:hover {
+  color: #93c5fd;
+  text-decoration: underline;
+}
+
+.resultLink:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+/* Thoughtful empty state */
+.emptyState {
+  max-width: 34rem;
+  margin: 2.5rem auto 0;
+  padding: 2.75rem 1.75rem;
+  border-radius: 1rem;
+  border: 1px solid #334155;
+  background: linear-gradient(160deg, rgba(245, 158, 11, 0.09) 0%, #1e293b 55%);
+  text-align: center;
+}
+
+.emptyEmblems {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+  opacity: 0.9;
+}
+
+.emptyEmblem {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+
+.emptyTitle {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #f8fafc;
+  margin: 0 0 0.625rem;
+}
+
+.emptyDescription {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: #94a3b8;
+  margin: 0 auto 1.5rem;
+  max-width: 28rem;
+}
+
+.emptyCriteria {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.criteriaPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.75rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  background-color: rgba(15, 23, 42, 0.8);
+  border: 1px solid #334155;
+  color: #cbd5e1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .resultLink {
+    transition: none;
+  }
+
+  .card:hover {
+    transform: none;
+  }
+}
