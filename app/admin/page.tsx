@@ -8,6 +8,7 @@ import SyncButton from '@/app/components/SyncButton'
 import TriggerReportButton from './TriggerReportButton'
 import TeamManagement from './TeamManagement'
 import BackfillNicknamesButton from './BackfillNicknamesButton'
+import ImportRaceResultButton from './ImportRaceResultButton'
 
 export default async function AdminPage() {
   const guard = await verifyAdminSession()
@@ -92,6 +93,17 @@ export default async function AdminPage() {
           Add teams by iRacing Team ID. Team names are automatically fetched from the iRacing API.
         </p>
         <TeamManagement />
+      </section>
+
+      <section className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <h2 className={styles.sectionTitle}>Race Results</h2>
+          <ImportRaceResultButton />
+        </div>
+        <p className={styles.description}>
+          Import iRacing team race results by Subsession ID for hosted, league, or historical races
+          not covered by automated sync.
+        </p>
       </section>
 
       <section className={styles.section}>
