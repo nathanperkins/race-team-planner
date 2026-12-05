@@ -6,11 +6,15 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-04">December 4, 2026</time>**
 
-[1 issue completed][Milestone 10] by **[Nathan]**.
+[2 issues completed][Milestone 10] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8 adds concise "How to Sign Up" instructions to new race registration Discord notifications so teammates can jump straight into signing up for events.
+Version 1.8 restores sorting on the Upcoming Events list (by soonest date, most registrations, name A–Z, and longest duration) and adds concise "How to Sign Up" instructions to new race registration Discord notifications so teammates can find and join events faster.
+
+### Events
+
+- **Upcoming events sorting** - Restored and rebuilt sorting on the Upcoming Events page with **Date (Soonest)** (grouped by week), **Most Registrations**, **Name (A–Z)**, and **Duration (Longest)** (cross-week sorted view with season/week badges), preserving active filters and URL parameters ([#19](https://github.com/nathanperkins/race-team-planner/issues/19) by [Nathan])
 
 ### Discord Notifications
 

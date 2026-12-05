@@ -164,6 +164,7 @@ function makeEvent(
     id?: string
     name?: string
     licenseGroup?: number | null
+    durationMins?: number | null
     races?: ReturnType<typeof makeRace>[]
     carClasses?: Array<{ id: string; name: string; shortName: string }>
     startTime?: Date
@@ -176,7 +177,7 @@ function makeEvent(
     startTime: fields.startTime ?? new Date('2026-02-15T06:00:00Z'),
     endTime: fields.endTime ?? new Date('2026-02-15T08:00:00Z'),
     licenseGroup: 'licenseGroup' in fields ? fields.licenseGroup : 3,
-    durationMins: 120,
+    durationMins: 'durationMins' in fields ? fields.durationMins : 120,
     track: 'Daytona',
     trackConfig: 'Road',
     externalId: null,
@@ -209,16 +210,26 @@ function makeEvent(
   } as EventWithRaces
 }
 
-function makeWeek(fields: { events?: EventWithRaces[]; weekNumber?: number } = {}) {
+function makeWeek(
+  fields: {
+    events?: EventWithRaces[]
+    weekNumber?: number
+    weekStart?: Date
+    weekEnd?: Date
+    seasonYear?: number
+    seasonQuarter?: number
+  } = {}
+) {
+  const events = fields.events ?? [makeEvent()]
   return {
-    weekStart: new Date('2026-02-09T00:00:00Z'),
-    weekEnd: new Date('2026-02-16T00:00:00Z'),
+    weekStart: fields.weekStart ?? new Date('2026-02-09T00:00:00Z'),
+    weekEnd: fields.weekEnd ?? new Date('2026-02-16T00:00:00Z'),
     weekNumber: fields.weekNumber ?? 5,
-    seasonYear: 2026,
-    seasonQuarter: 1,
+    seasonYear: fields.seasonYear ?? 2026,
+    seasonQuarter: fields.seasonQuarter ?? 1,
     official: true,
-    meta: { events: 1, tracks: ['Daytona'], classes: ['IMSA23'] },
-    events: fields.events ?? [makeEvent()],
+    meta: { events: events.length, tracks: ['Daytona'], classes: ['IMSA23'] },
+    events,
   }
 }
 
@@ -255,9 +266,12 @@ describe('EventsClient registered badge', () => {
       />
     )
 
-    const eventButtons = screen.getAllByRole('button')
-    expect(eventButtons[0]).toHaveTextContent('Registered')
-    expect(eventButtons[1]).not.toHaveTextContent('Registered')
+    expect(screen.getByRole('button', { name: /IMSA Endurance Series/i })).toHaveTextContent(
+      'Registered'
+    )
+    expect(screen.getByRole('button', { name: /GT3 Challenge Series/i })).not.toHaveTextContent(
+      'Registered'
+    )
   })
 
   it('does not show "Registered" badge when user has no registrations', () => {
@@ -941,5 +955,187 @@ describe('EventsClient car class truncation tooltip (issue #222)', () => {
         .getAllByRole('tooltip', { hidden: true })
         .some((t) => t.textContent === 'GT3, LMP2, GTP')
     ).toBe(false)
+  })
+})
+
+describe('EventsClient sorting (issue #19)', () => {
+  const buildMultiWeekFixture = () => [
+    makeWeek({
+      weekNumber: 5,
+      weekStart: new Date('2026-02-09T00:00:00Z'),
+      weekEnd: new Date('2026-02-16T00:00:00Z'),
+      events: [
+        makeEvent({
+          id: 'ev-early',
+          name: 'GT Endurance Series - 2026 Season 1 - Week 5',
+          startTime: new Date('2026-02-14T12:00:00Z'),
+          durationMins: 180,
+          races: [makeRace({ id: 'r-1', registrations: [makeRegistration({ id: 'reg-1' })] })],
+        }),
+        makeEvent({
+          id: 'ev-nodur',
+          name: 'Club Charity Open - 2026 Season 1 - Week 5',
+          startTime: new Date('2026-02-15T18:00:00Z'),
+          durationMins: null,
+          races: [makeRace({ id: 'r-2', registrations: [] })],
+        }),
+      ],
+    }),
+    makeWeek({
+      weekNumber: 6,
+      weekStart: new Date('2026-02-16T00:00:00Z'),
+      weekEnd: new Date('2026-02-23T00:00:00Z'),
+      events: [
+        makeEvent({
+          id: 'ev-popular',
+          name: 'Daytona 24 Hours - 2026 Season 1 - Week 6',
+          startTime: new Date('2026-02-21T14:00:00Z'),
+          durationMins: 1440,
+          races: [
+            makeRace({
+              id: 'r-3',
+              registrations: [
+                makeRegistration({ id: 'reg-3a', userId: 'u-1' }),
+                makeRegistration({ id: 'reg-3b', userId: 'u-2' }),
+                makeRegistration({ id: 'reg-3c', userId: 'u-3' }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  ]
+
+  it('renders week-grouped tiles in chronological order for default sort="date"', () => {
+    render(
+      <EventsClient
+        weeks={[...buildMultiWeekFixture()].reverse()}
+        sort="date"
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      expect.stringContaining('GT Endurance Series'),
+      expect.stringContaining('Club Charity Open'),
+      expect.stringContaining('Daytona 24 Hours'),
+    ])
+    expect(screen.getByText('2026 - Season 1 - Week 5')).toBeInTheDocument()
+    expect(screen.getByText('2026 - Season 1 - Week 6')).toBeInTheDocument()
+  })
+
+  it('renders a flat cross-week sorted panel with week context badges for sort="registrations"', () => {
+    render(
+      <EventsClient
+        weeks={buildMultiWeekFixture()}
+        sort="registrations"
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+
+    expect(
+      screen.getByRole('region', { name: 'Events sorted by Most Registrations' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('Sorted by Most Registrations')).toBeInTheDocument()
+    expect(screen.getByText('3 events')).toBeInTheDocument()
+
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      expect.stringContaining('Daytona 24 Hours'),
+      expect.stringContaining('GT Endurance Series'),
+      expect.stringContaining('Club Charity Open'),
+    ])
+    expect(buttons[0]).toHaveTextContent('2026 S1 · W6')
+    expect(buttons[1]).toHaveTextContent('2026 S1 · W5')
+  })
+
+  it('sorts across weeks for name (A–Z) and durationDesc (Longest, null durations last)', () => {
+    const weeks = buildMultiWeekFixture()
+
+    const { rerender } = render(
+      <EventsClient
+        weeks={weeks}
+        sort="name"
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      expect.stringContaining('Club Charity Open'),
+      expect.stringContaining('Daytona 24 Hours'),
+      expect.stringContaining('GT Endurance Series'),
+    ])
+
+    rerender(
+      <EventsClient
+        weeks={weeks}
+        sort="durationDesc"
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      expect.stringContaining('Daytona 24 Hours'),
+      expect.stringContaining('GT Endurance Series'),
+      expect.stringContaining('Club Charity Open'),
+    ])
+  })
+
+  it('preserves active sort param when opening and closing the event detail modal', () => {
+    const push = vi.fn()
+    vi.mocked(useRouter).mockReturnValue({ push } as any)
+    vi.mocked(useSearchParams).mockReturnValue(
+      new URLSearchParams('sort=registrations&carClass=cc-1') as any
+    )
+
+    const weeks = buildMultiWeekFixture()
+    render(
+      <EventsClient
+        weeks={weeks}
+        sort="registrations"
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Daytona 24 Hours/i }))
+    expect(push).toHaveBeenCalledWith('?sort=registrations&carClass=cc-1&eventId=ev-popular', {
+      scroll: false,
+    })
+
+    // Simulate URL now containing eventId when closing the modal
+    vi.mocked(useSearchParams).mockReturnValue(
+      new URLSearchParams('sort=registrations&carClass=cc-1&eventId=ev-popular') as any
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Close Modal' }))
+    expect(push).toHaveBeenLastCalledWith('?sort=registrations&carClass=cc-1', { scroll: false })
+  })
+
+  it('renders an empty state when no events match the current filters', () => {
+    render(
+      <EventsClient
+        weeks={[]}
+        sort="registrations"
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+
+    expect(screen.getByText('No upcoming events found')).toBeInTheDocument()
   })
 })
