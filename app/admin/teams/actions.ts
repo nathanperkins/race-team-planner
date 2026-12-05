@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { fetchTeamInfo, fetchTeamMembers } from '@/lib/iracing'
 import { syncSingleTeamMembers } from '@/lib/services/sync-service'
 import { createLogger } from '@/lib/logger'
+import { isValidRouteId } from '@/lib/validation'
 
 const logger = createLogger('admin-teams-actions')
 
@@ -32,6 +33,7 @@ export async function getTeams() {
     name: team.name,
     alias: team.alias,
     iracingTeamId: team.iracingTeamId,
+    requiredForOnboarding: team.requiredForOnboarding,
     createdAt: team.createdAt,
     updatedAt: team.updatedAt,
     memberCount: team.teamMembers.length,
@@ -59,7 +61,9 @@ export async function syncTeamMembers(teamId: string) {
     )
   }
 
+  revalidatePath('/', 'layout')
   revalidatePath('/admin')
+  revalidatePath('/profile')
   revalidatePath('/roster')
   revalidatePath('/events')
 
@@ -331,5 +335,52 @@ export async function deleteTeam(id: string) {
     where: { id },
   })
 
+  revalidatePath('/', 'layout')
   revalidatePath('/admin')
+  revalidatePath('/profile')
+}
+
+export async function setTeamRequiredForOnboarding(teamId: string, required: boolean) {
+  const guard = await verifyAdminSession()
+  if (!guard.authorized) {
+    throw new Error('Unauthorized')
+  }
+
+  if (!isValidRouteId(teamId)) {
+    throw new Error('Invalid team ID')
+  }
+
+  const team = await prisma.team.findUnique({
+    where: { id: teamId },
+    include: {
+      teamMembers: {
+        select: { id: true },
+        take: 1,
+      },
+    },
+  })
+
+  if (!team) {
+    throw new Error('Team not found')
+  }
+
+  const isManualTeam = team.iracingTeamId < 0 && team.teamMembers.length === 0
+  if (required && isManualTeam) {
+    throw new Error('Manual placeholder teams cannot be marked required for onboarding.')
+  }
+
+  const updated = await prisma.team.update({
+    where: { id: teamId },
+    data: { requiredForOnboarding: required },
+    select: {
+      id: true,
+      requiredForOnboarding: true,
+    },
+  })
+
+  revalidatePath('/', 'layout')
+  revalidatePath('/admin')
+  revalidatePath('/profile')
+
+  return updated
 }

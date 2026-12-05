@@ -2,6 +2,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import ProfileForm from './ProfileForm'
 import { updateProfile, validateCustomerId } from '../actions/update-profile'
+import { syncUserTeams } from '@/app/actions/sync-user-teams'
+import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
 import { SessionContextValue, useSession } from 'next-auth/react'
 
 vi.mock('next/navigation', () => ({
@@ -20,6 +22,10 @@ vi.mock('@/app/actions/update-profile', () => ({
   validateCustomerId: vi.fn(),
 }))
 
+vi.mock('@/app/actions/sync-user-teams', () => ({
+  syncUserTeams: vi.fn(),
+}))
+
 vi.mock('lucide-react', () => ({
   Lock: () => <span data-testid="lock-icon" />,
   Loader2: () => <span data-testid="loader-icon" />,
@@ -27,13 +33,17 @@ vi.mock('lucide-react', () => ({
   Camera: () => <span data-testid="camera-icon" />,
   Upload: () => <span data-testid="upload-icon" />,
   AlertTriangle: () => <span data-testid="alert-icon" />,
+  ArrowRight: () => <span data-testid="arrow-icon" />,
   Check: () => <span data-testid="check-icon" />,
+  CheckCircle2: () => <span data-testid="check-circle-icon" />,
+  Copy: () => <span data-testid="copy-icon" />,
+  RefreshCw: () => <span data-testid="refresh-icon" />,
 }))
 
 vi.mock('@/lib/onboarding', () => ({
   getOnboardingStatus: vi.fn(),
   OnboardingStatus: {
-    COMPLETED: 'COMPLETED',
+    COMPLETE: 'COMPLETE',
     NO_CUSTOMER_ID: 'NO_CUSTOMER_ID',
   },
 }))
@@ -53,7 +63,7 @@ describe('ProfileForm', () => {
   it('submits directly when Customer ID is unchanged', async () => {
     vi.mocked(updateProfile).mockResolvedValue({
       success: true,
-      data: { iracingCustomerId: 123456, expectationsVersion: 1 },
+      data: { iracingCustomerId: 123456, expectationsVersion: 1, missingRequiredTeams: [] },
     })
 
     render(
@@ -113,7 +123,7 @@ describe('ProfileForm', () => {
     // Mock updateProfile success
     vi.mocked(updateProfile).mockResolvedValue({
       success: true,
-      data: { iracingCustomerId: 987654, expectationsVersion: 1 },
+      data: { iracingCustomerId: 987654, expectationsVersion: 1, missingRequiredTeams: [] },
     })
 
     render(
@@ -179,7 +189,11 @@ describe('ProfileForm', () => {
             () =>
               resolve({
                 success: true,
-                data: { iracingCustomerId: 123456, expectationsVersion: 1 },
+                data: {
+                  iracingCustomerId: 123456,
+                  expectationsVersion: 1,
+                  missingRequiredTeams: [],
+                },
               }),
             200
           )
@@ -223,5 +237,78 @@ describe('ProfileForm', () => {
 
     // Modal should NOT appear
     expect(screen.queryByText(/confirm iracing identity/i)).toBeNull()
+  })
+
+  it('shows inline onboarding teams step after saving Customer ID when required teams are missing', async () => {
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.NO_CUSTOMER_ID)
+    vi.mocked(validateCustomerId).mockResolvedValue({
+      success: true,
+      name: 'New Racer',
+    })
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    vi.mocked(updateProfile).mockResolvedValue({
+      success: true,
+      data: {
+        iracingCustomerId: 987654,
+        expectationsVersion: 1,
+        missingRequiredTeams: [{ id: 'team-1', name: 'SRG Main', iracingTeamId: -330963 }],
+      },
+    })
+    vi.mocked(syncUserTeams).mockResolvedValue({
+      success: true,
+      skippedCooldown: false,
+      syncedTeamsCount: 1,
+      totalTeamsCount: 1,
+      lastSyncedAt: '2026-12-05T18:00:00.000Z',
+      overview: {
+        requiredTeams: [{ id: 'team-1', name: 'SRG Main', iracingTeamId: -330963, isMember: true }],
+        missingRequiredTeams: [],
+        otherJoinedTeams: [],
+      },
+    })
+
+    render(<ProfileForm userId="user-123" initialCustomerId="" initialIracingName="" />)
+
+    fireEvent.change(screen.getByLabelText(/iracing customer id/i), { target: { value: '987654' } })
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
+
+    await waitFor(() => expect(screen.getByText(/New Racer/)).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: /yes, that's me/i }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('onboarding-teams-step')).toBeTruthy()
+    })
+
+    expect(screen.getByText(/one last step: join our iracing teams/i)).toBeTruthy()
+    expect(screen.getByText(/admins have been notified in discord/i)).toBeTruthy()
+    expect(screen.getAllByText('SRG Main').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByRole('button', { name: /continue to dashboard/i })).toBeTruthy()
+
+    // Clicking Copy Discord Message copies full public Discord message with ID, name, and My Teams URL
+    fireEvent.click(screen.getByRole('button', { name: /copy discord message/i }))
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        [
+          'Hi admins! Could someone please invite me to the required iRacing team for onboarding?',
+          '- iRacing Driver: New Racer (Customer ID: 987654)',
+          '- Missing team:',
+          '  - SRG Main',
+          '- iRacing Teams: https://members-ng.iracing.com/web/racing/teams/my-teams',
+        ].join('\n')
+      )
+      expect(screen.getByRole('button', { name: /copied message!/i })).toBeTruthy()
+    })
+
+    // Clicking Sync Teams resolves the missing team and updates the step to complete
+    fireEvent.click(screen.getByRole('button', { name: /sync teams/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/you're all set on iracing teams/i)).toBeTruthy()
+    })
   })
 })

@@ -1576,3 +1576,134 @@ export async function syncSingleTeamMembers(
 
   return { synced: result.synced, memberCount: result.memberCount }
 }
+
+export const TEAM_SYNC_COOLDOWN_MS = 2 * 60 * 1000
+
+export type UserTeamSyncResult =
+  | {
+      success: true
+      skippedCooldown: false
+      syncedTeamsCount: number
+      totalTeamsCount: number
+      lastSyncedAt: string
+    }
+  | {
+      success: true
+      skippedCooldown: true
+      retryAfterSeconds: number
+      lastSyncedAt: string
+    }
+  | {
+      success: false
+      error: string
+    }
+
+let inFlightTeamSyncPromise: Promise<UserTeamSyncResult> | null = null
+let lastTeamSyncCompletedAt: number | null = null
+
+export function _resetTeamSyncStateForTesting() {
+  inFlightTeamSyncPromise = null
+  lastTeamSyncCompletedAt = null
+}
+
+/**
+ * Refreshes iRacing memberships for all iRacing-linked teams on behalf of an
+ * authenticated user. Coalesces concurrent requests and enforces a short global
+ * cooldown so repeated clicks do not exhaust iRacing API rate limits.
+ */
+export async function syncAllTeamMembersForUser(
+  now: number = Date.now()
+): Promise<UserTeamSyncResult> {
+  if (!features.iracingSync) {
+    return { success: false, error: 'iRacing integration is not enabled.' }
+  }
+
+  if (inFlightTeamSyncPromise) {
+    logger.info('User team sync already in progress; reusing in-flight sync')
+    return inFlightTeamSyncPromise
+  }
+
+  if (lastTeamSyncCompletedAt !== null) {
+    const elapsedMs = now - lastTeamSyncCompletedAt
+    if (elapsedMs >= 0 && elapsedMs < TEAM_SYNC_COOLDOWN_MS) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((TEAM_SYNC_COOLDOWN_MS - elapsedMs) / 1000))
+      return {
+        success: true,
+        skippedCooldown: true,
+        retryAfterSeconds,
+        lastSyncedAt: new Date(lastTeamSyncCompletedAt).toISOString(),
+      }
+    }
+  }
+
+  const syncPromise = executeUserTeamSync().finally(() => {
+    if (inFlightTeamSyncPromise === syncPromise) {
+      inFlightTeamSyncPromise = null
+    }
+  })
+
+  inFlightTeamSyncPromise = syncPromise
+  return syncPromise
+}
+
+async function executeUserTeamSync(): Promise<UserTeamSyncResult> {
+  try {
+    const [usersToSync, teamsToSync] = await Promise.all([
+      prisma.user.findMany({
+        where: { iracingCustomerId: { not: null } },
+        select: { id: true, iracingCustomerId: true },
+      }),
+      prisma.team.findMany({
+        where: {
+          OR: [{ iracingTeamId: { gt: 0 } }, { teamMembers: { some: {} } }],
+        },
+        select: { id: true, iracingTeamId: true },
+      }),
+    ])
+
+    let syncedTeamsCount = 0
+    await mapWithConcurrency(teamsToSync, SYNC_API_CONCURRENCY, async (team) => {
+      try {
+        const result = await syncSingleTeamMembers(team.id, team.iracingTeamId, usersToSync)
+        if (result.synced) {
+          syncedTeamsCount += 1
+        }
+      } catch (teamError) {
+        logger.error(
+          { err: teamError, teamId: team.id, iracingTeamId: team.iracingTeamId },
+          'Failed to sync memberships for team during user-triggered sync'
+        )
+      }
+    })
+
+    if (teamsToSync.length > 0 && syncedTeamsCount === 0) {
+      return {
+        success: false,
+        error: 'Could not sync teams from iRacing right now. Please try again shortly.',
+      }
+    }
+
+    const completedAt = Date.now()
+    lastTeamSyncCompletedAt = completedAt
+
+    revalidatePath('/', 'layout')
+    revalidatePath('/profile')
+    revalidatePath('/events')
+    revalidatePath('/roster')
+    revalidatePath('/admin')
+
+    return {
+      success: true,
+      skippedCooldown: false,
+      syncedTeamsCount,
+      totalTeamsCount: teamsToSync.length,
+      lastSyncedAt: new Date(completedAt).toISOString(),
+    }
+  } catch (error) {
+    logger.error({ err: error }, 'User-triggered team sync failed')
+    return {
+      success: false,
+      error: 'Could not sync teams from iRacing right now. Please try again shortly.',
+    }
+  }
+}

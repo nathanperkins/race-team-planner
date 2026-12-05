@@ -6,11 +6,15 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-05">December 5, 2026</time>**
 
-[6 issues completed][Milestone 10] by **[Nathan]**.
+[7 issues completed][Milestone 10] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8 restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, lays the database and iRacing Data API client foundation for race results and Hall of Fame tracking, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
+Version 1.8 restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, introduces self-serve iRacing team membership syncing with required-team onboarding guidance, lays the database and iRacing Data API client foundation for race results and Hall of Fame tracking, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
+
+### Onboarding & Team Management
+
+- **Self-serve iRacing team sync & required-team onboarding guidance** - Added a per-team `requiredForOnboarding` toggle in Admin Team Management, an inline post-Customer-ID onboarding step encouraging new drivers to request/accept iRacing team invites, a persistent top warning banner linking to `/profile` until all required teams are joined, and a cooldown-protected **Sync Teams** action with an unmistakable inline status card on `/profile` ([#349](https://github.com/nathanperkins/race-team-planner/issues/349) by [Nathan])
 
 ### Events
 

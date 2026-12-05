@@ -223,6 +223,37 @@
   background: rgba(59, 130, 246, 0.15);
 }
 
+.requiredBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  padding: 0.18rem 0.5rem;
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.requiredToggleBtn {
+  color: #94a3b8;
+}
+
+.requiredToggleBtn:hover {
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+}
+
+.requiredToggleBtnActive {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.requiredToggleBtnActive:hover {
+  background: rgba(245, 158, 11, 0.24);
+}
+
 /* Modal Styles */
 .modalOverlay {
   position: fixed;

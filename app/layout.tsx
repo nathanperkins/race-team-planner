@@ -7,6 +7,8 @@ import LayoutWrapper from './components/LayoutWrapper'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
 import { TIMEZONE_COOKIE_NAME, parseTimeZoneCookie } from '@/lib/timezone-utils'
 import { appTitle, feedbackUrl, userGuideUrl } from '@/lib/config'
+import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
+import { getMissingRequiredTeamsForUser } from '@/lib/team-onboarding'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -39,6 +41,13 @@ export default async function RootLayout({
       cookieStore.get('__Secure-authjs.session-token.0')
     )
 
+  const missingRequiredTeams =
+    session?.user?.id &&
+    session.user.iracingCustomerId &&
+    getOnboardingStatus(session) === OnboardingStatus.COMPLETE
+      ? await getMissingRequiredTeamsForUser(session.user.id)
+      : []
+
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
@@ -46,6 +55,7 @@ export default async function RootLayout({
           <LayoutWrapper
             session={session}
             needsCookieSync={Boolean(session?.needsCookieRefresh || hasStaleSessionCookie)}
+            missingRequiredTeams={missingRequiredTeams}
             appTitle={appTitle}
             feedbackUrl={feedbackUrl}
             userGuideUrl={userGuideUrl}

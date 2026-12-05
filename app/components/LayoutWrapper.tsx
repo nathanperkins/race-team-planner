@@ -3,9 +3,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Sidebar from './Sidebar'
+import MissingTeamsBanner from './MissingTeamsBanner'
 import { Session } from 'next-auth'
 import { Menu, X } from 'lucide-react'
 import { SessionProvider } from 'next-auth/react'
+import type { TeamSummary } from '@/lib/team-onboarding-utils'
 import styles from './sidebar.module.css'
 
 /**
@@ -56,6 +58,7 @@ interface LayoutWrapperProps {
   children: React.ReactNode
   session: Session | null
   needsCookieSync?: boolean
+  missingRequiredTeams?: TeamSummary[]
   appTitle: string
   feedbackUrl?: string
   userGuideUrl?: string
@@ -65,6 +68,7 @@ export default function LayoutWrapper({
   children,
   session,
   needsCookieSync,
+  missingRequiredTeams = [],
   appTitle,
   feedbackUrl,
   userGuideUrl,
@@ -137,6 +141,9 @@ export default function LayoutWrapper({
           className={`${styles.mainContent} ${session ? styles.withSidebar : ''} ${isSidebarOpen ? styles.bgBlocked : ''}`}
           aria-hidden={isSidebarOpen}
         >
+          {session && missingRequiredTeams.length > 0 && (
+            <MissingTeamsBanner missingTeams={missingRequiredTeams} />
+          )}
           {children}
         </main>
       </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { getTeams, syncTeamMembers } from './actions'
+import { getTeams, setTeamRequiredForOnboarding, syncTeamMembers } from './actions'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { syncSingleTeamMembers } from '@/lib/services/sync-service'
@@ -11,6 +11,7 @@ vi.mock('@/lib/prisma', () => ({
     team: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
+      update: vi.fn(),
     },
     user: {
       findUnique: vi.fn(),
@@ -112,6 +113,7 @@ describe('getTeams', () => {
         name: 'SRG GT3',
         alias: null,
         iracingTeamId: -12345,
+        requiredForOnboarding: true,
         createdAt: now,
         updatedAt: now,
         teamMembers: [{ id: 'm1' }, { id: 'm2' }],
@@ -126,10 +128,72 @@ describe('getTeams', () => {
         name: 'SRG GT3',
         alias: null,
         iracingTeamId: -12345,
+        requiredForOnboarding: true,
         createdAt: now,
         updatedAt: now,
         memberCount: 2,
       },
     ])
+  })
+})
+
+describe('setTeamRequiredForOnboarding', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('rejects non-admin callers', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
+
+    await expect(setTeamRequiredForOnboarding('team-1', true)).rejects.toThrow('Unauthorized')
+    expect(prisma.team.update).not.toHaveBeenCalled()
+  })
+
+  it('rejects marking manual placeholder teams as required', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(prisma.team.findUnique).mockResolvedValue({
+      id: 'team-manual',
+      iracingTeamId: -1,
+      teamMembers: [],
+    } as any)
+
+    await expect(setTeamRequiredForOnboarding('team-manual', true)).rejects.toThrow(
+      'Manual placeholder teams cannot be marked required for onboarding.'
+    )
+    expect(prisma.team.update).not.toHaveBeenCalled()
+  })
+
+  it('updates requiredForOnboarding and revalidates layout, admin, and profile for iRacing-linked teams', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(prisma.team.findUnique).mockResolvedValue({
+      id: 'team-1',
+      iracingTeamId: -330963,
+      teamMembers: [{ id: 'tm-1' }],
+    } as any)
+    vi.mocked(prisma.team.update).mockResolvedValue({
+      id: 'team-1',
+      requiredForOnboarding: true,
+    } as any)
+
+    const result = await setTeamRequiredForOnboarding('team-1', true)
+
+    expect(result).toEqual({ id: 'team-1', requiredForOnboarding: true })
+    expect(prisma.team.update).toHaveBeenCalledWith({
+      where: { id: 'team-1' },
+      data: { requiredForOnboarding: true },
+      select: { id: true, requiredForOnboarding: true },
+    })
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
+    expect(revalidatePath).toHaveBeenCalledWith('/admin')
+    expect(revalidatePath).toHaveBeenCalledWith('/profile')
+  })
+
+  it('rejects invalid teamId format in setTeamRequiredForOnboarding', async () => {
+    await expect(setTeamRequiredForOnboarding('../invalid', true)).rejects.toThrow(
+      'Invalid team ID'
+    )
+    expect(prisma.team.findUnique).not.toHaveBeenCalled()
   })
 })
