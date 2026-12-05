@@ -2,12 +2,15 @@ import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
+import { CheckCircle2, ExternalLink } from 'lucide-react'
 import { isValidRouteId } from '@/lib/validation'
+import { mergeRegistrationsWithVerifiedResults } from '@/lib/hall-of-fame-utils'
 import DropRegistrationButton from '@/components/DropRegistrationButton'
 import EditableCarClass from '@/components/EditableCarClass'
 import EditableRaceTime from '@/components/EditableRaceTime'
 import AddToCalendarButton from '@/components/AddToCalendarButton'
 import OverlapWarningBanner from '@/components/OverlapWarningBanner'
+import FormattedDate from '@/components/FormattedDate'
 import Tooltip from '@/components/Tooltip'
 import { findOverlappingRegistrations } from '@/lib/registration-utils'
 
@@ -16,6 +19,14 @@ import styles from './registrations.module.css'
 interface Props {
   params: Promise<{ userId: string }>
   searchParams?: Promise<{ showCompleted?: string | string[]; filter?: string | string[] }>
+}
+
+const VERIFIED_RACE_TIME_FORMAT: Intl.DateTimeFormatOptions = {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
 }
 
 export default async function UserRegistrationsPage({ params, searchParams }: Props) {
@@ -38,6 +49,7 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
   const appBaseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
   const discordGuildId = process.env.DISCORD_GUILD_ID
   const isAdmin = session.user?.role === 'ADMIN'
+  const canEdit = userId === session.user?.id || isAdmin
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -59,10 +71,10 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
   const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
 
   // Filter modes:
-  // - filter=completed: ONLY completed events (endTime <= now), most recent first
+  // - filter=completed: ONLY completed events (endTime <= now) + verified iRacing results, most recent first
   // - filter=upcoming: ONLY upcoming events (endTime > now), soonest first
-  // - showCompleted=true: ALL events (no endTime filter)
-  // - default: upcoming + past week of completed (endTime >= oneWeekAgo)
+  // - showCompleted=true: ALL events + verified iRacing results (no endTime filter)
+  // - default: upcoming + past week of completed & verified results (startTime/endTime >= oneWeekAgo)
   const whereClause =
     activeFilter === 'completed'
       ? {
@@ -93,28 +105,96 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
               },
             }
 
-  const registrations = await prisma.registration.findMany({
-    where: whereClause,
-    include: {
-      race: {
-        include: {
-          event: {
-            include: {
-              carClasses: true,
-              races: true,
+  const verifiedResultsWhere =
+    activeFilter === 'completed' || showAllCompleted
+      ? { userId }
+      : {
+          userId,
+          raceResult: {
+            startTime: {
+              gte: oneWeekAgo,
+            },
+          },
+        }
+
+  const sortOrder = activeFilter === 'completed' ? 'desc' : 'asc'
+
+  const [registrations, verifiedParticipations] = await Promise.all([
+    prisma.registration.findMany({
+      where: whereClause,
+      include: {
+        race: {
+          include: {
+            event: {
+              include: {
+                carClasses: true,
+                races: true,
+              },
             },
           },
         },
+        carClass: true,
+        team: true,
       },
-      carClass: true,
-      team: true,
-    },
-    orderBy: {
-      race: {
-        startTime: activeFilter === 'completed' ? 'desc' : 'asc',
+      orderBy: {
+        race: {
+          startTime: sortOrder,
+        },
       },
-    },
-  })
+    }),
+    activeFilter === 'upcoming'
+      ? Promise.resolve([])
+      : prisma.raceResultDriver.findMany({
+          where: verifiedResultsWhere,
+          select: {
+            id: true,
+            raceResult: {
+              select: {
+                id: true,
+                subsessionId: true,
+                raceId: true,
+                eventId: true,
+                teamId: true,
+                eventName: true,
+                trackName: true,
+                trackConfig: true,
+                carClassName: true,
+                teamName: true,
+                startTime: true,
+                source: true,
+                team: {
+                  select: {
+                    name: true,
+                    alias: true,
+                  },
+                },
+                carClass: {
+                  select: {
+                    shortName: true,
+                    name: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: {
+            raceResult: {
+              startTime: sortOrder,
+            },
+          },
+        }),
+  ])
+
+  const mergedItems = mergeRegistrationsWithVerifiedResults(
+    registrations,
+    verifiedParticipations,
+    sortOrder
+  )
+
+  const hasVerifiedResults = mergedItems.some(
+    (item) => item.kind === 'verified-only' || item.verifiedResult !== null
+  )
+  const showTrailingColumn = canEdit || activeFilter === 'completed' || hasVerifiedResults
 
   const upcomingRaceWindows = registrations
     .filter((reg) => reg.race.endTime > now)
@@ -164,14 +244,19 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
       </header>
 
       <div className={styles.subtitle}>
-        {subtitleText}
+        <span>{subtitleText}</span>
         <Link href={toggleHref} className={styles.toggleLink}>
           {toggleLabel}
         </Link>
+        {activeFilter === 'completed' && (
+          <Link href="/hall-of-fame" className={styles.toggleLink}>
+            Hall of Fame
+          </Link>
+        )}
       </div>
 
       <div className={styles.tableCard}>
-        {registrations.length === 0 ? (
+        {mergedItems.length === 0 ? (
           <p className={styles.emptyText}>{emptyMessage}</p>
         ) : (
           <div className={styles.tableWrapper}>
@@ -182,14 +267,76 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                   <th className={styles.th}>Race Time</th>
                   <th className={styles.th}>Car Class</th>
                   <th className={styles.th}>Team</th>
-                  {(userId === session.user?.id || session.user?.role === 'ADMIN') && (
-                    <th className={styles.th}>Actions</th>
+                  {showTrailingColumn && (
+                    <th className={styles.th}>
+                      {activeFilter === 'completed' || !canEdit ? 'Result' : 'Actions'}
+                    </th>
                   )}
                 </tr>
               </thead>
               <tbody>
-                {registrations.map((reg) => {
-                  const canEdit = userId === session.user?.id || isAdmin
+                {mergedItems.map((item) => {
+                  if (item.kind === 'verified-only') {
+                    const trackLabel = item.trackConfig
+                      ? `${item.trackName} (${item.trackConfig})`
+                      : item.trackName
+
+                    return (
+                      <tr key={item.key} className={styles.tr}>
+                        <td className={`${styles.td} ${styles.eventCell}`} data-label="Event">
+                          <div className={styles.eventLine}>
+                            {item.eventId ? (
+                              <Link
+                                href={`/events?eventId=${item.eventId}`}
+                                className={styles.eventName}
+                              >
+                                {item.eventName}
+                              </Link>
+                            ) : (
+                              <span className={styles.eventName}>{item.eventName}</span>
+                            )}
+                            <span className={styles.trackText}>{trackLabel}</span>
+                          </div>
+                        </td>
+                        <td className={styles.td} data-label="Race Time">
+                          <div className={styles.timePill}>
+                            <FormattedDate
+                              date={item.startTime}
+                              format={VERIFIED_RACE_TIME_FORMAT}
+                            />
+                          </div>
+                        </td>
+                        <td className={styles.td} data-label="Car Class">
+                          <div className={styles.classPill}>{item.carClassName}</div>
+                        </td>
+                        <td className={styles.td} data-label="Team">
+                          <span className={styles.teamPill}>{item.teamName}</span>
+                        </td>
+                        {showTrailingColumn && (
+                          <td className={styles.td} data-label="Result">
+                            <div className={styles.actionsGroup}>
+                              <span className={styles.verifiedBadge}>
+                                <CheckCircle2 size={13} aria-hidden="true" />
+                                Verified Result
+                              </span>
+                              <a
+                                href={item.iRacingResultUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={styles.iracingResultLink}
+                              >
+                                iRacing Result
+                                <ExternalLink size={12} aria-hidden="true" />
+                              </a>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    )
+                  }
+
+                  const reg = item.registration
+                  const verifiedResult = item.verifiedResult
                   const raceCompleted = reg.race.endTime <= now
                   const lockedByTeams = reg.race.teamsAssigned
                   const readOnly = !canEdit || lockedByTeams || raceCompleted
@@ -203,9 +350,14 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                         },
                         upcomingRaceWindows
                       )
+                  const displayedTeamName = verifiedResult?.teamSwapped
+                    ? verifiedResult.verifiedTeamName
+                    : reg.team
+                      ? reg.team.alias || reg.team.name
+                      : 'Team Unassigned'
 
                   return (
-                    <tr key={reg.id} className={styles.tr}>
+                    <tr key={item.key} className={styles.tr}>
                       <td className={`${styles.td} ${styles.eventCell}`} data-label="Event">
                         <div className={styles.eventLine}>
                           <Link
@@ -266,42 +418,68 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                         </Tooltip>
                       </td>
                       <td className={styles.td} data-label="Team">
-                        {reg.team ? (
-                          <span className={styles.teamPill}>{reg.team.alias || reg.team.name}</span>
-                        ) : (
-                          <span className={styles.teamPill}>Team Unassigned</span>
-                        )}
+                        <span
+                          className={styles.teamPill}
+                          title={
+                            verifiedResult?.teamSwapped
+                              ? 'Verified iRacing team from official race result'
+                              : undefined
+                          }
+                        >
+                          {displayedTeamName}
+                        </span>
                       </td>
-                      {(userId === session.user?.id || session.user?.role === 'ADMIN') && (
-                        <td className={styles.td} data-label="Actions">
+                      {showTrailingColumn && (
+                        <td
+                          className={styles.td}
+                          data-label={
+                            activeFilter === 'completed' || !canEdit ? 'Result' : 'Actions'
+                          }
+                        >
                           <div className={styles.actionsGroup}>
-                            {raceCompleted ? (
+                            {verifiedResult ? (
+                              <>
+                                <span className={styles.verifiedBadge}>
+                                  <CheckCircle2 size={13} aria-hidden="true" />
+                                  Verified Result
+                                </span>
+                                <a
+                                  href={verifiedResult.iRacingResultUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={styles.iracingResultLink}
+                                >
+                                  iRacing Result
+                                  <ExternalLink size={12} aria-hidden="true" />
+                                </a>
+                              </>
+                            ) : raceCompleted ? (
                               <span className={styles.completedText}>Completed</span>
-                            ) : (
-                              <DropRegistrationButton
-                                registrationId={reg.id}
-                                isAssignedToTeam={!!reg.team}
-                              />
-                            )}
-                            {!raceCompleted && (
-                              <AddToCalendarButton
-                                raceId={reg.raceId}
-                                startTime={reg.race.startTime}
-                                endTime={reg.race.endTime}
-                                eventId={reg.race.eventId}
-                                eventName={reg.race.event.name}
-                                track={reg.race.event.track}
-                                trackConfig={reg.race.event.trackConfig}
-                                discordTeamsThreadId={reg.race.event.discordTeamsThreadId}
-                                discordGuildId={discordGuildId}
-                                appBaseUrl={appBaseUrl}
-                                durationMins={reg.race.event.durationMins}
-                                tempValue={reg.race.event.tempValue}
-                                tempUnits={reg.race.event.tempUnits}
-                                relHumidity={reg.race.event.relHumidity}
-                                carClasses={reg.race.event.carClasses}
-                              />
-                            )}
+                            ) : canEdit ? (
+                              <>
+                                <DropRegistrationButton
+                                  registrationId={reg.id}
+                                  isAssignedToTeam={!!reg.team}
+                                />
+                                <AddToCalendarButton
+                                  raceId={reg.raceId}
+                                  startTime={reg.race.startTime}
+                                  endTime={reg.race.endTime}
+                                  eventId={reg.race.eventId}
+                                  eventName={reg.race.event.name}
+                                  track={reg.race.event.track}
+                                  trackConfig={reg.race.event.trackConfig}
+                                  discordTeamsThreadId={reg.race.event.discordTeamsThreadId}
+                                  discordGuildId={discordGuildId}
+                                  appBaseUrl={appBaseUrl}
+                                  durationMins={reg.race.event.durationMins}
+                                  tempValue={reg.race.event.tempValue}
+                                  tempUnits={reg.race.event.tempUnits}
+                                  relHumidity={reg.race.event.relHumidity}
+                                  carClasses={reg.race.event.carClasses}
+                                />
+                              </>
+                            ) : null}
                           </div>
                         </td>
                       )}
