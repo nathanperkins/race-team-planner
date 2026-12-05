@@ -608,6 +608,7 @@ describe('sendRegistrationNotification', () => {
     vi.stubGlobal('fetch', vi.fn())
     vi.stubEnv('DISCORD_BOT_TOKEN', botToken)
     vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', channelId)
+    vi.stubEnv('USER_GUIDE_URL', '')
     vi.clearAllMocks()
   })
 
@@ -676,7 +677,7 @@ describe('sendRegistrationNotification', () => {
     )
   })
 
-  it('adds buttons and roster list only on the notifications channel message', async () => {
+  it('adds buttons, roster list, and How to Sign Up only on the notifications channel message', async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce({
         ok: true,
@@ -710,9 +711,12 @@ describe('sendRegistrationNotification', () => {
     expect(buttonUrls).toHaveLength(2)
     expect(buttonUrls).toContain('http://example.com')
     expect(buttonUrls).toContain('https://discord.com/channels/fake-guild-id/event-thread-123')
-    // Notification channel uses simplified format - racers in description, not fields
+    // Notification channel uses simplified format - racers and How to Sign Up in description, not fields
     const firstDescription = firstPayload.embeds?.[0]?.description ?? ''
     expect(firstDescription).toContain('🧑‍🚀 Racers in Class')
+    expect(firstDescription).toContain('📝 **How to Sign Up**')
+    expect(firstDescription).toContain('[event page](http://example.com)')
+    expect(firstDescription).not.toContain('User Guide')
     expect(firstPayload.embeds?.[0]?.fields).toEqual([])
 
     const secondPayload = JSON.parse(
@@ -723,6 +727,56 @@ describe('sendRegistrationNotification', () => {
     expect(
       secondFields.some((field: { name: string }) => field.name === '👥 Already Registered')
     ).toBe(false)
+    expect(
+      secondFields.some((field: { name: string }) => field.name.includes('How to Sign Up'))
+    ).toBe(false)
+  })
+
+  it('includes User Guide link in How to Sign Up when USER_GUIDE_URL is configured', async () => {
+    vi.stubEnv('USER_GUIDE_URL', 'https://youtu.be/team-planner-guide')
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+      } as Response)
+
+    const result = await sendRegistrationNotification(data)
+
+    expect(result).toBe(true)
+    const firstPayload = JSON.parse(
+      (vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit).body as string
+    )
+    const firstDescription = firstPayload.embeds?.[0]?.description ?? ''
+    expect(firstDescription).toContain('📝 **How to Sign Up**')
+    expect(firstDescription).toContain('[User Guide](https://youtu.be/team-planner-guide)')
+  })
+
+  it('omits User Guide link when USER_GUIDE_URL has an unsupported scheme', async () => {
+    vi.stubEnv('USER_GUIDE_URL', 'javascript:alert(1)')
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+      } as Response)
+
+    const result = await sendRegistrationNotification(data)
+
+    expect(result).toBe(true)
+    const firstPayload = JSON.parse(
+      (vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit).body as string
+    )
+    const firstDescription = firstPayload.embeds?.[0]?.description ?? ''
+    expect(firstDescription).toContain('📝 **How to Sign Up**')
+    expect(firstDescription).not.toContain('User Guide')
+    expect(firstDescription).not.toContain('javascript:')
   })
 
   it('returns true but logs error when thread post fails', async () => {
