@@ -24,6 +24,7 @@ import {
   handleCronSyncFailureAlert,
   handleCronSyncRecoveryAlert,
 } from '@/lib/services/sync-alerting'
+import { reconcileUnlinkedDriverLinks } from '@/lib/services/results-sync-service'
 
 const logger = createLogger('sync-service')
 const tracer = trace.getTracer('sync-service')
@@ -1133,6 +1134,24 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
     logger.info(
       `[${source}] Finished syncing stats (total=${usersToSync.length}, unchanged=${usersResult.unchangedCount}, failed=${usersResult.failedCount}).`
     )
+
+    // 5a. Reconcile any unlinked historical RaceResultDriver rows for registered users
+    if (usersToSync.length > 0) {
+      try {
+        const { linkedCount } = await reconcileUnlinkedDriverLinks(usersToSync)
+        if (linkedCount > 0) {
+          logger.info(
+            { source, linkedCount },
+            `[${source}] Reconciled ${linkedCount} unlinked race result driver record(s).`
+          )
+        }
+      } catch (reconcileError) {
+        logger.error(
+          { err: reconcileError, source },
+          'Failed to reconcile race result driver links'
+        )
+      }
+    }
 
     // 5b. Sync iRacing Team Memberships for all registered iRacing teams.
     // Real iRacing team IDs returned by /data/team/get are negative integers

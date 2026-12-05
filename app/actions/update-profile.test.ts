@@ -7,6 +7,7 @@ const mockUserUpdate = vi.fn()
 const mockUserUpdateMany = vi.fn()
 const mockTeamFindMany = vi.fn()
 const mockSyncUserStats = vi.fn()
+const mockReconcileDriverLinksForUser = vi.fn()
 const mockFetchDriverStats = vi.fn()
 const mockRevalidatePath = vi.fn()
 
@@ -32,6 +33,10 @@ vi.mock('@/lib/services/sync-service', () => ({
   syncUserStats: (...args: unknown[]) => mockSyncUserStats(...args),
 }))
 
+vi.mock('@/lib/services/results-sync-service', () => ({
+  reconcileDriverLinksForUser: (...args: unknown[]) => mockReconcileDriverLinksForUser(...args),
+}))
+
 vi.mock('@/lib/iracing', () => ({
   fetchDriverStats: (...args: unknown[]) => mockFetchDriverStats(...args),
 }))
@@ -50,6 +55,7 @@ describe('updateProfile', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockAuth.mockResolvedValue({ user: { id: 'user-1' } })
+    mockTeamFindMany.mockResolvedValue([])
   })
 
   it('rejects partial numeric strings, negatives, and Int4 overflow before hitting DB or iRacing', async () => {
@@ -129,6 +135,9 @@ describe('updateProfile', () => {
       },
     })
     expect(callOrder).toEqual(['fetchDriverStats', 'user.update', 'syncUserStats'])
+    expect(mockReconcileDriverLinksForUser).toHaveBeenCalledWith('user-1', 222222)
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/hall-of-fame')
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/trophy-room')
     expect(mockUserUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'user-1' },
@@ -141,7 +150,7 @@ describe('updateProfile', () => {
     )
   })
 
-  it('clears iracingName and disconnects teams when customerId is cleared', async () => {
+  it('clears iracingName, disconnects teams, and unlinks historical race result drivers when customerId is cleared', async () => {
     mockUserFindUnique.mockResolvedValue({ iracingCustomerId: 111111 })
     mockUserUpdate.mockResolvedValue({
       id: 'user-1',
@@ -170,9 +179,61 @@ describe('updateProfile', () => {
       })
     )
     expect(mockSyncUserStats).not.toHaveBeenCalled()
+    expect(mockReconcileDriverLinksForUser).toHaveBeenCalledWith('user-1', null)
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/hall-of-fame')
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/trophy-room')
   })
 
-  it('handles P2002 unique-constraint race without running syncUserStats', async () => {
+  it('skips reconcileDriverLinksForUser when iracingCustomerId is unchanged', async () => {
+    mockUserFindUnique.mockResolvedValue({ iracingCustomerId: 111111 })
+    mockUserUpdate.mockResolvedValue({
+      id: 'user-1',
+      name: 'Driver One',
+      image: null,
+      iracingCustomerId: 111111,
+      iracingName: 'Driver One',
+      expectationsVersion: 1,
+      onboardedAnnounced: true,
+      accounts: [],
+    })
+
+    const fd = new FormData()
+    fd.set('customerId', '111111')
+
+    const res = await updateProfile(fd)
+
+    expect(res.success).toBe(true)
+    expect(mockReconcileDriverLinksForUser).not.toHaveBeenCalled()
+  })
+
+  it('keeps profile update successful if reconcileDriverLinksForUser throws', async () => {
+    mockUserFindUnique.mockResolvedValue({ iracingCustomerId: null })
+    mockUserFindFirst.mockResolvedValue(null)
+    mockFetchDriverStats.mockResolvedValue({ custId: 222222, displayName: 'Racer', licenses: {} })
+    mockTeamFindMany.mockResolvedValue([])
+    mockUserUpdate.mockResolvedValue({
+      id: 'user-1',
+      name: 'Driver One',
+      image: null,
+      iracingCustomerId: 222222,
+      iracingName: 'Racer',
+      expectationsVersion: 1,
+      onboardedAnnounced: true,
+      accounts: [],
+    })
+    mockSyncUserStats.mockResolvedValue({ success: true, count: 1 })
+    mockReconcileDriverLinksForUser.mockRejectedValue(new Error('transient DB error'))
+
+    const fd = new FormData()
+    fd.set('customerId', '222222')
+
+    const res = await updateProfile(fd)
+
+    expect(res.success).toBe(true)
+    expect(mockReconcileDriverLinksForUser).toHaveBeenCalledWith('user-1', 222222)
+  })
+
+  it('handles P2002 unique-constraint race without running syncUserStats or reconcileDriverLinksForUser', async () => {
     mockUserFindUnique.mockResolvedValue({ iracingCustomerId: null })
     mockUserFindFirst.mockResolvedValue(null)
     mockFetchDriverStats.mockResolvedValue({ custId: 222222, displayName: 'Racer', licenses: {} })
@@ -191,6 +252,7 @@ describe('updateProfile', () => {
       error: 'That iRacing Customer ID is already linked to another account.',
     })
     expect(mockSyncUserStats).not.toHaveBeenCalled()
+    expect(mockReconcileDriverLinksForUser).not.toHaveBeenCalled()
   })
 
   it('returns generic error message without leaking raw database errors', async () => {

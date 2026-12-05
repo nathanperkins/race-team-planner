@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { revalidatePath } from 'next/cache'
 import { syncUserStats } from '@/lib/services/sync-service'
+import { reconcileDriverLinksForUser } from '@/lib/services/results-sync-service'
 import { createLogger } from '@/lib/logger'
 import { parseValidIRacingCustomerId } from '@/lib/validation'
 
@@ -123,6 +124,18 @@ export async function updateProfile(formData: FormData) {
       ? await getMissingRequiredTeamsForUser(session.user.id)
       : []
 
+    // 5b. Retroactively link (or unlink on change/clear) historical race result driver records
+    if (isChangingId) {
+      try {
+        await reconcileDriverLinksForUser(session.user.id, customerId)
+      } catch (reconcileError) {
+        logger.error(
+          { err: reconcileError, userId: session.user.id },
+          'Failed to reconcile race result driver links after profile update'
+        )
+      }
+    }
+
     // Notify of onboarding completion if this was the last step and hasn't been announced
     if (updatedUser.iracingCustomerId && !updatedUser.onboardedAnnounced) {
       try {
@@ -162,6 +175,10 @@ export async function updateProfile(formData: FormData) {
     revalidatePath('/', 'layout')
     revalidatePath('/profile')
     revalidatePath('/roster')
+    if (isChangingId) {
+      revalidatePath('/hall-of-fame')
+      revalidatePath('/trophy-room')
+    }
     return {
       success: true,
       data: {
