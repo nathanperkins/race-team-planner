@@ -375,8 +375,16 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
+  width: 100%;
+}
+
+.subRowMeta {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
 }
 
 .classPills {
@@ -390,12 +398,27 @@
   border: 1px solid rgba(255, 255, 255, 0.12);
   overflow: hidden;
   text-overflow: ellipsis;
-  flex: 1;
+  flex: 0 1 auto;
   max-width: 100%;
   align-items: center;
   font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.weekContextPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 9999px;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(96, 165, 250, 0.3);
+  color: rgba(191, 219, 254, 0.92);
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.15px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .racePills {
@@ -729,4 +752,80 @@
 
 .mergeWarningDismiss:hover {
   opacity: 1;
+}
+
+/* Flat sorted view panel (non-date sort modes) */
+.sortedPanel {
+  position: relative;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, rgba(19, 36, 58, 0.86), rgba(15, 27, 46, 0.86));
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.sortedHeader {
+  padding: 14px 18px 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent);
+  border-top-left-radius: 18px;
+  border-top-right-radius: 18px;
+}
+
+.sortedGrid {
+  padding: 14px 18px 4px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 920px) {
+  .sortedGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sortedGrid .eventRow {
+  min-width: 0;
+  max-width: none;
+  height: 100%;
+}
+
+@media (max-width: 640px) {
+  .sortedHeader {
+    padding: 12px 14px 10px;
+  }
+
+  .sortedGrid {
+    padding: 12px 14px 4px;
+  }
+}
+
+.emptyState {
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(19, 36, 58, 0.65), rgba(15, 27, 46, 0.65));
+  padding: 36px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.emptyStateTitle {
+  font-size: 16px;
+  font-weight: 650;
+  color: rgba(234, 240, 255, 0.88);
+}
+
+.emptyStateHint {
+  font-size: 13px;
+  color: rgba(234, 240, 255, 0.56);
 }

@@ -4,6 +4,7 @@ import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { useCallback, useState, useRef, useEffect } from 'react'
 import { Filter, ChevronDown, ChevronUp, X } from 'lucide-react'
 import Tooltip from '@/components/Tooltip'
+import { DEFAULT_EVENT_SORT, EVENT_SORT_OPTIONS, parseEventSort } from '@/lib/event-sort'
 import styles from './EventFilters.module.css'
 
 interface EventFiltersProps {
@@ -17,6 +18,7 @@ interface EventFiltersProps {
     to?: string
     name?: string
     eligible?: string
+    sort?: string
   }
 }
 
@@ -26,6 +28,7 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
   const searchParams = useSearchParams()
   const [nameFilter, setNameFilter] = useState(currentFilters.name || '')
   const [isExpanded, setIsExpanded] = useState(false)
+  const currentSort = parseEventSort(currentFilters.sort)
 
   const createQueryString = useCallback(
     (name: string, value: string) => {
@@ -42,7 +45,8 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
 
   const handleFilterChange = useCallback(
     (name: string, value: string) => {
-      router.push(pathname + '?' + createQueryString(name, value))
+      const query = createQueryString(name, value)
+      router.push(query ? `${pathname}?${query}` : pathname)
     },
     [router, pathname, createQueryString]
   )
@@ -81,6 +85,7 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
     currentFilters.to,
     currentFilters.name,
     currentFilters.eligible,
+    currentSort !== DEFAULT_EVENT_SORT ? currentSort : null,
   ].filter(Boolean).length
 
   return (
@@ -273,8 +278,37 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
           />
         </div>
 
+        <div className={styles.filterGroup}>
+          <Tooltip
+            content="Sort events by date (grouped by week), registrations, name, or race duration."
+            multiline
+          >
+            <label htmlFor="sort" className={styles.filterLabel}>
+              Sort By
+            </label>
+          </Tooltip>
+          <select
+            id="sort"
+            className={styles.filterSelect}
+            value={currentSort}
+            onChange={(e) =>
+              handleFilterChange(
+                'sort',
+                e.target.value === DEFAULT_EVENT_SORT ? '' : e.target.value
+              )
+            }
+          >
+            {EVENT_SORT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {activeFilterCount > 0 && (
           <button
+            type="button"
             className={styles.clearButton}
             onClick={() => {
               setNameFilter('')
