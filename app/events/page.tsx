@@ -20,6 +20,7 @@ import {
 
 import styles from './events.module.css'
 import { getIracingSeasonInfo } from '@/lib/season-utils'
+import { DEFAULT_EVENT_SORT, parseEventSort, sortWeekGroups } from '@/lib/event-sort'
 
 type RawSearchParam = string | string[] | undefined
 
@@ -41,6 +42,7 @@ interface PageProps {
     to?: RawSearchParam
     name?: RawSearchParam
     eligible?: RawSearchParam
+    sort?: RawSearchParam
     eventId?: RawSearchParam
   }>
 }
@@ -91,6 +93,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
   if (!session) redirect('/login')
 
   const rawParams = await searchParams
+  const activeSort = parseEventSort(firstParam(rawParams.sort))
   const params = {
     registrations: firstParam(rawParams.registrations),
     carClass: firstParam(rawParams.carClass),
@@ -99,6 +102,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
     to: firstParam(rawParams.to),
     name: firstParam(rawParams.name),
     eligible: firstParam(rawParams.eligible),
+    sort: activeSort === DEFAULT_EVENT_SORT ? undefined : activeSort,
     eventId: firstParam(rawParams.eventId),
   }
 
@@ -336,9 +340,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
     event.carClasses.forEach((cc) => week.meta.classes.add(cc.shortName))
   })
 
-  const weeks = Array.from(weekMap.values()).sort(
-    (a, b) => a.weekStart.getTime() - b.weekStart.getTime()
-  )
+  const weeks = sortWeekGroups(Array.from(weekMap.values()), activeSort)
 
   // Serialize weeks data for client component (convert Sets to arrays)
   const serializedWeeks = weeks.map((week) => ({
@@ -396,6 +398,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
 
       <EventsClient
         weeks={serializedWeeks}
+        sort={activeSort}
         isAdmin={session.user.role === 'ADMIN'}
         userId={session.user.id}
         userLicenseLevel={userLicenseLevel}
