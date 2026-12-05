@@ -30,6 +30,7 @@ import {
   sendTeamsAssignmentNotificationWithData,
   type DroppedRegistrationSnapshot,
 } from '@/lib/services/team-notification-service'
+import { findOverlappingRegistrations, type OverlappingRaceInfo } from '@/lib/registration-utils'
 
 export type { DroppedRegistrationSnapshot }
 
@@ -81,6 +82,10 @@ type State = {
   message: string
   errors?: Record<string, string[]>
   timestamp?: number
+}
+
+type RegisterForRaceState = State & {
+  overlappingRaces?: OverlappingRaceInfo[]
 }
 
 function isRegistrationUserForeignKeyError(error: unknown): boolean {
@@ -434,7 +439,10 @@ async function rebalanceTeamsForClass(
   }
 }
 
-export async function registerForRace(prevState: State, formData: FormData) {
+export async function registerForRace(
+  prevState: RegisterForRaceState,
+  formData: FormData
+): Promise<RegisterForRaceState> {
   const session = await auth()
   if (!session || !session.user?.id) {
     return { message: 'Unauthorized' }
@@ -521,14 +529,76 @@ export async function registerForRace(prevState: State, formData: FormData) {
   try {
     const teamId = null
 
-    const registration = await prisma.registration.create({
-      data: {
-        userId: session.user.id,
+    const [registration, existingOverlappingRegs] = await Promise.all([
+      prisma.registration.create({
+        data: {
+          userId: session.user.id,
+          raceId,
+          carClassId,
+          teamId,
+        },
+      }),
+      prisma.registration
+        .findMany({
+          where: {
+            userId: session.user.id,
+            raceId: { not: raceId },
+            race: {
+              startTime: { lt: race.endTime },
+              endTime: { gt: race.startTime },
+            },
+          },
+          select: {
+            raceId: true,
+            race: {
+              select: {
+                startTime: true,
+                endTime: true,
+                eventId: true,
+                event: {
+                  select: {
+                    name: true,
+                    track: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: {
+            race: {
+              startTime: 'asc',
+            },
+          },
+        })
+        .then((rows) => rows ?? [])
+        .catch((overlapError) => {
+          logger.warn(
+            { err: overlapError, raceId, userId: session.user.id },
+            'Failed to check overlapping registrations'
+          )
+          return []
+        }),
+    ])
+
+    const overlappingRaces = findOverlappingRegistrations(
+      {
         raceId,
-        carClassId,
-        teamId,
+        startTime: race.startTime,
+        endTime: race.endTime,
       },
-    })
+      existingOverlappingRegs
+        .filter((reg): reg is typeof reg & { race: NonNullable<typeof reg.race> } =>
+          Boolean(reg?.raceId && reg?.race?.startTime && reg?.race?.endTime && reg?.race?.event)
+        )
+        .map((reg) => ({
+          raceId: reg.raceId,
+          eventId: reg.race.eventId,
+          eventName: reg.race.event.name,
+          track: reg.race.event.track,
+          startTime: reg.race.startTime,
+          endTime: reg.race.endTime,
+        }))
+    )
 
     // Send Discord notification (non-blocking)
     try {
@@ -584,8 +654,12 @@ export async function registerForRace(prevState: State, formData: FormData) {
       logger.error({ err: notificationError }, 'Failed to send Discord notification')
     }
 
+    revalidatePath('/events')
     revalidatePath(`/events/${race.eventId}`)
-    return { message: 'Success' }
+    revalidatePath(`/users/${session.user.id}/registrations`)
+    return overlappingRaces.length > 0
+      ? { message: 'Success', overlappingRaces }
+      : { message: 'Success' }
   } catch (e) {
     logger.error({ err: e }, 'Registration error')
     if (isRegistrationUserForeignKeyError(e)) {

@@ -181,6 +181,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+
+  .overlapBanner {
+    max-width: 100%;
+  }
 }
 
 .table {
@@ -243,6 +247,11 @@
   content: '•';
   color: rgba(234, 240, 255, 0.45);
   margin: 0 0.4rem;
+}
+
+.overlapBanner {
+  margin-top: 0.5rem;
+  max-width: 420px;
 }
 
 .timePill,

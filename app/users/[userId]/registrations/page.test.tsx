@@ -1,5 +1,5 @@
 import React from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
 // Mock Next.js modules
@@ -373,5 +373,132 @@ describe('AddToCalendar button visibility on registrations page', () => {
     render(jsx)
 
     expect(screen.queryByTestId('add-to-calendar-button')).not.toBeInTheDocument()
+  })
+})
+
+describe('Overlapping registration warnings on registrations page', () => {
+  const mockSession = {
+    user: { id: 'user-1', name: 'Test User', role: 'USER' },
+    expires: '2026-12-31T23:59:59.999Z',
+  } as any
+  const mockUser = { id: 'user-1', name: 'Test User' } as any
+  const now = new Date('2026-02-22T00:00:00Z')
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const makeReg = (
+    id: string,
+    raceId: string,
+    eventName: string,
+    startTime: Date,
+    endTime: Date
+  ) => ({
+    id,
+    raceId,
+    carClassId: 'class-1',
+    carClass: { id: 'class-1', name: 'GT3 Class', shortName: 'GT3' },
+    race: {
+      id: raceId,
+      eventId: `evt-${raceId}`,
+      startTime,
+      endTime,
+      teamsAssigned: false,
+      event: {
+        id: `evt-${raceId}`,
+        name: eventName,
+        track: 'Sebring',
+        trackConfig: null,
+        discordTeamsThreadId: null,
+        carClasses: [],
+        races: [{ id: raceId, startTime }],
+        durationMins: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+      },
+    },
+    team: null,
+  })
+
+  it('shows overlap warning banners on upcoming registrations that overlap each other', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.setSystemTime(now)
+    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      makeReg(
+        'reg-1',
+        'race-1',
+        'Sebring 12hr',
+        new Date('2027-01-03T22:00:00Z'),
+        new Date('2027-01-04T10:00:00Z')
+      ),
+      makeReg(
+        'reg-2',
+        'race-2',
+        'Monza 3hr Sprint',
+        new Date('2027-01-04T02:00:00Z'),
+        new Date('2027-01-04T05:00:00Z')
+      ),
+    ] as any)
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({ params: Promise.resolve({ userId: 'user-1' }) })
+    render(jsx)
+
+    expect(screen.getAllByRole('status', { name: /Schedule overlap warning/i })).toHaveLength(2)
+  })
+
+  it('does not show overlap warning when upcoming races only touch boundaries or when overlapping races are completed', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.setSystemTime(now)
+    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      makeReg(
+        'reg-past-1',
+        'race-past-1',
+        'Completed Endurance A',
+        new Date('2026-02-20T10:00:00Z'),
+        new Date('2026-02-20T16:00:00Z')
+      ),
+      makeReg(
+        'reg-past-2',
+        'race-past-2',
+        'Completed Sprint B',
+        new Date('2026-02-20T12:00:00Z'),
+        new Date('2026-02-20T14:00:00Z')
+      ),
+      makeReg(
+        'reg-1',
+        'race-1',
+        'Race A',
+        new Date('2027-01-03T10:00:00Z'),
+        new Date('2027-01-03T12:00:00Z')
+      ),
+      makeReg(
+        'reg-2',
+        'race-2',
+        'Race B',
+        new Date('2027-01-03T12:00:00Z'),
+        new Date('2027-01-03T14:00:00Z')
+      ),
+    ] as any)
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({ params: Promise.resolve({ userId: 'user-1' }) })
+    render(jsx)
+
+    expect(screen.getByText('Completed Endurance A')).toBeInTheDocument()
+    expect(screen.getByText('Completed Sprint B')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('status', { name: /Schedule overlap warning/i })
+    ).not.toBeInTheDocument()
   })
 })

@@ -1,10 +1,14 @@
 'use client'
 
 import { useActionState, useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { registerForRace } from '@/app/actions'
-import { ChevronDown, AlertTriangle } from 'lucide-react'
+import { ChevronDown, AlertTriangle, Clock } from 'lucide-react'
 import styles from './QuickRegistration.module.css'
-import { isLicenseEligible, getLicenseForGroup, LicenseLevel } from '@/lib/utils'
+import { isLicenseEligible, getLicenseForGroup, getSeriesNameOnly, LicenseLevel } from '@/lib/utils'
+import { formatOverlapTimeRange, type OverlappingRaceInfo } from '@/lib/registration-utils'
+import { useTimeZone } from './TimeZoneProvider'
+import OverlapWarningBanner from './OverlapWarningBanner'
 import LoadingOverlay from './LoadingOverlay'
 import PortalDropdown from './PortalDropdown'
 
@@ -17,11 +21,16 @@ interface Props {
   eventLicenseGroup?: number | null
   userLicenseLevel?: LicenseLevel | null
   isOnIracingTeam?: boolean
+  overlappingRaces?: OverlappingRaceInfo[]
+  showOverlapBanner?: boolean
 }
+
+type WarningKind = 'license' | 'team' | 'overlap'
 
 type State = {
   message: string
   errors?: Record<string, string[]>
+  overlappingRaces?: OverlappingRaceInfo[]
 }
 
 const initialState: State = {
@@ -37,14 +46,19 @@ export default function QuickRegistration({
   eventLicenseGroup,
   userLicenseLevel,
   isOnIracingTeam,
+  overlappingRaces = [],
+  showOverlapBanner = true,
 }: Props) {
+  const { timeZone } = useTimeZone()
   const [isOpen, setIsOpen] = useState(false)
   const [state, formAction, isPending] = useActionState(registerForRace, initialState)
   const [showWarning, setShowWarning] = useState(false)
-  const [warningType, setWarningType] = useState<'license' | 'team' | null>(null)
+  const [activeWarnings, setActiveWarnings] = useState<WarningKind[]>([])
   const [pendingClassId, setPendingClassId] = useState<string | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const cancelButtonRef = useRef<HTMLButtonElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
   const onDropdownToggleRef = useRef(onDropdownToggle)
 
   useEffect(() => {
@@ -61,6 +75,29 @@ export default function QuickRegistration({
     onDropdownToggle?.(isOpen)
   }, [isOpen, onDropdownToggle])
 
+  useEffect(() => {
+    if (!showWarning) return
+
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    cancelButtonRef.current?.focus()
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      setShowWarning(false)
+      setActiveWarnings([])
+      setPendingClassId(null)
+    }
+    document.addEventListener('keydown', handleKeyDown, true)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown, true)
+      previousFocusRef.current?.focus()
+      previousFocusRef.current = null
+    }
+  }, [showWarning])
+
   const checkEligibilityAndSubmit = (classId: string) => {
     if (formRef.current) {
       const input = formRef.current.querySelector('input[name="carClassId"]') as HTMLInputElement
@@ -73,7 +110,7 @@ export default function QuickRegistration({
 
   const handleSelect = (classId: string) => {
     setIsOpen(false)
-    let nextWarningType: 'license' | 'team' | null = null
+    const nextWarnings: WarningKind[] = []
 
     // Check eligibility if we have the necessary information
     if (
@@ -87,18 +124,23 @@ export default function QuickRegistration({
       const isEligible = isLicenseEligible(userLicenseLevel, eventLicense)
 
       if (!isEligible) {
-        nextWarningType = 'license'
+        nextWarnings.push('license')
       }
     }
 
     // Check if user is on any iRacing team from synced team-member data.
-    if (!nextWarningType && isOnIracingTeam === false) {
-      nextWarningType = 'team'
+    if (isOnIracingTeam === false) {
+      nextWarnings.push('team')
     }
 
-    if (nextWarningType) {
+    // Check if this timeslot overlaps with another race the driver is already registered for.
+    if (overlappingRaces.length > 0) {
+      nextWarnings.push('overlap')
+    }
+
+    if (nextWarnings.length > 0) {
       setPendingClassId(classId)
-      setWarningType(nextWarningType)
+      setActiveWarnings(nextWarnings)
       setShowWarning(true)
       return
     }
@@ -108,18 +150,29 @@ export default function QuickRegistration({
 
   const handleCancelWarning = () => {
     setShowWarning(false)
-    setWarningType(null)
+    setActiveWarnings([])
     setPendingClassId(null)
   }
 
   const handleContinueRegistration = () => {
     setShowWarning(false)
-    setWarningType(null)
+    setActiveWarnings([])
     if (pendingClassId) {
       checkEligibilityAndSubmit(pendingClassId)
       setPendingClassId(null)
     }
   }
+
+  const warningTitle =
+    activeWarnings.length > 1
+      ? 'Registration Warnings'
+      : activeWarnings[0] === 'overlap'
+        ? 'Overlapping Race Registration'
+        : activeWarnings[0] === 'team'
+          ? 'Missing from iRacing Team'
+          : 'Ineligible for Race'
+
+  const serverOverlaps = state?.message === 'Success' ? (state.overlappingRaces ?? []) : []
 
   return (
     <div className={compact ? styles.compactContainer : styles.container}>
@@ -127,6 +180,13 @@ export default function QuickRegistration({
         <input type="hidden" name="raceId" value={raceId} />
         <input type="hidden" name="carClassId" />
       </form>
+      {showOverlapBanner && overlappingRaces.length > 0 && (
+        <OverlapWarningBanner
+          overlappingRaces={overlappingRaces}
+          variant="pre-register"
+          className={styles.overlapBannerSpacing}
+        />
+      )}
       <div className={styles.dropdownWrapper} ref={dropdownRef}>
         <button
           type="button"
@@ -166,53 +226,96 @@ export default function QuickRegistration({
         <p className={styles.errorMessage}>{state.message}</p>
       )}
 
+      {showOverlapBanner && serverOverlaps.length > 0 && (
+        <OverlapWarningBanner
+          overlappingRaces={serverOverlaps}
+          variant="registered"
+          className={styles.serverOverlapSpacing}
+        />
+      )}
+
       {isPending && <LoadingOverlay message="Registering..." />}
 
-      {showWarning && (
-        <div className={styles.warningOverlay} role="dialog" aria-modal="true">
-          <div className={styles.warningDialog}>
-            <div className={styles.warningHeader}>
-              <AlertTriangle size={24} color="#f59e0b" />
-              <h3>
-                {warningType === 'team' ? 'Missing from iRacing Team' : 'Ineligible for Race'}
-              </h3>
+      {showWarning &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className={styles.warningOverlay}
+            onClick={handleCancelWarning}
+            role="dialog"
+            aria-modal="true"
+            aria-label={warningTitle}
+          >
+            <div className={styles.warningDialog} onClick={(event) => event.stopPropagation()}>
+              <div className={styles.warningHeader}>
+                <AlertTriangle size={24} color="#f59e0b" aria-hidden="true" />
+                <h3>{warningTitle}</h3>
+              </div>
+              <div className={styles.warningBody}>
+                {activeWarnings.includes('overlap') && (
+                  <div className={styles.warningSection}>
+                    <p>
+                      This timeslot overlaps with{' '}
+                      {overlappingRaces.length === 1
+                        ? 'another race you are already registered for'
+                        : `${overlappingRaces.length} races you are already registered for`}
+                      . You can still register if this overlap is intentional.
+                    </p>
+                    <ul className={styles.overlapDialogList}>
+                      {overlappingRaces.map((overlap) => (
+                        <li key={overlap.raceId} className={styles.overlapDialogItem}>
+                          <span className={styles.overlapDialogEventName}>
+                            {getSeriesNameOnly(overlap.eventName)}
+                          </span>
+                          <span className={styles.overlapDialogTime} suppressHydrationWarning>
+                            <Clock size={12} aria-hidden="true" />
+                            {formatOverlapTimeRange(overlap.startTime, overlap.endTime, timeZone)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {activeWarnings.includes('team') && (
+                  <div className={styles.warningSection}>
+                    <p>
+                      You are not currently listed in some or all of the community iRacing teams.
+                      You can still register for races, but your team would not be able to register
+                      you in iRacing when the event registration opens, unless this is resolved.
+                    </p>
+                    <p>Please contact an admin to be added to the team.</p>
+                  </div>
+                )}
+                {activeWarnings.includes('license') && (
+                  <div className={styles.warningSection}>
+                    <p>
+                      You do not meet the license requirements for this race. You can still
+                      register, but you may not be eligible to participate in the official event.
+                    </p>
+                  </div>
+                )}
+              </div>
+              <div className={styles.warningActions}>
+                <button
+                  ref={cancelButtonRef}
+                  type="button"
+                  className={styles.warningCancelButton}
+                  onClick={handleCancelWarning}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={styles.warningContinueButton}
+                  onClick={handleContinueRegistration}
+                >
+                  Continue Anyway
+                </button>
+              </div>
             </div>
-            <div className={styles.warningBody}>
-              {warningType === 'team' ? (
-                <>
-                  <p>
-                    You are not currently listed in some or all of the community iRacing teams. You
-                    can still register for races, but your team would not be able to register you in
-                    iRacing when the event registration opens, unless this is resolved.
-                  </p>
-                  <p>Please contact an admin to be added to the team.</p>
-                </>
-              ) : (
-                <p>
-                  You do not meet the license requirements for this race. You can still register,
-                  but you may not be eligible to participate in the official event.
-                </p>
-              )}
-            </div>
-            <div className={styles.warningActions}>
-              <button
-                type="button"
-                className={styles.warningCancelButton}
-                onClick={handleCancelWarning}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className={styles.warningContinueButton}
-                onClick={handleContinueRegistration}
-              >
-                Continue Anyway
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

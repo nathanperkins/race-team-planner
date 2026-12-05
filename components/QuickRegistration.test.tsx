@@ -181,7 +181,12 @@ describe('QuickRegistration', () => {
 
   it('shows loading overlay while registering', async () => {
     const { registerForRace } = await import('@/app/actions')
-    vi.mocked(registerForRace).mockReturnValue(new Promise(() => {}))
+    let resolveRegistration!: (value: { message: string }) => void
+    vi.mocked(registerForRace).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRegistration = resolve
+      })
+    )
 
     const user = userEvent.setup()
     render(<QuickRegistration raceId="race-1" carClasses={mockCarClasses} />)
@@ -191,6 +196,11 @@ describe('QuickRegistration', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Registering...' })).toBeInTheDocument()
+    })
+
+    resolveRegistration({ message: 'Success' })
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Registering...' })).not.toBeInTheDocument()
     })
   })
 
@@ -253,5 +263,133 @@ describe('QuickRegistration', () => {
     const modalClip = screen.getByTestId('modal-clip')
     expect(document.body.contains(classOption)).toBe(true)
     expect(modalClip.contains(classOption)).toBe(false)
+  })
+
+  describe('Overlapping race registration warnings', () => {
+    const sampleOverlaps = [
+      {
+        raceId: 'race-sebring-1',
+        eventId: 'evt-sebring',
+        eventName: 'Sebring 12hr - 2027 Season 1',
+        track: 'Sebring',
+        startTime: '2027-01-03T22:00:00.000Z',
+        endTime: '2027-01-04T10:00:00.000Z',
+      },
+      {
+        raceId: 'race-monza-1',
+        eventId: 'evt-monza',
+        eventName: 'Monza 3hr Sprint',
+        track: 'Monza',
+        startTime: '2027-01-04T02:00:00.000Z',
+        endTime: '2027-01-04T05:00:00.000Z',
+      },
+    ]
+
+    it('renders accessible overlap warning banner before selecting class and shows non-blocking confirmation dialog listing conflicting races', async () => {
+      const user = userEvent.setup()
+      const { registerForRace } = await import('@/app/actions')
+      vi.mocked(registerForRace).mockResolvedValue({ message: 'Success' })
+
+      render(
+        <QuickRegistration
+          raceId="race-spa-1"
+          carClasses={mockCarClasses}
+          overlappingRaces={sampleOverlaps}
+        />
+      )
+
+      // Visible before clicking Register
+      expect(screen.getByRole('status', { name: /Schedule overlap warning/i })).toBeInTheDocument()
+      expect(screen.getByText('Sebring 12hr')).toBeInTheDocument()
+      expect(screen.getByText('Monza 3hr Sprint')).toBeInTheDocument()
+
+      // Clicking Register -> GT3 opens confirmation dialog instead of immediately submitting
+      await user.click(screen.getByRole('button', { name: /Register/i }))
+      await user.click(screen.getByRole('button', { name: 'GT3' }))
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('dialog', { name: 'Overlapping Race Registration' })
+        ).toBeInTheDocument()
+      })
+      expect(registerForRace).not.toHaveBeenCalled()
+
+      // Non-blocking: driver can confirm to register anyway
+      await user.click(screen.getByRole('button', { name: /Continue Anyway/i }))
+
+      await waitFor(() => {
+        expect(registerForRace).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    it('cancels overlap confirmation dialog on Cancel button and Escape key without submitting', async () => {
+      const user = userEvent.setup()
+      const { registerForRace } = await import('@/app/actions')
+
+      render(
+        <QuickRegistration
+          raceId="race-spa-1"
+          carClasses={mockCarClasses}
+          overlappingRaces={[sampleOverlaps[0]]}
+        />
+      )
+
+      await user.click(screen.getByRole('button', { name: /Register/i }))
+      await user.click(screen.getByRole('button', { name: 'GT3' }))
+      await waitFor(() => {
+        expect(
+          screen.getByRole('dialog', { name: 'Overlapping Race Registration' })
+        ).toBeInTheDocument()
+      })
+
+      await user.keyboard('{Escape}')
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      })
+      expect(registerForRace).not.toHaveBeenCalled()
+    })
+
+    it('displays combined Registration Warnings dialog when both overlap and license warnings apply', async () => {
+      const user = userEvent.setup()
+
+      render(
+        <QuickRegistration
+          raceId="race-spa-1"
+          carClasses={mockCarClasses}
+          eventId="evt-a"
+          eventLicenseGroup={5}
+          userLicenseLevel={2}
+          overlappingRaces={[sampleOverlaps[0]]}
+        />
+      )
+
+      await user.click(screen.getByRole('button', { name: /Register/i }))
+      await user.click(screen.getByRole('button', { name: 'GT3' }))
+
+      await waitFor(() => {
+        expect(screen.getByRole('dialog', { name: 'Registration Warnings' })).toBeInTheDocument()
+      })
+      expect(screen.getByText(/do not meet the license requirements/i)).toBeInTheDocument()
+      expect(screen.getByText(/overlaps with another race/i)).toBeInTheDocument()
+    })
+
+    it('surfaces server-returned overlappingRaces when stale client state submits directly', async () => {
+      const user = userEvent.setup()
+      const { registerForRace } = await import('@/app/actions')
+      vi.mocked(registerForRace).mockResolvedValue({
+        message: 'Success',
+        overlappingRaces: [sampleOverlaps[0]],
+      })
+
+      render(<QuickRegistration raceId="race-spa-1" carClasses={mockCarClasses} />)
+
+      await user.click(screen.getByRole('button', { name: /Register/i }))
+      await user.click(screen.getByRole('button', { name: 'GT3' }))
+
+      await waitFor(() => {
+        expect(screen.getByText(/Also registered for an overlapping race/i)).toBeInTheDocument()
+      })
+      expect(screen.getByText('Sebring 12hr')).toBeInTheDocument()
+    })
   })
 })

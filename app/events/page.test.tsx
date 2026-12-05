@@ -37,6 +37,9 @@ vi.mock('@/lib/prisma', () => ({
     event: {
       findMany: vi.fn(),
     },
+    registration: {
+      findMany: vi.fn(),
+    },
   },
 }))
 
@@ -118,6 +121,7 @@ describe('EventsPage sorting integration', () => {
     vi.mocked(prisma.user.findMany).mockResolvedValue([] as any)
     vi.mocked(prisma.team.findMany).mockResolvedValue([] as any)
     vi.mocked(prisma.carClass.findMany).mockResolvedValue([] as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as any)
     vi.mocked(prisma.event.findMany).mockResolvedValue([
       makeDbEvent({
         id: 'ev-w1',

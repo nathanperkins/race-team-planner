@@ -30,6 +30,7 @@ import Tooltip from '@/components/Tooltip'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
+import type { OverlappingRaceInfo } from '@/lib/registration-utils'
 
 type EventWithRaces = Prisma.EventGetPayload<{
   include: {
@@ -91,6 +92,7 @@ interface EventsClientProps {
   discordGuildId?: string
   selectedEvent?: EventWithRaces | null
   availableCarClasses?: SyncedCarClassOption[]
+  userRegisteredRaces?: OverlappingRaceInfo[]
 }
 
 export default function EventsClient({
@@ -104,6 +106,7 @@ export default function EventsClient({
   discordGuildId,
   selectedEvent,
   availableCarClasses = [],
+  userRegisteredRaces = [],
 }: EventsClientProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -495,6 +498,7 @@ export default function EventsClient({
           teams={teams}
           discordGuildId={discordGuildId}
           availableCarClasses={availableCarClasses}
+          userRegisteredRaces={userRegisteredRaces}
         />
       )}
     </>
