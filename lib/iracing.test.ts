@@ -1,5 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { transformSeasonsToEvents, validateIRacingDataLink } from './iracing'
+import { mockLogger, resetMockLogger } from '@/lib/test-helpers/mock-logger'
+
+vi.mock('@/lib/logger', () => ({
+  createLogger: () => mockLogger,
+  logger: mockLogger,
+}))
+
+import {
+  fetchIRacingChunks,
+  IRacingApiError,
+  parseSubsessionResult,
+  transformSeasonsToEvents,
+  validateIRacingChunkUrl,
+  validateIRacingDataLink,
+} from './iracing'
 
 // Helper to build a minimal season that matches the "team endurance" criteria
 function makeSeason(overrides: Record<string, unknown> = {}) {
@@ -345,5 +359,1220 @@ describe('getAccessToken coalescing', () => {
     const classes = await iracing.fetchCarClasses()
     expect(classes).toEqual([])
     expect(oauthCalls).toBe(2)
+  })
+})
+
+function jsonResponse(body: unknown, status = 200, statusText = 'OK'): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    statusText,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function makeRawSubsessionPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    subsession_id: 70123456,
+    session_id: 234567890,
+    series_id: 444,
+    season_id: 5100,
+    series_name: 'Daytona 24',
+    season_name: 'Daytona 24',
+    start_time: '2026-01-17T12:00:00Z',
+    end_time: '2026-01-18T12:00:00Z',
+    official_session: true,
+    driver_changes: true,
+    event_strength_of_field: 2450,
+    event_laps_complete: 811,
+    event_average_lap: 1_065_000,
+    track: {
+      track_id: 192,
+      track_name: 'Daytona International Speedway',
+      config_name: 'Road Course',
+    },
+    car_classes: [
+      { car_class_id: 4029, name: 'GTP Class', short_name: 'GTP' },
+      { car_class_id: 2708, name: 'GT3 Class', short_name: 'GT3' },
+    ],
+    session_results: [
+      {
+        simsession_number: -2,
+        simsession_type: 3,
+        simsession_type_name: 'Open Practice',
+        results: [
+          {
+            team_id: -330963,
+            display_name: 'Practice Entry Should Be Ignored',
+            finish_position: 0,
+            finish_position_in_class: 0,
+            car_class_id: 2708,
+            laps_complete: 10,
+            incidents: 0,
+            reason_out_id: 0,
+            reason_out: 'Running',
+            driver_results: [],
+          },
+        ],
+      },
+      {
+        simsession_number: -1,
+        simsession_type: 4,
+        simsession_type_name: 'Lone Qualifying',
+        results: [],
+      },
+      {
+        simsession_number: 0,
+        simsession_type: 6,
+        simsession_type_name: 'Race',
+        results: [
+          {
+            team_id: -990001,
+            display_name: 'GTP Leaders',
+            finish_position: 0,
+            finish_position_in_class: 0,
+            car_class_id: 4029,
+            car_id: 159,
+            car_name: 'BMW M Hybrid V8',
+            laps_complete: 811,
+            incidents: 30,
+            reason_out_id: 0,
+            reason_out: 'Running',
+            driver_results: [
+              { cust_id: 1001, display_name: 'GTP Driver', laps_complete: 811, incidents: 30 },
+            ],
+          },
+          {
+            team_id: -990002,
+            display_name: 'GTP Second',
+            finish_position: 1,
+            finish_position_in_class: 1,
+            car_class_id: 4029,
+            car_id: 159,
+            car_name: 'BMW M Hybrid V8',
+            laps_complete: 808,
+            incidents: 45,
+            reason_out_id: 0,
+            reason_out: 'Running',
+            driver_results: [
+              { cust_id: 1002, display_name: 'GTP Driver 2', laps_complete: 808, incidents: 45 },
+            ],
+          },
+          {
+            team_id: -330963,
+            display_name: 'Apex Racing Blue',
+            finish_position: 2,
+            finish_position_in_class: 0,
+            car_class_id: 2708,
+            car_class_name: 'GT3 Class',
+            car_class_short_name: 'GT3',
+            car_id: 169,
+            car_name: 'Porsche 911 GT3 R (992)',
+            laps_complete: 760,
+            incidents: 22,
+            reason_out_id: 0,
+            reason_out: 'Running',
+            driver_results: [
+              { cust_id: 123456, display_name: 'Driver One', laps_complete: 400, incidents: 10 },
+              { cust_id: 234567, display_name: 'Driver Two', laps_complete: 360, incidents: 12 },
+              {
+                cust_id: 345678,
+                display_name: 'Registered Zero Lap Driver',
+                laps_complete: 0,
+                incidents: 0,
+              },
+            ],
+          },
+          {
+            team_id: -330964,
+            display_name: 'Apex Racing Red',
+            finish_position: 3,
+            finish_position_in_class: 1,
+            car_class_id: 2708,
+            car_id: 169,
+            car_name: 'Porsche 911 GT3 R (992)',
+            laps_complete: 200,
+            incidents: 18,
+            reason_out_id: 32,
+            reason_out: 'Disconnected',
+            driver_results: [
+              { cust_id: 456789, display_name: 'Driver Four', laps_complete: 200, incidents: 18 },
+            ],
+          },
+          {
+            team_id: -330965,
+            display_name: 'Apex Racing DQ',
+            finish_position: 4,
+            finish_position_in_class: 2,
+            car_class_id: 2708,
+            car_id: 169,
+            car_name: 'Porsche 911 GT3 R (992)',
+            laps_complete: 500,
+            incidents: 120,
+            reason_out_id: 14,
+            reason_out: 'Disqualified',
+            driver_results: [
+              { cust_id: 567890, display_name: 'Driver Five', laps_complete: 500, incidents: 120 },
+            ],
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  }
+}
+
+describe('validateIRacingChunkUrl', () => {
+  it('constructs and validates chunk URLs for trusted S3 and iRacing base URLs, including presigned S3 query strings', () => {
+    const withSlash = validateIRacingChunkUrl(
+      'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/search_series/',
+      'a1b2c3d4_0.json'
+    )
+    expect(withSlash.toString()).toBe(
+      'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/search_series/a1b2c3d4_0.json'
+    )
+
+    const withoutSlash = validateIRacingChunkUrl(
+      'https://scorpio-assets.s3.amazonaws.com/cache/search_series',
+      'chunk-1.json'
+    )
+    expect(withoutSlash.toString()).toBe(
+      'https://scorpio-assets.s3.amazonaws.com/cache/search_series/chunk-1.json'
+    )
+
+    const presignedFile =
+      '21ca52a30adc14.json?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA%2F20261204%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261204T200000Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=deadbeef'
+    const presigned = validateIRacingChunkUrl(
+      'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/search_series/',
+      presignedFile
+    )
+    expect(presigned.origin).toBe('https://scorpio-assets.s3.us-east-1.amazonaws.com')
+    expect(presigned.pathname).toBe('/cache/search_series/21ca52a30adc14.json')
+    expect(presigned.searchParams.get('X-Amz-Algorithm')).toBe('AWS4-HMAC-SHA256')
+    expect(presigned.searchParams.get('X-Amz-Signature')).toBe('deadbeef')
+  })
+
+  it('rejects untrusted base URLs, query/fragment bases, and malicious chunk filenames', () => {
+    expect(() => validateIRacingChunkUrl('', '0.json')).toThrow()
+    expect(() =>
+      validateIRacingChunkUrl('http://scorpio-assets.s3.amazonaws.com/cache/', '0.json')
+    ).toThrow()
+    expect(() =>
+      validateIRacingChunkUrl('https://169.254.169.254/latest/meta-data/', '0.json')
+    ).toThrow()
+    expect(() => validateIRacingChunkUrl('https://evil.example.com/cache/', '0.json')).toThrow()
+    expect(() =>
+      validateIRacingChunkUrl('https://scorpio-assets.s3.amazonaws.com/cache/?sig=abc', '0.json')
+    ).toThrow()
+    expect(() =>
+      validateIRacingChunkUrl('https://scorpio-assets.s3.amazonaws.com/cache/#frag', '0.json')
+    ).toThrow()
+
+    const validBase = 'https://scorpio-assets.s3.amazonaws.com/cache/chunks/'
+    const badFilenames = [
+      '',
+      '.',
+      '..',
+      '../secret.json',
+      '../secret.json?X-Amz-Signature=abc',
+      'foo..bar.json',
+      'nested/chunk.json',
+      'nested/chunk.json?X-Amz-Signature=abc',
+      '/etc/passwd',
+      '\\windows\\chunk.json',
+      '//evil.example.com/chunk.json',
+      'https://evil.example.com/chunk.json',
+      'http://169.254.169.254/latest/meta-data/',
+      '@evil.example.com',
+      '@evil.example.com?X-Amz-Signature=abc',
+      '?X-Amz-Signature=abc',
+      'chunk.json?',
+      'chunk.json?a=1?b=2',
+      'chunk.json?a=1#frag',
+      'chunk.json#frag',
+      'chunk.json?a=1\nb=2',
+      'chunk.json?a=1\\b=2',
+      '%2e%2e%2fsecret.json',
+      'chunk 0.json',
+    ]
+
+    for (const fileName of badFilenames) {
+      expect(() => validateIRacingChunkUrl(validBase, fileName)).toThrow()
+    }
+  })
+})
+
+describe('fetchIRacingChunks', () => {
+  beforeEach(() => {
+    resetMockLogger()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('returns an empty array without calling fetch when chunk_info is missing or empty', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await fetchIRacingChunks(null)).toEqual([])
+    expect(await fetchIRacingChunks(undefined)).toEqual([])
+    expect(
+      await fetchIRacingChunks({
+        base_download_url: '',
+        chunk_file_names: [],
+        num_chunks: 0,
+        rows: 0,
+      })
+    ).toEqual([])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('merges multiple chunks in manifest order with bounded concurrency, redirect error, timeout signal, and no auth header', async () => {
+    const base = 'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/results/'
+    const files = ['c0.json', 'c1.json', 'c2.json', 'c3.json', 'c4.json', 'c5.json']
+    let activeFetches = 0
+    let maxActiveFetches = 0
+    const seenHeaders: Array<HeadersInit | undefined> = []
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input)
+      expect(init?.redirect).toBe('error')
+      expect(init?.signal).toBeInstanceOf(AbortSignal)
+      seenHeaders.push(init?.headers)
+
+      activeFetches += 1
+      maxActiveFetches = Math.max(maxActiveFetches, activeFetches)
+
+      const chunkIdx = Number(url.match(/c(\d+)\.json$/)?.[1])
+      // Earlier chunks resolve slower to verify output ordering is preserved by index
+      await new Promise((resolve) => setTimeout(resolve, (files.length - chunkIdx) * 5))
+      activeFetches -= 1
+
+      return jsonResponse([{ id: chunkIdx * 10 }, { id: chunkIdx * 10 + 1 }])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const rows = await fetchIRacingChunks<{ id: number }>(
+      {
+        base_download_url: base,
+        chunk_file_names: files,
+        num_chunks: files.length,
+        rows: files.length * 2,
+      },
+      { concurrency: 3 }
+    )
+
+    expect(fetchMock).toHaveBeenCalledTimes(files.length)
+    expect(maxActiveFetches).toBe(3)
+    expect(seenHeaders.every((h) => h === undefined)).toBe(true)
+    expect(rows.map((r) => r.id)).toEqual([0, 1, 10, 11, 20, 21, 30, 31, 40, 41, 50, 51])
+  })
+
+  it('rejects bad chunk URLs or excess chunk counts before making any network requests', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      fetchIRacingChunks({
+        base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+        chunk_file_names: ['valid.json', '../traversal.json'],
+        num_chunks: 2,
+      })
+    ).rejects.toThrow('Disallowed iRacing chunk filename')
+
+    await expect(
+      fetchIRacingChunks({
+        base_download_url: 'https://169.254.169.254/latest/meta-data/',
+        chunk_file_names: ['0.json'],
+        num_chunks: 1,
+      })
+    ).rejects.toThrow('Disallowed iRacing data link host')
+
+    await expect(
+      fetchIRacingChunks(
+        {
+          base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+          chunk_file_names: ['0.json', '1.json', '2.json'],
+          num_chunks: 3,
+        },
+        { maxChunks: 2 }
+      )
+    ).rejects.toThrow('exceeds maximum allowed (2)')
+
+    await expect(
+      fetchIRacingChunks(
+        {
+          base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+          chunk_file_names: ['0.json'],
+          num_chunks: 1,
+          rows: 500,
+        },
+        { maxRows: 100 }
+      )
+    ).rejects.toThrow('exceeds maximum allowed (100)')
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects oversized chunk payloads exceeding maxRows during fetch', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse([{ id: 1 }, { id: 2 }, { id: 3 }]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      fetchIRacingChunks(
+        {
+          base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+          chunk_file_names: ['0.json', '1.json'],
+        },
+        { maxRows: 5, concurrency: 1 }
+      )
+    ).rejects.toThrow('iRacing chunk row count (6) exceeds maximum allowed (5)')
+  })
+
+  it('rejects inconsistent chunk manifests and invalid options', async () => {
+    await expect(
+      fetchIRacingChunks({
+        base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+        chunk_file_names: ['0.json'],
+        num_chunks: 2,
+      })
+    ).rejects.toThrow('Inconsistent iRacing chunk manifest')
+
+    await expect(
+      fetchIRacingChunks({
+        base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+        chunk_file_names: [],
+        rows: 10,
+      })
+    ).rejects.toThrow('rows > 0 with no chunk files')
+
+    await expect(
+      fetchIRacingChunks({
+        base_download_url: '',
+        chunk_file_names: ['0.json'],
+      })
+    ).rejects.toThrow('Missing base_download_url')
+
+    await expect(fetchIRacingChunks(null, { concurrency: 0 })).rejects.toThrow(
+      'Invalid chunk concurrency'
+    )
+    await expect(fetchIRacingChunks(null, { maxChunks: 0 })).rejects.toThrow('Invalid maxChunks')
+    await expect(fetchIRacingChunks(null, { maxRows: 0 })).rejects.toThrow('Invalid maxRows')
+  })
+
+  it('throws IRacingApiError on HTTP failure, aborts sibling fetches, and rejects non-array chunks', async () => {
+    let siblingSignalAborted = false
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('c0.json')) {
+        return jsonResponse({ error: 'forbidden' }, 403, 'Forbidden')
+      }
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          siblingSignalAborted = true
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const chunkError = await fetchIRacingChunks(
+      {
+        base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+        chunk_file_names: ['c0.json', 'c1.json'],
+      },
+      { concurrency: 2 }
+    ).catch((err: unknown) => err)
+
+    expect(chunkError).toBeInstanceOf(IRacingApiError)
+    expect((chunkError as IRacingApiError).status).toBe(403)
+    expect(siblingSignalAborted).toBe(true)
+
+    const nonArrayFetch = vi.fn(async () => jsonResponse({ not: 'an array' }))
+    vi.stubGlobal('fetch', nonArrayFetch)
+
+    await expect(
+      fetchIRacingChunks({
+        base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+        chunk_file_names: ['c0.json'],
+      })
+    ).rejects.toThrow('expected array')
+
+    const timeoutFetch = vi.fn(async () => {
+      throw new DOMException('The operation timed out.', 'TimeoutError')
+    })
+    vi.stubGlobal('fetch', timeoutFetch)
+
+    await expect(
+      fetchIRacingChunks({
+        base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+        chunk_file_names: ['c0.json'],
+      })
+    ).rejects.toThrow('timed out')
+  })
+})
+
+describe('parseSubsessionResult', () => {
+  it('parses a multi-class team Race simsession with 1-based positions, negative team IDs, class field sizes, and 0-lap drivers', () => {
+    const result = parseSubsessionResult(makeRawSubsessionPayload())
+    expect(result).not.toBeNull()
+    if (!result) return
+
+    expect(result.subsessionId).toBe(70123456)
+    expect(result.sessionId).toBe(234567890)
+    expect(result.seriesId).toBe(444)
+    expect(result.seasonId).toBe(5100)
+    expect(result.seriesName).toBe('Daytona 24')
+    expect(result.trackName).toBe('Daytona International Speedway')
+    expect(result.trackConfig).toBe('Road Course')
+    expect(result.startTime).toBe('2026-01-17T12:00:00.000Z')
+    expect(result.endTime).toBe('2026-01-18T12:00:00.000Z')
+    expect(result.officialSession).toBe(true)
+    expect(result.isTeamEvent).toBe(true)
+    expect(result.eventStrengthOfField).toBe(2450)
+    expect(result.eventLapsComplete).toBe(811)
+    expect(result.raceDurationMins).toBe(1440) // 811 * 1,065,000 / 600,000 = 1439.525 -> 1440
+    expect(result.carsOverall).toBe(5)
+    expect(result.carsByClass).toEqual({ 4029: 2, 2708: 3 })
+    expect(result.teamEntries).toHaveLength(5)
+
+    // Verify 1st overall GTP team (0-based -> 1-based, class name resolved from top-level car_classes)
+    const gtpWinner = result.teamEntries[0]
+    expect(gtpWinner.iracingTeamId).toBe(-990001)
+    expect(gtpWinner.carClassName).toBe('GTP Class')
+    expect(gtpWinner.carClassShortName).toBe('GTP')
+    expect(gtpWinner.finishPosition).toBe(1)
+    expect(gtpWinner.finishPositionInClass).toBe(1)
+    expect(gtpWinner.carsInClass).toBe(2)
+    expect(gtpWinner.carsOverall).toBe(5)
+    expect(gtpWinner.isFinished).toBe(true)
+    expect(gtpWinner.isDisqualified).toBe(false)
+
+    // Verify GT3 class winner with negative team_id and 0-lap registered driver preserved
+    const gt3Winner = result.teamEntries[2]
+    expect(gt3Winner.iracingTeamId).toBe(-330963)
+    expect(gt3Winner.teamName).toBe('Apex Racing Blue')
+    expect(gt3Winner.finishPosition).toBe(3) // 2 + 1
+    expect(gt3Winner.finishPositionInClass).toBe(1) // 0 + 1
+    expect(gt3Winner.carsInClass).toBe(3) // Includes DNF + DQ cars in class
+    expect(gt3Winner.carsOverall).toBe(5)
+    expect(gt3Winner.incidents).toBe(22)
+    expect(gt3Winner.lapsComplete).toBe(760)
+    expect(gt3Winner.reasonOut).toBe('Running')
+    expect(gt3Winner.reasonOutId).toBe(0)
+    expect(gt3Winner.isFinished).toBe(true)
+    expect(gt3Winner.isDisqualified).toBe(false)
+    expect(gt3Winner.driverResults).toEqual([
+      { custId: 123456, displayName: 'Driver One', lapsComplete: 400, incidents: 10 },
+      { custId: 234567, displayName: 'Driver Two', lapsComplete: 360, incidents: 12 },
+      {
+        custId: 345678,
+        displayName: 'Registered Zero Lap Driver',
+        lapsComplete: 0,
+        incidents: 0,
+      },
+    ])
+
+    // Verify Disconnected DNF entry (real iRacing reason_out_id: 32 is "Disconnected")
+    const dnfEntry = result.teamEntries[3]
+    expect(dnfEntry.iracingTeamId).toBe(-330964)
+    expect(dnfEntry.finishPosition).toBe(4)
+    expect(dnfEntry.finishPositionInClass).toBe(2)
+    expect(dnfEntry.reasonOut).toBe('Disconnected')
+    expect(dnfEntry.reasonOutId).toBe(32)
+    expect(dnfEntry.isFinished).toBe(false)
+    expect(dnfEntry.isDisqualified).toBe(false)
+
+    // Verify Disqualified entry
+    const dqEntry = result.teamEntries[4]
+    expect(dqEntry.iracingTeamId).toBe(-330965)
+    expect(dqEntry.finishPosition).toBe(5)
+    expect(dqEntry.finishPositionInClass).toBe(3)
+    expect(dqEntry.reasonOut).toBe('Disqualified')
+    expect(dqEntry.reasonOutId).toBe(14)
+    expect(dqEntry.isFinished).toBe(false)
+    expect(dqEntry.isDisqualified).toBe(true)
+  })
+
+  it('handles finish/DQ status edge cases including 0-lap DNS, Fair Share DQ, sparse fields, and duplicate drivers', () => {
+    const raw = makeRawSubsessionPayload({
+      session_results: [
+        {
+          simsession_number: 0,
+          simsession_type: 6,
+          results: [
+            {
+              team_id: -101,
+              display_name: 'Code Only Running',
+              finish_position: 0,
+              finish_position_in_class: 0,
+              car_class_id: 2708,
+              laps_complete: 50,
+              incidents: 4,
+              reason_out_id: 0,
+              driver_results: [
+                { cust_id: 500, display_name: 'Dup Driver', laps_complete: 20, incidents: 1 },
+                { cust_id: 500, display_name: 'Dup Driver', laps_complete: 30, incidents: 3 },
+              ],
+            },
+            {
+              team_id: -102,
+              display_name: 'Text Only Running',
+              finish_position: 1,
+              finish_position_in_class: 1,
+              car_class_id: 2708,
+              laps_complete: 50,
+              incidents: 2,
+              reason_out: 'Running',
+              driver_results: [],
+            },
+            {
+              team_id: -103,
+              display_name: 'Zero Lap Parked DNS',
+              finish_position: 2,
+              finish_position_in_class: 2,
+              car_class_id: 2708,
+              laps_complete: 0,
+              incidents: 0,
+              reason_out_id: 0,
+              reason_out: 'Running',
+              driver_results: [
+                { cust_id: 501, display_name: 'DNS Driver', laps_complete: 0, incidents: 0 },
+              ],
+            },
+            {
+              team_id: -104,
+              display_name: 'Fair Share DQ',
+              finish_position: 3,
+              finish_position_in_class: 3,
+              car_class_id: 2708,
+              laps_complete: 120,
+              incidents: 6,
+              reason_out_id: 35,
+              reason_out: 'Disqualified - Fair Share',
+              driver_results: [],
+            },
+            {
+              team_id: -105,
+              display_name: 'Short DQ Label',
+              finish_position: 4,
+              finish_position_in_class: 4,
+              car_class_id: 2708,
+              laps_complete: 10,
+              incidents: 17,
+              reason_out: 'DQ',
+              driver_results: [],
+            },
+            {
+              team_id: -106,
+              display_name: 'Code 32 Disconnected (Not DQ)',
+              finish_position: 5,
+              finish_position_in_class: 5,
+              car_class_id: 2708,
+              laps_complete: 10,
+              incidents: 4,
+              reason_out_id: 32,
+              reason_out: 'Disconnected',
+              driver_results: [],
+            },
+            {
+              team_id: -107,
+              display_name: 'Missing Status',
+              finish_position: 6,
+              finish_position_in_class: 6,
+              car_class_id: 2708,
+              laps_complete: 10,
+              incidents: 0,
+              driver_results: [],
+            },
+            {
+              team_id: -108,
+              display_name: 'Contradictory Status',
+              finish_position: 7,
+              finish_position_in_class: 7,
+              car_class_id: 2708,
+              laps_complete: 10,
+              incidents: 25,
+              reason_out_id: 0,
+              reason_out: 'Disqualified',
+              driver_results: [],
+            },
+            {
+              team_id: -109,
+              display_name: 'Code 32 Without Text',
+              finish_position: 8,
+              finish_position_in_class: 8,
+              car_class_id: 2708,
+              laps_complete: 10,
+              incidents: 4,
+              reason_out_id: 32,
+              driver_results: [],
+            },
+          ],
+        },
+      ],
+    })
+
+    const result = parseSubsessionResult(raw)
+    expect(result).not.toBeNull()
+    if (!result) return
+
+    const byTeam = new Map(result.teamEntries.map((e) => [e.iracingTeamId, e]))
+
+    expect(byTeam.get(-101)).toMatchObject({
+      isFinished: true,
+      isDisqualified: false,
+      driverResults: [{ custId: 500, displayName: 'Dup Driver', lapsComplete: 50, incidents: 4 }],
+    })
+    expect(byTeam.get(-102)).toMatchObject({ isFinished: true, isDisqualified: false })
+    // 0-lap car marked not finished for trophies/Dentistry, but driver preserved for Hall of Fame
+    expect(byTeam.get(-103)).toMatchObject({
+      isFinished: false,
+      isDisqualified: false,
+      driverResults: [{ custId: 501, displayName: 'DNS Driver', lapsComplete: 0, incidents: 0 }],
+    })
+    expect(byTeam.get(-104)).toMatchObject({ isFinished: false, isDisqualified: true })
+    expect(byTeam.get(-105)).toMatchObject({ isFinished: false, isDisqualified: true })
+    expect(byTeam.get(-106)).toMatchObject({ isFinished: false, isDisqualified: false })
+    expect(byTeam.get(-107)).toMatchObject({ isFinished: false, isDisqualified: false })
+    expect(byTeam.get(-108)).toMatchObject({ isFinished: false, isDisqualified: true })
+    expect(byTeam.get(-109)).toMatchObject({ isFinished: false, isDisqualified: false })
+  })
+
+  it('derives raceDurationMins from lap stats, race_summary fallback, session_minutes fallback, or null', () => {
+    // 6-hour race: 195 laps * 110.7692s = 360 mins
+    const sixHour = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        event_laps_complete: 195,
+        event_average_lap: 1_107_692,
+      })
+    )
+    expect(sixHour?.raceDurationMins).toBe(360)
+
+    // Falls through -1 sentinel to race_summary values
+    const fromSummary = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        event_laps_complete: -1,
+        event_average_lap: -1,
+        race_summary: {
+          laps_complete: 45,
+          average_lap: 950_000,
+          field_strength: 1900,
+        },
+        event_strength_of_field: -1,
+      })
+    )
+    expect(fromSummary?.raceDurationMins).toBe(71)
+    expect(fromSummary?.eventLapsComplete).toBe(45)
+    expect(fromSummary?.eventStrengthOfField).toBe(1900)
+
+    // Falls back to session_minutes when lap times unavailable
+    const fromSessionMinutes = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        event_laps_complete: 0,
+        event_average_lap: -1,
+        session_minutes: 180,
+      })
+    )
+    expect(fromSessionMinutes?.raceDurationMins).toBe(180)
+
+    // Returns null when no duration source is valid
+    const noDuration = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        event_laps_complete: 0,
+        event_average_lap: 0,
+        session_minutes: 0,
+      })
+    )
+    expect(noDuration?.raceDurationMins).toBeNull()
+  })
+
+  it('handles solo race sessions, hosted sessions, heat races, and missing Race simsessions', () => {
+    // Solo race: driver_changes=false, entries have cust_id and no team_id
+    const solo = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        driver_changes: false,
+        session_results: [
+          {
+            simsession_number: 0,
+            simsession_type: 6,
+            results: [
+              {
+                cust_id: 11111,
+                display_name: 'Solo Winner',
+                finish_position: 0,
+                finish_position_in_class: 0,
+                car_class_id: 2708,
+                laps_complete: 30,
+                incidents: 2,
+                reason_out_id: 0,
+                reason_out: 'Running',
+              },
+              {
+                cust_id: 22222,
+                team_id: 22222,
+                display_name: 'Solo Second',
+                finish_position: 1,
+                finish_position_in_class: 1,
+                car_class_id: 2708,
+                laps_complete: 30,
+                incidents: 4,
+                reason_out_id: 0,
+                reason_out: 'Running',
+              },
+            ],
+          },
+        ],
+      })
+    )
+    expect(solo?.isTeamEvent).toBe(false)
+    expect(solo?.teamEntries).toEqual([])
+    expect(solo?.carsOverall).toBe(2)
+    expect(solo?.carsByClass).toEqual({ 2708: 2 })
+
+    // Hosted session with series_id=0 and session_name
+    const hosted = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        series_id: 0,
+        season_id: 0,
+        series_name: '',
+        season_name: '',
+        session_name: 'Community 6h of Spa',
+        official_session: false,
+        event_strength_of_field: -1,
+      })
+    )
+    expect(hosted?.seriesId).toBeNull()
+    expect(hosted?.seasonId).toBeNull()
+    expect(hosted?.sessionName).toBe('Community 6h of Spa')
+    expect(hosted?.seriesName).toBe('Community 6h of Spa')
+    expect(hosted?.officialSession).toBe(false)
+    expect(hosted?.eventStrengthOfField).toBe(0)
+
+    // Multiple Race simsessions (Heat + Main Feature): prefers simsession_number === 0
+    const heats = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        session_results: [
+          {
+            simsession_number: -1,
+            simsession_type: 6,
+            results: [
+              {
+                team_id: -777,
+                display_name: 'Heat Entry',
+                finish_position: 0,
+                finish_position_in_class: 0,
+                car_class_id: 2708,
+                laps_complete: 10,
+                incidents: 0,
+                reason_out_id: 0,
+                reason_out: 'Running',
+                driver_results: [],
+              },
+            ],
+          },
+          {
+            simsession_number: 0,
+            simsession_type: 6,
+            results: [
+              {
+                team_id: -888,
+                display_name: 'Feature Winner',
+                finish_position: 0,
+                finish_position_in_class: 0,
+                car_class_id: 2708,
+                laps_complete: 50,
+                incidents: 2,
+                reason_out_id: 0,
+                reason_out: 'Running',
+                driver_results: [],
+              },
+            ],
+          },
+        ],
+      })
+    )
+    expect(heats?.teamEntries.map((t) => t.iracingTeamId)).toEqual([-888])
+
+    // Practice-only subsession (no simsession_type === 6) returns null
+    expect(
+      parseSubsessionResult(
+        makeRawSubsessionPayload({
+          session_results: [{ simsession_number: 0, simsession_type: 3, results: [] }],
+        })
+      )
+    ).toBeNull()
+
+    // Malformed payloads return null
+    expect(parseSubsessionResult(null)).toBeNull()
+    expect(parseSubsessionResult({ subsession_id: -5 })).toBeNull()
+    expect(parseSubsessionResult(makeRawSubsessionPayload({ start_time: 'not-a-date' }))).toBeNull()
+  })
+})
+
+describe('searchSeriesResults and fetchSubsessionResult (network, auth, and dev mock mode)', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    resetMockLogger()
+    vi.stubEnv('NODE_ENV', 'test')
+    vi.stubEnv('IRACING_CLIENT_ID', 'test-client-id')
+    vi.stubEnv('IRACING_CLIENT_SECRET', 'test-client-secret')
+    vi.stubEnv('IRACING_USERNAME', 'driver@example.com')
+    vi.stubEnv('IRACING_PASSWORD', 'secret-pass')
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it('searchSeriesResults queries /data/results/search_series and merges multi-chunk S3 rows', async () => {
+    const requestedUrls: string[] = []
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input)
+      requestedUrls.push(url)
+
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-123', expires_in: 3600 })
+      }
+      if (url.startsWith('https://members-ng.iracing.com/data/results/search_series?')) {
+        expect(init?.headers).toEqual({ Authorization: 'Bearer tok-123' })
+        expect(init?.redirect).toBe('error')
+        return jsonResponse({
+          type: 'search_series_results',
+          data: {
+            success: true,
+            chunk_info: {
+              base_download_url:
+                'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/search_series/',
+              chunk_file_names: [
+                'chunk0.json?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=sig0',
+                'chunk1.json',
+              ],
+              num_chunks: 2,
+              rows: 2,
+            },
+          },
+        })
+      }
+      if (url.includes('/chunk0.json?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=sig0')) {
+        expect(init?.headers).toBeUndefined()
+        expect(init?.redirect).toBe('error')
+        return jsonResponse([
+          {
+            subsession_id: 70000001,
+            session_id: 1001,
+            series_id: 444,
+            season_id: 5100,
+            series_name: 'Daytona 24',
+            track: { track_name: 'Daytona International Speedway', config_name: 'Road Course' },
+            start_time: '2026-01-17T12:00:00Z',
+            end_time: '2026-01-18T12:00:00Z',
+            event_strength_of_field: 2600,
+            official_session: true,
+            driver_changes: true,
+            event_type: 5,
+            race_week_num: 0,
+            num_drivers: 50,
+            event_laps_complete: 820,
+          },
+        ])
+      }
+      if (url.endsWith('/chunk1.json')) {
+        expect(init?.headers).toBeUndefined()
+        return jsonResponse([
+          {
+            subsession_id: 70000002,
+            series_id: 444,
+            season_id: 5100,
+            series_name: 'Daytona 24',
+            track: { track_name: 'Daytona International Speedway' },
+            start_time: '2026-01-17T16:00:00Z',
+            event_strength_of_field: -1,
+            official_session: true,
+            driver_changes: true,
+            race_week_num: 2,
+          },
+          { invalid_row: true },
+        ])
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { searchSeriesResults } = await import('./iracing')
+    const results = await searchSeriesResults({
+      seriesId: 444,
+      startRangeBegin: new Date('2026-01-17T11:30:00.500Z'),
+      startRangeEnd: '2026-01-17T17:00:00.000Z',
+      teamId: -330963,
+    })
+
+    const searchUrl = new URL(requestedUrls[1])
+    expect(searchUrl.pathname).toBe('/data/results/search_series')
+    expect(searchUrl.searchParams.get('series_id')).toBe('444')
+    expect(searchUrl.searchParams.get('start_range_begin')).toBe('2026-01-17T11:30:00Z')
+    expect(searchUrl.searchParams.get('start_range_end')).toBe('2026-01-17T17:00:00Z')
+    expect(searchUrl.searchParams.get('event_types')).toBe('5')
+    expect(searchUrl.searchParams.get('official_only')).toBe('true')
+    expect(searchUrl.searchParams.get('team_id')).toBe('-330963')
+
+    expect(results).toEqual([
+      {
+        subsessionId: 70000001,
+        sessionId: 1001,
+        seriesId: 444,
+        seasonId: 5100,
+        seriesName: 'Daytona 24',
+        trackName: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        startTime: '2026-01-17T12:00:00.000Z',
+        endTime: '2026-01-18T12:00:00.000Z',
+        eventStrengthOfField: 2600,
+        officialSession: true,
+        driverChanges: true,
+        eventType: 5,
+        raceWeekNum: 1,
+        numDrivers: 50,
+        eventLapsComplete: 820,
+      },
+      {
+        subsessionId: 70000002,
+        sessionId: null,
+        seriesId: 444,
+        seasonId: 5100,
+        seriesName: 'Daytona 24',
+        trackName: 'Daytona International Speedway',
+        trackConfig: null,
+        startTime: '2026-01-17T16:00:00.000Z',
+        endTime: null,
+        eventStrengthOfField: 0,
+        officialSession: true,
+        driverChanges: true,
+        eventType: null,
+        raceWeekNum: 3,
+        numDrivers: null,
+        eventLapsComplete: null,
+      },
+    ])
+  })
+
+  it('searchSeriesResults validates inputs, handles empty chunks, and rejects unsuccessful envelopes', async () => {
+    const { searchSeriesResults } = await import('./iracing')
+
+    await expect(
+      searchSeriesResults({
+        seriesId: 0,
+        startRangeBegin: '2026-01-17T12:00:00Z',
+        startRangeEnd: '2026-01-17T13:00:00Z',
+      })
+    ).rejects.toThrow('Invalid seriesId')
+
+    await expect(
+      searchSeriesResults({
+        seriesId: 444,
+        startRangeBegin: 'not-a-date',
+        startRangeEnd: '2026-01-17T13:00:00Z',
+      })
+    ).rejects.toThrow('Invalid startRangeBegin')
+
+    await expect(
+      searchSeriesResults({
+        seriesId: 444,
+        startRangeBegin: '2026-01-18T12:00:00Z',
+        startRangeEnd: '2026-01-17T12:00:00Z',
+      })
+    ).rejects.toThrow('startRangeBegin must be before or equal to startRangeEnd')
+
+    await expect(
+      searchSeriesResults({
+        seriesId: 444,
+        startRangeBegin: '2026-01-17T12:00:00Z',
+        startRangeEnd: '2026-01-17T13:00:00Z',
+        teamId: 0,
+      })
+    ).rejects.toThrow('Invalid teamId')
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-123', expires_in: 3600 })
+      }
+      if (url.includes('official_only=false')) {
+        return jsonResponse({
+          type: 'search_series_results',
+          data: {
+            success: true,
+            chunk_info: {
+              base_download_url: '',
+              chunk_file_names: [],
+              num_chunks: 0,
+              rows: 0,
+            },
+          },
+        })
+      }
+      return jsonResponse({
+        type: 'search_series_results',
+        data: { success: false },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(
+      await searchSeriesResults({
+        seriesId: 444,
+        startRangeBegin: '2026-01-17T12:00:00Z',
+        startRangeEnd: '2026-01-17T13:00:00Z',
+        officialOnly: false,
+      })
+    ).toEqual([])
+
+    await expect(
+      searchSeriesResults({
+        seriesId: 444,
+        startRangeBegin: '2026-01-17T12:00:00Z',
+        startRangeEnd: '2026-01-17T13:00:00Z',
+      })
+    ).rejects.toThrow('unsuccessful response')
+  })
+
+  it('fetchSubsessionResult follows validated S3 link, handles 404 as null, rejects SSRF links, and throws on 500 or link failures', async () => {
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-sub', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=70123456') {
+        expect(init?.headers).toEqual({ Authorization: 'Bearer tok-sub' })
+        return jsonResponse({
+          link: 'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/subsession_70123456.json?sig=abc',
+        })
+      }
+      if (url.startsWith('https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/subsession_')) {
+        expect(init?.headers).toBeUndefined()
+        expect(init?.redirect).toBe('error')
+        return jsonResponse(makeRawSubsessionPayload())
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=99999999') {
+        return jsonResponse({ error: 'Not Found' }, 404, 'Not Found')
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=88888888') {
+        return jsonResponse({ link: 'https://169.254.169.254/latest/meta-data/' })
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=77777777') {
+        return jsonResponse({ error: 'Internal Error' }, 500, 'Internal Server Error')
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=66666666') {
+        return jsonResponse({
+          link: 'https://scorpio-assets.s3.amazonaws.com/cache/expired.json',
+        })
+      }
+      if (url === 'https://scorpio-assets.s3.amazonaws.com/cache/expired.json') {
+        return jsonResponse({ error: 'Expired' }, 404, 'Not Found')
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { fetchSubsessionResult, IRacingApiError: FreshIRacingApiError } =
+      await import('./iracing')
+
+    // Invalid subsessionId rejected before any fetch
+    for (const badId of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(fetchSubsessionResult(badId)).rejects.toThrow('Invalid subsessionId')
+    }
+
+    // Happy path
+    const parsed = await fetchSubsessionResult(70123456)
+    expect(parsed?.subsessionId).toBe(70123456)
+    expect(parsed?.teamEntries).toHaveLength(5)
+
+    // 404 on primary API endpoint returns null
+    expect(await fetchSubsessionResult(99999999)).toBeNull()
+
+    // SSRF link rejected
+    await expect(fetchSubsessionResult(88888888)).rejects.toThrow(
+      'Disallowed iRacing data link host'
+    )
+
+    // 500 on primary endpoint throws IRacingApiError
+    await expect(fetchSubsessionResult(77777777)).rejects.toBeInstanceOf(FreshIRacingApiError)
+
+    // 404 on signed S3 link throws IRacingApiError (not treated as missing subsession)
+    await expect(fetchSubsessionResult(66666666)).rejects.toBeInstanceOf(FreshIRacingApiError)
+  })
+
+  it('returns deterministic mock fixtures in development when credentials are absent, and throws outside development', async () => {
+    vi.stubEnv('IRACING_CLIENT_ID', '')
+    vi.stubEnv('IRACING_CLIENT_SECRET', '')
+    vi.stubEnv('IRACING_USERNAME', '')
+    vi.stubEnv('IRACING_PASSWORD', '')
+
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    // Outside development: must throw missing credentials
+    vi.stubEnv('NODE_ENV', 'production')
+    const prodClient = await import('./iracing')
+    await expect(
+      prodClient.searchSeriesResults({
+        seriesId: 444,
+        startRangeBegin: '2026-02-07T12:00:00Z',
+        startRangeEnd: '2026-02-08T00:00:00Z',
+      })
+    ).rejects.toThrow('Missing iRacing credentials.')
+    await expect(prodClient.fetchSubsessionResult(70123456)).rejects.toThrow(
+      'Missing iRacing credentials.'
+    )
+
+    // In development: deterministic mocks without calling fetch
+    vi.resetModules()
+    vi.stubEnv('NODE_ENV', 'development')
+    const devClient = await import('./iracing')
+
+    const searchA = await devClient.searchSeriesResults({
+      seriesId: 444,
+      startRangeBegin: '2026-02-07T12:00:00Z',
+      startRangeEnd: '2026-02-08T00:00:00Z',
+    })
+    const searchB = await devClient.searchSeriesResults({
+      seriesId: 444,
+      startRangeBegin: '2026-02-07T12:00:00Z',
+      startRangeEnd: '2026-02-08T00:00:00Z',
+    })
+    expect(searchA).toEqual(searchB)
+    expect(searchA).toHaveLength(1)
+    expect(searchA[0].seriesId).toBe(444)
+
+    const subA = await devClient.fetchSubsessionResult(70123456)
+    const subB = await devClient.fetchSubsessionResult(70123456)
+    expect(subA).toEqual(subB)
+    expect(subA?.subsessionId).toBe(70123456)
+    expect(subA?.isTeamEvent).toBe(true)
+    expect(subA?.teamEntries.some((t) => t.iracingTeamId < 0)).toBe(true)
+    expect(subA?.teamEntries.some((t) => t.driverResults.some((d) => d.lapsComplete === 0))).toBe(
+      true
+    )
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('throws authentication error in development when credentials are present but OAuth fails', async () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ error: 'invalid_client' }, 401, 'Unauthorized')
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { searchSeriesResults, fetchSubsessionResult } = await import('./iracing')
+    await expect(
+      searchSeriesResults({
+        seriesId: 444,
+        startRangeBegin: '2026-02-07T12:00:00Z',
+        startRangeEnd: '2026-02-08T00:00:00Z',
+      })
+    ).rejects.toThrow('Authentication failed')
+    await expect(fetchSubsessionResult(70123456)).rejects.toThrow('Authentication failed')
   })
 })

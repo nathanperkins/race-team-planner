@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-05">December 5, 2026</time>**
 
-[5 issues completed][Milestone 10] by **[Nathan]**.
+[6 issues completed][Milestone 10] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8 restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, lays the database foundation for race results and Hall of Fame tracking, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
+Version 1.8 restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, lays the database and iRacing Data API client foundation for race results and Hall of Fame tracking, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
 
 ### Events
 
@@ -20,6 +20,7 @@ Version 1.8 restores sorting on the Upcoming Events list, adds non-blocking over
 ### Race Results & Hall of Fame
 
 - **Race Results database foundation** - Added `RaceResult` and `RaceResultDriver` models, race results sync tracking on `Race`, and `seriesId`/`seasonId` persistence and SQL backfill on `Event` to power automated results ingestion, Hall of Fame, and Trophy Room ([#339](https://github.com/nathanperkins/race-team-planner/issues/339) by [Nathan])
+- **iRacing race results Data API client** - Extended the iRacing Data API client with SSRF-validated chunked S3 series search (`searchSeriesResults`) and subsession result parsing (`fetchSubsessionResult`) supporting negative team IDs, 1-based class/overall finish normalization, class field sizes, race duration derivation, 0-lap registered drivers, and deterministic local development mocks ([#340](https://github.com/nathanperkins/race-team-planner/issues/340) by [Nathan])
 
 ### Discord Notifications
 
