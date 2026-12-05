@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import EventDetailModal from './EventDetailModal'
 import type { Prisma } from '@/lib/generated/prisma/client'
@@ -12,6 +12,17 @@ import {
   isLicenseEligible,
   LicenseLevel,
 } from '@/lib/utils'
+import {
+  DEFAULT_EVENT_SORT,
+  flattenAndSortWeekEvents,
+  formatWeekBadge,
+  getEventSortLabel,
+  isDateSort,
+  parseEventSort,
+  sortWeekGroups,
+  type EventSortOption,
+  type WeekContext,
+} from '@/lib/event-sort'
 import type { CSSProperties } from 'react'
 import { AlertTriangle, Check, Globe, ShieldCheck, ShieldX, Timer, User, X } from 'lucide-react'
 import { useTimeZone } from '@/components/TimeZoneProvider'
@@ -65,6 +76,7 @@ interface EventsClientProps {
       classes: string[]
     }
   }>
+  sort?: EventSortOption
   isAdmin: boolean
   userId: string
   userLicenseLevel: LicenseLevel | null
@@ -83,6 +95,7 @@ interface EventsClientProps {
 
 export default function EventsClient({
   weeks,
+  sort = DEFAULT_EVENT_SORT,
   isAdmin,
   userId,
   userLicenseLevel,
@@ -95,6 +108,16 @@ export default function EventsClient({
   const router = useRouter()
   const searchParams = useSearchParams()
   const { timeZone } = useTimeZone()
+  const activeSort = parseEventSort(sort)
+  const groupedByWeek = isDateSort(activeSort)
+  const sortedWeeks = useMemo(
+    () => (groupedByWeek ? sortWeekGroups(weeks, activeSort) : []),
+    [groupedByWeek, weeks, activeSort]
+  )
+  const sortedEntries = useMemo(
+    () => (groupedByWeek ? [] : flattenAndSortWeekEvents(weeks, activeSort)),
+    [groupedByWeek, weeks, activeSort]
+  )
   // Captured once at render. On a long-lived page, time-based flags (isLive,
   // isRaceStarted) can go stale. Acceptable for now; a useNow() hook could
   // refresh on an interval if accuracy becomes important.
@@ -156,6 +179,221 @@ export default function EventsClient({
     router.refresh()
   }
 
+  const renderEventRow = (event: EventWithRaces, weekContext?: WeekContext) => {
+    const licenseBadge = getLicenseBadgeInfo(event.licenseGroup)
+    const isEligible = isLicenseEligible(userLicenseLevel, licenseBadge.license)
+    const lastRaceEnd = event.races.reduce<Date | null>((latest, race) => {
+      const end = new Date(race.endTime)
+      if (!latest || end > latest) return end
+      return latest
+    }, null)
+    const liveRaces = event.races.filter((race) => {
+      const start = new Date(race.startTime)
+      const end = new Date(race.endTime)
+      return now >= start && now <= end
+    })
+    const isLive = liveRaces.length > 0
+    const hasLiveCommunityRacer = liveRaces.some((race) => race.registrations.length > 0)
+    const isCompleted = lastRaceEnd ? now > lastRaceEnd : now > new Date(event.endTime)
+    const isUserRegistered = event.races.some((race) =>
+      race.registrations.some((reg) => reg.userId === userId)
+    )
+    const totalDrivers = event.races.reduce((sum, race) => sum + race.registrations.length, 0)
+    const licenseStyle: LicenseStyle = {
+      ['--licColor']: licenseBadge.color,
+    }
+    const badgeStyle = {
+      borderColor: licenseBadge.color,
+      color: licenseBadge.color,
+      backgroundColor: `${licenseBadge.color}30`,
+    }
+
+    const eventRight = (variant: 'mobile' | 'desktop') => {
+      const isDesktop = variant === 'desktop'
+      const variantClass = variant === 'mobile' ? styles.eventRightMobile : styles.eventRightDesktop
+      const liveTooltip = hasLiveCommunityRacer
+        ? 'Community racers are currently racing in this event'
+        : 'Live now — no community racers registered in the active timeslot'
+      const licenseTooltip = licenseBadge.isOpenToAll
+        ? 'No license requirement — open to all drivers'
+        : !isEligible
+          ? 'You do not meet the license requirements for this event'
+          : 'You are eligible for this event'
+      return (
+        <div className={`${styles.eventRight} ${variantClass}`}>
+          <div className={styles.eventRightTop}>
+            {isLive && (
+              <Tooltip content={liveTooltip} disabled={!isDesktop}>
+                <div
+                  className={`${styles.liveBadge}${
+                    !hasLiveCommunityRacer ? ` ${styles.liveBadgeMuted}` : ''
+                  }`}
+                >
+                  <span
+                    className={`${styles.liveDot}${
+                      !hasLiveCommunityRacer ? ` ${styles.liveDotMuted}` : ''
+                    }`}
+                  />
+                  LIVE
+                </div>
+              </Tooltip>
+            )}
+            {isUserRegistered && (
+              <Tooltip content="You are registered for this event" disabled={!isDesktop}>
+                <span
+                  className={styles.registeredBadge}
+                  role="status"
+                  aria-label="You are registered for this event"
+                >
+                  <Check size={14} />
+                  Registered
+                </span>
+              </Tooltip>
+            )}
+            <Tooltip content={licenseTooltip} disabled={!isDesktop}>
+              <div className={styles.licenseBadge} style={badgeStyle}>
+                {licenseBadge.isOpenToAll ? (
+                  <Globe size={14} />
+                ) : isEligible ? (
+                  <ShieldCheck size={14} />
+                ) : (
+                  <ShieldX size={14} color="#ef4444" />
+                )}
+                {licenseBadge.label}
+              </div>
+            </Tooltip>
+          </div>
+          <div className={styles.driverPill}>
+            <User size={12} className={styles.driverIcon} />
+            {totalDrivers}
+          </div>
+        </div>
+      )
+    }
+
+    const carClassNames = Array.from(
+      new Set(
+        event.carClasses.map((carClass) => carClass.shortName || carClass.name).filter(Boolean)
+      )
+    )
+    const visibleClasses = carClassNames.slice(0, 3)
+    const hiddenCount = carClassNames.length - visibleClasses.length
+
+    return (
+      <button
+        key={event.id}
+        type="button"
+        onClick={() => handleSelectEvent(event)}
+        className={`${styles.eventRow} ${isCompleted ? styles.eventRowCompleted : ''} ${
+          !isEligible ? styles.eventRowIneligible : ''
+        }`}
+        style={licenseStyle}
+      >
+        {isCompleted && (
+          <div className={styles.eventRowOverlay} aria-hidden="true">
+            Race Completed
+          </div>
+        )}
+        <div className={styles.eventLeft}>
+          <div className={styles.eventTopLine}>
+            <div className={styles.eventTitleGroup}>
+              <div className={styles.eventName} title={event.name}>
+                {getSeriesNameOnly(event.name)}
+              </div>
+              {event.durationMins && (
+                <span className={styles.durationPill}>
+                  <Timer size={12} />
+                  {formatDuration(event.durationMins)}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className={styles.eventTrack}>
+            <span className={styles.trackDot}></span>
+            {event.track}
+          </div>
+          <div className={styles.trackConfig}>{event.trackConfig || ''}</div>
+          {eventRight('mobile')}
+
+          <div className={styles.racePills}>
+            {event.races.map((race) => {
+              const raceStart = new Date(race.startTime)
+              const raceEnd = new Date(race.endTime)
+              const isRaceCompleted = now > raceEnd
+              const isRaceLive = now >= raceStart && now <= raceEnd
+              const isRaceLiveMuted = isRaceLive && race.registrations.length === 0
+              return (
+                <div
+                  key={race.id}
+                  className={`${styles.racePill} ${
+                    isRaceCompleted
+                      ? styles.racePillCompleted
+                      : isRaceLive
+                        ? `${styles.racePillLive}${
+                            isRaceLiveMuted ? ` ${styles.racePillLiveMuted}` : ''
+                          }`
+                        : ''
+                  }`}
+                >
+                  <span suppressHydrationWarning>{formatRaceDateTime(raceStart, timeZone)}</span>
+                  <span className={styles.racePillCount}>
+                    <User size={12} />
+                    {race.registrations.length}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+          <div className={styles.subRow}>
+            <div className={styles.subRowMeta}>
+              <Tooltip
+                content={carClassNames.join(', ')}
+                disabled={hiddenCount === 0}
+                multiline
+                className={styles.classPillsTooltip}
+              >
+                <div className={styles.classPills}>
+                  {visibleClasses.map((carClass) => (
+                    <div key={carClass} className={styles.classPill}>
+                      {carClass}
+                    </div>
+                  ))}
+                  {hiddenCount > 0 && (
+                    <span
+                      className={styles.classPillMore}
+                      aria-label={`${hiddenCount} more car classes: ${carClassNames.join(', ')}`}
+                    >
+                      +{hiddenCount}
+                    </span>
+                  )}
+                </div>
+              </Tooltip>
+              {weekContext && (
+                <span
+                  className={styles.weekContextPill}
+                  title={
+                    weekContext.seasonYear !== undefined && weekContext.seasonQuarter !== undefined
+                      ? `${weekContext.seasonYear} - Season ${weekContext.seasonQuarter} - Week ${weekContext.weekNumber}`
+                      : `Week ${weekContext.weekNumber}`
+                  }
+                >
+                  {formatWeekBadge(weekContext)}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {eventRight('desktop')}
+      </button>
+    )
+  }
+
+  const totalEventCount = groupedByWeek
+    ? sortedWeeks.reduce((sum, week) => sum + week.events.length, 0)
+    : sortedEntries.length
+
   return (
     <>
       {mergeWarning && (
@@ -172,257 +410,78 @@ export default function EventsClient({
           </button>
         </div>
       )}
-      <div className={styles.weekGrid}>
-        {weeks.map((week, idx) => (
-          <div
-            key={`S${week.seasonYear}-Q${week.seasonQuarter}-W${week.weekNumber}`}
-            className={`${styles.weekTile} ${idx % 2 === 1 ? styles.alt : ''}`}
-          >
-            <div className={styles.weekHeader}>
-              <div className={styles.weekTitle}>
-                <div className={styles.wk}>
-                  {`${week.seasonYear} - Season ${week.seasonQuarter} - Week ${week.weekNumber}`}
+      {totalEventCount === 0 ? (
+        <div className={styles.emptyState}>
+          <p className={styles.emptyStateTitle}>No upcoming events found</p>
+          <p className={styles.emptyStateHint}>
+            Try adjusting or clearing your filters to see more scheduled races.
+          </p>
+        </div>
+      ) : groupedByWeek ? (
+        <div className={styles.weekGrid}>
+          {sortedWeeks.map((week, idx) => (
+            <div
+              key={`S${week.seasonYear}-Q${week.seasonQuarter}-W${week.weekNumber}`}
+              className={`${styles.weekTile} ${idx % 2 === 1 ? styles.alt : ''}`}
+            >
+              <div className={styles.weekHeader}>
+                <div className={styles.weekTitle}>
+                  <div className={styles.wk}>
+                    {`${week.seasonYear} - Season ${week.seasonQuarter} - Week ${week.weekNumber}`}
+                  </div>
+                  <div className={styles.range} suppressHydrationWarning>
+                    {week.weekStart.toLocaleDateString('en-US', {
+                      timeZone: 'UTC',
+                      month: 'short',
+                      day: 'numeric',
+                    })}{' '}
+                    –{' '}
+                    {week.weekEnd.toLocaleDateString('en-US', {
+                      timeZone: 'UTC',
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </div>
+                  <div className={styles.meta}>{week.meta.events} events</div>
                 </div>
-                <div className={styles.range} suppressHydrationWarning>
-                  {week.weekStart.toLocaleDateString('en-US', {
-                    timeZone: 'UTC',
-                    month: 'short',
-                    day: 'numeric',
-                  })}{' '}
-                  –{' '}
-                  {week.weekEnd.toLocaleDateString('en-US', {
-                    timeZone: 'UTC',
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  })}
+                <div className={styles.weekBadge}>
+                  <div className={styles.pill}>W{week.weekNumber}</div>
                 </div>
-                <div className={styles.meta}>{week.meta.events} events</div>
               </div>
-              <div className={styles.weekBadge}>
-                <div className={styles.pill}>W{week.weekNumber}</div>
+
+              <div className={styles.weekBody}>
+                {week.events.map((event) => renderEventRow(event))}
+              </div>
+
+              <div className={styles.tipText}>Tip: click an event row to view details</div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <section
+          className={styles.sortedPanel}
+          aria-label={`Events sorted by ${getEventSortLabel(activeSort)}`}
+        >
+          <div className={styles.sortedHeader}>
+            <div className={styles.weekTitle}>
+              <div className={styles.wk}>Sorted by {getEventSortLabel(activeSort)}</div>
+              <div className={styles.meta}>All matching upcoming events across weeks</div>
+            </div>
+            <div className={styles.weekBadge}>
+              <div className={styles.pill}>
+                {sortedEntries.length} {sortedEntries.length === 1 ? 'event' : 'events'}
               </div>
             </div>
-
-            <div className={styles.weekBody}>
-              {week.events.map((event) => {
-                const licenseBadge = getLicenseBadgeInfo(event.licenseGroup)
-                const isEligible = isLicenseEligible(userLicenseLevel, licenseBadge.license)
-                const lastRaceEnd = event.races.reduce<Date | null>((latest, race) => {
-                  const end = new Date(race.endTime)
-                  if (!latest || end > latest) return end
-                  return latest
-                }, null)
-                const liveRaces = event.races.filter((race) => {
-                  const start = new Date(race.startTime)
-                  const end = new Date(race.endTime)
-                  return now >= start && now <= end
-                })
-                const isLive = liveRaces.length > 0
-                const hasLiveCommunityRacer = liveRaces.some(
-                  (race) => race.registrations.length > 0
-                )
-                const isCompleted = lastRaceEnd ? now > lastRaceEnd : now > new Date(event.endTime)
-                const isUserRegistered = event.races.some((race) =>
-                  race.registrations.some((reg) => reg.userId === userId)
-                )
-                const totalDrivers = event.races.reduce(
-                  (sum, race) => sum + race.registrations.length,
-                  0
-                )
-                const licenseStyle: LicenseStyle = {
-                  ['--licColor']: licenseBadge.color,
-                }
-                const badgeStyle = {
-                  borderColor: licenseBadge.color,
-                  color: licenseBadge.color,
-                  backgroundColor: `${licenseBadge.color}30`,
-                }
-
-                const eventRight = (variant: 'mobile' | 'desktop') => {
-                  const isDesktop = variant === 'desktop'
-                  const variantClass =
-                    variant === 'mobile' ? styles.eventRightMobile : styles.eventRightDesktop
-                  const liveTooltip = hasLiveCommunityRacer
-                    ? 'Community racers are currently racing in this event'
-                    : 'Live now — no community racers registered in the active timeslot'
-                  const licenseTooltip = licenseBadge.isOpenToAll
-                    ? 'No license requirement — open to all drivers'
-                    : !isEligible
-                      ? 'You do not meet the license requirements for this event'
-                      : 'You are eligible for this event'
-                  return (
-                    <div className={`${styles.eventRight} ${variantClass}`}>
-                      <div className={styles.eventRightTop}>
-                        {isLive && (
-                          <Tooltip content={liveTooltip} disabled={!isDesktop}>
-                            <div
-                              className={`${styles.liveBadge}${
-                                !hasLiveCommunityRacer ? ` ${styles.liveBadgeMuted}` : ''
-                              }`}
-                            >
-                              <span
-                                className={`${styles.liveDot}${
-                                  !hasLiveCommunityRacer ? ` ${styles.liveDotMuted}` : ''
-                                }`}
-                              />
-                              LIVE
-                            </div>
-                          </Tooltip>
-                        )}
-                        {isUserRegistered && (
-                          <Tooltip
-                            content="You are registered for this event"
-                            disabled={!isDesktop}
-                          >
-                            <span
-                              className={styles.registeredBadge}
-                              role="status"
-                              aria-label="You are registered for this event"
-                            >
-                              <Check size={14} />
-                              Registered
-                            </span>
-                          </Tooltip>
-                        )}
-                        <Tooltip content={licenseTooltip} disabled={!isDesktop}>
-                          <div className={styles.licenseBadge} style={badgeStyle}>
-                            {licenseBadge.isOpenToAll ? (
-                              <Globe size={14} />
-                            ) : isEligible ? (
-                              <ShieldCheck size={14} />
-                            ) : (
-                              <ShieldX size={14} color="#ef4444" />
-                            )}
-                            {licenseBadge.label}
-                          </div>
-                        </Tooltip>
-                      </div>
-                      <div className={styles.driverPill}>
-                        <User size={12} className={styles.driverIcon} />
-                        {totalDrivers}
-                      </div>
-                    </div>
-                  )
-                }
-
-                return (
-                  <button
-                    key={event.id}
-                    onClick={() => handleSelectEvent(event)}
-                    className={`${styles.eventRow} ${isCompleted ? styles.eventRowCompleted : ''} ${
-                      !isEligible ? styles.eventRowIneligible : ''
-                    }`}
-                    style={licenseStyle}
-                  >
-                    {isCompleted && (
-                      <div className={styles.eventRowOverlay} aria-hidden="true">
-                        Race Completed
-                      </div>
-                    )}
-                    <div className={styles.eventLeft}>
-                      <div className={styles.eventTopLine}>
-                        <div className={styles.eventTitleGroup}>
-                          <div className={styles.eventName} title={event.name}>
-                            {getSeriesNameOnly(event.name)}
-                          </div>
-                          {event.durationMins && (
-                            <span className={styles.durationPill}>
-                              <Timer size={12} />
-                              {formatDuration(event.durationMins)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className={styles.eventTrack}>
-                        <span className={styles.trackDot}></span>
-                        {event.track}
-                      </div>
-                      <div className={styles.trackConfig}>{event.trackConfig || ''}</div>
-                      {eventRight('mobile')}
-
-                      <div className={styles.racePills}>
-                        {event.races.map((race) => {
-                          const raceStart = new Date(race.startTime)
-                          const raceEnd = new Date(race.endTime)
-                          const isRaceCompleted = now > raceEnd
-                          const isRaceLive = now >= raceStart && now <= raceEnd
-                          const isRaceLiveMuted = isRaceLive && race.registrations.length === 0
-                          return (
-                            <div
-                              key={race.id}
-                              className={`${styles.racePill} ${
-                                isRaceCompleted
-                                  ? styles.racePillCompleted
-                                  : isRaceLive
-                                    ? `${styles.racePillLive}${
-                                        isRaceLiveMuted ? ` ${styles.racePillLiveMuted}` : ''
-                                      }`
-                                    : ''
-                              }`}
-                            >
-                              <span suppressHydrationWarning>
-                                {formatRaceDateTime(raceStart, timeZone)}
-                              </span>
-                              <span className={styles.racePillCount}>
-                                <User size={12} />
-                                {race.registrations.length}
-                              </span>
-                            </div>
-                          )
-                        })}
-                      </div>
-                      <div className={styles.subRow}>
-                        {(() => {
-                          const carClassNames = Array.from(
-                            new Set(
-                              event.carClasses
-                                .map((carClass) => carClass.shortName || carClass.name)
-                                .filter(Boolean)
-                            )
-                          )
-                          const visibleClasses = carClassNames.slice(0, 3)
-                          const hiddenCount = carClassNames.length - visibleClasses.length
-
-                          return (
-                            <Tooltip
-                              content={carClassNames.join(', ')}
-                              disabled={hiddenCount === 0}
-                              multiline
-                              className={styles.classPillsTooltip}
-                            >
-                              <div className={styles.classPills}>
-                                {visibleClasses.map((carClass) => (
-                                  <div key={carClass} className={styles.classPill}>
-                                    {carClass}
-                                  </div>
-                                ))}
-                                {hiddenCount > 0 && (
-                                  <span
-                                    className={styles.classPillMore}
-                                    aria-label={`${hiddenCount} more car classes: ${carClassNames.join(', ')}`}
-                                  >
-                                    +{hiddenCount}
-                                  </span>
-                                )}
-                              </div>
-                            </Tooltip>
-                          )
-                        })()}
-                      </div>
-                    </div>
-
-                    {eventRight('desktop')}
-                  </button>
-                )
-              })}
-            </div>
-
-            <div className={styles.tipText}>Tip: click an event row to view details</div>
           </div>
-        ))}
-      </div>
+
+          <div className={styles.sortedGrid}>
+            {sortedEntries.map(({ event, week }) => renderEventRow(event, week))}
+          </div>
+
+          <div className={styles.tipText}>Tip: click an event row to view details</div>
+        </section>
+      )}
 
       {displayEvent && (
         <EventDetailModal
