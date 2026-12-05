@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
+  DEFAULT_APP_BASE_URL,
+  resolveAppBaseUrl,
+  buildHowToSignUpInstructions,
   buildDiscordAppLink,
   buildDiscordWebLink,
   buildDiscordLink,
@@ -499,6 +502,181 @@ describe('Discord Utils', () => {
       expect(embed.description).toContain('<@111>')
       expect(embed.description).toContain('Unassigned Driver')
       expect(embed.description).not.toContain('Other Class Driver')
+    })
+
+    it('includes a How to Sign Up section with direct event link by default in simplified format', () => {
+      const embed = buildRegistrationEmbed(
+        {
+          ...data,
+          eventUrl: 'https://planner.example.com/events?eventId=evt-42',
+        },
+        appTitle,
+        { includeRegisteredDrivers: true }
+      )
+
+      expect(embed.description).toContain('📝 **How to Sign Up**')
+      expect(embed.description).toContain(
+        '1. Click **Join Event** below (or open the [event page](https://planner.example.com/events?eventId=evt-42)) and sign in with Discord.'
+      )
+      expect(embed.description).toContain(
+        '2. First time? Link your iRacing Customer ID and agree to Team Expectations.'
+      )
+      expect(embed.description).toContain(
+        '3. Click **Register** on a timeslot and choose your car class.'
+      )
+      expect(embed.description).not.toContain('User Guide')
+      expect(embed.fields).toEqual([])
+      expect(embed.description.length).toBeLessThanOrEqual(4096)
+      expect(getDiscordEmbedCharCount(embed)).toBeLessThanOrEqual(6000)
+    })
+
+    it('includes optional User Guide link in simplified format when userGuideUrl is valid', () => {
+      const embed = buildRegistrationEmbed(
+        {
+          ...data,
+          eventUrl: 'https://planner.example.com/events?eventId=evt-42',
+          userGuideUrl: 'https://youtu.be/walkthrough',
+        },
+        appTitle,
+        { includeRegisteredDrivers: true }
+      )
+
+      expect(embed.description).toContain(
+        '📖 Need a walkthrough? Watch the [User Guide](https://youtu.be/walkthrough).'
+      )
+    })
+
+    it('omits How to Sign Up in simplified format when includeHowToSignUp is false', () => {
+      const embed = buildRegistrationEmbed(data, appTitle, {
+        includeRegisteredDrivers: true,
+        includeHowToSignUp: false,
+      })
+
+      expect(embed.description).not.toContain('How to Sign Up')
+    })
+
+    it('falls back gracefully in How to Sign Up when eventUrl is empty or disallowed', () => {
+      const emptyUrlEmbed = buildRegistrationEmbed({ ...data, eventUrl: '' }, appTitle, {
+        includeRegisteredDrivers: true,
+      })
+      expect(emptyUrlEmbed.description).toContain(
+        '1. Click **Join Event** below and sign in with Discord.'
+      )
+      expect(emptyUrlEmbed.description).not.toContain('[event page](')
+
+      const unsafeUrlEmbed = buildRegistrationEmbed(
+        { ...data, eventUrl: 'javascript:alert(1)' },
+        appTitle,
+        { includeRegisteredDrivers: true }
+      )
+      expect(unsafeUrlEmbed.description).toContain(
+        '1. Click **Join Event** below and sign in with Discord.'
+      )
+      expect(unsafeUrlEmbed.description).not.toContain('javascript:')
+    })
+
+    it('omits How to Sign Up field in legacy format by default and adds it when requested', () => {
+      const defaultLegacy = buildRegistrationEmbed(data, appTitle)
+      expect(defaultLegacy.fields.some((f) => f.name.includes('How to Sign Up'))).toBe(false)
+
+      const withSignUpLegacy = buildRegistrationEmbed(
+        {
+          ...data,
+          eventUrl: 'https://planner.example.com/events?eventId=evt-42',
+        },
+        appTitle,
+        { includeHowToSignUp: true }
+      )
+      const signUpField = withSignUpLegacy.fields.find((f) => f.name === '📝 How to Sign Up')
+      expect(signUpField).toBeDefined()
+      expect(signUpField?.inline).toBe(false)
+      expect(signUpField?.value).toContain(
+        '1. Open the [event page](https://planner.example.com/events?eventId=evt-42) and sign in with Discord.'
+      )
+      expect(signUpField?.value).not.toContain('Click **Join Event** below')
+    })
+  })
+
+  describe('resolveAppBaseUrl', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('returns normalized URL when a valid HTTP(S) base URL is passed', () => {
+      expect(resolveAppBaseUrl('https://planner.example.com')).toBe('https://planner.example.com')
+      expect(resolveAppBaseUrl('https://planner.example.com/')).toBe('https://planner.example.com')
+      expect(resolveAppBaseUrl('  https://planner.example.com///  ')).toBe(
+        'https://planner.example.com'
+      )
+      expect(resolveAppBaseUrl('https://planner.example.com/app/')).toBe(
+        'https://planner.example.com/app'
+      )
+      expect(resolveAppBaseUrl('https://planner.example.com/?foo=bar#hash')).toBe(
+        'https://planner.example.com'
+      )
+      expect(resolveAppBaseUrl('http://localhost:3001/')).toBe('http://localhost:3001')
+    })
+
+    it('reads NEXTAUTH_URL by default and falls back to localhost when unset', () => {
+      vi.stubEnv('NEXTAUTH_URL', 'https://prod.example.com/')
+      expect(resolveAppBaseUrl()).toBe('https://prod.example.com')
+
+      vi.stubEnv('NEXTAUTH_URL', '')
+      expect(resolveAppBaseUrl()).toBe(DEFAULT_APP_BASE_URL)
+    })
+
+    it('falls back to localhost for blank, malformed, or non-HTTP(S) URLs', () => {
+      expect(resolveAppBaseUrl(undefined)).toBe(DEFAULT_APP_BASE_URL)
+      expect(resolveAppBaseUrl('')).toBe(DEFAULT_APP_BASE_URL)
+      expect(resolveAppBaseUrl('   ')).toBe(DEFAULT_APP_BASE_URL)
+      expect(resolveAppBaseUrl('not a url')).toBe(DEFAULT_APP_BASE_URL)
+      expect(resolveAppBaseUrl('javascript:alert(1)')).toBe(DEFAULT_APP_BASE_URL)
+      expect(resolveAppBaseUrl('discord://-/channels/1/2')).toBe(DEFAULT_APP_BASE_URL)
+      expect(resolveAppBaseUrl('https://planner.example.com/bad\nline')).toBe(DEFAULT_APP_BASE_URL)
+    })
+  })
+
+  describe('buildHowToSignUpInstructions', () => {
+    it('formats numbered sign-up steps with Join Event hint and event link', () => {
+      const text = buildHowToSignUpInstructions({
+        eventUrl: 'https://planner.example.com/events?eventId=abc',
+        includeJoinButtonHint: true,
+      })
+
+      expect(text).toBe(
+        [
+          '1. Click **Join Event** below (or open the [event page](https://planner.example.com/events?eventId=abc)) and sign in with Discord.',
+          '2. First time? Link your iRacing Customer ID and agree to Team Expectations.',
+          '3. Click **Register** on a timeslot and choose your car class.',
+        ].join('\n')
+      )
+    })
+
+    it('falls back cleanly when eventUrl is missing and join button hint is disabled', () => {
+      const text = buildHowToSignUpInstructions({
+        includeJoinButtonHint: false,
+      })
+
+      expect(text).toContain('1. Open the planner app and sign in with Discord.')
+      expect(text).not.toContain('[event page](')
+    })
+
+    it('encodes parentheses and angle brackets in markdown links and rejects unsafe URLs', () => {
+      const encoded = buildHowToSignUpInstructions({
+        eventUrl: 'https://planner.example.com/events?id=a(1)',
+        userGuideUrl: 'https://youtu.be/guide(1)',
+      })
+
+      expect(encoded).toContain('[event page](https://planner.example.com/events?id=a%281%29)')
+      expect(encoded).toContain('[User Guide](https://youtu.be/guide%281%29)')
+
+      const rejected = buildHowToSignUpInstructions({
+        eventUrl: 'data:text/html,hi',
+        userGuideUrl: 'discord://-/channels/1/2',
+      })
+      expect(rejected).not.toContain('data:')
+      expect(rejected).not.toContain('discord://')
+      expect(rejected).not.toContain('User Guide')
     })
   })
 

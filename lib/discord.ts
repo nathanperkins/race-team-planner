@@ -497,9 +497,14 @@ export async function sendRegistrationNotification(
   }
 
   try {
-    const notificationEmbed = buildRegistrationEmbed(data, appTitle, {
+    const resolvedData: RegistrationNotificationData = {
+      ...data,
+      userGuideUrl: data.userGuideUrl ?? process.env.USER_GUIDE_URL,
+    }
+    const notificationEmbed = buildRegistrationEmbed(resolvedData, appTitle, {
       includeRegisteredDrivers: true,
       includeDiscussionLink: false,
+      includeHowToSignUp: true,
     })
     const threadEmbed = buildRegistrationEmbed(data, appTitle, {
       includeDiscussionLink: false,

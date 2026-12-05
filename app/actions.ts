@@ -18,6 +18,7 @@ import {
   refreshAllTeamThreads,
   sendRegistrationNotification,
 } from '@/lib/discord'
+import { resolveAppBaseUrl } from '@/lib/discord-utils'
 import {
   extractSnapshotCarClassByTeamId,
   getRaceTeamThreads,
@@ -531,7 +532,7 @@ export async function registerForRace(prevState: State, formData: FormData) {
 
     // Send Discord notification (non-blocking)
     try {
-      const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+      const baseUrl = resolveAppBaseUrl()
       // Ensure event-level discussion thread exists as soon as the first driver signs up.
       const discussionThreadId = await refreshEventDiscussionThread({
         eventId: race.eventId,
@@ -2268,7 +2269,7 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
 
     // Send Discord notifications (non-blocking)
     try {
-      const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+      const baseUrl = resolveAppBaseUrl()
       // Ensure event-level discussion thread exists
       const discussionThread = await refreshEventDiscussionThread({
         eventId: race.eventId,
