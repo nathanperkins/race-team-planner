@@ -1,23 +1,54 @@
-import {
-  fetchSpecialEvents,
-  fetchCarClasses,
-  fetchDriverStats,
-  fetchTeamMembers,
-} from '@/lib/iracing'
-import prisma from '@/lib/prisma'
-import { features } from '@/lib/config'
-import { SyncStatus, SyncSource } from '@/lib/generated/prisma/enums'
+import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { revalidatePath } from 'next/cache'
-import { createLogger } from '@/lib/logger'
-import { UserFacingError } from '@/lib/errors'
+import { mapWithConcurrency } from '@/lib/concurrency'
+import { features } from '@/lib/config'
 import { sendNewEventsNotification } from '@/lib/discord'
 import type { NewEventNotificationData } from '@/lib/discord-utils'
+import { UserFacingError } from '@/lib/errors'
+import type { Prisma } from '@/lib/generated/prisma/client'
+import { SyncSource, SyncStatus } from '@/lib/generated/prisma/enums'
+import {
+  fetchCarClasses,
+  fetchDriverStats,
+  fetchSpecialEvents,
+  fetchTeamMembers,
+  type IRacingCarClass,
+  type IRacingEvent,
+  type IRacingLicense,
+  type IRacingRace,
+  type IRacingTeamMember,
+} from '@/lib/iracing'
+import { createLogger } from '@/lib/logger'
+import prisma from '@/lib/prisma'
 import {
   handleCronSyncFailureAlert,
   handleCronSyncRecoveryAlert,
 } from '@/lib/services/sync-alerting'
 
 const logger = createLogger('sync-service')
+const tracer = trace.getTracer('sync-service')
+
+/**
+ * Bounded concurrency for outbound iRacing API requests during bulk syncs.
+ * Keeps in-flight requests low enough to avoid iRacing HTTP 429 rate limits
+ * while delivering ~4x speedup over sequential loops.
+ */
+export const SYNC_API_CONCURRENCY = 4
+
+/**
+ * Bounded concurrency for parallel PostgreSQL write operations during bulk syncs.
+ * Leaves headroom inside node-postgres's default pool (max 10) for live web traffic.
+ */
+export const SYNC_DB_CONCURRENCY = 4
+
+export interface SyncPhaseDurationsMs {
+  fetchGlobal: number
+  carClasses: number
+  events: number
+  users: number
+  teams: number
+  totalMs: number
+}
 
 export type IRacingSyncResult =
   | {
@@ -27,13 +58,927 @@ export type IRacingSyncResult =
       carClassesCount: number
       usersCount: number
       teamsCount: number
+      phaseDurationsMs?: SyncPhaseDurationsMs
     }
   | {
       success: false
       error: string
     }
 
+interface RacerStatsSnapshot {
+  categoryId: number
+  category: string
+  irating: number
+  licenseLevel: number
+  licenseGroup: number
+  safetyRating: number
+  cpi: number
+  ttRating: number
+  mprNumRaces: number
+  color: string
+  groupName: string
+}
+
+export interface SyncUserStatsOptions {
+  preloadedIracingName?: string | null
+  preloadedStats?: ReadonlyMap<number, RacerStatsSnapshot>
+  /** When true, skips per-user `/roster` revalidation (caller revalidates `/roster` once). */
+  skipRosterRevalidate?: boolean
+  /** When true, skips `/users/${userId}` revalidation if nothing changed in DB. */
+  skipUnchangedRevalidate?: boolean
+}
+
+interface ExistingRaceSnapshot {
+  externalId: string | null
+  startTime: Date
+  endTime: Date
+  eventId: string
+}
+
+interface ExistingEventSnapshot {
+  id: string
+  externalId: string | null
+  name?: string
+  startTime?: Date
+  endTime?: Date
+  track?: string
+  trackConfig?: string | null
+  description?: string | null
+  licenseGroup?: number | null
+  tempValue?: number | null
+  tempUnits?: number | null
+  relHumidity?: number | null
+  skies?: number | null
+  precipChance?: number | null
+  durationMins?: number | null
+  raceWeekNum?: number | null
+  carClasses?: Array<{ id: string }>
+  races?: ExistingRaceSnapshot[]
+}
+
+interface ExistingTeamSnapshot {
+  id: string
+  iracingTeamId: number
+  teamMembers?: Array<{ id: string }>
+  members?: Array<{ id: string }>
+  roles?: Array<{ teamMemberId: string; isOwner: boolean; isAdmin: boolean }>
+}
+
+interface TeamMemberRecord {
+  id: string
+  custId: number
+  displayName: string
+}
+
+const RACER_STATS_SELECT = {
+  categoryId: true,
+  category: true,
+  irating: true,
+  licenseLevel: true,
+  licenseGroup: true,
+  safetyRating: true,
+  cpi: true,
+  ttRating: true,
+  mprNumRaces: true,
+  color: true,
+  groupName: true,
+} as const
+
+const TEAM_SNAPSHOT_SELECT = {
+  id: true,
+  iracingTeamId: true,
+  teamMembers: { select: { id: true } },
+  members: { select: { id: true } },
+  roles: { select: { teamMemberId: true, isOwner: true, isAdmin: true } },
+} as const
+
+const EMPTY_RACER_STATS_MAP: ReadonlyMap<number, RacerStatsSnapshot> = new Map()
+
 let inFlightSyncPromise: Promise<IRacingSyncResult> | null = null
+
+async function runTimedPhase<T>(
+  phaseKey: Exclude<keyof SyncPhaseDurationsMs, 'totalMs'>,
+  phaseDurationsMs: SyncPhaseDurationsMs,
+  fn: () => Promise<T>
+): Promise<T> {
+  const start = performance.now()
+  return tracer.startActiveSpan(`sync.${phaseKey}`, async (span) => {
+    try {
+      return await fn()
+    } catch (error) {
+      span.setStatus({
+        code: SpanStatusCode.ERROR,
+        message: error instanceof Error ? error.message : String(error),
+      })
+      if (error instanceof Error) {
+        span.recordException(error)
+      }
+      throw error
+    } finally {
+      const durationMs = Math.round(performance.now() - start)
+      phaseDurationsMs[phaseKey] = durationMs
+      span.setAttribute('sync.phase.duration_ms', durationMs)
+      span.end()
+    }
+  })
+}
+
+function hasScalarChanged<T>(
+  existingVal: T | null | undefined,
+  incomingVal: T | undefined
+): boolean {
+  // Prisma skips `undefined` fields during `update`, so undefined incoming values
+  // do not request a DB mutation.
+  if (incomingVal === undefined) return false
+  return existingVal !== incomingVal
+}
+
+function hasSameStringSet(a: readonly string[], b: readonly string[]): boolean {
+  const setA = new Set(a)
+  const setB = new Set(b)
+  if (setA.size !== setB.size) return false
+  for (const item of setA) {
+    if (!setB.has(item)) return false
+  }
+  return true
+}
+
+function hasEventMetadataChanged(
+  existing: ExistingEventSnapshot,
+  event: IRacingEvent,
+  start: Date,
+  end: Date
+): boolean {
+  if (!(existing.startTime instanceof Date) || !(existing.endTime instanceof Date)) {
+    return true
+  }
+
+  return (
+    existing.startTime.getTime() !== start.getTime() ||
+    existing.endTime.getTime() !== end.getTime() ||
+    hasScalarChanged(existing.name, event.name) ||
+    hasScalarChanged(existing.track, event.track) ||
+    hasScalarChanged(existing.trackConfig, event.trackConfig) ||
+    hasScalarChanged(existing.description, event.description) ||
+    hasScalarChanged(existing.licenseGroup, event.licenseGroup) ||
+    hasScalarChanged(existing.tempValue, event.tempValue) ||
+    hasScalarChanged(existing.tempUnits, event.tempUnits) ||
+    hasScalarChanged(existing.relHumidity, event.relHumidity) ||
+    hasScalarChanged(existing.skies, event.skies) ||
+    hasScalarChanged(existing.precipChance, event.precipChance) ||
+    hasScalarChanged(existing.durationMins, event.durationMins) ||
+    hasScalarChanged(existing.raceWeekNum, event.raceWeekNum)
+  )
+}
+
+function hasRacerStatsChanged(existing: RacerStatsSnapshot, lic: IRacingLicense): boolean {
+  return (
+    existing.category !== lic.category ||
+    existing.irating !== (lic.irating || 0) ||
+    existing.licenseLevel !== lic.licenseLevel ||
+    existing.licenseGroup !== lic.groupId ||
+    existing.safetyRating !== lic.safetyRating ||
+    existing.cpi !== lic.cpi ||
+    existing.ttRating !== lic.ttRating ||
+    existing.mprNumRaces !== lic.mprNumRaces ||
+    existing.color !== lic.color ||
+    existing.groupName !== lic.groupName
+  )
+}
+
+function haveTeamRolesChanged(
+  existingRoles:
+    ReadonlyArray<{ teamMemberId: string; isOwner: boolean; isAdmin: boolean }> | undefined,
+  desiredRoles: ReadonlyArray<{ teamMemberId: string; isOwner: boolean; isAdmin: boolean }>
+): boolean {
+  if (!Array.isArray(existingRoles)) return true
+  if (existingRoles.length !== desiredRoles.length) return true
+
+  const existingByMemberId = new Map(existingRoles.map((r) => [r.teamMemberId, r]))
+  for (const desired of desiredRoles) {
+    const current = existingByMemberId.get(desired.teamMemberId)
+    if (!current || current.isOwner !== desired.isOwner || current.isAdmin !== desired.isAdmin) {
+      return true
+    }
+  }
+  return false
+}
+
+function buildUsersByCustomerId(
+  users: ReadonlyArray<{ id: string; iracingCustomerId: number | null }>
+): Map<number, string[]> {
+  const byCustId = new Map<number, string[]>()
+  for (const user of users) {
+    if (user.iracingCustomerId === null) continue
+    const list = byCustId.get(user.iracingCustomerId)
+    if (list) {
+      list.push(user.id)
+    } else {
+      byCustId.set(user.iracingCustomerId, [user.id])
+    }
+  }
+  return byCustId
+}
+
+/**
+ * Syncs CarClass rows using a single batch lookup, skipping unchanged rows,
+ * batch-inserting new rows via createMany, and updating modified rows with
+ * bounded concurrency.
+ */
+async function syncCarClasses(externalCarClasses: readonly IRacingCarClass[]): Promise<{
+  carClassMap: Map<number, string>
+  carClassNameByExternalId: Map<number, string>
+  createdCount: number
+  updatedCount: number
+  unchangedCount: number
+}> {
+  const carClassMap = new Map<number, string>()
+  const carClassNameByExternalId = new Map<number, string>()
+
+  // Deduplicate by carClassId (last entry wins, matching sequential upsert semantics)
+  const uniqueByExternalId = new Map<number, IRacingCarClass>()
+  for (const carClass of externalCarClasses) {
+    uniqueByExternalId.set(carClass.carClassId, carClass)
+    carClassNameByExternalId.set(carClass.carClassId, carClass.name)
+  }
+
+  if (uniqueByExternalId.size === 0) {
+    return {
+      carClassMap,
+      carClassNameByExternalId,
+      createdCount: 0,
+      updatedCount: 0,
+      unchangedCount: 0,
+    }
+  }
+
+  const externalIds = Array.from(uniqueByExternalId.keys())
+  const existingRows = await prisma.carClass.findMany({
+    where: { externalId: { in: externalIds } },
+    select: { id: true, externalId: true, name: true, shortName: true },
+  })
+  const existingByExternalId = new Map(existingRows.map((row) => [row.externalId, row]))
+
+  const toCreate: IRacingCarClass[] = []
+  const toUpdate: IRacingCarClass[] = []
+  let unchangedCount = 0
+
+  for (const carClass of uniqueByExternalId.values()) {
+    const existing = existingByExternalId.get(carClass.carClassId)
+    if (!existing) {
+      toCreate.push(carClass)
+    } else if (existing.name === carClass.name && existing.shortName === carClass.shortName) {
+      carClassMap.set(carClass.carClassId, existing.id)
+      unchangedCount += 1
+    } else {
+      toUpdate.push(carClass)
+    }
+  }
+
+  let createdCount = 0
+  if (toCreate.length > 0) {
+    await prisma.carClass.createMany({
+      data: toCreate.map((carClass) => ({
+        externalId: carClass.carClassId,
+        name: carClass.name,
+        shortName: carClass.shortName,
+      })),
+      skipDuplicates: true,
+    })
+
+    const createdRows = await prisma.carClass.findMany({
+      where: { externalId: { in: toCreate.map((c) => c.carClassId) } },
+      select: { id: true, externalId: true, name: true, shortName: true },
+    })
+    const createdByExternalId = new Map(createdRows.map((row) => [row.externalId, row]))
+
+    for (const carClass of toCreate) {
+      const row = createdByExternalId.get(carClass.carClassId)
+      if (!row || row.name !== carClass.name || row.shortName !== carClass.shortName) {
+        // Reconcile if concurrently inserted with stale fields or concurrently deleted
+        toUpdate.push(carClass)
+      } else {
+        carClassMap.set(carClass.carClassId, row.id)
+        createdCount += 1
+      }
+    }
+  }
+
+  if (toUpdate.length > 0) {
+    const upserted = await mapWithConcurrency(toUpdate, SYNC_DB_CONCURRENCY, (carClass) =>
+      prisma.carClass.upsert({
+        where: { externalId: carClass.carClassId },
+        update: {
+          name: carClass.name,
+          shortName: carClass.shortName,
+        },
+        create: {
+          externalId: carClass.carClassId,
+          name: carClass.name,
+          shortName: carClass.shortName,
+        },
+        select: { id: true, externalId: true },
+      })
+    )
+    for (const row of upserted) {
+      carClassMap.set(row.externalId, row.id)
+    }
+  }
+
+  return {
+    carClassMap,
+    carClassNameByExternalId,
+    createdCount,
+    updatedCount: toUpdate.length,
+    unchangedCount,
+  }
+}
+
+/**
+ * Syncs Special Events and their Race timeslots with a single batch preload,
+ * skipping unchanged events and races, deduplicating concurrent writes on the
+ * same externalId, and running distinct events with bounded concurrency.
+ */
+async function syncEvents(
+  externalEvents: readonly IRacingEvent[],
+  carClassMap: ReadonlyMap<number, string>,
+  carClassNameByExternalId: ReadonlyMap<number, string>
+): Promise<{
+  newlyDiscoveredEvents: NewEventNotificationData[]
+  unchangedCount: number
+  writtenCount: number
+}> {
+  // Group events by externalId in encounter order so distinct events run
+  // concurrently while duplicate externalIds in the same batch stay serialized.
+  const eventsByExternalId = new Map<string, IRacingEvent[]>()
+  for (const event of externalEvents) {
+    if (!event.externalId) continue
+    const group = eventsByExternalId.get(event.externalId)
+    if (group) {
+      group.push(event)
+    } else {
+      eventsByExternalId.set(event.externalId, [event])
+    }
+  }
+
+  const uniqueExternalEventIds = Array.from(eventsByExternalId.keys())
+
+  const [existingSyncedEventCount, existingEvents] = await Promise.all([
+    prisma.event.count({ where: { externalId: { not: null } } }),
+    uniqueExternalEventIds.length > 0
+      ? prisma.event.findMany({
+          where: { externalId: { in: uniqueExternalEventIds } },
+          select: {
+            id: true,
+            externalId: true,
+            name: true,
+            startTime: true,
+            endTime: true,
+            track: true,
+            trackConfig: true,
+            description: true,
+            licenseGroup: true,
+            tempValue: true,
+            tempUnits: true,
+            relHumidity: true,
+            skies: true,
+            precipChance: true,
+            durationMins: true,
+            raceWeekNum: true,
+            carClasses: { select: { id: true } },
+            races: {
+              select: {
+                externalId: true,
+                startTime: true,
+                endTime: true,
+                eventId: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+  ])
+
+  // Suppress notifications on an empty DB bootstrap while ensuring manual events
+  // (externalId: null) do not disable the guard.
+  const isInitialEventSeed = existingSyncedEventCount === 0
+  const existingByExternalId = new Map<string, ExistingEventSnapshot>()
+  for (const existing of existingEvents) {
+    if (typeof existing.externalId === 'string') {
+      existingByExternalId.set(existing.externalId, existing)
+    }
+  }
+
+  const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+  const syncNow = new Date()
+  let unchangedCount = 0
+  let writtenCount = 0
+
+  const notificationResults = await mapWithConcurrency(
+    Array.from(eventsByExternalId.entries()),
+    SYNC_DB_CONCURRENCY,
+    async ([externalId, eventGroup]): Promise<NewEventNotificationData | null> => {
+      let currentSnapshot = existingByExternalId.get(externalId)
+      let wasKnown = currentSnapshot !== undefined
+      let notification: NewEventNotificationData | null = null
+
+      for (const event of eventGroup) {
+        // Default end time to 24 hours after start if not provided
+        const start = new Date(event.startTime)
+        const end = event.endTime
+          ? new Date(event.endTime)
+          : new Date(start.getTime() + 24 * 60 * 60 * 1000)
+
+        const dbCarClassIds = Array.from(
+          new Set(
+            (event.carClassIds || [])
+              .map((id) => carClassMap.get(id))
+              .filter((id): id is string => Boolean(id))
+          )
+        )
+
+        const isNewEvent = !isInitialEventSeed && !wasKnown
+
+        // Deduplicate races by externalId within the event (last entry wins)
+        const dedupedRaces: IRacingRace[] = []
+        const seenRaceIndex = new Map<string, number>()
+        for (const race of event.races) {
+          if (race.externalId) {
+            const prevIdx = seenRaceIndex.get(race.externalId)
+            if (prevIdx !== undefined) {
+              dedupedRaces[prevIdx] = race
+              continue
+            }
+            seenRaceIndex.set(race.externalId, dedupedRaces.length)
+          }
+          dedupedRaces.push(race)
+        }
+
+        const existingRacesByExternalId = new Map<string, ExistingRaceSnapshot>()
+        if (currentSnapshot?.races) {
+          for (const race of currentSnapshot.races) {
+            if (typeof race.externalId === 'string') {
+              existingRacesByExternalId.set(race.externalId, race)
+            }
+          }
+        }
+
+        const racesToUpsert = dedupedRaces.filter((r) => {
+          if (!currentSnapshot) return true
+          const rStart = new Date(r.startTime)
+          const rEnd = new Date(r.endTime)
+          if (r.externalId) {
+            const existingRace = existingRacesByExternalId.get(r.externalId)
+            if (
+              existingRace &&
+              existingRace.eventId === currentSnapshot.id &&
+              existingRace.startTime.getTime() === rStart.getTime() &&
+              existingRace.endTime.getTime() === rEnd.getTime()
+            ) {
+              return false
+            }
+            return true
+          }
+          // Fallback race without externalId: skip if an identical timeslot already exists on the event
+          const matchingFallback = currentSnapshot.races?.some(
+            (existingRace) =>
+              existingRace.startTime.getTime() === rStart.getTime() &&
+              existingRace.endTime.getTime() === rEnd.getTime()
+          )
+          return !matchingFallback
+        })
+
+        const metadataChanged =
+          !currentSnapshot || hasEventMetadataChanged(currentSnapshot, event, start, end)
+        const carClassesChanged =
+          !currentSnapshot ||
+          !Array.isArray(currentSnapshot.carClasses) ||
+          !hasSameStringSet(
+            currentSnapshot.carClasses.map((c) => c.id),
+            dbCarClassIds
+          )
+
+        let savedEventId: string
+        if (
+          currentSnapshot &&
+          !metadataChanged &&
+          !carClassesChanged &&
+          racesToUpsert.length === 0
+        ) {
+          savedEventId = currentSnapshot.id
+          unchangedCount += 1
+        } else if (currentSnapshot && !metadataChanged && !carClassesChanged) {
+          // Event row and car classes are unchanged; only upsert added/modified races
+          savedEventId = currentSnapshot.id
+          if (racesToUpsert.length === 1) {
+            const r = racesToUpsert[0]
+            await prisma.race.upsert({
+              where: { externalId: r.externalId },
+              update: {
+                startTime: new Date(r.startTime),
+                endTime: new Date(r.endTime),
+                eventId: savedEventId,
+              },
+              create: {
+                externalId: r.externalId,
+                startTime: new Date(r.startTime),
+                endTime: new Date(r.endTime),
+                eventId: savedEventId,
+              },
+            })
+          } else {
+            await prisma.$transaction(async (tx) => {
+              for (const r of racesToUpsert) {
+                await tx.race.upsert({
+                  where: { externalId: r.externalId },
+                  update: {
+                    startTime: new Date(r.startTime),
+                    endTime: new Date(r.endTime),
+                    eventId: savedEventId,
+                  },
+                  create: {
+                    externalId: r.externalId,
+                    startTime: new Date(r.startTime),
+                    endTime: new Date(r.endTime),
+                    eventId: savedEventId,
+                  },
+                })
+              }
+            })
+          }
+          writtenCount += 1
+        } else {
+          const upsertedEvent = await prisma.$transaction(async (tx) => {
+            const savedEvent = await tx.event.upsert({
+              where: { externalId },
+              update: {
+                name: event.name,
+                startTime: start,
+                endTime: end,
+                track: event.track,
+                trackConfig: event.trackConfig,
+                description: event.description,
+                licenseGroup: event.licenseGroup,
+                tempValue: event.tempValue,
+                tempUnits: event.tempUnits,
+                relHumidity: event.relHumidity,
+                skies: event.skies,
+                precipChance: event.precipChance,
+                durationMins: event.durationMins,
+                raceWeekNum: event.raceWeekNum,
+                ...(!currentSnapshot || carClassesChanged
+                  ? {
+                      carClasses: {
+                        set: dbCarClassIds.map((id) => ({ id })),
+                      },
+                    }
+                  : {}),
+              },
+              create: {
+                externalId,
+                name: event.name,
+                startTime: start,
+                endTime: end,
+                track: event.track,
+                trackConfig: event.trackConfig,
+                description: event.description,
+                licenseGroup: event.licenseGroup,
+                tempValue: event.tempValue,
+                tempUnits: event.tempUnits,
+                relHumidity: event.relHumidity,
+                skies: event.skies,
+                precipChance: event.precipChance,
+                durationMins: event.durationMins,
+                raceWeekNum: event.raceWeekNum,
+                carClasses: {
+                  connect: dbCarClassIds.map((id) => ({ id })),
+                },
+              },
+            })
+
+            for (const r of racesToUpsert) {
+              await tx.race.upsert({
+                where: { externalId: r.externalId },
+                update: {
+                  startTime: new Date(r.startTime),
+                  endTime: new Date(r.endTime),
+                  eventId: savedEvent.id,
+                },
+                create: {
+                  externalId: r.externalId,
+                  startTime: new Date(r.startTime),
+                  endTime: new Date(r.endTime),
+                  eventId: savedEvent.id,
+                },
+              })
+            }
+
+            return savedEvent
+          })
+          savedEventId = upsertedEvent.id
+          writtenCount += 1
+        }
+
+        // Keep local snapshot in sync so any duplicate entry with the same externalId
+        // compares accurately against the latest persisted state.
+        const updatedRaces = new Map<string, ExistingRaceSnapshot>(existingRacesByExternalId)
+        for (const r of dedupedRaces) {
+          if (r.externalId) {
+            updatedRaces.set(r.externalId, {
+              externalId: r.externalId,
+              startTime: new Date(r.startTime),
+              endTime: new Date(r.endTime),
+              eventId: savedEventId,
+            })
+          }
+        }
+        currentSnapshot = {
+          id: savedEventId,
+          externalId,
+          name: event.name,
+          startTime: start,
+          endTime: end,
+          track: event.track,
+          trackConfig:
+            event.trackConfig !== undefined
+              ? event.trackConfig
+              : (currentSnapshot?.trackConfig ?? null),
+          description:
+            event.description !== undefined
+              ? event.description
+              : (currentSnapshot?.description ?? null),
+          licenseGroup:
+            event.licenseGroup !== undefined
+              ? event.licenseGroup
+              : (currentSnapshot?.licenseGroup ?? null),
+          tempValue:
+            event.tempValue !== undefined ? event.tempValue : (currentSnapshot?.tempValue ?? null),
+          tempUnits:
+            event.tempUnits !== undefined ? event.tempUnits : (currentSnapshot?.tempUnits ?? null),
+          relHumidity:
+            event.relHumidity !== undefined
+              ? event.relHumidity
+              : (currentSnapshot?.relHumidity ?? null),
+          skies: event.skies !== undefined ? event.skies : (currentSnapshot?.skies ?? null),
+          precipChance:
+            event.precipChance !== undefined
+              ? event.precipChance
+              : (currentSnapshot?.precipChance ?? null),
+          durationMins:
+            event.durationMins !== undefined
+              ? event.durationMins
+              : (currentSnapshot?.durationMins ?? null),
+          raceWeekNum:
+            event.raceWeekNum !== undefined
+              ? event.raceWeekNum
+              : (currentSnapshot?.raceWeekNum ?? null),
+          carClasses: dbCarClassIds.map((id) => ({ id })),
+          races: Array.from(updatedRaces.values()),
+        }
+        wasKnown = true
+
+        if (isNewEvent && end > syncNow) {
+          const carClasses = Array.from(
+            new Set(
+              (event.carClassIds || [])
+                .map((id) => carClassNameByExternalId.get(id))
+                .filter((name): name is string => Boolean(name))
+            )
+          ).sort()
+
+          const raceTimes = event.races
+            .map((r) => new Date(r.startTime))
+            .sort((a, b) => a.getTime() - b.getTime())
+
+          notification = {
+            name: event.name,
+            track: event.track,
+            trackConfig: event.trackConfig ?? null,
+            startTime: start,
+            endTime: end,
+            raceTimes,
+            durationMins: event.durationMins ?? null,
+            tempValue: event.tempValue ?? null,
+            precipChance: event.precipChance ?? null,
+            carClasses,
+            eventUrl: `${baseUrl}/events?eventId=${savedEventId}`,
+          }
+        }
+      }
+
+      return notification
+    }
+  )
+
+  const newlyDiscoveredEvents = notificationResults.filter(
+    (entry): entry is NewEventNotificationData => entry !== null
+  )
+
+  return { newlyDiscoveredEvents, unchangedCount, writtenCount }
+}
+
+/**
+ * Batch-syncs unique TeamMember records using one lookup, skipping unchanged
+ * display names, bulk-inserting new members via createMany, and updating
+ * renamed members with bounded concurrency.
+ */
+async function syncTeamMembersRecords(
+  members: ReadonlyArray<{ custId: number; displayName: string }>
+): Promise<Map<number, TeamMemberRecord>> {
+  const uniqueByCustId = new Map<number, { custId: number; displayName: string }>()
+  for (const member of members) {
+    uniqueByCustId.set(member.custId, member)
+  }
+
+  const resolvedByCustId = new Map<number, TeamMemberRecord>()
+  if (uniqueByCustId.size === 0) {
+    return resolvedByCustId
+  }
+
+  const custIds = Array.from(uniqueByCustId.keys())
+  const existingRows = await prisma.teamMember.findMany({
+    where: { custId: { in: custIds } },
+    select: { id: true, custId: true, displayName: true },
+  })
+  const existingByCustId = new Map(existingRows.map((row) => [row.custId, row]))
+
+  const toCreate: Array<{ custId: number; displayName: string }> = []
+  const toUpdate: Array<{ custId: number; displayName: string }> = []
+
+  for (const member of uniqueByCustId.values()) {
+    const existing = existingByCustId.get(member.custId)
+    if (!existing) {
+      toCreate.push(member)
+    } else if (existing.displayName === member.displayName) {
+      resolvedByCustId.set(member.custId, existing)
+    } else {
+      toUpdate.push(member)
+    }
+  }
+
+  if (toCreate.length > 0) {
+    await prisma.teamMember.createMany({
+      data: toCreate.map((member) => ({
+        custId: member.custId,
+        displayName: member.displayName,
+      })),
+      skipDuplicates: true,
+    })
+
+    const createdRows = await prisma.teamMember.findMany({
+      where: { custId: { in: toCreate.map((m) => m.custId) } },
+      select: { id: true, custId: true, displayName: true },
+    })
+    const createdByCustId = new Map(createdRows.map((row) => [row.custId, row]))
+
+    for (const member of toCreate) {
+      const row = createdByCustId.get(member.custId)
+      if (!row || row.displayName !== member.displayName) {
+        toUpdate.push(member)
+      } else {
+        resolvedByCustId.set(member.custId, row)
+      }
+    }
+  }
+
+  if (toUpdate.length > 0) {
+    const upserted = await mapWithConcurrency(toUpdate, SYNC_DB_CONCURRENCY, (member) =>
+      prisma.teamMember.upsert({
+        where: { custId: member.custId },
+        create: {
+          custId: member.custId,
+          displayName: member.displayName,
+        },
+        update: {
+          displayName: member.displayName,
+        },
+        select: { id: true, custId: true, displayName: true },
+      })
+    )
+    for (const row of upserted) {
+      resolvedByCustId.set(row.custId, row)
+    }
+  }
+
+  return resolvedByCustId
+}
+
+/**
+ * Applies only the changed team membership relations and TeamMemberRole records
+ * for a single team, skipping the transaction entirely when the DB already matches.
+ */
+async function applyTeamMembershipDiff(
+  teamId: string,
+  uniqueMembers: readonly IRacingTeamMember[],
+  teamMemberByCustId: ReadonlyMap<number, TeamMemberRecord>,
+  usersByCustId: ReadonlyMap<number, string[]>,
+  existingTeam?: ExistingTeamSnapshot
+): Promise<{ synced: boolean; memberCount: number; changed: boolean }> {
+  const resolvedMembers: TeamMemberRecord[] = []
+  for (const member of uniqueMembers) {
+    const record = teamMemberByCustId.get(member.custId)
+    if (record) {
+      resolvedMembers.push(record)
+    }
+  }
+
+  const desiredTeamMemberIds = resolvedMembers.map((tm) => tm.id)
+
+  const matchingUserIdSet = new Set<string>()
+  for (const member of uniqueMembers) {
+    const userIds = usersByCustId.get(member.custId)
+    if (userIds) {
+      for (const userId of userIds) {
+        matchingUserIdSet.add(userId)
+      }
+    }
+  }
+  const desiredUserIds = Array.from(matchingUserIdSet)
+
+  const roleByCustId = new Map(
+    uniqueMembers.map((m) => [m.custId, { isOwner: m.owner || false, isAdmin: m.admin || false }])
+  )
+  const desiredRoles = resolvedMembers.map((tm) => {
+    const role = roleByCustId.get(tm.custId)
+    return {
+      teamMemberId: tm.id,
+      teamId,
+      isOwner: role?.isOwner ?? false,
+      isAdmin: role?.isAdmin ?? false,
+    }
+  })
+
+  const teamMembersChanged =
+    !existingTeam ||
+    !Array.isArray(existingTeam.teamMembers) ||
+    !hasSameStringSet(
+      existingTeam.teamMembers.map((m) => m.id),
+      desiredTeamMemberIds
+    )
+
+  const enrolledUsersChanged =
+    !existingTeam ||
+    !Array.isArray(existingTeam.members) ||
+    !hasSameStringSet(
+      existingTeam.members.map((u) => u.id),
+      desiredUserIds
+    )
+
+  const rolesChanged = haveTeamRolesChanged(existingTeam?.roles, desiredRoles)
+
+  if (!teamMembersChanged && !enrolledUsersChanged && !rolesChanged) {
+    return { synced: true, memberCount: uniqueMembers.length, changed: false }
+  }
+
+  const txOps: Array<Prisma.PrismaPromise<unknown>> = []
+
+  if (rolesChanged) {
+    txOps.push(
+      prisma.teamMemberRole.deleteMany({
+        where: { teamId },
+      })
+    )
+    if (desiredRoles.length > 0) {
+      txOps.push(
+        prisma.teamMemberRole.createMany({
+          data: desiredRoles,
+        })
+      )
+    }
+  }
+
+  if (teamMembersChanged || enrolledUsersChanged) {
+    txOps.push(
+      prisma.team.update({
+        where: { id: teamId },
+        data: {
+          ...(teamMembersChanged
+            ? {
+                teamMembers: {
+                  set: desiredTeamMemberIds.map((id) => ({ id })),
+                },
+              }
+            : {}),
+          ...(enrolledUsersChanged
+            ? {
+                members: {
+                  set: desiredUserIds.map((id) => ({ id })),
+                },
+              }
+            : {}),
+        },
+      })
+    )
+  }
+
+  if (txOps.length === 1) {
+    await txOps[0]
+  } else {
+    await prisma.$transaction(txOps)
+  }
+
+  return { synced: true, memberCount: uniqueMembers.length, changed: true }
+}
 
 /**
  * Orchestrates the synchronization of car classes, special events, and driver stats from iRacing.
@@ -64,6 +1009,16 @@ export async function runIRacingSync(
 }
 
 async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult> {
+  const syncStart = performance.now()
+  const phaseDurationsMs: SyncPhaseDurationsMs = {
+    fetchGlobal: 0,
+    carClasses: 0,
+    events: 0,
+    users: 0,
+    teams: 0,
+    totalMs: 0,
+  }
+
   // 1. Initialize Sync Log
   const log = await prisma.syncLog.create({
     data: {
@@ -74,220 +1029,242 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
 
   try {
     // 2. Fetch Global Data from iRacing API
-    const [externalEvents, externalCarClasses] = await Promise.all([
-      fetchSpecialEvents(),
-      fetchCarClasses(),
-    ])
+    const [externalEvents, externalCarClasses] = await runTimedPhase(
+      'fetchGlobal',
+      phaseDurationsMs,
+      () => Promise.all([fetchSpecialEvents(), fetchCarClasses()])
+    )
     logger.info(
       `[${source}] Fetched ${externalEvents.length} events and ${externalCarClasses.length} car classes from iRacing.`
     )
 
     // 3. Sync Car Classes First
-    const carClassMap = new Map<number, string>()
-    const carClassNameByExternalId = new Map<number, string>()
-    for (const carClass of externalCarClasses) {
-      const upserted = await prisma.carClass.upsert({
-        where: { externalId: carClass.carClassId },
-        update: {
-          name: carClass.name,
-          shortName: carClass.shortName,
-        },
-        create: {
-          externalId: carClass.carClassId,
-          name: carClass.name,
-          shortName: carClass.shortName,
-        },
-      })
-      carClassMap.set(carClass.carClassId, upserted.id)
-      carClassNameByExternalId.set(carClass.carClassId, carClass.name)
-    }
-    logger.info(`[${source}] Upserted ${carClassMap.size} car classes.`)
+    const carClassesResult = await runTimedPhase('carClasses', phaseDurationsMs, () =>
+      syncCarClasses(externalCarClasses)
+    )
+    logger.info(
+      `[${source}] Synced ${carClassesResult.carClassMap.size} car classes (created=${carClassesResult.createdCount}, updated=${carClassesResult.updatedCount}, unchanged=${carClassesResult.unchangedCount}).`
+    )
 
     // 4. Sync Special Events
-    const externalEventIds = externalEvents
-      .map((e) => e.externalId)
-      .filter((id): id is string => Boolean(id))
-
-    const [existingSyncedEventCount, existingEvents] = await Promise.all([
-      prisma.event.count({ where: { externalId: { not: null } } }),
-      externalEventIds.length > 0
-        ? prisma.event.findMany({
-            where: { externalId: { in: externalEventIds } },
-            select: { externalId: true },
-          })
-        : Promise.resolve([]),
-    ])
-
-    // Suppress notifications on an empty DB bootstrap while ensuring manual events
-    // (externalId: null) do not disable the guard.
-    const isInitialEventSeed = existingSyncedEventCount === 0
-    const existingExternalIds = new Set(
-      existingEvents.map((e) => e.externalId).filter((id): id is string => typeof id === 'string')
+    const eventsResult = await runTimedPhase('events', phaseDurationsMs, () =>
+      syncEvents(
+        externalEvents,
+        carClassesResult.carClassMap,
+        carClassesResult.carClassNameByExternalId
+      )
     )
-    const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
-    const newlyDiscoveredEvents: NewEventNotificationData[] = []
-
-    for (const event of externalEvents) {
-      if (!event.externalId) continue
-
-      // Default end time to 24 hours after start if not provided
-      const start = new Date(event.startTime)
-      const end = event.endTime
-        ? new Date(event.endTime)
-        : new Date(start.getTime() + 24 * 60 * 60 * 1000)
-
-      const dbCarClassIds = (event.carClassIds || [])
-        .map((id) => carClassMap.get(id))
-        .filter((id): id is string => !!id)
-
-      const isNewEvent = !isInitialEventSeed && !existingExternalIds.has(event.externalId)
-
-      const upsertedEvent = await prisma.$transaction(async (tx) => {
-        const savedEvent = await tx.event.upsert({
-          where: { externalId: event.externalId },
-          update: {
-            name: event.name,
-            startTime: start,
-            endTime: end,
-            track: event.track,
-            trackConfig: event.trackConfig,
-            description: event.description,
-            licenseGroup: event.licenseGroup,
-            tempValue: event.tempValue,
-            tempUnits: event.tempUnits,
-            relHumidity: event.relHumidity,
-            skies: event.skies,
-            precipChance: event.precipChance,
-            durationMins: event.durationMins,
-            raceWeekNum: event.raceWeekNum,
-            carClasses: {
-              set: dbCarClassIds.map((id) => ({ id })),
-            },
-          },
-          create: {
-            externalId: event.externalId,
-            name: event.name,
-            startTime: start,
-            endTime: end,
-            track: event.track,
-            trackConfig: event.trackConfig,
-            description: event.description,
-            licenseGroup: event.licenseGroup,
-            tempValue: event.tempValue,
-            tempUnits: event.tempUnits,
-            relHumidity: event.relHumidity,
-            skies: event.skies,
-            precipChance: event.precipChance,
-            durationMins: event.durationMins,
-            raceWeekNum: event.raceWeekNum,
-            carClasses: {
-              connect: dbCarClassIds.map((id) => ({ id })),
-            },
-          },
-        })
-
-        for (const r of event.races) {
-          await tx.race.upsert({
-            where: { externalId: r.externalId },
-            update: {
-              startTime: new Date(r.startTime),
-              endTime: new Date(r.endTime),
-              eventId: savedEvent.id,
-            },
-            create: {
-              externalId: r.externalId,
-              startTime: new Date(r.startTime),
-              endTime: new Date(r.endTime),
-              eventId: savedEvent.id,
-            },
-          })
-        }
-
-        return savedEvent
-      })
-
-      existingExternalIds.add(event.externalId)
-
-      if (isNewEvent && end > new Date()) {
-        const carClasses = Array.from(
-          new Set(
-            (event.carClassIds || [])
-              .map((id) => carClassNameByExternalId.get(id))
-              .filter((name): name is string => Boolean(name))
-          )
-        ).sort()
-
-        const raceTimes = event.races
-          .map((r) => new Date(r.startTime))
-          .sort((a, b) => a.getTime() - b.getTime())
-
-        newlyDiscoveredEvents.push({
-          name: event.name,
-          track: event.track,
-          trackConfig: event.trackConfig ?? null,
-          startTime: start,
-          endTime: end,
-          raceTimes,
-          durationMins: event.durationMins ?? null,
-          tempValue: event.tempValue ?? null,
-          precipChance: event.precipChance ?? null,
-          carClasses,
-          eventUrl: `${baseUrl}/events?eventId=${upsertedEvent.id}`,
-        })
-      }
-    }
-    logger.info(`[${source}] Upserted ${externalEvents.length} events.`)
+    const { newlyDiscoveredEvents } = eventsResult
+    logger.info(
+      `[${source}] Synced ${externalEvents.length} events (written=${eventsResult.writtenCount}, unchanged=${eventsResult.unchangedCount}, new=${newlyDiscoveredEvents.length}).`
+    )
 
     // 5. Sync Driver Stats for all users with iracingCustomerId
-    const usersToSync = await prisma.user.findMany({
-      where: {
-        iracingCustomerId: { not: null },
-      },
-      select: { id: true, iracingCustomerId: true },
-    })
+    const usersResult = await runTimedPhase('users', phaseDurationsMs, async () => {
+      const usersToSync = await prisma.user.findMany({
+        where: {
+          iracingCustomerId: { not: null },
+        },
+        select: { id: true, iracingCustomerId: true, iracingName: true },
+      })
 
-    logger.info(`[${source}] Syncing stats for ${usersToSync.length} users...`)
+      logger.info(`[${source}] Syncing stats for ${usersToSync.length} users...`)
 
-    for (const user of usersToSync) {
-      try {
-        await syncUserStats(user.id)
-      } catch (userError) {
-        logger.error({ err: userError, userId: user.id, source }, 'Failed to sync stats for user')
-        // Continue to next user
+      const existingRacerStats =
+        usersToSync.length > 0
+          ? await prisma.racerStats.findMany({
+              where: {
+                userId: { in: usersToSync.map((u) => u.id) },
+              },
+              select: {
+                userId: true,
+                ...RACER_STATS_SELECT,
+              },
+            })
+          : []
+
+      const statsByUserId = new Map<string, Map<number, RacerStatsSnapshot>>()
+      for (const row of existingRacerStats) {
+        let userMap = statsByUserId.get(row.userId)
+        if (!userMap) {
+          userMap = new Map()
+          statsByUserId.set(row.userId, userMap)
+        }
+        userMap.set(row.categoryId, row)
       }
-    }
-    logger.info(`[${source}] Finished syncing stats.`)
+
+      let unchangedCount = 0
+      let failedCount = 0
+
+      await mapWithConcurrency(usersToSync, SYNC_API_CONCURRENCY, async (user) => {
+        try {
+          const result = await syncUserStatsInternal(user.id, user.iracingCustomerId ?? undefined, {
+            preloadedIracingName: user.iracingName,
+            preloadedStats: statsByUserId.get(user.id) ?? EMPTY_RACER_STATS_MAP,
+            skipRosterRevalidate: true,
+            skipUnchangedRevalidate: true,
+          })
+          if (!result.changed) {
+            unchangedCount += 1
+          }
+        } catch (userError) {
+          failedCount += 1
+          logger.error({ err: userError, userId: user.id, source }, 'Failed to sync stats for user')
+        }
+      })
+
+      return { usersToSync, unchangedCount, failedCount }
+    })
+    const { usersToSync } = usersResult
+    logger.info(
+      `[${source}] Finished syncing stats (total=${usersToSync.length}, unchanged=${usersResult.unchangedCount}, failed=${usersResult.failedCount}).`
+    )
 
     // 5b. Sync iRacing Team Memberships for all registered iRacing teams.
     // Real iRacing team IDs returned by /data/team/get are negative integers
     // (e.g. -330963), while unlinked manual placeholder teams have negative IDs
     // and zero synced teamMembers (matching TeamManagement's isManualTeam check).
-    const teamsToSync = await prisma.team.findMany({
-      where: {
-        OR: [{ iracingTeamId: { gt: 0 } }, { teamMembers: { some: {} } }],
-      },
-      select: { id: true, iracingTeamId: true },
-    })
+    const teamsResult = await runTimedPhase('teams', phaseDurationsMs, async () => {
+      const teamsToSync = await prisma.team.findMany({
+        where: {
+          OR: [{ iracingTeamId: { gt: 0 } }, { teamMembers: { some: {} } }],
+        },
+        select: TEAM_SNAPSHOT_SELECT,
+      })
 
-    logger.info(`[${source}] Syncing memberships for ${teamsToSync.length} teams...`)
+      logger.info(`[${source}] Syncing memberships for ${teamsToSync.length} teams...`)
 
-    let syncedTeamsCount = 0
-    for (const team of teamsToSync) {
-      try {
-        const teamSyncResult = await syncSingleTeamMembers(team.id, team.iracingTeamId, usersToSync)
-        if (teamSyncResult.synced) {
-          syncedTeamsCount += 1
-        }
-      } catch (teamError) {
-        logger.error(
-          { err: teamError, teamId: team.id, iracingTeamId: team.iracingTeamId, source },
-          'Failed to sync memberships for team'
-        )
-        // Continue to next team
+      if (teamsToSync.length === 0) {
+        return { totalAttempted: 0, syncedTeamsCount: 0, unchangedCount: 0, failedCount: 0 }
       }
-    }
+
+      let failedCount = 0
+
+      type FetchedTeamRoster = {
+        team: ExistingTeamSnapshot
+        uniqueMembers: IRacingTeamMember[]
+      }
+
+      const fetchedRosters = await mapWithConcurrency(
+        teamsToSync,
+        SYNC_API_CONCURRENCY,
+        async (team): Promise<FetchedTeamRoster | null> => {
+          if (!team.iracingTeamId || !Number.isInteger(team.iracingTeamId)) {
+            logger.warn(
+              { teamId: team.id, iracingTeamId: team.iracingTeamId },
+              'Skipping team member sync for invalid iracingTeamId'
+            )
+            return null
+          }
+
+          try {
+            const iracingMembers = await fetchTeamMembers(team.iracingTeamId)
+            // Every valid iRacing team has at least its owner; fetchTeamMembers returns []
+            // on transient network/auth errors, so preserve cached memberships rather than wiping.
+            if (iracingMembers.length === 0) {
+              logger.warn(
+                { teamId: team.id, iracingTeamId: team.iracingTeamId },
+                'Received empty roster from iRacing; preserving cached team memberships'
+              )
+              return null
+            }
+
+            const uniqueMembers = Array.from(
+              new Map(iracingMembers.map((m) => [m.custId, m])).values()
+            )
+            return { team, uniqueMembers }
+          } catch (teamError) {
+            failedCount += 1
+            logger.error(
+              { err: teamError, teamId: team.id, iracingTeamId: team.iracingTeamId, source },
+              'Failed to sync memberships for team'
+            )
+            return null
+          }
+        }
+      )
+
+      const validRosters = fetchedRosters.filter(
+        (entry): entry is FetchedTeamRoster => entry !== null
+      )
+
+      if (validRosters.length === 0) {
+        return {
+          totalAttempted: teamsToSync.length,
+          syncedTeamsCount: 0,
+          unchangedCount: 0,
+          failedCount,
+        }
+      }
+
+      // Deduplicate and batch-sync all TeamMember records once across all fetched teams
+      // to eliminate cross-team duplicate upserts and pool contention.
+      const allUniqueMembers: Array<{ custId: number; displayName: string }> = []
+      for (const { uniqueMembers } of validRosters) {
+        for (const member of uniqueMembers) {
+          allUniqueMembers.push({ custId: member.custId, displayName: member.displayName })
+        }
+      }
+
+      let teamMemberByCustId: Map<number, TeamMemberRecord>
+      try {
+        teamMemberByCustId = await syncTeamMembersRecords(allUniqueMembers)
+      } catch (memberSyncError) {
+        failedCount += validRosters.length
+        logger.error(
+          { err: memberSyncError, source, teamsAffected: validRosters.length },
+          'Failed to sync team member records'
+        )
+        return {
+          totalAttempted: teamsToSync.length,
+          syncedTeamsCount: 0,
+          unchangedCount: 0,
+          failedCount,
+        }
+      }
+
+      const usersByCustId = buildUsersByCustomerId(usersToSync)
+      let syncedTeamsCount = 0
+      let unchangedCount = 0
+
+      await mapWithConcurrency(
+        validRosters,
+        SYNC_DB_CONCURRENCY,
+        async ({ team, uniqueMembers }) => {
+          try {
+            const teamSyncResult = await applyTeamMembershipDiff(
+              team.id,
+              uniqueMembers,
+              teamMemberByCustId,
+              usersByCustId,
+              team
+            )
+            if (teamSyncResult.synced) {
+              syncedTeamsCount += 1
+              if (!teamSyncResult.changed) {
+                unchangedCount += 1
+              }
+            }
+          } catch (teamError) {
+            failedCount += 1
+            logger.error(
+              { err: teamError, teamId: team.id, iracingTeamId: team.iracingTeamId, source },
+              'Failed to sync memberships for team'
+            )
+          }
+        }
+      )
+
+      return {
+        totalAttempted: teamsToSync.length,
+        syncedTeamsCount,
+        unchangedCount,
+        failedCount,
+      }
+    })
+    const { syncedTeamsCount } = teamsResult
     logger.info(
-      `[${source}] Finished syncing team memberships (${syncedTeamsCount}/${teamsToSync.length}).`
+      `[${source}] Finished syncing team memberships (${syncedTeamsCount}/${teamsResult.totalAttempted}, unchanged=${teamsResult.unchangedCount}, failed=${teamsResult.failedCount}).`
     )
 
     // 6. Update Log to Success
@@ -324,6 +1301,34 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
     revalidatePath('/roster')
     revalidatePath('/admin')
 
+    phaseDurationsMs.totalMs = Math.round(performance.now() - syncStart)
+
+    logger.info(
+      {
+        source,
+        phaseDurationsMs,
+        counts: {
+          events: externalEvents.length,
+          newEvents: newlyDiscoveredEvents.length,
+          carClasses: externalCarClasses.length,
+          users: usersToSync.length,
+          teams: syncedTeamsCount,
+          teamsAttempted: teamsResult.totalAttempted,
+        },
+        skipped: {
+          carClassesUnchanged: carClassesResult.unchangedCount,
+          eventsUnchanged: eventsResult.unchangedCount,
+          usersUnchanged: usersResult.unchangedCount,
+          teamsUnchanged: teamsResult.unchangedCount,
+        },
+        failures: {
+          usersFailed: usersResult.failedCount,
+          teamsFailed: teamsResult.failedCount,
+        },
+      },
+      `[${source}] Completed iRacing sync in ${phaseDurationsMs.totalMs}ms`
+    )
+
     return {
       success: true as const,
       eventsCount: externalEvents.length,
@@ -331,16 +1336,18 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
       carClassesCount: externalCarClasses.length,
       usersCount: usersToSync.length,
       teamsCount: syncedTeamsCount,
+      phaseDurationsMs,
     }
   } catch (error: unknown) {
+    phaseDurationsMs.totalMs = Math.round(performance.now() - syncStart)
     const message = error instanceof Error ? error.message : 'Unknown error'
     // Log individual CRON sync failures at warn level so transient 1–2 blips do not
     // open GCP Cloud Error Reporting groups; sustained outages escalate to error via
     // ConsecutiveSyncFailureError in handleCronSyncFailureAlert.
     if (source === SyncSource.CRON) {
-      logger.warn({ err: error, source }, 'Failed to sync iRacing data')
+      logger.warn({ err: error, source, phaseDurationsMs }, 'Failed to sync iRacing data')
     } else {
-      logger.error({ err: error, source }, 'Failed to sync iRacing data')
+      logger.error({ err: error, source, phaseDurationsMs }, 'Failed to sync iRacing data')
     }
 
     // 7. Update Log to Failure
@@ -364,18 +1371,24 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
   }
 }
 
-/**
- * Syncs iRacing stats for a specific user.
- */
-export async function syncUserStats(userId: string, overrideCustomerId?: number) {
-  const customerId =
-    overrideCustomerId ||
-    (
-      await prisma.user.findUnique({
-        where: { id: userId },
-        select: { iracingCustomerId: true },
-      })
-    )?.iracingCustomerId
+async function syncUserStatsInternal(
+  userId: string,
+  overrideCustomerId?: number,
+  options?: SyncUserStatsOptions
+): Promise<{ success: true; count: number; changed: boolean }> {
+  let customerId = overrideCustomerId
+  let existingIracingName: string | null | undefined = options?.preloadedIracingName
+
+  if (!customerId) {
+    const existingUser = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { iracingCustomerId: true, iracingName: true },
+    })
+    customerId = existingUser?.iracingCustomerId ?? undefined
+    if (existingIracingName === undefined) {
+      existingIracingName = existingUser?.iracingName
+    }
+  }
 
   if (!customerId) {
     throw new UserFacingError('User does not have an iRacing Customer ID set.')
@@ -385,61 +1398,108 @@ export async function syncUserStats(userId: string, overrideCustomerId?: number)
     throw new UserFacingError('Invalid iRacing Customer ID.')
   }
 
-  const memberInfo = await fetchDriverStats(customerId)
+  const [memberInfo, existingStatsMap] = await Promise.all([
+    fetchDriverStats(customerId),
+    options?.preloadedStats !== undefined
+      ? Promise.resolve(options.preloadedStats)
+      : prisma.racerStats
+          .findMany({
+            where: { userId },
+            select: RACER_STATS_SELECT,
+          })
+          .then((rows) => new Map(rows.map((row) => [row.categoryId, row]))),
+  ])
+
   if (!memberInfo) {
     throw new UserFacingError('Failed to fetch stats from iRacing.')
   }
 
-  // Update iracing name if changed
-  await prisma.user.update({
-    where: { id: userId },
-    data: { iracingName: memberInfo.displayName },
+  const shouldUpdateName =
+    existingIracingName === undefined || existingIracingName !== memberInfo.displayName
+
+  const licenses = Object.values(memberInfo.licenses)
+  const changedLicenses = licenses.filter((lic) => {
+    const existing = existingStatsMap.get(lic.categoryId)
+    return !existing || hasRacerStatsChanged(existing, lic)
   })
 
-  // Upsert RacerStats
-  for (const key in memberInfo.licenses) {
-    const lic = memberInfo.licenses[key]
+  const writeOps: Array<Prisma.PrismaPromise<unknown>> = []
 
-    await prisma.racerStats.upsert({
-      where: {
-        userId_categoryId: {
-          userId: userId,
-          categoryId: lic.categoryId,
-        },
-      },
-      update: {
-        category: lic.category,
-        irating: lic.irating || 0,
-        licenseLevel: lic.licenseLevel,
-        licenseGroup: lic.groupId,
-        safetyRating: lic.safetyRating,
-        cpi: lic.cpi,
-        ttRating: lic.ttRating,
-        mprNumRaces: lic.mprNumRaces,
-        color: lic.color,
-        groupName: lic.groupName,
-      },
-      create: {
-        userId: userId,
-        categoryId: lic.categoryId,
-        category: lic.category,
-        irating: lic.irating || 0,
-        licenseLevel: lic.licenseLevel,
-        licenseGroup: lic.groupId,
-        safetyRating: lic.safetyRating,
-        cpi: lic.cpi,
-        ttRating: lic.ttRating,
-        mprNumRaces: lic.mprNumRaces,
-        color: lic.color,
-        groupName: lic.groupName,
-      },
-    })
+  if (shouldUpdateName) {
+    writeOps.push(
+      prisma.user.update({
+        where: { id: userId },
+        data: { iracingName: memberInfo.displayName },
+      })
+    )
   }
 
-  revalidatePath('/roster')
-  revalidatePath(`/users/${userId}`)
+  for (const lic of changedLicenses) {
+    writeOps.push(
+      prisma.racerStats.upsert({
+        where: {
+          userId_categoryId: {
+            userId,
+            categoryId: lic.categoryId,
+          },
+        },
+        update: {
+          category: lic.category,
+          irating: lic.irating || 0,
+          licenseLevel: lic.licenseLevel,
+          licenseGroup: lic.groupId,
+          safetyRating: lic.safetyRating,
+          cpi: lic.cpi,
+          ttRating: lic.ttRating,
+          mprNumRaces: lic.mprNumRaces,
+          color: lic.color,
+          groupName: lic.groupName,
+        },
+        create: {
+          userId,
+          categoryId: lic.categoryId,
+          category: lic.category,
+          irating: lic.irating || 0,
+          licenseLevel: lic.licenseLevel,
+          licenseGroup: lic.groupId,
+          safetyRating: lic.safetyRating,
+          cpi: lic.cpi,
+          ttRating: lic.ttRating,
+          mprNumRaces: lic.mprNumRaces,
+          color: lic.color,
+          groupName: lic.groupName,
+        },
+      })
+    )
+  }
 
-  return { success: true, count: Object.keys(memberInfo.licenses).length }
+  const changed = writeOps.length > 0
+  if (writeOps.length === 1) {
+    await writeOps[0]
+  } else if (writeOps.length > 1) {
+    await prisma.$transaction(writeOps)
+  }
+
+  if (!options?.skipRosterRevalidate) {
+    revalidatePath('/roster')
+  }
+  if (!options?.skipUnchangedRevalidate || changed) {
+    revalidatePath(`/users/${userId}`)
+  }
+
+  return { success: true, count: licenses.length, changed }
+}
+
+/**
+ * Syncs iRacing stats for a specific user.
+ */
+export async function syncUserStats(
+  userId: string,
+  overrideCustomerId?: number,
+  options?: SyncUserStatsOptions
+) {
+  const { success, count } = await syncUserStatsInternal(userId, overrideCustomerId, options)
+  return { success, count }
 }
 
 /**
@@ -470,74 +1530,35 @@ export async function syncSingleTeamMembers(
 
   const uniqueMembers = Array.from(new Map(iracingMembers.map((m) => [m.custId, m])).values())
 
-  const upsertedMembers = await Promise.all(
-    uniqueMembers.map((member) =>
-      prisma.teamMember.upsert({
-        where: { custId: member.custId },
-        create: {
-          custId: member.custId,
-          displayName: member.displayName,
-        },
-        update: {
-          displayName: member.displayName,
-        },
-      })
-    )
-  )
-
-  const users =
-    preloadedUsers ??
-    (await prisma.user.findMany({
-      where: {
-        iracingCustomerId: {
-          not: null,
-        },
-      },
-      select: {
-        id: true,
-        iracingCustomerId: true,
-      },
-    }))
-
-  const memberCustomerIds = new Set(uniqueMembers.map((m) => m.custId))
-  const matchingUserIds = users
-    .filter(
-      (user): user is { id: string; iracingCustomerId: number } =>
-        user.iracingCustomerId !== null && memberCustomerIds.has(user.iracingCustomerId)
-    )
-    .map((user) => ({ id: user.id }))
-
-  const roleByCustId = new Map(
-    uniqueMembers.map((m) => [m.custId, { isOwner: m.owner || false, isAdmin: m.admin || false }])
-  )
-
-  await prisma.$transaction([
-    prisma.teamMemberRole.deleteMany({
-      where: { teamId },
-    }),
-    prisma.teamMemberRole.createMany({
-      data: upsertedMembers.map((tm) => {
-        const role = roleByCustId.get(tm.custId)
-        return {
-          teamMemberId: tm.id,
-          teamId,
-          isOwner: role?.isOwner ?? false,
-          isAdmin: role?.isAdmin ?? false,
-        }
-      }),
-    }),
-    prisma.team.update({
+  const [teamMemberByCustId, users, existingTeam] = await Promise.all([
+    syncTeamMembersRecords(uniqueMembers),
+    preloadedUsers !== undefined
+      ? Promise.resolve(preloadedUsers)
+      : prisma.user.findMany({
+          where: {
+            iracingCustomerId: {
+              not: null,
+            },
+          },
+          select: {
+            id: true,
+            iracingCustomerId: true,
+          },
+        }),
+    prisma.team.findUnique({
       where: { id: teamId },
-      data: {
-        teamMembers: {
-          set: upsertedMembers.map((tm) => ({ id: tm.id })),
-        },
-        members: {
-          set: matchingUserIds,
-        },
-      },
+      select: TEAM_SNAPSHOT_SELECT,
     }),
   ])
 
-  return { synced: true, memberCount: uniqueMembers.length }
+  const usersByCustId = buildUsersByCustomerId(users)
+  const result = await applyTeamMembershipDiff(
+    teamId,
+    uniqueMembers,
+    teamMemberByCustId,
+    usersByCustId,
+    existingTeam ?? undefined
+  )
+
+  return { synced: result.synced, memberCount: result.memberCount }
 }
