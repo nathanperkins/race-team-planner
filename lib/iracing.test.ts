@@ -175,6 +175,37 @@ describe('transformSeasonsToEvents', () => {
       expect(events[1].raceWeekNum).toBeUndefined()
     })
   })
+
+  describe('seriesId and seasonId', () => {
+    it('extracts positive integer series_id and season_id onto IRacingEvent up to 32-bit int max', () => {
+      const seasons = [
+        makeSeason({ series_id: 444, season_id: 5123, schedules: [makeWeek()] }),
+        makeSeason({ series_id: 2_147_483_647, season_id: 1, schedules: [makeWeek()] }),
+      ]
+      const events = transformSeasonsToEvents(seasons, NOW)
+
+      expect(events).toHaveLength(2)
+      expect(events[0].seriesId).toBe(444)
+      expect(events[0].seasonId).toBe(5123)
+      expect(events[1].seriesId).toBe(2_147_483_647)
+      expect(events[1].seasonId).toBe(1)
+    })
+
+    it('leaves seriesId and seasonId undefined when missing, non-positive, non-integer, or exceeding 32-bit int max', () => {
+      const invalidSeasons = [
+        makeSeason({ series_id: undefined, season_id: null, schedules: [makeWeek()] }),
+        makeSeason({ series_id: 0, season_id: -5, schedules: [makeWeek()] }),
+        makeSeason({ series_id: 12.5, season_id: 2_147_483_648, schedules: [makeWeek()] }),
+      ]
+      const events = transformSeasonsToEvents(invalidSeasons, NOW)
+
+      expect(events).toHaveLength(3)
+      for (const event of events) {
+        expect(event.seriesId).toBeUndefined()
+        expect(event.seasonId).toBeUndefined()
+      }
+    })
+  })
 })
 
 describe('validateIRacingDataLink', () => {
