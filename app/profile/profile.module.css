@@ -469,3 +469,346 @@
 .confirmButton:hover {
   background: rgba(16, 185, 129, 0.34);
 }
+
+.topTeamsWrapper {
+  max-width: 600px;
+  width: 100%;
+  margin-bottom: 1.5rem;
+}
+
+.topTeamsWrapper .teamsSection {
+  margin-top: 0;
+}
+
+.teamsSection {
+  margin-top: 2rem;
+  padding: 1.25rem;
+  border-radius: 0.75rem;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.teamsSectionWarning {
+  border: 2px solid rgba(245, 158, 11, 0.75);
+  background: linear-gradient(180deg, rgba(180, 83, 9, 0.14) 0%, #0f172a 45%);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.2);
+}
+
+.teamsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.teamsTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.teamsHeading {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.teamsWarningIcon {
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.teamsOkIcon {
+  color: #4ade80;
+  flex-shrink: 0;
+}
+
+.teamsActionBadge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.18rem 0.55rem;
+  border-radius: 9999px;
+  background-color: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+}
+
+.syncTeamsButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 0.5rem;
+  border: 1px solid #3b82f6;
+  background-color: rgba(37, 99, 235, 0.2);
+  color: #dbeafe;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.syncTeamsButton:hover:not(:disabled) {
+  background-color: #2563eb;
+  color: #ffffff;
+}
+
+.syncTeamsButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.teamsWarningCallout {
+  padding: 0.95rem 1rem;
+  border-radius: 0.6rem;
+  background-color: rgba(180, 83, 9, 0.22);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.teamsWarningTitle {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.teamsWarningBody {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: #fef3c7;
+}
+
+.customerIdCopyRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.15rem;
+}
+
+.customerIdPill {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.8rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.4rem;
+  background-color: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fde68a;
+}
+
+.copyIdButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.4rem;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  background-color: rgba(245, 158, 11, 0.18);
+  color: #fef3c7;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.copyIdButton:hover {
+  background-color: rgba(245, 158, 11, 0.32);
+}
+
+.subLabel {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  margin-bottom: 0.45rem;
+}
+
+.requiredTeamsList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.requiredTeamRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  border: 1px solid #334155;
+}
+
+.requiredTeamJoined {
+  background-color: rgba(34, 197, 94, 0.08);
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.requiredTeamMissing {
+  background-color: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.requiredTeamInfo {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.requiredTeamName {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.memberStatusBadge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  border-radius: 9999px;
+  background-color: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  white-space: nowrap;
+}
+
+.missingStatusBadge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: 9999px;
+  background-color: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  white-space: nowrap;
+}
+
+.otherTeamsBlock {
+  display: flex;
+  flex-direction: column;
+}
+
+.teamsEmptyText {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #94a3b8;
+  line-height: 1.45;
+}
+
+.syncFeedback {
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.5rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.syncFeedbackSuccess {
+  background-color: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  color: #86efac;
+}
+
+.syncFeedbackWarning {
+  background-color: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.syncFeedbackInfo {
+  background-color: rgba(59, 130, 246, 0.15);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  color: #bfdbfe;
+}
+
+.syncFeedbackError {
+  background-color: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+}
+
+.onboardingTeamsCard {
+  margin-top: 0.5rem;
+  padding: 1.25rem;
+  border-radius: 0.75rem;
+  background: linear-gradient(180deg, rgba(180, 83, 9, 0.2) 0%, #0f172a 50%);
+  border: 2px solid rgba(245, 158, 11, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.onboardingTeamsCardComplete {
+  background: linear-gradient(180deg, rgba(22, 163, 74, 0.18) 0%, #0f172a 50%);
+  border-color: rgba(34, 197, 94, 0.65);
+}
+
+.onboardingTeamsHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.onboardingTeamsTitle {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.onboardingTeamsTitleComplete {
+  color: #86efac;
+}
+
+.onboardingTeamsSubtitle {
+  margin: 0.3rem 0 0 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+.onboardingTeamsActions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.continueDashboardButton {
+  flex: 1;
+  min-width: 180px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  background-color: #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+  padding: 0.7rem 1.1rem;
+  border-radius: 0.5rem;
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.continueDashboardButton:hover {
+  background-color: #1d4ed8;
+}
+
+.onboardingTeamsHint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #94a3b8;
+  line-height: 1.4;
+}

@@ -99,11 +99,14 @@ vi.mock('next/cache', () => ({
 }))
 
 import {
+  _resetTeamSyncStateForTesting,
   runIRacingSync,
   SYNC_API_CONCURRENCY,
   SYNC_DB_CONCURRENCY,
+  syncAllTeamMembersForUser,
   syncSingleTeamMembers,
   syncUserStats,
+  TEAM_SYNC_COOLDOWN_MS,
 } from './sync-service'
 
 function delay(ms: number): Promise<void> {
@@ -1514,5 +1517,114 @@ describe('syncUserStats standalone', () => {
       'User does not have an iRacing Customer ID set.'
     )
     expect(fetchDriverStats).not.toHaveBeenCalled()
+  })
+})
+
+describe('syncAllTeamMembersForUser', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetMockLogger()
+    _resetTeamSyncStateForTesting()
+    mockFeatures.iracingSync = true
+    setupDefaultTransactionMock()
+    vi.mocked(prisma.team.findUnique).mockResolvedValue(null as never)
+    vi.mocked(prisma.teamMember.findMany).mockResolvedValue([
+      { id: 'tm-1', custId: 1001, displayName: 'Alice' },
+    ] as never)
+    vi.mocked(prisma.teamMember.createMany).mockResolvedValue({ count: 0 } as never)
+  })
+
+  it('returns an error when iRacing sync feature flag is disabled', async () => {
+    mockFeatures.iracingSync = false
+
+    const result = await syncAllTeamMembersForUser()
+
+    expect(result).toEqual({ success: false, error: 'iRacing integration is not enabled.' })
+    expect(prisma.team.findMany).not.toHaveBeenCalled()
+  })
+
+  it('syncs all iRacing-linked teams and enforces global cooldown on immediate repeat calls', async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([
+      { id: 'user-1', iracingCustomerId: 1001 },
+    ] as never)
+    vi.mocked(prisma.team.findMany).mockResolvedValue([
+      { id: 'team-1', iracingTeamId: -330963 },
+    ] as never)
+    vi.mocked(fetchTeamMembers).mockResolvedValue([
+      { custId: 1001, displayName: 'Alice', owner: true, admin: true },
+    ])
+    vi.mocked(prisma.teamMemberRole.deleteMany).mockResolvedValue({ count: 0 } as never)
+    vi.mocked(prisma.teamMemberRole.createMany).mockResolvedValue({ count: 1 } as never)
+    vi.mocked(prisma.team.update).mockResolvedValue({} as never)
+
+    const first = await syncAllTeamMembersForUser(1_000_000)
+    expect(first.success).toBe(true)
+    if (first.success) {
+      expect(first.skippedCooldown).toBe(false)
+      if (!first.skippedCooldown) {
+        expect(first.syncedTeamsCount).toBe(1)
+        expect(first.totalTeamsCount).toBe(1)
+      }
+    }
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
+    expect(revalidatePath).toHaveBeenCalledWith('/profile')
+
+    // Immediate second call within cooldown skips iRacing calls
+    const second = await syncAllTeamMembersForUser(Date.now() + 1_000)
+    expect(second.success).toBe(true)
+    if (second.success && second.skippedCooldown) {
+      expect(second.retryAfterSeconds).toBeGreaterThan(0)
+      expect(second.retryAfterSeconds).toBeLessThanOrEqual(TEAM_SYNC_COOLDOWN_MS / 1000)
+    } else {
+      throw new Error('Expected cooldown response')
+    }
+    expect(fetchTeamMembers).toHaveBeenCalledTimes(1)
+  })
+
+  it('coalesces concurrent calls into a single iRacing sync pass', async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([
+      { id: 'user-1', iracingCustomerId: 1001 },
+    ] as never)
+    vi.mocked(prisma.team.findMany).mockResolvedValue([
+      { id: 'team-1', iracingTeamId: -330963 },
+    ] as never)
+    vi.mocked(fetchTeamMembers).mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () => resolve([{ custId: 1001, displayName: 'Alice', owner: true, admin: true }]),
+            20
+          )
+        )
+    )
+    vi.mocked(prisma.teamMemberRole.deleteMany).mockResolvedValue({ count: 0 } as never)
+    vi.mocked(prisma.teamMemberRole.createMany).mockResolvedValue({ count: 1 } as never)
+    vi.mocked(prisma.team.update).mockResolvedValue({} as never)
+
+    const [a, b] = await Promise.all([syncAllTeamMembersForUser(), syncAllTeamMembersForUser()])
+
+    expect(a).toEqual(b)
+    expect(fetchTeamMembers).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns failure and does not set cooldown when all teams fail to fetch', async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([
+      { id: 'user-1', iracingCustomerId: 1001 },
+    ] as never)
+    vi.mocked(prisma.team.findMany).mockResolvedValue([
+      { id: 'team-1', iracingTeamId: -330963 },
+    ] as never)
+    vi.mocked(fetchTeamMembers).mockResolvedValue([])
+
+    const first = await syncAllTeamMembersForUser()
+    expect(first).toEqual({
+      success: false,
+      error: 'Could not sync teams from iRacing right now. Please try again shortly.',
+    })
+
+    // Retrying immediately should not be blocked by cooldown
+    const second = await syncAllTeamMembersForUser()
+    expect(second.success).toBe(false)
+    expect(fetchTeamMembers).toHaveBeenCalledTimes(2)
   })
 })

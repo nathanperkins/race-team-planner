@@ -138,6 +138,7 @@ export interface OnboardingNotificationData {
   iracingName?: string
   profileUrl: string
   discordUser?: { id: string; name: string }
+  missingRequiredTeams?: string[]
 }
 
 /** Build a `discord://-/channels/...` deep link that opens the Discord
@@ -1106,6 +1107,18 @@ export function buildOnboardingEmbed(data: OnboardingNotificationData, appTitle:
     })
   }
 
+  if (data.missingRequiredTeams && data.missingRequiredTeams.length > 0) {
+    const teamList = data.missingRequiredTeams.map((team) => `**${team}**`).join(', ')
+    embed.fields.push({
+      name: '⚠️ iRacing Team Invites Needed',
+      value: clampDiscordText(
+        `Admins: please send this driver an iRacing team invite for ${teamList} using their iRacing ID above.`,
+        DISCORD_MAX_EMBED_FIELD_VALUE_LENGTH
+      ),
+      inline: false,
+    })
+  }
+
   if (data.userAvatarUrl) {
     embed.thumbnail = {
       url: data.userAvatarUrl,
@@ -1133,6 +1146,7 @@ const MAX_DETAILED_NEW_EVENTS = 5
 const MAX_DISPLAYED_RACE_TIMES = 6
 const DISCORD_MAX_EMBED_TITLE_LENGTH = 256
 const DISCORD_MAX_EMBED_DESCRIPTION_LENGTH = 4096
+const DISCORD_MAX_EMBED_FIELD_VALUE_LENGTH = 1024
 
 export interface DiscordEmbedLike {
   title?: string

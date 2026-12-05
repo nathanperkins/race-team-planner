@@ -118,6 +118,11 @@ export async function updateProfile(formData: FormData) {
       }
     }
 
+    const { getMissingRequiredTeamsForUser } = await import('@/lib/team-onboarding')
+    const missingRequiredTeams = updatedUser.iracingCustomerId
+      ? await getMissingRequiredTeamsForUser(session.user.id)
+      : []
+
     // Notify of onboarding completion if this was the last step and hasn't been announced
     if (updatedUser.iracingCustomerId && !updatedUser.onboardedAnnounced) {
       try {
@@ -146,6 +151,7 @@ export async function updateProfile(formData: FormData) {
                   name: updatedUser.name || 'Unknown',
                 }
               : undefined,
+            missingRequiredTeams: missingRequiredTeams.map((team) => team.name),
           })
         }
       } catch (notifyError) {
@@ -153,6 +159,7 @@ export async function updateProfile(formData: FormData) {
       }
     }
 
+    revalidatePath('/', 'layout')
     revalidatePath('/profile')
     revalidatePath('/roster')
     return {
@@ -160,6 +167,7 @@ export async function updateProfile(formData: FormData) {
       data: {
         iracingCustomerId: updatedUser.iracingCustomerId,
         expectationsVersion: updatedUser.expectationsVersion,
+        missingRequiredTeams,
       },
     }
   } catch (error) {

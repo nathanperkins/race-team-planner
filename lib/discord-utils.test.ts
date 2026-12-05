@@ -711,6 +711,24 @@ describe('Discord Utils', () => {
       const embed = buildOnboardingEmbed(manualData, appTitle)
       expect(embed.description).toBe('**Bob** has completed the onboarding process.')
     })
+
+    it('includes an admin reminder field when missingRequiredTeams is non-empty', () => {
+      const embed = buildOnboardingEmbed(
+        { ...data, missingRequiredTeams: ['SRG Main', 'SRG Endurance'] },
+        appTitle
+      )
+      expect(embed.fields).toContainEqual({
+        name: '⚠️ iRacing Team Invites Needed',
+        value:
+          'Admins: please send this driver an iRacing team invite for **SRG Main**, **SRG Endurance** using their iRacing ID above.',
+        inline: false,
+      })
+    })
+
+    it('omits the admin invite reminder field when missingRequiredTeams is empty', () => {
+      const embed = buildOnboardingEmbed({ ...data, missingRequiredTeams: [] }, appTitle)
+      expect(embed.fields.find((f) => f.name === '⚠️ iRacing Team Invites Needed')).toBeUndefined()
+    })
   })
 
   describe('collectDiscordIds', () => {

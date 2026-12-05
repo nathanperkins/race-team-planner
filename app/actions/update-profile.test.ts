@@ -94,7 +94,9 @@ describe('updateProfile', () => {
       callOrder.push('fetchDriverStats')
       return { custId: 222222, displayName: 'New Driver', licenses: {} }
     })
-    mockTeamFindMany.mockResolvedValue([{ id: 'team-new' }])
+    mockTeamFindMany
+      .mockResolvedValueOnce([{ id: 'team-new' }])
+      .mockResolvedValueOnce([{ id: 'team-req', name: 'Required Team', alias: 'Main Team' }])
     mockUserUpdate.mockImplementation(async () => {
       callOrder.push('user.update')
       return {
@@ -120,7 +122,11 @@ describe('updateProfile', () => {
 
     expect(res).toEqual({
       success: true,
-      data: { iracingCustomerId: 222222, expectationsVersion: 1 },
+      data: {
+        iracingCustomerId: 222222,
+        expectationsVersion: 1,
+        missingRequiredTeams: [{ id: 'team-req', name: 'Main Team' }],
+      },
     })
     expect(callOrder).toEqual(['fetchDriverStats', 'user.update', 'syncUserStats'])
     expect(mockUserUpdate).toHaveBeenCalledWith(

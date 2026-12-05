@@ -1,6 +1,7 @@
 import { auth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import ProfileForm from './ProfileForm'
+import TeamMembershipSection from './TeamMembershipSection'
 import styles from './profile.module.css'
 import UserRoleBadge from '@/components/UserRoleBadge'
 import DeleteAccountButton from './DeleteAccountButton'
@@ -8,31 +9,35 @@ import prisma from '@/lib/prisma'
 import { Lock, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import LastSyncStatus from '@/components/LastSyncStatus'
-
 import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
+import { getUserTeamMembershipOverview } from '@/lib/team-onboarding'
 
 export default async function ProfilePage() {
   const session = await auth()
   if (!session?.user) redirect('/login')
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    include: {
-      teams: {
-        select: {
-          id: true,
-          name: true,
-          alias: true,
-          iracingTeamId: true,
-        },
+  const [user, teamOverview] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        expectationsVersion: true,
+        iracingCustomerId: true,
+        iracingName: true,
       },
-    },
-  })
+    }),
+    getUserTeamMembershipOverview(session.user.id),
+  ])
 
   if (!user) redirect('/login')
 
   // Use status for UI banners
   const onboardingStatus = getOnboardingStatus(session)
+  const hasMissingRequiredTeams =
+    user.iracingCustomerId !== null && teamOverview.missingRequiredTeams.length > 0
 
   return (
     <div className={styles.container}>
@@ -49,6 +54,17 @@ export default async function ProfilePage() {
               dashboard.
             </p>
           </div>
+        </div>
+      )}
+
+      {hasMissingRequiredTeams && (
+        <div className={styles.topTeamsWrapper}>
+          <TeamMembershipSection
+            key={user.iracingCustomerId ?? 'no-id'}
+            initialOverview={teamOverview}
+            customerId={user.iracingCustomerId}
+            iracingName={user.iracingName}
+          />
         </div>
       )}
 
@@ -88,17 +104,13 @@ export default async function ProfilePage() {
           initialIracingName={user.iracingName || ''}
         />
 
-        {user.teams && user.teams.length > 0 && (
-          <div className={styles.field}>
-            <label className={styles.label}>Teams</label>
-            <div className={styles.teamsList}>
-              {user.teams.map((team) => (
-                <span key={team.id} className={styles.teamBadge}>
-                  {team.alias || team.name}
-                </span>
-              ))}
-            </div>
-          </div>
+        {!hasMissingRequiredTeams && (
+          <TeamMembershipSection
+            key={user.iracingCustomerId ?? 'no-id'}
+            initialOverview={teamOverview}
+            customerId={user.iracingCustomerId}
+            iracingName={user.iracingName}
+          />
         )}
 
         <DeleteAccountButton userName={user.name || ''} />

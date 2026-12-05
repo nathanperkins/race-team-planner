@@ -3,10 +3,25 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { updateProfile, validateCustomerId } from '@/app/actions/update-profile'
+import { syncUserTeams } from '@/app/actions/sync-user-teams'
 import { useSession } from 'next-auth/react'
-import { Lock } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  Loader2,
+  Lock,
+  RefreshCw,
+} from 'lucide-react'
 import LoadingOverlay from '@/components/LoadingOverlay'
 import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
+import {
+  buildTeamInviteRequestMessage,
+  formatCooldownDuration,
+  type TeamSummary,
+} from '@/lib/team-onboarding-utils'
 import styles from './profile.module.css'
 import { createLogger } from '@/lib/logger'
 
@@ -18,22 +33,44 @@ interface Props {
   initialIracingName: string
 }
 
+interface OnboardingTeamsStepState {
+  customerId: number
+  iracingName?: string | null
+  missingTeams: TeamSummary[]
+}
+
 export default function ProfileForm({ initialCustomerId, initialIracingName }: Props) {
   const { data: session, update } = useSession()
   const router = useRouter()
   const [customerId, setCustomerId] = useState(initialCustomerId)
   const [isPending, startTransition] = useTransition()
+  const [isSyncingTeams, startSyncTransition] = useTransition()
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [confirmationModal, setConfirmationModal] = useState<{
     customerId: number
     name: string
     formData: FormData
   } | null>(null)
+  const [onboardingTeamsStep, setOnboardingTeamsStep] = useState<OnboardingTeamsStepState | null>(
+    null
+  )
+  const [onboardingSyncFeedback, setOnboardingSyncFeedback] = useState<{
+    type: 'success' | 'warning' | 'info' | 'error'
+    text: string
+  } | null>(null)
+  const [copiedMessage, setCopiedMessage] = useState(false)
 
   // Determine if this is an onboarding flow (user doesn't have a customer ID yet)
   const isOnboarding = getOnboardingStatus(session) === OnboardingStatus.NO_CUSTOMER_ID
 
-  const performUpdate = (formData: FormData) => {
+  const navigateToDashboard = () => {
+    // Hard navigate to events - because the cookie is fresh,
+    // the proxy.ts middleware will allow the request.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Intentional full navigation so proxy.ts sees the freshly updated session cookie
+    window.location.href = '/events'
+  }
+
+  const performUpdate = (formData: FormData, confirmedIracingName?: string) => {
     startTransition(async () => {
       try {
         const result = await updateProfile(formData)
@@ -45,10 +82,18 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
               iracingCustomerId: result.data.iracingCustomerId,
               expectationsVersion: result.data.expectationsVersion,
             })
-            // Hard navigate to events - because the cookie is fresh,
-            // the proxy.ts middleware will allow the request.
-            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Intentional full navigation so proxy.ts sees the freshly updated session cookie
-            window.location.href = '/events'
+
+            const missingTeams = result.data.missingRequiredTeams ?? []
+            if (result.data.iracingCustomerId && missingTeams.length > 0) {
+              setOnboardingTeamsStep({
+                customerId: result.data.iracingCustomerId,
+                iracingName: confirmedIracingName || initialIracingName || null,
+                missingTeams,
+              })
+              return
+            }
+
+            navigateToDashboard()
           } else {
             router.refresh()
             setMessage({ type: 'success', text: 'Profile updated successfully' })
@@ -62,6 +107,69 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
       } catch (err) {
         logger.error({ err }, 'Update profile error')
         setMessage({ type: 'error', text: 'An unexpected error occurred' })
+      }
+    })
+  }
+
+  const handleCopyOnboardingMessage = async () => {
+    if (!onboardingTeamsStep || !navigator.clipboard) return
+    try {
+      const inviteMessage = buildTeamInviteRequestMessage({
+        iracingCustomerId: onboardingTeamsStep.customerId,
+        iracingName: onboardingTeamsStep.iracingName,
+        missingTeams: onboardingTeamsStep.missingTeams,
+      })
+      await navigator.clipboard.writeText(inviteMessage)
+      setCopiedMessage(true)
+      setTimeout(() => setCopiedMessage(false), 2000)
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts
+    }
+  }
+
+  const handleOnboardingSyncTeams = () => {
+    setOnboardingSyncFeedback(null)
+    startSyncTransition(async () => {
+      try {
+        const result = await syncUserTeams()
+        if (!result.success) {
+          setOnboardingSyncFeedback({ type: 'error', text: result.error })
+          return
+        }
+
+        const remaining = result.overview.missingRequiredTeams
+        setOnboardingTeamsStep((prev) => (prev ? { ...prev, missingTeams: remaining } : null))
+
+        if (result.skippedCooldown) {
+          const waitText = formatCooldownDuration(result.retryAfterSeconds)
+          setOnboardingSyncFeedback({
+            type: remaining.length === 0 ? 'success' : 'info',
+            text:
+              remaining.length === 0
+                ? `You're on all required iRacing teams! (Next manual sync available in ${waitText}.)`
+                : `Teams were synced recently — try again in ${waitText}.`,
+          })
+          return
+        }
+
+        if (remaining.length === 0) {
+          setOnboardingSyncFeedback({
+            type: 'success',
+            text: "Synced! You're now a member of all required iRacing teams.",
+          })
+        } else {
+          const missingNames = remaining.map((team) => team.name).join(', ')
+          setOnboardingSyncFeedback({
+            type: 'warning',
+            text: `Synced — still missing ${missingNames}. Accept your pending invite in iRacing and try again, or poke an admin in Discord if you haven't received an invite yet.`,
+          })
+        }
+      } catch (err) {
+        logger.error({ err }, 'Onboarding sync teams error')
+        setOnboardingSyncFeedback({
+          type: 'error',
+          text: 'Could not sync teams right now. Please try again shortly.',
+        })
       }
     })
   }
@@ -116,9 +224,143 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
 
   const confirmUpdate = () => {
     if (confirmationModal) {
-      performUpdate(confirmationModal.formData)
+      performUpdate(confirmationModal.formData, confirmationModal.name)
       setConfirmationModal(null)
     }
+  }
+
+  if (onboardingTeamsStep) {
+    const allJoined = onboardingTeamsStep.missingTeams.length === 0
+    return (
+      <div
+        className={`${styles.onboardingTeamsCard} ${allJoined ? styles.onboardingTeamsCardComplete : ''}`}
+        role="region"
+        aria-labelledby="onboarding-teams-title"
+        data-testid="onboarding-teams-step"
+      >
+        <div className={styles.onboardingTeamsHeader}>
+          {allJoined ? (
+            <CheckCircle2 size={24} className={styles.teamsOkIcon} aria-hidden="true" />
+          ) : (
+            <AlertTriangle size={24} className={styles.teamsWarningIcon} aria-hidden="true" />
+          )}
+          <div>
+            <h3
+              id="onboarding-teams-title"
+              className={`${styles.onboardingTeamsTitle} ${allJoined ? styles.onboardingTeamsTitleComplete : ''}`}
+            >
+              {allJoined
+                ? "You're All Set on iRacing Teams!"
+                : 'One Last Step: Join Our iRacing Teams'}
+            </h3>
+            <p className={styles.onboardingTeamsSubtitle}>
+              {allJoined ? (
+                <>
+                  Your iRacing Customer ID is saved and you&apos;re confirmed on all required
+                  iRacing teams.
+                </>
+              ) : (
+                <>
+                  Your iRacing Customer ID is saved, and admins have been notified in Discord to
+                  send you an iRacing team invite for{' '}
+                  <strong>{onboardingTeamsStep.missingTeams.map((t) => t.name).join(', ')}</strong>.
+                  Once you accept the invite in the iRacing UI, click <strong>Sync Teams</strong> —
+                  or poke an admin in Discord if you don&apos;t see an invite soon.
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+
+        {!allJoined && (
+          <>
+            <div className={styles.customerIdCopyRow}>
+              <span className={styles.customerIdPill}>
+                iRacing ID: {onboardingTeamsStep.customerId}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyOnboardingMessage}
+                title="Copy a ready-to-post Discord message with your iRacing ID, missing team(s), and iRacing My Teams link"
+                className={styles.copyIdButton}
+              >
+                {copiedMessage ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copiedMessage ? 'Copied Message!' : 'Copy Discord Message'}</span>
+              </button>
+            </div>
+
+            <div className={styles.requiredTeamsList}>
+              {onboardingTeamsStep.missingTeams.map((team) => (
+                <div
+                  key={team.id}
+                  className={`${styles.requiredTeamRow} ${styles.requiredTeamMissing}`}
+                >
+                  <div className={styles.requiredTeamInfo}>
+                    <AlertTriangle
+                      size={17}
+                      className={styles.teamsWarningIcon}
+                      aria-hidden="true"
+                    />
+                    <span className={styles.requiredTeamName}>{team.name}</span>
+                  </div>
+                  <span className={styles.missingStatusBadge}>Not joined yet</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {onboardingSyncFeedback && (
+          <div
+            role="status"
+            className={`${styles.syncFeedback} ${
+              onboardingSyncFeedback.type === 'success'
+                ? styles.syncFeedbackSuccess
+                : onboardingSyncFeedback.type === 'warning'
+                  ? styles.syncFeedbackWarning
+                  : onboardingSyncFeedback.type === 'error'
+                    ? styles.syncFeedbackError
+                    : styles.syncFeedbackInfo
+            }`}
+          >
+            {onboardingSyncFeedback.text}
+          </div>
+        )}
+
+        <div className={styles.onboardingTeamsActions}>
+          {!allJoined && (
+            <button
+              type="button"
+              onClick={handleOnboardingSyncTeams}
+              disabled={isSyncingTeams}
+              className={styles.syncTeamsButton}
+            >
+              {isSyncingTeams ? (
+                <Loader2 size={15} className={styles.spin} />
+              ) : (
+                <RefreshCw size={15} />
+              )}
+              <span>{isSyncingTeams ? 'Syncing...' : 'Sync Teams'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={navigateToDashboard}
+            className={styles.continueDashboardButton}
+          >
+            <span>Continue to Dashboard</span>
+            <ArrowRight size={16} />
+          </button>
+        </div>
+
+        {!allJoined && (
+          <p className={styles.onboardingTeamsHint}>
+            You can continue now — a reminder banner will stay at the top of the app until
+            you&apos;ve joined and synced all required teams.
+          </p>
+        )}
+      </div>
+    )
   }
 
   return (

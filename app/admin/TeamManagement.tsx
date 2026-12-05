@@ -16,6 +16,8 @@ import {
   CheckCircle,
   XCircle,
   RefreshCw,
+  ShieldCheck,
+  Shield,
 } from 'lucide-react'
 import {
   getTeams,
@@ -24,6 +26,7 @@ import {
   deleteTeam,
   getTeamMembers,
   syncTeamMembers,
+  setTeamRequiredForOnboarding,
 } from './teams/actions'
 import styles from './TeamManagement.module.css'
 import WarningDialog from '@/components/WarningDialog'
@@ -33,6 +36,7 @@ interface Team {
   name: string
   alias?: string | null
   iracingTeamId: number
+  requiredForOnboarding: boolean
   memberCount?: number
 }
 
@@ -174,6 +178,19 @@ export default function TeamManagement() {
     }
   }
 
+  async function handleToggleRequired(team: Team) {
+    setProcessing(team.id)
+    setError(null)
+    try {
+      await setTeamRequiredForOnboarding(team.id, !team.requiredForOnboarding)
+      await fetchTeams()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update required team setting')
+    } finally {
+      setProcessing(null)
+    }
+  }
+
   function closeInspectModal() {
     setInspectingTeam(null)
   }
@@ -275,6 +292,12 @@ export default function TeamManagement() {
                                   {team.memberCount} member{team.memberCount !== 1 ? 's' : ''}
                                 </span>
                               )}
+                              {team.requiredForOnboarding && (
+                                <span className={styles.requiredBadge}>
+                                  <ShieldCheck size={12} />
+                                  Required
+                                </span>
+                              )}
                             </div>
                             <span className={styles.teamId}>
                               {isManualTeam
@@ -286,6 +309,36 @@ export default function TeamManagement() {
                             )}
                           </div>
                           <div className={styles.actions}>
+                            {!isManualTeam && (
+                              <button
+                                onClick={() => handleToggleRequired(team)}
+                                className={
+                                  team.requiredForOnboarding
+                                    ? styles.requiredToggleBtnActive
+                                    : styles.requiredToggleBtn
+                                }
+                                disabled={!!processing}
+                                aria-pressed={team.requiredForOnboarding}
+                                aria-label={
+                                  team.requiredForOnboarding
+                                    ? `Remove ${team.alias || team.name} from required onboarding teams`
+                                    : `Mark ${team.alias || team.name} as required for onboarding`
+                                }
+                                title={
+                                  team.requiredForOnboarding
+                                    ? 'Required for onboarding (click to make optional)'
+                                    : 'Optional for onboarding (click to require)'
+                                }
+                              >
+                                {processing === team.id ? (
+                                  <Loader2 className={styles.spin} size={16} />
+                                ) : team.requiredForOnboarding ? (
+                                  <ShieldCheck size={16} />
+                                ) : (
+                                  <Shield size={16} />
+                                )}
+                              </button>
+                            )}
                             {!isManualTeam && (
                               <button
                                 onClick={() => handleSyncTeam(team.id)}

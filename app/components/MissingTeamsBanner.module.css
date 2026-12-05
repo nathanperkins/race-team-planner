@@ -1,0 +1,71 @@
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1.25rem;
+  background: linear-gradient(90deg, rgba(180, 83, 9, 0.28) 0%, rgba(120, 53, 15, 0.35) 100%);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fef3c7;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.content {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  flex: 1;
+  min-width: 240px;
+}
+
+.iconWrapper {
+  color: #fbbf24;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.text {
+  color: #fef3c7;
+}
+
+.heading {
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.detail {
+  color: #fef3c7;
+}
+
+.cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 0.5rem;
+  background-color: #f59e0b;
+  color: #0f172a;
+  font-weight: 700;
+  font-size: 0.85rem;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.cta:hover {
+  background-color: #fbbf24;
+}
+
+@media (max-width: 640px) {
+  .banner {
+    padding: 0.75rem 1rem;
+  }
+
+  .cta {
+    width: 100%;
+    justify-content: center;
+  }
+}
