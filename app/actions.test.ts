@@ -4139,3 +4139,129 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
     expect(await saveRaceEdits(fd)).toEqual({ message: 'Failed to save changes' })
   })
 })
+
+describe('registerForRace overlapping registration detection', () => {
+  const FIXED_TIME = new Date('2026-02-10T12:00:00Z')
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.setSystemTime(FIXED_TIME)
+    vi.stubGlobal('fetch', vi.fn())
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      expectationsVersion: 1,
+      iracingCustomerId: 123456,
+      name: 'User 1',
+      email: 'user1@discord.test',
+      image: null,
+      accounts: [],
+    } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      startTime: new Date('2026-02-11T12:00:00Z'),
+      endTime: new Date('2026-02-11T18:00:00Z'),
+      eventId: 'evt-spa',
+      maxDriversPerTeam: null,
+      teamsAssigned: false,
+      teamAssignmentStrategy: 'BALANCED_IRATING',
+      event: {
+        id: 'evt-spa',
+        name: 'Spa 6hr Endurance',
+        track: 'Spa-Francorchamps',
+        trackConfig: null,
+        tempValue: null,
+        precipChance: null,
+        carClasses: [{ id: 'class-gt3' }],
+      },
+    } as any)
+    vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-spa-1' } as any)
+    vi.mocked(prisma.event.findUnique).mockResolvedValue(null)
+    vi.mocked(prisma.race.findMany).mockResolvedValue([])
+    vi.mocked(createOrUpdateEventThread).mockResolvedValue({ ok: true, threadId: 't-1' })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('allows registration (non-blocking) and returns overlappingRaces when user has conflicting registrations', async () => {
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      {
+        raceId: 'race-sebring-1',
+        race: {
+          startTime: new Date('2026-02-11T10:00:00Z'),
+          endTime: new Date('2026-02-11T22:00:00Z'),
+          eventId: 'evt-sebring',
+          event: { name: 'Sebring 12hr', track: 'Sebring' },
+        },
+      },
+      {
+        raceId: 'race-boundary',
+        race: {
+          startTime: new Date('2026-02-11T18:00:00Z'),
+          endTime: new Date('2026-02-11T20:00:00Z'),
+          eventId: 'evt-after',
+          event: { name: 'Boundary Sprint', track: 'Monza' },
+        },
+      },
+    ] as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-spa-1')
+    fd.set('carClassId', 'class-gt3')
+
+    const result = await registerForRace({ message: '' }, fd)
+
+    expect(prisma.registration.create).toHaveBeenCalledTimes(1)
+    expect(result).toEqual({
+      message: 'Success',
+      overlappingRaces: [
+        {
+          raceId: 'race-sebring-1',
+          eventId: 'evt-sebring',
+          eventName: 'Sebring 12hr',
+          track: 'Sebring',
+          startTime: '2026-02-11T10:00:00.000Z',
+          endTime: '2026-02-11T22:00:00.000Z',
+        },
+      ],
+    })
+    expect(prisma.registration.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'user-1',
+          raceId: { not: 'race-spa-1' },
+          race: {
+            startTime: { lt: new Date('2026-02-11T18:00:00Z') },
+            endTime: { gt: new Date('2026-02-11T12:00:00Z') },
+          },
+        },
+      })
+    )
+  })
+
+  it('omits overlappingRaces when no other registrations overlap the target race', async () => {
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-spa-1')
+    fd.set('carClassId', 'class-gt3')
+
+    const result = await registerForRace({ message: '' }, fd)
+
+    expect(result).toEqual({ message: 'Success' })
+  })
+
+  it('still succeeds when the advisory overlap query rejects after creating the registration', async () => {
+    vi.mocked(prisma.registration.findMany).mockRejectedValue(new Error('DB connection timeout'))
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-spa-1')
+    fd.set('carClassId', 'class-gt3')
+
+    const result = await registerForRace({ message: '' }, fd)
+
+    expect(prisma.registration.create).toHaveBeenCalledTimes(1)
+    expect(result).toEqual({ message: 'Success' })
+  })
+})

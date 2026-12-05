@@ -1,0 +1,95 @@
+.banner {
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.55rem;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-left: 3px solid #f59e0b;
+  background-color: rgba(245, 158, 11, 0.11);
+  color: #fef3c7;
+  text-align: left;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin-bottom: 0.45rem;
+}
+
+.icon {
+  color: #fbbf24;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.title {
+  font-size: 0.825rem;
+  font-weight: 700;
+  color: #fbbf24;
+  line-height: 1.35;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 1.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.eventName {
+  font-weight: 600;
+  color: #fef3c7;
+  overflow-wrap: anywhere;
+}
+
+.timeRange {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: #fde68a;
+  font-size: 0.775rem;
+  white-space: nowrap;
+}
+
+.clockIcon {
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+.hint {
+  margin: 0.5rem 0 0 1.45rem;
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+@media (max-width: 640px) {
+  .list {
+    padding-left: 0;
+  }
+
+  .hint {
+    margin-left: 0;
+  }
+
+  .item {
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .timeRange {
+    white-space: normal;
+  }
+}

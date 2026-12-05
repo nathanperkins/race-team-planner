@@ -37,6 +37,7 @@ import { useTimeZone } from '@/components/TimeZoneProvider'
 import TimeZoneSelector from '@/components/TimeZoneSelector'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import { getRaceTeamThreads } from '@/lib/discord-thread-map'
+import type { OverlappingRaceInfo } from '@/lib/registration-utils'
 import styles from './EventDetailModal.module.css'
 
 type EventWithRaces = Prisma.EventGetPayload<{
@@ -90,6 +91,7 @@ interface EventDetailModalProps {
   discordGuildId?: string
   availableCarClasses?: SyncedCarClassOption[]
   onEventMerged?: (result: MergeEventSuccessResult) => void
+  userRegisteredRaces?: OverlappingRaceInfo[]
 }
 
 export default function EventDetailModal({
@@ -103,6 +105,7 @@ export default function EventDetailModal({
   discordGuildId,
   availableCarClasses = [],
   onEventMerged,
+  userRegisteredRaces = [],
 }: EventDetailModalProps) {
   const modalRef = useRef<HTMLDivElement>(null)
   const { timeZone } = useTimeZone()
@@ -377,6 +380,7 @@ export default function EventDetailModal({
                   eventLicenseGroup={event.licenseGroup}
                   userLicenseLevel={userLicenseLevel}
                   isOnIracingTeam={isOnIracingTeam}
+                  userRegisteredRaces={userRegisteredRaces}
                 />
               ))}
             </div>

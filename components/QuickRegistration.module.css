@@ -99,6 +99,15 @@
   text-align: center;
 }
 
+.overlapBannerSpacing {
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+}
+
+.serverOverlapSpacing {
+  margin-top: 0.75rem;
+}
+
 .warningOverlay {
   position: fixed;
   inset: 0;
@@ -107,13 +116,13 @@
   align-items: center;
   justify-content: center;
   padding: 1.5rem;
-  z-index: 1000;
+  z-index: 1400;
 }
 
 .warningDialog {
-  width: min(440px, calc(100% - 2rem));
+  width: min(480px, calc(100% - 2rem));
   background: #0f172a;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid rgba(245, 158, 11, 0.45);
   border-radius: 12px;
   padding: 1.25rem;
   box-shadow: 0 25px 45px rgba(0, 0, 0, 0.45);
@@ -126,26 +135,73 @@
   align-items: center;
   justify-content: center;
   gap: 0.6rem;
-  margin: 0 0 0.5rem;
+  margin: 0 0 0.65rem;
 }
 
 .warningHeader h3 {
   margin: 0;
-  font-size: 1.45rem;
+  font-size: 1.35rem;
   font-weight: 700;
   color: #facc15;
 }
 
 .warningBody {
-  margin: 0 0 1rem;
+  margin: 0 0 1.1rem;
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
 .warningBody p {
   margin: 0;
   color: #e5e7eb;
-  font-size: 1rem;
+  font-size: 0.95rem;
   line-height: 1.5;
+}
+
+.warningSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.warningSection + .warningSection {
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.overlapDialogList {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.overlapDialogItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.overlapDialogEventName {
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: #fef3c7;
+}
+
+.overlapDialogTime {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: #fde68a;
 }
 
 .warningActions {
@@ -157,7 +213,7 @@
 .warningCancelButton,
 .warningContinueButton {
   min-height: 2.75rem;
-  padding: 0 0.95rem;
+  padding: 0 1.1rem;
   border-radius: 999px;
   font-weight: 600;
   font-size: 0.9rem;

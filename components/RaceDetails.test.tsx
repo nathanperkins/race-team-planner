@@ -15,7 +15,12 @@ vi.mock('./DropRegistrationButton', () => ({
   default: () => <div data-testid="drop-registration-button" />,
 }))
 vi.mock('./QuickRegistration', () => ({
-  default: () => <div data-testid="quick-registration" />,
+  default: (props: { overlappingRaces?: unknown[] }) => (
+    <div
+      data-testid="quick-registration"
+      data-overlap-count={String(props.overlappingRaces?.length ?? 0)}
+    />
+  ),
 }))
 vi.mock('./EditableCarClass', () => ({
   default: (props: { variant?: string }) => (
@@ -1352,6 +1357,169 @@ describe('RaceDetails Discord thread links', () => {
         'title',
         'Community racers are currently racing in this timeslot'
       )
+    })
+  })
+
+  describe('Overlapping race registration warnings', () => {
+    it('shows pre-register amber overlap banner and forwards overlappingRaces to QuickRegistration for conflicting upcoming timeslots', () => {
+      const startTime = new Date(Date.now() + 2 * 60 * 60 * 1000)
+      const endTime = new Date(startTime.getTime() + 6 * 60 * 60 * 1000)
+      const mockRace = {
+        id: 'race-spa-1',
+        startTime,
+        endTime,
+        teamsAssigned: false,
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        registrations: [],
+      }
+
+      render(
+        <RaceDetails
+          race={mockRace}
+          {...raceEventProps}
+          userId="user-1"
+          isAdmin={false}
+          carClasses={[{ id: 'class-1', name: 'GT3', shortName: 'GT3' }]}
+          teams={[]}
+          allDrivers={[]}
+          userRegisteredRaces={[
+            {
+              raceId: 'race-sebring-1',
+              eventId: 'evt-sebring',
+              eventName: 'Sebring 12hr',
+              startTime: new Date(startTime.getTime() - 2 * 60 * 60 * 1000).toISOString(),
+              endTime: new Date(startTime.getTime() + 10 * 60 * 60 * 1000).toISOString(),
+            },
+            {
+              raceId: 'race-boundary',
+              eventId: 'evt-boundary',
+              eventName: 'Touching Sprint',
+              startTime: endTime.toISOString(),
+              endTime: new Date(endTime.getTime() + 2 * 60 * 60 * 1000).toISOString(),
+            },
+          ]}
+        />
+      )
+
+      expect(screen.getByRole('status', { name: /Schedule overlap warning/i })).toBeInTheDocument()
+      expect(screen.getByText('Sebring 12hr')).toBeInTheDocument()
+      expect(screen.queryByText('Touching Sprint')).not.toBeInTheDocument()
+      expect(screen.getByTestId('quick-registration')).toHaveAttribute('data-overlap-count', '1')
+    })
+
+    it('excludes self-race and shows no banner when only registered for this race or when race is completed', () => {
+      const startTime = new Date(Date.now() + 2 * 60 * 60 * 1000)
+      const endTime = new Date(startTime.getTime() + 6 * 60 * 60 * 1000)
+      const mockRace = {
+        id: 'race-self',
+        startTime,
+        endTime,
+        teamsAssigned: false,
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        registrations: [
+          {
+            id: 'reg-1',
+            carClass: { id: 'class-1', name: 'GT3', shortName: 'GT3' },
+            userId: 'user-1',
+            user: { name: 'Driver 1', image: null, racerStats: [] },
+            manualDriver: null,
+            teamId: null,
+            team: null,
+          },
+        ],
+      }
+
+      const { rerender } = render(
+        <RaceDetails
+          race={mockRace}
+          {...raceEventProps}
+          userId="user-1"
+          isAdmin={false}
+          carClasses={[{ id: 'class-1', name: 'GT3', shortName: 'GT3' }]}
+          teams={[]}
+          allDrivers={[]}
+          userRegisteredRaces={[
+            {
+              raceId: 'race-self',
+              eventId: 'evt-1',
+              eventName: 'Test Series',
+              startTime: startTime.toISOString(),
+              endTime: endTime.toISOString(),
+            },
+          ]}
+        />
+      )
+
+      expect(
+        screen.queryByRole('status', { name: /Schedule overlap warning/i })
+      ).not.toBeInTheDocument()
+
+      // When user IS also registered for another overlapping race, show registered overlap banner
+      rerender(
+        <RaceDetails
+          race={mockRace}
+          {...raceEventProps}
+          userId="user-1"
+          isAdmin={false}
+          carClasses={[{ id: 'class-1', name: 'GT3', shortName: 'GT3' }]}
+          teams={[]}
+          allDrivers={[]}
+          userRegisteredRaces={[
+            {
+              raceId: 'race-self',
+              eventId: 'evt-1',
+              eventName: 'Test Series',
+              startTime: startTime.toISOString(),
+              endTime: endTime.toISOString(),
+            },
+            {
+              raceId: 'race-conflict',
+              eventId: 'evt-2',
+              eventName: 'Overlapping Endurance',
+              startTime: startTime.toISOString(),
+              endTime: endTime.toISOString(),
+            },
+          ]}
+        />
+      )
+
+      expect(screen.getByText(/Also registered for an overlapping race/i)).toBeInTheDocument()
+      expect(screen.getByText('Overlapping Endurance')).toBeInTheDocument()
+
+      // Completed races must not render overlap banners even when userRegisteredRaces overlaps
+      const pastStart = new Date(Date.now() - 10 * 60 * 60 * 1000)
+      const pastEnd = new Date(Date.now() - 4 * 60 * 60 * 1000)
+      rerender(
+        <RaceDetails
+          race={{
+            ...mockRace,
+            id: 'race-completed',
+            startTime: pastStart,
+            endTime: pastEnd,
+          }}
+          {...raceEventProps}
+          userId="user-1"
+          isAdmin={false}
+          carClasses={[{ id: 'class-1', name: 'GT3', shortName: 'GT3' }]}
+          teams={[]}
+          allDrivers={[]}
+          userRegisteredRaces={[
+            {
+              raceId: 'race-past-conflict',
+              eventId: 'evt-past-2',
+              eventName: 'Past Overlapping Race',
+              startTime: pastStart.toISOString(),
+              endTime: pastEnd.toISOString(),
+            },
+          ]}
+        />
+      )
+
+      expect(
+        screen.queryByRole('status', { name: /Schedule overlap warning/i })
+      ).not.toBeInTheDocument()
     })
   })
 })

@@ -7,7 +7,9 @@ import DropRegistrationButton from '@/components/DropRegistrationButton'
 import EditableCarClass from '@/components/EditableCarClass'
 import EditableRaceTime from '@/components/EditableRaceTime'
 import AddToCalendarButton from '@/components/AddToCalendarButton'
+import OverlapWarningBanner from '@/components/OverlapWarningBanner'
 import Tooltip from '@/components/Tooltip'
+import { findOverlappingRegistrations } from '@/lib/registration-utils'
 
 import styles from './registrations.module.css'
 
@@ -114,6 +116,17 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
     },
   })
 
+  const upcomingRaceWindows = registrations
+    .filter((reg) => reg.race.endTime > now)
+    .map((reg) => ({
+      raceId: reg.raceId,
+      eventId: reg.race.eventId,
+      eventName: reg.race.event.name,
+      track: reg.race.event.track,
+      startTime: reg.race.startTime,
+      endTime: reg.race.endTime,
+    }))
+
   const subtitleText =
     activeFilter === 'completed'
       ? 'Showing completed events only.'
@@ -180,6 +193,16 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                   const raceCompleted = reg.race.endTime <= now
                   const lockedByTeams = reg.race.teamsAssigned
                   const readOnly = !canEdit || lockedByTeams || raceCompleted
+                  const overlappingRaces = raceCompleted
+                    ? []
+                    : findOverlappingRegistrations(
+                        {
+                          raceId: reg.raceId,
+                          startTime: reg.race.startTime,
+                          endTime: reg.race.endTime,
+                        },
+                        upcomingRaceWindows
+                      )
 
                   return (
                     <tr key={reg.id} className={styles.tr}>
@@ -193,6 +216,13 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                           </Link>
                           <span className={styles.trackText}>{reg.race.event.track}</span>
                         </div>
+                        {overlappingRaces.length > 0 && (
+                          <OverlapWarningBanner
+                            overlappingRaces={overlappingRaces}
+                            variant="registered"
+                            className={styles.overlapBanner}
+                          />
+                        )}
                       </td>
                       <td className={styles.td} data-label="Race Time">
                         <Tooltip

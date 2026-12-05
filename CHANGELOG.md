@@ -4,17 +4,18 @@ The most notable changes to this project are documented here.
 
 ## Version 1.8 {#version-1.8}
 
-**Released on <time datetime="2026-12-04">December 4, 2026</time>**
+**Released on <time datetime="2026-12-05">December 5, 2026</time>**
 
-[3 issues completed][Milestone 10] by **[Nathan]**.
+[4 issues completed][Milestone 10] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8 restores sorting on the Upcoming Events list, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
+Version 1.8 restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
 
 ### Events
 
 - **Upcoming events sorting** - Restored and rebuilt sorting on the Upcoming Events page with **Date (Soonest)** (grouped by week), **Most Registrations**, **Name (A–Z)**, and **Duration (Longest)** (cross-week sorted view with season/week badges), preserving active filters and URL parameters ([#19](https://github.com/nathanperkins/race-team-planner/issues/19) by [Nathan])
+- **Overlapping race registration warnings** - Added non-blocking schedule overlap detection and accessible amber warnings (banner + confirmation dialog) when registering for or viewing upcoming race timeslots that overlap an existing registration, listing conflicting event names and timezone-adjusted times while still allowing intentional registration ([#224](https://github.com/nathanperkins/race-team-planner/issues/224) by [Nathan])
 
 ### Discord Notifications
 

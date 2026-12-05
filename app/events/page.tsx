@@ -357,6 +357,51 @@ export default async function EventsPage({ searchParams }: PageProps) {
     ? events.find((event) => event.id === params.eventId) || getEvent(params.eventId)
     : Promise.resolve(null)
 
+  const userRegisteredRacesPromise = session.user?.id
+    ? prisma.registration
+        .findMany({
+          where: {
+            userId: session.user.id,
+            race: {
+              endTime: {
+                gt: new Date(),
+              },
+            },
+          },
+          select: {
+            raceId: true,
+            race: {
+              select: {
+                startTime: true,
+                endTime: true,
+                eventId: true,
+                event: {
+                  select: {
+                    name: true,
+                    track: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: {
+            race: {
+              startTime: 'asc',
+            },
+          },
+        })
+        .then((registrations) =>
+          registrations.map((reg) => ({
+            raceId: reg.raceId,
+            eventId: reg.race.eventId,
+            eventName: reg.race.event.name,
+            track: reg.race.event.track,
+            startTime: reg.race.startTime.toISOString(),
+            endTime: reg.race.endTime.toISOString(),
+          }))
+        )
+    : Promise.resolve([])
+
   const syncedCarClassesPromise =
     session.user.role === 'ADMIN'
       ? prisma.carClass.findMany({
@@ -374,6 +419,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
     teams,
     selectedEvent,
     syncedCarClasses,
+    userRegisteredRaces,
   ] = await Promise.all([
     carClassesPromise,
     racersPromise,
@@ -382,6 +428,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
     teamsPromise,
     selectedEventPromise,
     syncedCarClassesPromise,
+    userRegisteredRacesPromise,
   ])
 
   return (
@@ -407,6 +454,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
         discordGuildId={process.env.DISCORD_GUILD_ID}
         selectedEvent={selectedEvent}
         availableCarClasses={syncedCarClasses}
+        userRegisteredRaces={userRegisteredRaces}
       />
     </main>
   )

@@ -40,7 +40,9 @@ import TeamPickerTrigger from './TeamPickerTrigger'
 import AddToCalendarButton from './AddToCalendarButton'
 import PortalDropdown from './PortalDropdown'
 import Tooltip from './Tooltip'
+import OverlapWarningBanner from './OverlapWarningBanner'
 import { saveRaceEdits } from '@/app/actions'
+import { findOverlappingRegistrations, type OverlappingRaceInfo } from '@/lib/registration-utils'
 import {
   getAutoMaxDriversPerTeam,
   getLicenseColor,
@@ -173,6 +175,7 @@ interface Props {
   eventLicenseGroup?: number | null
   userLicenseLevel?: number | null
   isOnIracingTeam?: boolean
+  userRegisteredRaces?: OverlappingRaceInfo[]
 }
 
 type LocalTeam = { id: string; name: string }
@@ -302,6 +305,7 @@ export default function RaceDetails({
   eventLicenseGroup,
   userLicenseLevel,
   isOnIracingTeam,
+  userRegisteredRaces = [],
 }: Props) {
   const [isSaving, startSaveTransition] = useTransition()
   const { timeZone } = useTimeZone()
@@ -309,6 +313,19 @@ export default function RaceDetails({
   const isRaceCompleted = now > new Date(race.endTime)
   const isRaceLive = now >= new Date(race.startTime) && now <= new Date(race.endTime)
   const canAssignTeams = isAdmin && !isRaceCompleted
+
+  const overlappingRaces = useMemo(
+    () =>
+      findOverlappingRegistrations(
+        {
+          raceId: race.id,
+          startTime: race.startTime,
+          endTime: race.endTime,
+        },
+        userRegisteredRaces
+      ),
+    [race.id, race.startTime, race.endTime, userRegisteredRaces]
+  )
 
   // Calculate race license requirement for eligibility checking
   const raceLicense = eventLicenseGroup !== undefined ? getLicenseForGroup(eventLicenseGroup) : null
@@ -3126,6 +3143,13 @@ export default function RaceDetails({
             <div className={styles.driverList}>{renderTeamGrid()}</div>
           )}
 
+          {!isRaceCompleted && overlappingRaces.length > 0 && (
+            <OverlapWarningBanner
+              overlappingRaces={overlappingRaces}
+              variant={isUserRegistered ? 'registered' : 'pre-register'}
+            />
+          )}
+
           {isAdmin && !isRaceCompleted && (
             <div className={styles.registrationControls}>
               {isUserRegistered && currentUserRegistration ? (
@@ -3165,6 +3189,8 @@ export default function RaceDetails({
                     eventLicenseGroup={eventLicenseGroup}
                     userLicenseLevel={userLicenseLevel}
                     isOnIracingTeam={isOnIracingTeam}
+                    overlappingRaces={overlappingRaces}
+                    showOverlapBanner={false}
                   />
                 </div>
               )}
@@ -3235,6 +3261,8 @@ export default function RaceDetails({
                 eventLicenseGroup={eventLicenseGroup}
                 userLicenseLevel={userLicenseLevel}
                 isOnIracingTeam={isOnIracingTeam}
+                overlappingRaces={overlappingRaces}
+                showOverlapBanner={false}
               />
             ))}
 
