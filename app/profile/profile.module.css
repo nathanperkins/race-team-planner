@@ -589,12 +589,46 @@
   color: #fef3c7;
 }
 
-.customerIdCopyRow {
+.inviteActionRow {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
   flex-wrap: wrap;
+  gap: 0.5rem;
   margin-top: 0.15rem;
+}
+
+.iracingInvitesLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 0.5rem;
+  border: 1px solid #60a5fa;
+  background-color: #2563eb;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  max-width: 100%;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.iracingInvitesLink:hover {
+  background-color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+.iracingInvitesLink:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.iracingInvitesLink svg {
+  flex-shrink: 0;
 }
 
 .inviteMessageBox {

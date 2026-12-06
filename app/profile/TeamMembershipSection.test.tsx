@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TeamMembershipSection from './TeamMembershipSection'
 import { syncUserTeams } from '@/app/actions/sync-user-teams'
+import { IRACING_MY_TEAMS_URL } from '@/lib/team-onboarding-utils'
 
 const mockRefresh = vi.fn()
 
@@ -20,6 +21,7 @@ vi.mock('lucide-react', () => ({
   Check: () => <span data-testid="check-icon" />,
   CheckCircle2: () => <span data-testid="check-circle-icon" />,
   Copy: () => <span data-testid="copy-icon" />,
+  ExternalLink: () => <span data-testid="external-link-icon" />,
   Loader2: () => <span data-testid="loader-icon" />,
   RefreshCw: () => <span data-testid="refresh-icon" />,
 }))
@@ -45,7 +47,7 @@ describe('TeamMembershipSection', () => {
     expect(screen.queryByRole('button', { name: /sync teams/i })).toBeNull()
   })
 
-  it('renders unmistakable warning callout, checklist, and copies full Discord message when required teams are missing', async () => {
+  it('renders unmistakable warning callout, iRacing invites link, checklist, and copies full Discord message when required teams are missing', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -69,12 +71,17 @@ describe('TeamMembershipSection', () => {
 
     expect(screen.getByRole('alert').textContent).toContain('Action Required')
     expect(screen.getByRole('alert').textContent).toContain('Admins were notified')
-    expect(screen.getByRole('alert').textContent).toContain('copy and paste the message below')
-    expect(screen.getByRole('alert').textContent).toContain('accept it in the iRacing UI')
+    expect(screen.getByRole('alert').textContent).toContain('Teams → My Teams')
+    expect(screen.getByRole('alert').textContent).toContain('Copy and paste the message below')
     expect(screen.getByText('1 missing')).toBeTruthy()
     expect(screen.getByText('Member')).toBeTruthy()
     expect(screen.getByText('Not joined yet')).toBeTruthy()
     expect(screen.getByText('SRG LMP2')).toBeTruthy()
+
+    const invitesLink = screen.getByRole('link', { name: /check iracing team invites/i })
+    expect(invitesLink).toHaveAttribute('href', IRACING_MY_TEAMS_URL)
+    expect(invitesLink).toHaveAttribute('target', '_blank')
+    expect(invitesLink).toHaveAttribute('rel', 'noopener noreferrer')
 
     const expectedMessage = [
       'Hi admins! Could someone please invite me to the required iRacing team for onboarding?',
@@ -128,6 +135,7 @@ describe('TeamMembershipSection', () => {
     })
 
     expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('link', { name: /check iracing team invites/i })).toBeNull()
     expect(mockRefresh).toHaveBeenCalled()
   })
 

@@ -11,6 +11,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   Loader2,
   Lock,
   RefreshCw,
@@ -20,6 +21,7 @@ import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
 import {
   buildTeamInviteRequestMessage,
   formatCooldownDuration,
+  IRACING_MY_TEAMS_URL,
   type TeamSummary,
 } from '@/lib/team-onboarding-utils'
 import styles from './profile.module.css'
@@ -161,7 +163,7 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
           const missingNames = remaining.map((team) => team.name).join(', ')
           setOnboardingSyncFeedback({
             type: 'warning',
-            text: `Synced — still missing ${missingNames}. Accept your pending invite in iRacing and try again, or poke an admin in Discord if you haven't received an invite yet.`,
+            text: `Synced — still missing ${missingNames}. Accept your pending invite under Teams → My Teams in iRacing and try again, or copy the Discord message above to ask an admin for an invite.`,
           })
         }
       } catch (err) {
@@ -271,9 +273,11 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
                   Your iRacing Customer ID is saved, and admins have been notified in Discord to
                   send you an iRacing team invite for{' '}
                   <strong>{onboardingTeamsStep.missingTeams.map((t) => t.name).join(', ')}</strong>.
-                  Once you accept the invite in the iRacing UI, click <strong>Sync Teams</strong> —
-                  or copy and paste the message below into Discord if you don&apos;t see an invite
-                  soon.
+                  Check your pending invites on your iRacing <strong>My Teams</strong> page (or
+                  under <strong>Teams &rarr; My Teams</strong> in the iRacing UI), accept{' '}
+                  {onboardingTeamsStep.missingTeams.length === 1 ? 'it' : 'them'}, and click{' '}
+                  <strong>Sync Teams</strong> — or copy and paste the message below into Discord if
+                  you don&apos;t see an invite soon.
                 </>
               )}
             </p>
@@ -282,6 +286,18 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
 
         {!allJoined && (
           <>
+            <div className={styles.inviteActionRow}>
+              <a
+                href={IRACING_MY_TEAMS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={styles.iracingInvitesLink}
+              >
+                <span>Check iRacing Team Invites</span>
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            </div>
+
             <div className={styles.inviteMessageBox}>
               <div className={styles.inviteMessageHeader}>
                 <span className={styles.inviteMessageLabel}>Message to paste in Discord</span>
