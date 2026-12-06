@@ -5,6 +5,7 @@ import {
   registerForRace,
   saveRaceEdits,
   sendTeamsAssignmentNotification,
+  updateRaceTeamIRacePlanUrl,
   updateRegistrationCarClass,
   updateRegistrationRaceTime,
 } from './actions'
@@ -50,6 +51,7 @@ vi.mock('@/lib/prisma', () => {
       upsert: vi.fn(async (args: { create: { raceId: string; teamId: string } }) => ({
         id: `rt-${args.create.raceId}-${args.create.teamId}`,
       })),
+      update: vi.fn(),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
@@ -4538,5 +4540,189 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
         raceTeamId: 'rt-existing-1',
       },
     })
+  })
+})
+
+describe('updateRaceTeamIRacePlanUrl (#16)', () => {
+  const futureStart = new Date('2099-07-11T12:00:00Z')
+  const futureEnd = new Date('2099-07-12T12:00:00Z')
+
+  const makeRaceTeamRecord = (
+    overrides?: Partial<{ endTime: Date; discordThreadId: string | null }>
+  ) => ({
+    id: 'rt-alpha-1',
+    raceId: 'race-1',
+    teamId: 'team-alpha',
+    discordThreadId: overrides?.discordThreadId ?? 'team-thread-123',
+    team: { id: 'team-alpha', name: 'Team Alpha', alias: 'Alpha' },
+    carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+    race: {
+      id: 'race-1',
+      startTime: futureStart,
+      endTime: overrides?.endTime ?? futureEnd,
+      eventId: 'evt-1',
+      event: {
+        id: 'evt-1',
+        name: 'Daytona 24',
+        track: 'Daytona',
+        trackConfig: 'Road Course',
+        tempValue: 74,
+        precipChance: 10,
+        discordTeamsThreadId: 'evt-thread-1',
+        discordTeamThreads: null,
+      },
+      registrations: [
+        {
+          id: 'reg-member',
+          userId: 'member-1',
+          teamId: 'team-alpha',
+          raceTeamId: 'rt-alpha-1',
+          user: {
+            name: 'Alice',
+            accounts: [{ providerAccountId: 'disc-alice' }],
+          },
+          manualDriver: null,
+        },
+      ],
+    },
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('DISCORD_GUILD_ID', 'guild-1')
+    vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
+    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValue(makeRaceTeamRecord() as any)
+    vi.mocked(prisma.raceTeam.update).mockResolvedValue({} as any)
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-123')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('rejects unauthenticated callers, non-admins (including assigned team members), invalid IDs, invalid URLs, and completed races', async () => {
+    vi.mocked(auth).mockResolvedValue(null as any)
+    expect(
+      await updateRaceTeamIRacePlanUrl({
+        raceTeamId: 'rt-alpha-1',
+        iracePlanUrl: 'https://iraceplan.com/plan/1',
+      })
+    ).toEqual({ success: false, error: 'Unauthorized' })
+
+    // Non-member, non-admin denied
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'outsider-1', role: 'USER' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+    expect(
+      await updateRaceTeamIRacePlanUrl({
+        raceTeamId: 'rt-alpha-1',
+        iracePlanUrl: 'https://iraceplan.com/plan/1',
+      })
+    ).toEqual({
+      success: false,
+      error: 'Only admins can update the iRacePlan link.',
+    })
+
+    // Assigned non-admin team member (member-1 on rt-alpha-1) is also denied
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'member-1', name: 'Alice', role: 'USER' },
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+    expect(
+      await updateRaceTeamIRacePlanUrl({
+        raceTeamId: 'rt-alpha-1',
+        iracePlanUrl: 'https://iraceplan.com/plan/1',
+      })
+    ).toEqual({
+      success: false,
+      error: 'Only admins can update the iRacePlan link.',
+    })
+    expect(prisma.raceTeam.findUnique).not.toHaveBeenCalled()
+    expect(prisma.raceTeam.update).not.toHaveBeenCalled()
+
+    // Verified admin validation checks
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+
+    expect(
+      await updateRaceTeamIRacePlanUrl({
+        raceTeamId: '../bad',
+        iracePlanUrl: 'https://iraceplan.com/plan/1',
+      })
+    ).toEqual({ success: false, error: 'Invalid race team ID.' })
+
+    const badUrlRes = await updateRaceTeamIRacePlanUrl({
+      raceTeamId: 'rt-alpha-1',
+      iracePlanUrl: 'http://evil.com/plan/1',
+    })
+    expect(badUrlRes.success).toBe(false)
+    expect(prisma.raceTeam.update).not.toHaveBeenCalled()
+
+    // Completed race denied even for admin
+    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValue(
+      makeRaceTeamRecord({ endTime: new Date('2020-01-01T00:00:00Z') }) as any
+    )
+    expect(
+      await updateRaceTeamIRacePlanUrl({
+        raceTeamId: 'rt-alpha-1',
+        iracePlanUrl: 'https://iraceplan.com/plan/1',
+      })
+    ).toEqual({
+      success: false,
+      error: 'Cannot update iRacePlan link for a completed race.',
+    })
+  })
+
+  it('allows a verified admin to attach a subdomain iRacePlan URL and syncs the Discord team thread', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+
+    const result = await updateRaceTeamIRacePlanUrl({
+      raceTeamId: 'rt-alpha-1',
+      iracePlanUrl: '  https://app.iraceplan.com/plan/daytona-24  ',
+    })
+
+    expect(result).toEqual({
+      success: true,
+      iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-24',
+    })
+    expect(prisma.raceTeam.update).toHaveBeenCalledWith({
+      where: { id: 'rt-alpha-1' },
+      data: { iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-24' },
+    })
+    expect(createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        existingThreadId: 'team-thread-123',
+        iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-24',
+        mainEventThreadUrl: 'https://discord.com/channels/guild-1/evt-thread-1',
+        actorName: 'Race Admin',
+      })
+    )
+  })
+
+  it('allows a verified admin to clear the URL and still succeeds if Discord sync throws', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(createOrUpdateTeamThread).mockRejectedValue(new Error('Discord 503'))
+
+    const result = await updateRaceTeamIRacePlanUrl({
+      raceTeamId: 'rt-alpha-1',
+      iracePlanUrl: '   ',
+    })
+
+    expect(result).toEqual({ success: true, iracePlanUrl: null })
+    expect(prisma.raceTeam.update).toHaveBeenCalledWith({
+      where: { id: 'rt-alpha-1' },
+      data: { iracePlanUrl: null },
+    })
+    expect(createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        existingThreadId: 'team-thread-123',
+        iracePlanUrl: null,
+      })
+    )
   })
 })

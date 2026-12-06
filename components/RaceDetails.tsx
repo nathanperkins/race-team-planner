@@ -1,12 +1,16 @@
 'use client'
 
 import {
+  AlertCircle,
   AlertTriangle,
+  ClipboardList,
   CornerDownLeft,
   Check,
   ChevronDown,
+  ExternalLink,
   GripVertical,
   Lock,
+  Pencil,
   Search,
   ShieldX,
   Trash2,
@@ -41,7 +45,7 @@ import AddToCalendarButton from './AddToCalendarButton'
 import PortalDropdown from './PortalDropdown'
 import Tooltip from './Tooltip'
 import OverlapWarningBanner from './OverlapWarningBanner'
-import { saveRaceEdits } from '@/app/actions'
+import { saveRaceEdits, updateRaceTeamIRacePlanUrl } from '@/app/actions'
 import { findOverlappingRegistrations, type OverlappingRaceInfo } from '@/lib/registration-utils'
 import {
   getAutoMaxDriversPerTeam,
@@ -64,6 +68,7 @@ import {
   mergeServerRegistrationsIntoBaseline,
   type TeamModalBaseline,
 } from '@/lib/team-modal-unsaved-changes'
+import { isSafeIRacePlanUrl, validateIRacePlanUrl } from '@/lib/iraceplan-utils'
 
 const logger = createLogger('RaceDetails')
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
@@ -74,6 +79,7 @@ export interface RaceTeamSlot {
   teamId: string
   carClassId: string
   discordThreadId?: string | null
+  iracePlanUrl?: string | null
   team: {
     id: string
     name: string
@@ -430,6 +436,18 @@ export default function RaceDetails({
     Record<string, string>
   >({})
   const [removedPersistedTeamIds, setRemovedPersistedTeamIds] = useState<Set<string>>(new Set())
+  const [iracePlanUrlOverrides, setIRacePlanUrlOverrides] = useState<Record<string, string | null>>(
+    {}
+  )
+  const [prevRaceTeamsForIRacePlan, setPrevRaceTeamsForIRacePlan] = useState(race.raceTeams)
+  if (race.raceTeams !== prevRaceTeamsForIRacePlan) {
+    setPrevRaceTeamsForIRacePlan(race.raceTeams)
+    setIRacePlanUrlOverrides({})
+  }
+  const [editingIRacePlanTeamId, setEditingIRacePlanTeamId] = useState<string | null>(null)
+  const [iracePlanDraft, setIRacePlanDraft] = useState('')
+  const [iracePlanError, setIRacePlanError] = useState('')
+  const [isSavingIRacePlan, setIsSavingIRacePlan] = useState(false)
   const [teamOrder, setTeamOrder] = useState<string[]>([])
   const lastDropdownState = useRef<boolean | null>(null)
   const extraTeamCounter = useRef(1)
@@ -451,6 +469,52 @@ export default function RaceDetails({
     ;(race.raceTeams ?? []).forEach((rt) => map.set(rt.teamId, rt))
     return map
   }, [race.raceTeams])
+
+  const openIRacePlanEditor = useCallback((teamId: string, currentUrl: string | null) => {
+    setEditingIRacePlanTeamId(teamId)
+    setIRacePlanDraft(currentUrl ?? '')
+    setIRacePlanError('')
+  }, [])
+
+  const closeIRacePlanEditor = useCallback(() => {
+    setEditingIRacePlanTeamId(null)
+    setIRacePlanDraft('')
+    setIRacePlanError('')
+  }, [])
+
+  const handleSaveIRacePlan = useCallback(
+    async (raceTeamId: string, teamId: string, rawUrl: string | null) => {
+      const validation = validateIRacePlanUrl(rawUrl)
+      if (!validation.valid) {
+        setIRacePlanError(validation.error)
+        return
+      }
+
+      setIRacePlanError('')
+      setIsSavingIRacePlan(true)
+      try {
+        const result = await updateRaceTeamIRacePlanUrl({
+          raceTeamId,
+          iracePlanUrl: validation.url,
+        })
+        if (!result.success) {
+          setIRacePlanError(result.error)
+          return
+        }
+        setIRacePlanUrlOverrides((prev) => ({
+          ...prev,
+          [teamId]: result.iracePlanUrl,
+        }))
+        setEditingIRacePlanTeamId(null)
+        setIRacePlanDraft('')
+      } catch {
+        setIRacePlanError('Failed to save iRacePlan URL. Please try again.')
+      } finally {
+        setIsSavingIRacePlan(false)
+      }
+    },
+    []
+  )
 
   const teamList = useMemo(() => [...teams, ...extraTeams], [extraTeams, teams])
   const revealedTeamSet = useMemo(() => new Set(revealedTeamIds), [revealedTeamIds])
@@ -990,6 +1054,10 @@ export default function RaceDetails({
       setUnassignedClassSearch('')
       setEmptyTeamCarClassOverrides({})
       setRemovedPersistedTeamIds(new Set())
+      setIRacePlanUrlOverrides({})
+      setEditingIRacePlanTeamId(null)
+      setIRacePlanDraft('')
+      setIRacePlanError('')
       setTeamOrder([])
       setTeamsAssigned(!!race.teamsAssigned)
       teamOverridesRef.current = new Map()
@@ -1297,6 +1365,7 @@ export default function RaceDetails({
       strategy: pendingStrategy,
       raceSnapshot: lastRegistrationSnapshotRef.current,
     })
+    closeIRacePlanEditor()
     setConfirmDiscardOpen(false)
     setSaveError('')
     setIsAddDriverOpen(false)
@@ -1313,6 +1382,7 @@ export default function RaceDetails({
     setIsTeamModalOpen(true)
     initializeLockedTeams()
   }, [
+    closeIRacePlanEditor,
     initializeLockedTeams,
     pendingMaxDrivers,
     pendingRegistrations,
@@ -2861,6 +2931,82 @@ export default function RaceDetails({
             </div>
             {teamId !== 'unassigned' && (
               <div className={styles.teamHeaderRight}>
+                {!isTeamModalOpen &&
+                  (() => {
+                    const rawIRacePlanUrl = Object.hasOwn(iracePlanUrlOverrides, teamId)
+                      ? iracePlanUrlOverrides[teamId]
+                      : (persistedRaceTeam?.iracePlanUrl ?? null)
+                    const safeIRacePlanUrl = isSafeIRacePlanUrl(rawIRacePlanUrl)
+                      ? rawIRacePlanUrl
+                      : null
+                    const canEditIRacePlan =
+                      !isRaceCompleted && Boolean(persistedRaceTeam) && isAdmin
+                    const teamDisplayName = getTeamLabel(teamId)
+
+                    if (!safeIRacePlanUrl && !canEditIRacePlan) return null
+
+                    return (
+                      <div className={styles.iracePlanActions}>
+                        {safeIRacePlanUrl ? (
+                          <>
+                            <a
+                              href={safeIRacePlanUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={styles.iracePlanLink}
+                              title="Open strategy plan in iRacePlan"
+                              aria-label={`Open iRacePlan strategy for ${teamDisplayName}`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <ClipboardList size={13} aria-hidden="true" />
+                              <span>iRacePlan</span>
+                              <ExternalLink size={11} aria-hidden="true" />
+                            </a>
+                            {canEditIRacePlan && (
+                              <button
+                                type="button"
+                                className={styles.iracePlanEditButton}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  if (editingIRacePlanTeamId === teamId) {
+                                    closeIRacePlanEditor()
+                                  } else {
+                                    openIRacePlanEditor(teamId, safeIRacePlanUrl)
+                                  }
+                                }}
+                                title="Edit iRacePlan link"
+                                aria-label={`Edit iRacePlan link for ${teamDisplayName}`}
+                                aria-expanded={editingIRacePlanTeamId === teamId}
+                              >
+                                <Pencil size={12} aria-hidden="true" />
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          canEditIRacePlan && (
+                            <button
+                              type="button"
+                              className={styles.iracePlanAddButton}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                if (editingIRacePlanTeamId === teamId) {
+                                  closeIRacePlanEditor()
+                                } else {
+                                  openIRacePlanEditor(teamId, null)
+                                }
+                              }}
+                              title="Attach iRacePlan strategy URL"
+                              aria-label={`Add iRacePlan link for ${teamDisplayName}`}
+                              aria-expanded={editingIRacePlanTeamId === teamId}
+                            >
+                              <ClipboardList size={13} aria-hidden="true" />
+                              <span>+ Plan</span>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )
+                  })()}
                 {(() => {
                   const guildId = discordGuildId
                   const threadId = discordTeamThreads?.[teamId]
@@ -2942,6 +3088,96 @@ export default function RaceDetails({
                 </div>
               )}
           </div>
+          {!isTeamModalOpen &&
+            isAdmin &&
+            !isRaceCompleted &&
+            teamId !== 'unassigned' &&
+            editingIRacePlanTeamId === teamId &&
+            persistedRaceTeam &&
+            (() => {
+              const rawCurrentUrl = Object.hasOwn(iracePlanUrlOverrides, teamId)
+                ? iracePlanUrlOverrides[teamId]
+                : (persistedRaceTeam.iracePlanUrl ?? null)
+              const hasExistingUrl = isSafeIRacePlanUrl(rawCurrentUrl)
+              const inputId = `iraceplan-url-${race.id}-${teamId}`
+              const hintId = `${inputId}-hint`
+              const errorId = `${inputId}-error`
+
+              return (
+                <form
+                  className={styles.iracePlanEditor}
+                  noValidate
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void handleSaveIRacePlan(persistedRaceTeam.id, teamId, iracePlanDraft)
+                  }}
+                >
+                  <label htmlFor={inputId} className={styles.iracePlanLabel}>
+                    iRacePlan Strategy URL
+                  </label>
+                  <input
+                    id={inputId}
+                    type="url"
+                    className={styles.iracePlanInput}
+                    placeholder="https://iraceplan.com/..."
+                    value={iracePlanDraft}
+                    disabled={isSavingIRacePlan}
+                    aria-describedby={iracePlanError ? `${hintId} ${errorId}` : hintId}
+                    aria-invalid={Boolean(iracePlanError)}
+                    autoFocus
+                    onChange={(event) => {
+                      setIRacePlanDraft(event.target.value)
+                      if (iracePlanError) setIRacePlanError('')
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        if (!isSavingIRacePlan) closeIRacePlanEditor()
+                      }
+                    }}
+                  />
+                  <p id={hintId} className={styles.iracePlanHint}>
+                    Accepts https://iraceplan.com or https://*.iraceplan.com strategy links.
+                  </p>
+                  {iracePlanError && (
+                    <p id={errorId} role="alert" className={styles.iracePlanError}>
+                      <AlertCircle size={13} aria-hidden="true" />
+                      <span>{iracePlanError}</span>
+                    </p>
+                  )}
+                  <div className={styles.iracePlanEditorActions}>
+                    <button
+                      type="submit"
+                      className={styles.iracePlanSaveBtn}
+                      disabled={isSavingIRacePlan}
+                    >
+                      {isSavingIRacePlan ? 'Saving…' : 'Save'}
+                    </button>
+                    {hasExistingUrl && (
+                      <button
+                        type="button"
+                        className={styles.iracePlanRemoveBtn}
+                        disabled={isSavingIRacePlan}
+                        onClick={() => {
+                          void handleSaveIRacePlan(persistedRaceTeam.id, teamId, null)
+                        }}
+                      >
+                        Remove Link
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.iracePlanCancelBtn}
+                      disabled={isSavingIRacePlan}
+                      onClick={closeIRacePlanEditor}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )
+            })()}
           <div className={teamId === 'unassigned' ? styles.unassignedGrid : undefined}>
             {teamRegistrations.length === 0 && teamId === 'unassigned' && (
               <p className={styles.emptyUnassignedText}>No unassigned drivers</p>

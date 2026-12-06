@@ -2422,6 +2422,144 @@ describe('createOrUpdateTeamThread', () => {
     expect(createCalls).toHaveLength(0)
   })
 
+  it('includes Strategy Plan embed field and Open iRacePlan link button when valid iracePlanUrl is provided (#16)', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-plan-1' }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    const result = await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      mainEventThreadUrl: 'https://discord.com/channels/guild/evt-1',
+      iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-alpha',
+      members: ['Alice'],
+    })
+
+    expect(result).toBe('thread-plan-1')
+    const createCallBody = JSON.parse(
+      (vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string
+    )
+    const fields = createCallBody.message.embeds[0].fields as Array<{ name: string; value: string }>
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: '📋 Strategy Plan',
+          value: '[Open in iRacePlan](https://app.iraceplan.com/plan/daytona-alpha)',
+        }),
+      ])
+    )
+    expect(createCallBody.message.components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 2,
+            style: 5,
+            label: 'View Main Event Thread',
+            url: 'https://discord.com/channels/guild/evt-1',
+          },
+          {
+            type: 2,
+            style: 5,
+            label: 'Open iRacePlan',
+            url: 'https://app.iraceplan.com/plan/daytona-alpha',
+          },
+        ],
+      },
+    ])
+  })
+
+  it('omits unsafe iracePlanUrl and clears message components when iracePlanUrl is explicitly cleared to null (#16)', async () => {
+    // 1. Unsafe URL ignored defense-in-depth on new thread
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-safe-1' }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      iracePlanUrl: 'https://evil.com/phish',
+      members: ['Alice'],
+    })
+
+    const createBody = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string)
+    expect(
+      createBody.message.embeds[0].fields.some(
+        (f: { name: string }) => f.name === '📋 Strategy Plan'
+      )
+    ).toBe(false)
+    expect(createBody.message.components).toBeUndefined()
+
+    // 2. Explicitly clearing iracePlanUrl: null on existing thread sends components: [] to remove button
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'existing-thread-1', parent_id: forumId }),
+      } as Response)
+      // botInfo
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'bot-1' }),
+      } as Response)
+      // starter message lookup
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'existing-thread-1', author: { id: 'bot-1' }, embeds: [] }),
+      } as Response)
+      // upsertThreadMessage -> get starter
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'bot-1' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'existing-thread-1', author: { id: 'bot-1' } }),
+      } as Response)
+      // PATCH starter message
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'existing-thread-1' }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    const updated = await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      existingThreadId: 'existing-thread-1',
+      iracePlanUrl: null,
+      members: ['Alice'],
+    })
+
+    expect(updated).toBe('existing-thread-1')
+    const patchCall = vi
+      .mocked(fetch)
+      .mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
+    expect(patchCall).toBeDefined()
+    const patchBody = JSON.parse((patchCall![1] as RequestInit).body as string)
+    expect(patchBody.components).toEqual([])
+    expect(
+      patchBody.embeds[0].fields.some((f: { name: string }) => f.name === '📋 Strategy Plan')
+    ).toBe(false)
+  })
+
   it('recreates event thread in forum when existing thread has wrong parent', async () => {
     const existingThreadId = 'legacy-channel-thread'
     const replacementThreadId = 'forum-thread-123'

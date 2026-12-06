@@ -8,7 +8,9 @@ import styles from './RaceDetails.module.css'
 // Mock app/actions to avoid importing server-only modules
 vi.mock('@/app/actions', () => ({
   saveRaceEdits: vi.fn(),
+  updateRaceTeamIRacePlanUrl: vi.fn(),
 }))
+import { updateRaceTeamIRacePlanUrl } from '@/app/actions'
 
 // Mock sub-components to isolate the test
 vi.mock('./DropRegistrationButton', () => ({
@@ -1520,6 +1522,156 @@ describe('RaceDetails Discord thread links', () => {
       expect(
         screen.queryByRole('status', { name: /Schedule overlap warning/i })
       ).not.toBeInTheDocument()
+    })
+  })
+
+  describe('iRacePlan strategy links (#16)', () => {
+    const futureStart = new Date(Date.now() + 86400000)
+    const futureEnd = new Date(Date.now() + 93600000)
+
+    const baseTeamRace = (iracePlanUrl: string | null) => ({
+      id: 'race-plan-1',
+      startTime: futureStart,
+      endTime: futureEnd,
+      teamsAssigned: true,
+      maxDriversPerTeam: 4,
+      teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+      raceTeams: [
+        {
+          id: 'rt-alpha',
+          raceId: 'race-plan-1',
+          teamId: 'team-alpha',
+          carClassId: 'class-gt3',
+          discordThreadId: 'thread-alpha',
+          iracePlanUrl,
+          team: { id: 'team-alpha', name: 'Team Alpha', alias: 'Alpha' },
+          carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        },
+      ],
+      registrations: [
+        {
+          id: 'reg-member',
+          carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+          userId: 'member-1',
+          user: { name: 'Alice', image: null, racerStats: [] },
+          manualDriver: null,
+          teamId: 'team-alpha',
+          raceTeamId: 'rt-alpha',
+          team: { id: 'team-alpha', name: 'Team Alpha', alias: 'Alpha' },
+        },
+      ],
+    })
+
+    it('renders clickable read-only iRacePlan link for assigned non-admin members while hiding edit controls', () => {
+      const { rerender } = render(
+        <RaceDetails
+          race={baseTeamRace('https://app.iraceplan.com/plan/daytona-24')}
+          {...raceEventProps}
+          userId="member-1"
+          isAdmin={false}
+          carClasses={[{ id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' }]}
+          teams={[{ id: 'team-alpha', name: 'Alpha', iracingTeamId: 100 }]}
+          allDrivers={[]}
+        />
+      )
+
+      const link = screen.getByRole('link', { name: 'Open iRacePlan strategy for Alpha' })
+      expect(link).toHaveAttribute('href', 'https://app.iraceplan.com/plan/daytona-24')
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+      expect(screen.queryByRole('button', { name: /Edit iRacePlan link/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Add iRacePlan link/i })).not.toBeInTheDocument()
+
+      // Assigned non-admin member also does not see "+ Plan" when no link is set
+      rerender(
+        <RaceDetails
+          race={baseTeamRace(null)}
+          {...raceEventProps}
+          userId="member-1"
+          isAdmin={false}
+          carClasses={[{ id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' }]}
+          teams={[{ id: 'team-alpha', name: 'Alpha', iracingTeamId: 100 }]}
+          allDrivers={[]}
+        />
+      )
+      expect(
+        screen.queryByRole('link', { name: 'Open iRacePlan strategy for Alpha' })
+      ).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Edit iRacePlan link/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Add iRacePlan link/i })).not.toBeInTheDocument()
+    })
+
+    it('lets admins validate, save, update, dismiss on Escape, and remove iRacePlan URLs', async () => {
+      vi.mocked(updateRaceTeamIRacePlanUrl)
+        .mockResolvedValueOnce({
+          success: true,
+          iracePlanUrl: 'https://iraceplan.com/stints/alpha-1',
+        })
+        .mockResolvedValueOnce({
+          success: true,
+          iracePlanUrl: null,
+        })
+
+      render(
+        <RaceDetails
+          race={baseTeamRace(null)}
+          {...raceEventProps}
+          userId="admin-1"
+          isAdmin={true}
+          carClasses={[{ id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' }]}
+          teams={[{ id: 'team-alpha', name: 'Alpha', iracingTeamId: 100 }]}
+          allDrivers={[]}
+        />
+      )
+
+      // Open inline editor via "+ Plan" button
+      fireEvent.click(screen.getByRole('button', { name: 'Add iRacePlan link for Alpha' }))
+      const input = screen.getByLabelText('iRacePlan Strategy URL')
+      expect(
+        screen.getByText('Accepts https://iraceplan.com or https://*.iraceplan.com strategy links.')
+      ).toBeInTheDocument()
+
+      // Invalid URL triggers client-side error alert without calling server action and preserves input
+      fireEvent.change(input, { target: { value: 'https://evil.com/fake' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(screen.getByRole('alert')).toHaveTextContent('Only iraceplan.com links are allowed')
+      expect(input).toHaveValue('https://evil.com/fake')
+      expect(updateRaceTeamIRacePlanUrl).not.toHaveBeenCalled()
+
+      // Escape dismisses editor cleanly
+      fireEvent.keyDown(input, { key: 'Escape' })
+      expect(screen.queryByLabelText('iRacePlan Strategy URL')).not.toBeInTheDocument()
+
+      // Reopen and save valid URL
+      fireEvent.click(screen.getByRole('button', { name: 'Add iRacePlan link for Alpha' }))
+      fireEvent.change(screen.getByLabelText('iRacePlan Strategy URL'), {
+        target: { value: 'https://iraceplan.com/stints/alpha-1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+      await waitFor(() => {
+        expect(updateRaceTeamIRacePlanUrl).toHaveBeenCalledWith({
+          raceTeamId: 'rt-alpha',
+          iracePlanUrl: 'https://iraceplan.com/stints/alpha-1',
+        })
+      })
+      expect(
+        await screen.findByRole('link', { name: 'Open iRacePlan strategy for Alpha' })
+      ).toHaveAttribute('href', 'https://iraceplan.com/stints/alpha-1')
+
+      // Edit & click Remove Link -> clears URL back to "+ Plan"
+      fireEvent.click(screen.getByRole('button', { name: 'Edit iRacePlan link for Alpha' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Link' }))
+
+      await waitFor(() => {
+        expect(updateRaceTeamIRacePlanUrl).toHaveBeenCalledWith({
+          raceTeamId: 'rt-alpha',
+          iracePlanUrl: null,
+        })
+      })
+      expect(
+        await screen.findByRole('button', { name: 'Add iRacePlan link for Alpha' })
+      ).toBeInTheDocument()
     })
   })
 })

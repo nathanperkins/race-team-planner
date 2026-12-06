@@ -695,6 +695,7 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
         teamId: teamAlpha.id,
         carClassId: customGt3.id,
         discordThreadId: 'src-canonical-alpha-thread',
+        iracePlanUrl: 'https://app.iraceplan.com/plan/spa-alpha',
       },
     })
     await testPrisma.raceTeam.create({
@@ -726,7 +727,7 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
     if (!result.success) return
     expect(result.deletedOrphanClasses).toBe(1)
 
-    // Both RaceTeam slots exist on targetRace with mapped syncedGt3 class and migrated discordThreadId
+    // Both RaceTeam slots exist on targetRace with mapped syncedGt3 class, migrated discordThreadId, and preserved iracePlanUrl
     const targetRaceTeams = await testPrisma.raceTeam.findMany({
       where: { raceId: tgtRace.id },
       orderBy: { teamId: 'asc' },
@@ -737,7 +738,9 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
     const tgtBetaRt = targetRaceTeams.find((rt) => rt.teamId === teamBeta.id)!
     expect(tgtAlphaRt.carClassId).toBe(syncedGt3.id)
     expect(tgtAlphaRt.discordThreadId).toBe('src-canonical-alpha-thread')
+    expect(tgtAlphaRt.iracePlanUrl).toBe('https://app.iraceplan.com/plan/spa-alpha')
     expect(tgtBetaRt.carClassId).toBe(syncedGt3.id)
+    expect(tgtBetaRt.iracePlanUrl).toBeNull()
 
     // Alice's moved registration points to the TARGET RaceTeam (NOT null after sourceEvent cascade delete!)
     const movedAlice = await testPrisma.registration.findUniqueOrThrow({

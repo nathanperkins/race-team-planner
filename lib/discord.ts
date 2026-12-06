@@ -8,6 +8,7 @@ import {
   WeeklyScheduleEvent,
   buildDiscordWebLink,
   buildEventThreadName,
+  buildIRacePlanButton,
   buildJoinEventButton,
   buildMainEventThreadButton,
   buildNewEventEmbeds,
@@ -22,6 +23,7 @@ import {
   parseDiscordErrorBody,
   resolveTeamThreadLabel,
 } from './discord-utils'
+import { isSafeIRacePlanUrl, toSafeDiscordMarkdownUrl } from './iraceplan-utils'
 import { createLogger } from './logger'
 
 const logger = createLogger('discord')
@@ -1310,6 +1312,7 @@ export async function createOrUpdateTeamThread(options: {
   raceStartTime: Date
   existingThreadId?: string | null
   mainEventThreadUrl?: string
+  iracePlanUrl?: string | null
   memberDiscordIds?: string[]
   raceUrl?: string
   track?: string
@@ -1337,6 +1340,17 @@ export async function createOrUpdateTeamThread(options: {
     teamAlias: options.teamAlias,
     teamOfficialName: options.teamOfficialName,
   })
+  const safeIRacePlanUrl = isSafeIRacePlanUrl(options.iracePlanUrl) ? options.iracePlanUrl : null
+  const actionButtons = [
+    ...(options.mainEventThreadUrl ? [buildMainEventThreadButton(options.mainEventThreadUrl)] : []),
+    ...(safeIRacePlanUrl ? [buildIRacePlanButton(safeIRacePlanUrl)] : []),
+  ]
+  const messageComponents =
+    actionButtons.length > 0
+      ? [{ type: 1, components: actionButtons }]
+      : options.iracePlanUrl === null
+        ? []
+        : undefined
   let createdByName = options.actorName
   const editedByName = options.actorName
 
@@ -1412,6 +1426,15 @@ export async function createOrUpdateTeamThread(options: {
             },
           ]
         : []),
+      ...(safeIRacePlanUrl
+        ? [
+            {
+              name: '📋 Strategy Plan',
+              value: `[Open in iRacePlan](${toSafeDiscordMarkdownUrl(safeIRacePlanUrl)})`,
+              inline: true,
+            },
+          ]
+        : []),
       ...(options.track
         ? [
             {
@@ -1484,16 +1507,7 @@ export async function createOrUpdateTeamThread(options: {
           options.existingThreadId,
           {
             embeds: [buildTeamEmbed()],
-            ...(options.mainEventThreadUrl
-              ? {
-                  components: [
-                    {
-                      type: 1,
-                      components: [buildMainEventThreadButton(options.mainEventThreadUrl)],
-                    },
-                  ],
-                }
-              : {}),
+            ...(messageComponents !== undefined ? { components: messageComponents } : {}),
           },
           botToken
         )
@@ -1565,12 +1579,12 @@ export async function createOrUpdateTeamThread(options: {
         auto_archive_duration: THREAD_AUTO_ARCHIVE_DURATION,
         message: {
           embeds: [buildTeamEmbed()],
-          ...(options.mainEventThreadUrl
+          ...(actionButtons.length > 0
             ? {
                 components: [
                   {
                     type: 1,
-                    components: [buildMainEventThreadButton(options.mainEventThreadUrl)],
+                    components: actionButtons,
                   },
                 ],
               }
@@ -1623,6 +1637,7 @@ export async function refreshAllTeamThreads(
       id: string
       name: string
       alias: string | null
+      iracePlanUrl?: string | null
       carClass: { name: string; shortName?: string | null } | null
       registrations: Array<{
         id: string
@@ -1694,6 +1709,7 @@ export async function refreshAllTeamThreads(
         raceStartTime,
         existingThreadId: threadId,
         mainEventThreadUrl: options?.mainEventThreadUrl,
+        ...(team?.iracePlanUrl !== undefined ? { iracePlanUrl: team.iracePlanUrl } : {}),
         raceUrl: `${baseUrl}/events?eventId=${event.id}`,
         track: event.track ?? undefined,
         trackConfig: event.trackConfig ?? undefined,

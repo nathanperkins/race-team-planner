@@ -14,7 +14,8 @@
   user-select: none;
 }
 
-.raceCardCompleted .raceHeader .discordLink {
+.raceCardCompleted .raceHeader .discordLink,
+.raceCardCompleted .iracePlanLink {
   position: relative;
   z-index: 5;
   pointer-events: auto;
@@ -1685,4 +1686,228 @@
   gap: 0.35rem;
   min-width: 0;
   max-width: 100%;
+}
+
+.iracePlanActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.iracePlanLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.15s ease;
+}
+
+.iracePlanLink:hover {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(110, 231, 183, 0.8);
+  color: #d1fae5;
+  transform: translateY(-1px);
+}
+
+.iracePlanLink:focus-visible,
+.iracePlanEditButton:focus-visible,
+.iracePlanAddButton:focus-visible,
+.iracePlanSaveBtn:focus-visible,
+.iracePlanRemoveBtn:focus-visible,
+.iracePlanCancelBtn:focus-visible,
+.iracePlanInput:focus-visible {
+  outline: 2px solid #34d399;
+  outline-offset: 2px;
+}
+
+.iracePlanEditButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.6);
+  color: #cbd5e1;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.iracePlanEditButton:hover {
+  border-color: rgba(110, 231, 183, 0.7);
+  background: rgba(16, 185, 129, 0.15);
+  color: #d1fae5;
+}
+
+.iracePlanAddButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.65);
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.iracePlanAddButton:hover {
+  border-color: rgba(52, 211, 153, 0.75);
+  border-style: solid;
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+}
+
+.iracePlanEditor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-bottom: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.iracePlanLabel {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.iracePlanInput {
+  width: 100%;
+  min-width: 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(2, 6, 23, 0.8);
+  color: #f8fafc;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.iracePlanInput::placeholder {
+  color: #64748b;
+}
+
+.iracePlanInput[aria-invalid='true'] {
+  border-color: rgba(248, 113, 113, 0.85);
+}
+
+.iracePlanHint {
+  margin: 0;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.iracePlanError {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  font-size: 0.74rem;
+  color: #fca5a5;
+  line-height: 1.35;
+}
+
+.iracePlanError svg {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.iracePlanEditorActions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.iracePlanSaveBtn {
+  padding: 0.32rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid rgba(52, 211, 153, 0.75);
+  background: rgba(16, 185, 129, 0.22);
+  color: #d1fae5;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.iracePlanSaveBtn:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.35);
+}
+
+.iracePlanRemoveBtn {
+  padding: 0.32rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.iracePlanRemoveBtn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.25);
+}
+
+.iracePlanCancelBtn {
+  padding: 0.32rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.iracePlanCancelBtn:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.iracePlanSaveBtn:disabled,
+.iracePlanRemoveBtn:disabled,
+.iracePlanCancelBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+  .teamGroupHeader {
+    flex-wrap: wrap;
+    row-gap: 0.45rem;
+  }
 }
