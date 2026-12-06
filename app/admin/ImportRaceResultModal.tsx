@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useAdminPreviewSettings } from '@/lib/admin-preview'
 import { createLogger } from '@/lib/logger'
 import {
   formatDentistryBadge,
@@ -63,6 +64,7 @@ function formatSessionDate(isoString: string): string {
 }
 
 export default function ImportRaceResultModal({ onClose }: ImportRaceResultModalProps) {
+  const { settings: adminPreviews } = useAdminPreviewSettings(true)
   const [subsessionInput, setSubsessionInput] = useState('')
   const [isPreviewing, setIsPreviewing] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
@@ -388,12 +390,17 @@ export default function ImportRaceResultModal({ onClose }: ImportRaceResultModal
                 <div className={styles.teamList}>
                   {preview.teamEntries.map((entry) => {
                     const isSelected = selectedTeamIds.includes(entry.iracingTeamId)
-                    const liveDentistryAward = getDentistryAward({
-                      isFinished: entry.isFinished,
-                      isDisqualified: entry.isDisqualified,
-                      incidents: entry.incidents,
-                      raceDurationMins: effectiveDurationMins,
-                    })
+                    const liveDentistryAward = adminPreviews.showDentistryAwards
+                      ? getDentistryAward(
+                          {
+                            isFinished: entry.isFinished,
+                            isDisqualified: entry.isDisqualified,
+                            incidents: entry.incidents,
+                            raceDurationMins: effectiveDurationMins,
+                          },
+                          adminPreviews.dentistryThresholds
+                        )
+                      : null
 
                     const statusLabel = entry.isDisqualified
                       ? 'Disqualified'
@@ -471,12 +478,14 @@ export default function ImportRaceResultModal({ onClose }: ImportRaceResultModal
                               className={`${styles.awardBadge} ${getTierClassName(liveDentistryAward.tier)}`}
                             >
                               <Sparkles size={13} aria-hidden="true" />
-                              {formatDentistryBadge(liveDentistryAward)}
+                              {formatDentistryBadge(liveDentistryAward)} (Preview)
                             </span>
                           )}
                           {!entry.podiumTier && !liveDentistryAward && (
                             <span className={styles.noAwardsNote}>
-                              No Trophy Room awards (still counts for Hall of Fame participation)
+                              {adminPreviews.showDentistryAwards
+                                ? 'No Podium or Dentistry preview awards (result is still saved to race history)'
+                                : 'No Podium Trophy (result is still saved to race history)'}
                             </span>
                           )}
                         </div>

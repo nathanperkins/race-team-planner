@@ -1,10 +1,14 @@
-import { render, screen } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
+import { ADMIN_PREVIEW_STORAGE_KEY } from '@/lib/admin-preview'
 import EventRaceResults, { type EventRaceResultItem } from './EventRaceResults'
 
 vi.mock('lucide-react', () => ({
   ExternalLink: () => <span data-testid="icon-external-link" />,
+  RotateCcw: () => <span data-testid="icon-rotate-ccw" />,
+  Sparkles: () => <span data-testid="icon-sparkles" />,
   Trophy: () => <span data-testid="icon-trophy" />,
 }))
 
@@ -29,7 +33,7 @@ function makeResult(overrides: Partial<EventRaceResultItem> = {}): EventRaceResu
     carsOverall: 45,
     strengthOfField: 2450,
     lapsComplete: 210,
-    incidents: 8,
+    incidents: 8, // 1.33x/hr -> Silver Dentistry under 1/3/5, Gold under 2/4/6
     reasonOut: 'Running',
     isDisqualified: false,
     isFinished: true,
@@ -57,6 +61,10 @@ function makeResult(overrides: Partial<EventRaceResultItem> = {}): EventRaceResu
 }
 
 describe('EventRaceResults', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
   it('omits the results section gracefully when no race results exist', () => {
     const { container } = render(
       <TimeZoneProvider initialTimeZone="UTC">
@@ -68,10 +76,19 @@ describe('EventRaceResults', () => {
     expect(screen.queryByTestId('event-race-results')).not.toBeInTheDocument()
   })
 
-  it('renders verified results with Podium Trophy, Dentistry Award, metrics, drivers, and official iRacing link', () => {
+  it('renders Podium Trophy only for non-admins and NEVER displays Dentistry Awards even if localStorage has preview flags', () => {
+    window.localStorage.setItem(
+      ADMIN_PREVIEW_STORAGE_KEY,
+      JSON.stringify({
+        showHallOfFameAndTrophyRoom: true,
+        showDentistryAwards: true,
+        dentistryThresholds: { gold: 2, silver: 4, bronze: 6 },
+      })
+    )
+
     render(
       <TimeZoneProvider initialTimeZone="UTC">
-        <EventRaceResults raceResults={[makeResult()]} />
+        <EventRaceResults raceResults={[makeResult({ incidents: 2 })]} isAdmin={false} />
       </TimeZoneProvider>
     )
 
@@ -79,14 +96,15 @@ describe('EventRaceResults', () => {
     expect(screen.getByText('APEX Blue')).toBeInTheDocument()
     expect(screen.getByText('GT3')).toBeInTheDocument()
     expect(screen.getByText('1st of 18 in GT3')).toBeInTheDocument()
-    expect(screen.getByText(/Gold Dentistry · 1\.33x\/hr \(8x in 6h\)/)).toBeInTheDocument()
+    expect(screen.queryByTestId('event-dentistry-preview-bar')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Dentistry/)).not.toBeInTheDocument()
     expect(screen.getByText('1st')).toBeInTheDocument()
     expect(screen.getByText('out of 18 cars')).toBeInTheDocument()
     expect(screen.getByText('P2')).toBeInTheDocument()
     expect(screen.getByText('of 45')).toBeInTheDocument()
     expect(screen.getByText('2,450')).toBeInTheDocument()
     expect(screen.getByText('210')).toBeInTheDocument()
-    expect(screen.getByText('8x')).toBeInTheDocument()
+    expect(screen.getByText('2x')).toBeInTheDocument()
 
     // Planner name preferred over iRacing displayName when linked
     expect(screen.getByText('Alice Planner')).toBeInTheDocument()
@@ -100,6 +118,35 @@ describe('EventRaceResults', () => {
     )
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('shows Local Admin Preview bar for admins, hides Dentistry until enabled, and updates badge tier live on cutoff change', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <TimeZoneProvider initialTimeZone="UTC">
+        <EventRaceResults raceResults={[makeResult()]} isAdmin={true} />
+      </TimeZoneProvider>
+    )
+
+    expect(screen.getByTestId('event-dentistry-preview-bar')).toBeInTheDocument()
+    const toggle = screen.getByRole('switch', { name: /enable dentistry awards preview/i })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByText(/Dentistry ·/)).not.toBeInTheDocument()
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    // 8x in 6h = 1.33x/hr -> Silver Dentistry under default 1/3/5
+    expect(screen.getByText(/Silver Dentistry · 1\.33x\/hr \(8x in 6h\)/)).toBeInTheDocument()
+
+    // Raise Gold cutoff to 2 -> promotes live to Gold Dentistry!
+    const goldInput = screen.getByLabelText(/gold dentistry cutoff/i)
+    fireEvent.change(goldInput, { target: { value: '2' } })
+    expect(screen.getByText(/Gold Dentistry · 1\.33x\/hr \(8x in 6h\)/)).toBeInTheDocument()
+
+    // Reset restores 1/3/5 -> back to Silver Dentistry
+    await user.click(screen.getByRole('button', { name: /reset \(1x \/ 3x \/ 5x\)/i }))
+    expect(screen.getByText(/Silver Dentistry · 1\.33x\/hr \(8x in 6h\)/)).toBeInTheDocument()
   })
 
   it('renders regular non-award finish and DNF/DQ without award badges', () => {

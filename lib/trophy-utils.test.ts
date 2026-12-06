@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_DENTISTRY_THRESHOLDS,
   DENTISTRY_THRESHOLDS,
   expandTrophyCards,
   formatDentistryBadge,
@@ -13,6 +14,7 @@ import {
   getIracingResultUrl,
   getIracingSeasonLabel,
   getPodiumTier,
+  validateDentistryThresholds,
   type TrophyRaceResultInput,
 } from './trophy-utils'
 
@@ -31,7 +33,7 @@ function makeResult(overrides: Partial<TrophyRaceResultInput> = {}): TrophyRaceR
     finishPositionInClass: 1,
     carsInClass: 18,
     strengthOfField: 2180,
-    incidents: 8,
+    incidents: 4, // 0.67x/hr -> Gold Dentistry (< 1x/hr)
     isFinished: true,
     isDisqualified: false,
     drivers: [
@@ -76,12 +78,43 @@ describe('getPodiumTier', () => {
   })
 })
 
-describe('getDentistryAward', () => {
-  it('exports strict upper bound thresholds (<2, <4, <6)', () => {
-    expect(DENTISTRY_THRESHOLDS).toEqual({ GOLD: 2, SILVER: 4, BRONZE: 6 })
+describe('validateDentistryThresholds', () => {
+  it('accepts strictly increasing positive finite thresholds up to 100', () => {
+    expect(validateDentistryThresholds({ gold: 1, silver: 3, bronze: 5 })).toEqual({
+      valid: true,
+      thresholds: { gold: 1, silver: 3, bronze: 5 },
+    })
+    expect(validateDentistryThresholds({ gold: 0.5, silver: 1.75, bronze: 100 })).toEqual({
+      valid: true,
+      thresholds: { gold: 0.5, silver: 1.75, bronze: 100 },
+    })
   })
 
-  it('enforces strict < 2, < 4, < 6 boundary values', () => {
+  it('rejects non-finite, zero/negative, above-max, and non-increasing thresholds', () => {
+    expect(validateDentistryThresholds(null).valid).toBe(false)
+    expect(validateDentistryThresholds({ gold: Number.NaN, silver: 3, bronze: 5 }).valid).toBe(
+      false
+    )
+    expect(
+      validateDentistryThresholds({ gold: 1, silver: Number.POSITIVE_INFINITY, bronze: 5 }).valid
+    ).toBe(false)
+    expect(validateDentistryThresholds({ gold: 0, silver: 3, bronze: 5 }).valid).toBe(false)
+    expect(validateDentistryThresholds({ gold: -1, silver: 3, bronze: 5 }).valid).toBe(false)
+    expect(validateDentistryThresholds({ gold: 1, silver: 3, bronze: 100.1 }).valid).toBe(false)
+    expect(validateDentistryThresholds({ gold: 3, silver: 3, bronze: 5 }).valid).toBe(false)
+    expect(validateDentistryThresholds({ gold: 4, silver: 3, bronze: 5 }).valid).toBe(false)
+    expect(validateDentistryThresholds({ gold: 1, silver: 5, bronze: 5 }).valid).toBe(false)
+    expect(validateDentistryThresholds({ gold: 1, silver: 6, bronze: 5 }).valid).toBe(false)
+  })
+})
+
+describe('getDentistryAward', () => {
+  it('exports strict upper bound defaults (<1, <3, <5)', () => {
+    expect(DENTISTRY_THRESHOLDS).toEqual({ GOLD: 1, SILVER: 3, BRONZE: 5 })
+    expect(DEFAULT_DENTISTRY_THRESHOLDS).toEqual({ gold: 1, silver: 3, bronze: 5 })
+  })
+
+  it('enforces strict < 1, < 3, < 5 boundary values', () => {
     expect(
       getDentistryAward({
         isFinished: true,
@@ -100,23 +133,23 @@ describe('getDentistryAward', () => {
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 1.999,
+        incidents: 0.99,
         raceDurationMins: 60,
       })?.tier
     ).toBe('GOLD')
 
-    // Exact 2.00x/hr must be SILVER, not GOLD
+    // Exact 1.00x/hr must be SILVER, not GOLD
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 2.0,
+        incidents: 1.0,
         raceDurationMins: 60,
       })
     ).toEqual({
       tier: 'SILVER',
-      incidentsPerHour: 2,
-      incidents: 2,
+      incidentsPerHour: 1,
+      incidents: 1,
       durationHours: 1,
     })
 
@@ -124,23 +157,23 @@ describe('getDentistryAward', () => {
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 3.999,
+        incidents: 2.99,
         raceDurationMins: 60,
       })?.tier
     ).toBe('SILVER')
 
-    // Exact 4.00x/hr must be BRONZE, not SILVER
+    // Exact 3.00x/hr must be BRONZE, not SILVER
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 4.0,
+        incidents: 3.0,
         raceDurationMins: 60,
       })
     ).toEqual({
       tier: 'BRONZE',
-      incidentsPerHour: 4,
-      incidents: 4,
+      incidentsPerHour: 3,
+      incidents: 3,
       durationHours: 1,
     })
 
@@ -148,50 +181,71 @@ describe('getDentistryAward', () => {
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 5.999,
+        incidents: 4.99,
         raceDurationMins: 60,
       })?.tier
     ).toBe('BRONZE')
 
-    // Exact 6.00x/hr must return null (no Dentistry Award)
+    // Exact 5.00x/hr must return null (no Dentistry Award)
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 6.0,
+        incidents: 5.0,
         raceDurationMins: 60,
       })
     ).toBeNull()
   })
 
+  it('supports custom thresholds and safely falls back to defaults when invalid thresholds are provided', () => {
+    const result = {
+      isFinished: true,
+      isDisqualified: false,
+      incidents: 9,
+      raceDurationMins: 360, // 1.50x/hr
+    }
+
+    // Default (1/3/5): 1.50x/hr is SILVER
+    expect(getDentistryAward(result)?.tier).toBe('SILVER')
+
+    // Custom (2/4/6): 1.50x/hr becomes GOLD
+    expect(getDentistryAward(result, { gold: 2, silver: 4, bronze: 6 })?.tier).toBe('GOLD')
+
+    // Stricter custom (0.5/1/1.5): exact 1.50x/hr -> null
+    expect(getDentistryAward(result, { gold: 0.5, silver: 1, bronze: 1.5 })).toBeNull()
+
+    // Invalid custom thresholds fall back to defaults (1/3/5 -> SILVER)
+    expect(getDentistryAward(result, { gold: 5, silver: 3, bronze: 1 })?.tier).toBe('SILVER')
+  })
+
   it('avoids IEEE 754 floating-point boundary bugs on non-integer hour durations', () => {
-    // 7 incidents in 70 minutes is exact 6.0x/hr; naive `7 / (70 / 60)` evaluates to 5.999999999999999
+    // 7 incidents in 84 minutes is exact 5.0x/hr -> null
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
         incidents: 7,
-        raceDurationMins: 70,
+        raceDurationMins: 84,
       })
     ).toBeNull()
 
-    // 7 incidents in 210 minutes is exact 2.0x/hr -> SILVER (not GOLD)
+    // 7 incidents in 420 minutes is exact 1.0x/hr -> SILVER (not GOLD)
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
         incidents: 7,
-        raceDurationMins: 210,
+        raceDurationMins: 420,
       })?.tier
     ).toBe('SILVER')
 
-    // 14 incidents in 210 minutes is exact 4.0x/hr -> BRONZE (not SILVER)
+    // 7 incidents in 140 minutes is exact 3.0x/hr -> BRONZE (not SILVER)
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 14,
-        raceDurationMins: 210,
+        incidents: 7,
+        raceDurationMins: 140,
       })?.tier
     ).toBe('BRONZE')
   })
@@ -200,17 +254,17 @@ describe('getDentistryAward', () => {
     const sixHour = getDentistryAward({
       isFinished: true,
       isDisqualified: false,
-      incidents: 8,
+      incidents: 5,
       raceDurationMins: 360,
     })
     expect(sixHour?.tier).toBe('GOLD')
     expect(sixHour?.durationHours).toBe(6)
-    expect(sixHour?.incidentsPerHour).toBeCloseTo(8 / 6, 10)
+    expect(sixHour?.incidentsPerHour).toBeCloseTo(5 / 6, 10)
 
     const twentyFourHour = getDentistryAward({
       isFinished: true,
       isDisqualified: false,
-      incidents: 112,
+      incidents: 112, // 4.67x/hr -> BRONZE (< 5)
       raceDurationMins: 1440,
     })
     expect(twentyFourHour?.tier).toBe('BRONZE')
@@ -310,11 +364,11 @@ describe('formatting helpers', () => {
     const award = getDentistryAward({
       isFinished: true,
       isDisqualified: false,
-      incidents: 8,
+      incidents: 4,
       raceDurationMins: 360,
     })!
-    expect(formatDentistryBadge(award)).toBe('Gold Dentistry · 1.33x/hr')
-    expect(formatDentistrySummary(8, 360)).toBe('8x in 6h')
+    expect(formatDentistryBadge(award)).toBe('Gold Dentistry · 0.67x/hr')
+    expect(formatDentistrySummary(4, 360)).toBe('4x in 6h')
   })
 
   it('formats iRacing seasons using season-utils and falls back cleanly for pre-anchor dates', () => {
@@ -339,7 +393,7 @@ describe('expandTrophyCards', () => {
         id: 'double-award',
         finishPositionInClass: 1,
         carsInClass: 18,
-        incidents: 8,
+        incidents: 4,
         raceDurationMins: 360,
       }),
     ])
@@ -362,10 +416,62 @@ describe('expandTrophyCards', () => {
       raceDurationMins: 360,
       award: {
         tier: 'GOLD',
-        incidents: 8,
+        incidents: 4,
         durationHours: 6,
       },
     })
+  })
+
+  it('omits Dentistry cards when includeDentistry is false', () => {
+    const cards = expandTrophyCards(
+      [
+        makeResult({
+          id: 'podium-and-clean',
+          finishPositionInClass: 1,
+          incidents: 3, // 0.5x/hr
+          raceDurationMins: 360,
+        }),
+        makeResult({
+          id: 'dentistry-only',
+          finishPositionInClass: 7,
+          incidents: 3, // 0.5x/hr
+          raceDurationMins: 360,
+        }),
+      ],
+      { includeDentistry: false }
+    )
+
+    expect(cards).toHaveLength(1)
+    expect(cards[0].cardId).toBe('podium-and-clean:podium')
+    expect(cards[0].kind).toBe('PODIUM')
+  })
+
+  it('applies custom dentistryThresholds when expanding trophy cards', () => {
+    const input = [
+      makeResult({
+        id: 'borderline-race',
+        finishPositionInClass: 6,
+        incidents: 9, // 1.5x/hr
+        raceDurationMins: 360,
+      }),
+    ]
+
+    const defaultCards = expandTrophyCards(input)
+    expect(defaultCards).toHaveLength(1)
+    expect(defaultCards[0].tier).toBe('SILVER')
+
+    const generousCards = expandTrophyCards(input, {
+      includeDentistry: true,
+      dentistryThresholds: { gold: 2, silver: 4, bronze: 6 },
+    })
+    expect(generousCards).toHaveLength(1)
+    expect(generousCards[0].tier).toBe('GOLD')
+
+    const strictCards = expandTrophyCards(input, {
+      includeDentistry: true,
+      dentistryThresholds: { gold: 0.5, silver: 1, bronze: 1.5 },
+    })
+    expect(strictCards).toHaveLength(0)
   })
 
   it('awards a 1-car class podium with no minimum class size and preserves carsInClass = 1', () => {
@@ -409,7 +515,7 @@ describe('expandTrophyCards', () => {
         subsessionId: 81492031,
         startTime: new Date('2026-11-22T18:00:00Z'),
         finishPositionInClass: 6,
-        incidents: 19, // 3.17x/hr -> silver dentistry only
+        incidents: 19, // 3.17x/hr -> bronze dentistry only (< 5)
         raceDurationMins: 360,
       }),
       makeResult({
@@ -417,7 +523,7 @@ describe('expandTrophyCards', () => {
         subsessionId: 81492104, // higher subsessionId at same startTime comes first
         startTime: new Date('2026-11-22T18:00:00Z'),
         finishPositionInClass: 1,
-        incidents: 8, // gold podium + gold dentistry
+        incidents: 4, // 0.67x/hr -> gold podium + gold dentistry
         raceDurationMins: 360,
       }),
       makeResult({
@@ -461,8 +567,8 @@ describe('expandTrophyCards', () => {
       makeResult({
         id: 'non-qualifying',
         finishPositionInClass: 7,
-        incidents: 40,
-        raceDurationMins: 360, // 6.67x/hr
+        incidents: 30,
+        raceDurationMins: 360, // exact 5.0x/hr
       }),
       makeResult({
         id: 'no-duration-non-podium',

@@ -3668,7 +3668,10 @@ describe('sendRaceResultNotification', () => {
     expect(body.flags).toBe(4096)
     expect(body.embeds).toHaveLength(1)
     expect(body.embeds[0].title).toContain('🥇 APEX Blue')
+    expect(body.embeds[0].description).not.toContain('Dentistry')
     expect(body.components).toHaveLength(1)
+    const labels = (body.components[0].components as Array<{ label: string }>).map((b) => b.label)
+    expect(labels).toEqual(['iRacing Result', 'View Event'])
   })
 
   it('returns false non-fatally on Discord HTTP or network errors', async () => {

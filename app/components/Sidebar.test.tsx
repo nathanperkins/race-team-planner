@@ -141,38 +141,71 @@ describe('Sidebar User Guide link', () => {
   })
 })
 
-describe('Sidebar Hall of Fame link', () => {
-  it('renders Hall of Fame link directly below Roster pointing to /hall-of-fame', () => {
+describe('Sidebar Hall of Fame & Trophy Room admin preview links', () => {
+  const adminSession = {
+    ...completeSession,
+    user: {
+      ...completeSession.user,
+      id: 'admin-1',
+      name: 'Admin User',
+      role: 'ADMIN',
+    },
+  }
+
+  afterEach(() => {
+    window.localStorage.clear()
+  })
+
+  it('never renders Hall of Fame or Trophy Room for non-admin users even when localStorage flags are set', () => {
+    window.localStorage.setItem(
+      'rtp_admin_feature_previews_v1',
+      JSON.stringify({
+        showHallOfFameAndTrophyRoom: true,
+        showDentistryAwards: true,
+        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+      })
+    )
     setup()
     render(<Sidebar session={completeSession as any} />)
 
-    const hofLink = screen.getByRole('link', { name: 'Hall of Fame' })
+    expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
+  })
+
+  it('hides Hall of Fame and Trophy Room for admins by default when preview toggle is off', () => {
+    setup()
+    render(<Sidebar session={adminSession as any} />)
+
+    expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
+  })
+
+  it('renders Hall of Fame and Trophy Room directly below Roster and before Team Expectations for admins when preview toggle is enabled', () => {
+    window.localStorage.setItem(
+      'rtp_admin_feature_previews_v1',
+      JSON.stringify({
+        showHallOfFameAndTrophyRoom: true,
+        showDentistryAwards: false,
+        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+      })
+    )
+    setup()
+    render(<Sidebar session={adminSession as any} />)
+
+    const hofLink = screen.getByRole('link', { name: /hall of fame/i })
+    const trophyLink = screen.getByRole('link', { name: /trophy room/i })
     expect(hofLink).toBeInTheDocument()
     expect(hofLink).toHaveAttribute('href', '/hall-of-fame')
     expect(hofLink.querySelector('svg')).toBeNull()
+    expect(trophyLink).toBeInTheDocument()
+    expect(trophyLink).toHaveAttribute('href', '/trophy-room')
+    expect(trophyLink.querySelector('svg')).toBeNull()
 
-    const links = screen.getAllByRole('link').map((el) => el.textContent)
-    const rosterIdx = links.indexOf('Roster')
-    const hofIdx = links.indexOf('Hall of Fame')
-    expect(rosterIdx).toBeGreaterThanOrEqual(0)
-    expect(hofIdx).toBe(rosterIdx + 1)
-  })
-})
-
-describe('Sidebar Trophy Room link', () => {
-  it('renders Trophy Room link directly below Hall of Fame and before Team Expectations', () => {
-    setup()
-    render(<Sidebar session={completeSession as any} />)
-
-    const link = screen.getByRole('link', { name: 'Trophy Room' })
-    expect(link).toBeInTheDocument()
-    expect(link).toHaveAttribute('href', '/trophy-room')
-
-    const links = screen.getAllByRole('link').map((el) => el.textContent)
-    const rosterIdx = links.indexOf('Roster')
-    const hofIdx = links.indexOf('Hall of Fame')
-    const trophyIdx = links.indexOf('Trophy Room')
-    const expectationsIdx = links.indexOf('Team Expectations')
+    const hrefs = screen.getAllByRole('link').map((el) => el.getAttribute('href'))
+    const rosterIdx = hrefs.indexOf('/roster')
+    const hofIdx = hrefs.indexOf('/hall-of-fame')
+    const trophyIdx = hrefs.indexOf('/trophy-room')
+    const expectationsIdx = hrefs.indexOf('/expectations')
 
     expect(rosterIdx).toBeGreaterThanOrEqual(0)
     expect(hofIdx).toBe(rosterIdx + 1)
@@ -180,20 +213,29 @@ describe('Sidebar Trophy Room link', () => {
     expect(expectationsIdx).toBeGreaterThan(trophyIdx)
   })
 
-  it('hides Trophy Room link during incomplete onboarding', () => {
+  it('hides Hall of Fame and Trophy Room links during incomplete onboarding even for admins with preview enabled', () => {
+    window.localStorage.setItem(
+      'rtp_admin_feature_previews_v1',
+      JSON.stringify({
+        showHallOfFameAndTrophyRoom: true,
+        showDentistryAwards: false,
+        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+      })
+    )
     setup()
     render(
       <Sidebar
         session={
           {
-            ...completeSession,
-            user: { ...completeSession.user, iracingCustomerId: null },
+            ...adminSession,
+            user: { ...adminSession.user, iracingCustomerId: null },
           } as any
         }
       />
     )
 
-    expect(screen.queryByRole('link', { name: 'Trophy Room' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
   })
 })
 

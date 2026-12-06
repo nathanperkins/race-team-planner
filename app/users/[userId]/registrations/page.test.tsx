@@ -642,11 +642,8 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
       'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=71122004'
     )
 
-    // Back-link to Hall of Fame is present on completed view
-    expect(screen.getByRole('link', { name: 'Hall of Fame' })).toHaveAttribute(
-      'href',
-      '/hall-of-fame'
-    )
+    // Regular users never see the secret admin-preview Hall of Fame link
+    expect(screen.queryByRole('link', { name: 'Hall of Fame' })).not.toBeInTheDocument()
   })
 
   it('skips querying raceResultDriver when filter=upcoming', async () => {
