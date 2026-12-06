@@ -21,6 +21,8 @@ vi.mock('lucide-react', () => ({
   Mail: () => <div data-testid="icon-mail" />,
   Download: () => <div data-testid="icon-download" />,
   Car: () => <div data-testid="icon-car" />,
+  ExternalLink: () => <div data-testid="icon-external-link" />,
+  Trophy: () => <div data-testid="icon-trophy" />,
 }))
 
 vi.mock('@/components/AddToCalendarButton', () => ({
@@ -423,5 +425,61 @@ describe('EventDetailModal', () => {
     )
     expect(screen.queryByTestId('merge-event-btn')).not.toBeInTheDocument()
     vi.unstubAllGlobals()
+  })
+
+  it('renders Verified Race Results when event has raceResults and omits section when empty', () => {
+    const { rerender } = render(<EventDetailModal {...defaultProps} />)
+    expect(screen.queryByTestId('event-race-results')).not.toBeInTheDocument()
+
+    rerender(
+      <EventDetailModal
+        {...defaultProps}
+        event={
+          {
+            ...mockEvent,
+            raceResults: [
+              {
+                id: 'rr-modal-1',
+                subsessionId: 80999111,
+                iracingTeamId: -330963,
+                eventName: 'Test Series - 2026 Season 1',
+                trackName: 'Test Track',
+                trackConfig: 'Full Course',
+                carClassName: 'GT3',
+                teamName: 'APEX Blue',
+                startTime: new Date('2026-03-06T19:00:00Z'),
+                raceDurationMins: 360,
+                finishPosition: 1,
+                finishPositionInClass: 1,
+                carsInClass: 16,
+                carsOverall: 40,
+                strengthOfField: 2800,
+                lapsComplete: 205,
+                incidents: 6,
+                reasonOut: 'Running',
+                isDisqualified: false,
+                isFinished: true,
+                drivers: [
+                  {
+                    id: 'rrd-m1',
+                    custId: 1001,
+                    displayName: 'Driver One',
+                    lapsComplete: 205,
+                    incidents: 6,
+                    user: { id: 'u1', name: 'Planner One' },
+                  },
+                ],
+              },
+            ],
+          } as any
+        }
+      />
+    )
+
+    expect(screen.getByTestId('event-race-results')).toBeInTheDocument()
+    expect(screen.getByText('Verified Race Results')).toBeInTheDocument()
+    expect(screen.getByText('1st of 16 in GT3')).toBeInTheDocument()
+    expect(screen.getByText(/Gold Dentistry · 1\.00x\/hr \(6x in 6h\)/)).toBeInTheDocument()
+    expect(screen.getByText('Planner One')).toBeInTheDocument()
   })
 })

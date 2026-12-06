@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-05">December 5, 2026</time>**
 
-[11 issues completed][Milestone 10] by **[Nathan]**.
+[12 issues completed][Milestone 10] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8 launches the members-only **Hall of Fame** participation leaderboard and **Trophy Room** (celebrating team Podium Trophies and clean-driving Dentistry Awards) with verified iRacing race results on completed registrations and an Admin **Import Race Result** tool for hosted/league/historical subsessions, introduces automated post-race iRacing results syncing, driver auto-linking, and historical backfill on top of a new Race Results database and API client foundation, introduces self-serve iRacing team membership syncing with required-team onboarding guidance, restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
+Version 1.8 launches the members-only **Hall of Fame** participation leaderboard and **Trophy Room** (celebrating team Podium Trophies and clean-driving Dentistry Awards) with verified iRacing race results published automatically in Event Details, completed registrations, and the main Discord notifications channel plus an Admin **Import Race Result** tool for hosted/league/historical subsessions, introduces automated post-race iRacing results syncing, driver auto-linking, and historical backfill on top of a new Race Results database and API client foundation, introduces self-serve iRacing team membership syncing with required-team onboarding guidance, restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
 
 ### Onboarding & Team Management
 
@@ -29,6 +29,7 @@ Version 1.8 launches the members-only **Hall of Fame** participation leaderboard
 - **Hall of Fame & Verified Completed Races** - Added the members-only `/hall-of-fame` participation leaderboard (1 point per tracked race subsession for registered members across All-Time, Calendar Year, and iRacing Season timeframes with competition tie ranking), Sidebar navigation, and verified iRacing race results with official result links on `/users/[userId]/registrations?filter=completed` ([#343](https://github.com/nathanperkins/race-team-planner/issues/343) by [Nathan])
 - **Trophy Room & Dentistry Awards** - Added the members-only `/trophy-room` 2D card showcase celebrating team Podium Trophies (P1–P3 in class, with class field size) and clean-driving Dentistry Awards (Gold `< 2x/hr`, Silver `< 4x/hr`, Bronze `< 6x/hr`) on separate cards in newest-first chronological order, plus reusable eligibility helpers in `lib/trophy-utils.ts` and Sidebar navigation ([#344](https://github.com/nathanperkins/race-team-planner/issues/344) by [Nathan])
 - **Admin tool — Import iRacing race results by Subsession ID** - Added an Admin Panel **Import Race Result** tool allowing admins to preview and import any iRacing team race by Subsession ID (with Podium Trophy & Dentistry Award eligibility previews, driver linking status, optional Planner Event attachment, and custom event name overrides) for hosted, league, and historical races ([#342](https://github.com/nathanperkins/race-team-planner/issues/342) by [Nathan])
+- **Automatic post-race results publishing in Event Details & Discord** - Automatically publish verified post-race results in Event Details (with Podium Trophy & Dentistry Award badges, Split SOF, class/overall finish, driver roster, and official iRacing result links) and celebrate newly synced team results in the main Discord notifications channel ([#48](https://github.com/nathanperkins/race-team-planner/issues/48) by [Nathan])
 
 ### Discord Notifications
 
