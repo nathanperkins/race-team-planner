@@ -194,7 +194,7 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     },
   ]
 
-  it('computes All-Time standings with standard competition ranking (1, T-2, T-2, 4) and alphabetical tie-breaker', () => {
+  it('computes All-Time standings with motorsport timing-tower ranking (1, =2, =2, 4), gapToLeader, and alphabetical tie-breaker', () => {
     const filter = resolveHallOfFameFilter(sampleParticipations, {})
     expect(filter.timeframe).toBe('all')
     expect(filter.periodLabel).toBe('All-Time')
@@ -204,46 +204,50 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     const standings = computeHallOfFameStandings(sampleParticipations, filter)
     expect(standings).toHaveLength(4)
 
-    // Alice: 3 pts (#1)
+    // Alice: 3 pts (P1)
     expect(standings[0]).toMatchObject({
       userId: 'u-alice',
       displayName: 'Alice Driver',
       points: 3,
+      gapToLeader: 0,
       rank: 1,
       isTied: false,
       rankLabel: '1',
-      spotlightBadge: '#1',
+      spotlightBadge: 'P1',
     })
     // Sports Car stats prioritized over Formula Car
     expect(standings[0].primaryStats?.categoryId).toBe(5)
     expect(standings[0].lastRaceDate.toISOString()).toBe('2026-11-22T18:00:00.000Z')
 
-    // Bob & Charlie: 2 pts each (T-2, alphabetical: Bob before Charlie)
+    // Bob & Charlie: 2 pts each (=2, alphabetical: Bob before Charlie)
     expect(standings[1]).toMatchObject({
       userId: 'u-bob',
       points: 2,
+      gapToLeader: 1,
       rank: 2,
       isTied: true,
-      rankLabel: 'T-2',
-      spotlightBadge: 'T-#2',
+      rankLabel: '=2',
+      spotlightBadge: '=P2',
     })
     expect(standings[2]).toMatchObject({
       userId: 'u-charlie',
       points: 2,
+      gapToLeader: 1,
       rank: 2,
       isTied: true,
-      rankLabel: 'T-2',
-      spotlightBadge: 'T-#2',
+      rankLabel: '=2',
+      spotlightBadge: '=P2',
     })
 
     // Diana: 1 pt (rank 4, NOT 3!)
     expect(standings[3]).toMatchObject({
       userId: 'u-diana',
       points: 1,
+      gapToLeader: 2,
       rank: 4,
       isTied: false,
       rankLabel: '4',
-      spotlightBadge: '#4',
+      spotlightBadge: 'P4',
     })
   })
 
@@ -265,9 +269,9 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     })
     expect(filter2025.selectedYear).toBe(2025)
     const standings2025 = computeHallOfFameStandings(sampleParticipations, filter2025)
-    expect(standings2025.map((s) => [s.userId, s.points, s.rankLabel])).toEqual([
-      ['u-charlie', 1, 'T-1'],
-      ['u-diana', 1, 'T-1'],
+    expect(standings2025.map((s) => [s.userId, s.points, s.rankLabel, s.spotlightBadge])).toEqual([
+      ['u-charlie', 1, '=1', '=P1'],
+      ['u-diana', 1, '=1', '=P1'],
     ])
 
     // Invalid year falls back to latest available year (2026)

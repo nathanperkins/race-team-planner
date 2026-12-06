@@ -149,6 +149,7 @@ describe('Sidebar Hall of Fame link', () => {
     const hofLink = screen.getByRole('link', { name: 'Hall of Fame' })
     expect(hofLink).toBeInTheDocument()
     expect(hofLink).toHaveAttribute('href', '/hall-of-fame')
+    expect(hofLink.querySelector('svg')).toBeNull()
 
     const links = screen.getAllByRole('link').map((el) => el.textContent)
     const rosterIdx = links.indexOf('Roster')

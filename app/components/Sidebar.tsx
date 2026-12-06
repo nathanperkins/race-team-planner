@@ -9,7 +9,6 @@ import Image from 'next/image'
 import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
 import { resolveDiscordHref } from '@/lib/discord-utils'
 import { appVersion } from '@/lib/version'
-import { Medal } from 'lucide-react'
 
 interface NavLinkProps {
   href: string
@@ -178,12 +177,12 @@ function MainSection({
         isActive={checkActive('/roster')}
         onClick={onLinkClick}
       />
-      <NavLink href="/hall-of-fame" isActive={checkActive('/hall-of-fame')} onClick={onLinkClick}>
-        <span className={styles.navLinkContent}>
-          <Medal size={16} aria-hidden="true" />
-          <span>Hall of Fame</span>
-        </span>
-      </NavLink>
+      <NavLink
+        href="/hall-of-fame"
+        label="Hall of Fame"
+        isActive={checkActive('/hall-of-fame')}
+        onClick={onLinkClick}
+      />
       <NavLink
         href="/trophy-room"
         label="Trophy Room"
