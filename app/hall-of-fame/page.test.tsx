@@ -83,7 +83,16 @@ describe('HallOfFamePage', () => {
     render(jsx)
 
     expect(screen.getByRole('heading', { name: 'Hall of Fame' })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /1 point for every verified team race result synced from iRacing \(not planned signups\)/i
+      )
+    ).toBeInTheDocument()
     expect(screen.getByText('No race participations recorded yet')).toBeInTheDocument()
+    expect(screen.getByText(/verified iRacing race results/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/retroactively credited once they save their iRacing Customer ID/i)
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Browse Upcoming Events' })).toHaveAttribute(
       'href',
       '/events'
@@ -142,7 +151,7 @@ describe('HallOfFamePage', () => {
         raceResult: { subsessionId: 79001, startTime: new Date('2026-07-19T12:00:00Z') },
         user: u1,
       },
-      // Maya & Steven: tied at 2 points -> T-2 (Maya before Steven alphabetically)
+      // Maya & Steven: tied at 2 points -> =2 (Maya before Steven alphabetically)
       {
         userId: 'u2',
         raceResultId: 'rr1',
@@ -187,6 +196,14 @@ describe('HallOfFamePage', () => {
     expect(queryArg.where).toEqual({ userId: { not: null } })
     expect(queryArg.select.user.select).not.toHaveProperty('email')
 
+    // Verified iRacing results explanation copy is visible in subtitle and footnote
+    expect(
+      screen.getByText(
+        /1 point for every verified team race result synced from iRacing \(not planned signups\)/i
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Based on verified iRacing team race results/i)).toBeInTheDocument()
+
     // Spotlight section shows top 3 with P1 and =P2 (+ TIED) badges linking to completed registrations
     const spotlight = screen.getByLabelText('Top participation leaders')
     const spotlightLinks = within(spotlight).getAllByRole('link')
@@ -199,14 +216,19 @@ describe('HallOfFamePage', () => {
     expect(within(spotlightLinks[2]).getByText('=P2')).toHaveAttribute('title', 'Tied for P2')
     expect(within(spotlightLinks[2]).getByText('TIED')).toBeInTheDocument()
 
-    // Full standings timing tower shows 1, =2, =2, 4 and GAP (LEADER, -1, -1, -2) in order
+    // Full standings timing tower shows 1, =2, =2, 4 and RACES without a GAP column
     const standingsSection = screen.getByLabelText('Driver standings')
+    expect(within(standingsSection).queryByText('GAP')).not.toBeInTheDocument()
+    expect(within(standingsSection).queryByText('LEADER')).not.toBeInTheDocument()
+    expect(within(standingsSection).getByText('POS')).toBeInTheDocument()
+    expect(within(standingsSection).getByText('RACES')).toBeInTheDocument()
+
     const listItems = within(standingsSection).getAllByRole('listitem')
     expect(listItems).toHaveLength(4)
-    expect(listItems[0]).toHaveTextContent(/1.*Nathan Perkins.*LEADER.*3races/)
-    expect(listItems[1]).toHaveTextContent(/=2.*Maya Lin.*-1.*2races/)
-    expect(listItems[2]).toHaveTextContent(/=2.*Steven Case.*-1.*2races/)
-    expect(listItems[3]).toHaveTextContent(/4.*Devon Brooks.*-2.*1race/)
+    expect(listItems[0]).toHaveTextContent(/1.*Nathan Perkins.*3races/)
+    expect(listItems[1]).toHaveTextContent(/=2.*Maya Lin.*2races/)
+    expect(listItems[2]).toHaveTextContent(/=2.*Steven Case.*2races/)
+    expect(listItems[3]).toHaveTextContent(/4.*Devon Brooks.*1race/)
     expect(within(listItems[1]).getByText('=2')).toHaveAttribute('title', 'Tied for P2')
     expect(within(listItems[3]).getByRole('link')).toHaveAttribute(
       'href',
@@ -246,7 +268,7 @@ describe('HallOfFamePage', () => {
     expect(within(standingsSection).queryByText('Maya Lin')).not.toBeInTheDocument()
   })
 
-  it('renders =P1 spotlight badges and TIED gap labels when multiple drivers share the lead', async () => {
+  it('renders =P1 spotlight badges and =1 standings tiles when multiple drivers share the lead', async () => {
     mockAuth.mockResolvedValue(mockSession)
     const u1 = { id: 'u1', name: 'Alice Driver', image: null, iracingName: null, racerStats: [] }
     const u2 = { id: 'u2', name: 'Bob Racer', image: null, iracingName: null, racerStats: [] }
@@ -279,7 +301,8 @@ describe('HallOfFamePage', () => {
 
     const standingsSection = screen.getByLabelText('Driver standings')
     const listItems = within(standingsSection).getAllByRole('listitem')
-    expect(listItems[0]).toHaveTextContent(/=1.*Alice Driver.*TIED.*1race/)
-    expect(listItems[1]).toHaveTextContent(/=1.*Bob Racer.*TIED.*1race/)
+    expect(listItems[0]).toHaveTextContent(/=1.*Alice Driver.*1race/)
+    expect(listItems[1]).toHaveTextContent(/=1.*Bob Racer.*1race/)
+    expect(within(standingsSection).queryByText('TIED')).not.toBeInTheDocument()
   })
 })

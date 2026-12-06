@@ -41,7 +41,6 @@ export interface HallOfFameStanding {
   initials: string
   image: string | null
   points: number
-  gapToLeader: number
   rank: number
   isTied: boolean
   rankLabel: string
@@ -296,7 +295,6 @@ export function computeHallOfFameStandings(
     pointFreq.set(row.points, (pointFreq.get(row.points) ?? 0) + 1)
   }
 
-  const leaderPoints = rows[0]?.points ?? 0
   let currentRank = 0
   let prevPoints: number | null = null
 
@@ -308,7 +306,6 @@ export function computeHallOfFameStandings(
     const isTied = (pointFreq.get(row.points) ?? 0) > 1
     return {
       ...row,
-      gapToLeader: leaderPoints - row.points,
       rank: currentRank,
       isTied,
       rankLabel: isTied ? `=${currentRank}` : String(currentRank),

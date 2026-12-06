@@ -194,7 +194,7 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     },
   ]
 
-  it('computes All-Time standings with motorsport timing-tower ranking (1, =2, =2, 4), gapToLeader, and alphabetical tie-breaker', () => {
+  it('computes All-Time standings with motorsport timing-tower ranking (1, =2, =2, 4) and alphabetical tie-breaker', () => {
     const filter = resolveHallOfFameFilter(sampleParticipations, {})
     expect(filter.timeframe).toBe('all')
     expect(filter.periodLabel).toBe('All-Time')
@@ -209,7 +209,6 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
       userId: 'u-alice',
       displayName: 'Alice Driver',
       points: 3,
-      gapToLeader: 0,
       rank: 1,
       isTied: false,
       rankLabel: '1',
@@ -223,7 +222,6 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     expect(standings[1]).toMatchObject({
       userId: 'u-bob',
       points: 2,
-      gapToLeader: 1,
       rank: 2,
       isTied: true,
       rankLabel: '=2',
@@ -232,7 +230,6 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     expect(standings[2]).toMatchObject({
       userId: 'u-charlie',
       points: 2,
-      gapToLeader: 1,
       rank: 2,
       isTied: true,
       rankLabel: '=2',
@@ -243,7 +240,6 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     expect(standings[3]).toMatchObject({
       userId: 'u-diana',
       points: 1,
-      gapToLeader: 2,
       rank: 4,
       isTied: false,
       rankLabel: '4',
