@@ -4,7 +4,11 @@ import { revalidatePath } from 'next/cache'
 import type { Prisma } from '@/lib/generated/prisma/client'
 import { verifyAdminSession } from '@/lib/auth-guards'
 import { UserFacingError } from '@/lib/errors'
-import { getRaceTeamThreads, isPlainRecord } from '@/lib/discord-thread-map'
+import {
+  buildEventTeamThreadsMap,
+  getRaceTeamThreads,
+  isPlainRecord,
+} from '@/lib/discord-thread-map'
 import {
   combineDistinctNotes,
   computeDiscordThreadPlan,
@@ -132,6 +136,14 @@ export async function getMergeTargetEvents(
             teamsAssigned: true,
             maxDriversPerTeam: true,
             teamAssignmentStrategy: true,
+            raceTeams: {
+              select: {
+                teamId: true,
+                carClassId: true,
+                discordThreadId: true,
+                carClass: { select: { id: true, externalId: true, name: true, shortName: true } },
+              },
+            },
             registrations: {
               orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
               select: {
@@ -162,12 +174,17 @@ export async function getMergeTargetEvents(
       }
     }
 
-    // Merge event carClasses with any distinct carClass referenced by source registrations
+    // Merge event carClasses with any distinct carClass referenced by source registrations or raceTeams
     const sourceClassById = new Map<string, MergeCarClassInput>()
     for (const cc of sourceEvent.carClasses) {
       sourceClassById.set(cc.id, cc)
     }
     for (const race of sourceEvent.races) {
+      for (const rt of race.raceTeams ?? []) {
+        if (rt.carClass && !sourceClassById.has(rt.carClass.id)) {
+          sourceClassById.set(rt.carClass.id, rt.carClass)
+        }
+      }
       for (const reg of race.registrations) {
         if (!sourceClassById.has(reg.carClass.id)) {
           sourceClassById.set(reg.carClass.id, reg.carClass)
@@ -213,6 +230,12 @@ export async function getMergeTargetEvents(
             teamsAssigned: true,
             maxDriversPerTeam: true,
             teamAssignmentStrategy: true,
+            raceTeams: {
+              select: {
+                teamId: true,
+                discordThreadId: true,
+              },
+            },
             registrations: {
               orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
               select: {
@@ -241,6 +264,10 @@ export async function getMergeTargetEvents(
       return a.name.localeCompare(b.name)
     })
 
+    const combinedSourceThreads = buildEventTeamThreadsMap(
+      sourceEvent.races,
+      sourceEvent.discordTeamThreads
+    )
     const serializeSource: MergeEventCandidate = {
       id: sourceEvent.id,
       name: sourceEvent.name,
@@ -250,7 +277,10 @@ export async function getMergeTargetEvents(
       endTime: sourceEvent.endTime.toISOString(),
       externalId: sourceEvent.externalId,
       discordTeamsThreadId: sourceEvent.discordTeamsThreadId,
-      discordTeamThreads: sourceEvent.discordTeamThreads,
+      discordTeamThreads:
+        Object.keys(combinedSourceThreads).length > 0
+          ? combinedSourceThreads
+          : sourceEvent.discordTeamThreads,
       carClasses: mergedSourceCarClasses,
       races: sourceEvent.races.map((race) => ({
         id: race.id,
@@ -271,35 +301,41 @@ export async function getMergeTargetEvents(
       })),
     }
 
-    const serializedTargets: MergeEventCandidate[] = targetEvents.map((event) => ({
-      id: event.id,
-      name: event.name,
-      track: event.track,
-      trackConfig: event.trackConfig,
-      startTime: event.startTime.toISOString(),
-      endTime: event.endTime.toISOString(),
-      externalId: event.externalId,
-      discordTeamsThreadId: event.discordTeamsThreadId,
-      discordTeamThreads: event.discordTeamThreads,
-      carClasses: event.carClasses,
-      races: event.races.map((race) => ({
-        id: race.id,
-        startTime: race.startTime.toISOString(),
-        endTime: race.endTime.toISOString(),
-        teamsAssigned: race.teamsAssigned,
-        maxDriversPerTeam: race.maxDriversPerTeam,
-        teamAssignmentStrategy: race.teamAssignmentStrategy,
-        registrations: race.registrations.map((reg) => ({
-          id: reg.id,
-          userId: reg.userId,
-          manualDriverId: reg.manualDriverId,
-          teamId: reg.teamId,
-          carClassId: reg.carClassId,
-          driverName: formatDriverName(reg),
-          notes: reg.notes,
+    const serializedTargets: MergeEventCandidate[] = targetEvents.map((event) => {
+      const combinedTargetThreads = buildEventTeamThreadsMap(event.races, event.discordTeamThreads)
+      return {
+        id: event.id,
+        name: event.name,
+        track: event.track,
+        trackConfig: event.trackConfig,
+        startTime: event.startTime.toISOString(),
+        endTime: event.endTime.toISOString(),
+        externalId: event.externalId,
+        discordTeamsThreadId: event.discordTeamsThreadId,
+        discordTeamThreads:
+          Object.keys(combinedTargetThreads).length > 0
+            ? combinedTargetThreads
+            : event.discordTeamThreads,
+        carClasses: event.carClasses,
+        races: event.races.map((race) => ({
+          id: race.id,
+          startTime: race.startTime.toISOString(),
+          endTime: race.endTime.toISOString(),
+          teamsAssigned: race.teamsAssigned,
+          maxDriversPerTeam: race.maxDriversPerTeam,
+          teamAssignmentStrategy: race.teamAssignmentStrategy,
+          registrations: race.registrations.map((reg) => ({
+            id: reg.id,
+            userId: reg.userId,
+            manualDriverId: reg.manualDriverId,
+            teamId: reg.teamId,
+            carClassId: reg.carClassId,
+            driverName: formatDriverName(reg),
+            notes: reg.notes,
+          })),
         })),
-      })),
-    }))
+      }
+    })
 
     const referencedTeamIdSet = new Set<string>()
     const collectTeamIdsFromRaw = (raw: unknown) => {
@@ -311,8 +347,8 @@ export async function getMergeTargetEvents(
         }
       }
     }
-    collectTeamIdsFromRaw(sourceEvent.discordTeamThreads)
-    for (const event of targetEvents) {
+    collectTeamIdsFromRaw(serializeSource.discordTeamThreads)
+    for (const event of serializedTargets) {
       collectTeamIdsFromRaw(event.discordTeamThreads)
     }
 
@@ -345,6 +381,7 @@ interface LiveTargetRegistration {
   userId: string | null
   manualDriverId: string | null
   teamId: string | null
+  raceTeamId: string | null
   carClassId: string
   notes: string | null
 }
@@ -389,6 +426,11 @@ export async function mergeCustomEventIntoSyncedEvent(
           races: {
             orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
             include: {
+              raceTeams: {
+                include: {
+                  carClass: { select: { id: true, externalId: true } },
+                },
+              },
               registrations: {
                 orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
                 include: {
@@ -407,6 +449,7 @@ export async function mergeCustomEventIntoSyncedEvent(
           races: {
             orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
             include: {
+              raceTeams: true,
               registrations: {
                 orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
               },
@@ -471,6 +514,9 @@ export async function mergeCustomEventIntoSyncedEvent(
 
       const requiredSourceCarClassIds = new Set<string>(sourceEvent.carClasses.map((cc) => cc.id))
       for (const sourceRace of sourceEvent.races) {
+        for (const rt of sourceRace.raceTeams ?? []) {
+          requiredSourceCarClassIds.add(rt.carClassId)
+        }
         for (const reg of sourceRace.registrations) {
           requiredSourceCarClassIds.add(reg.carClassId)
         }
@@ -505,7 +551,31 @@ export async function mergeCustomEventIntoSyncedEvent(
         }
       }
 
-      const threadPlan = computeDiscordThreadPlan(sourceEvent, targetEvent, orderedRaceMapping)
+      const effectiveSourceTeamThreads = buildEventTeamThreadsMap(
+        sourceEvent.races,
+        sourceEvent.discordTeamThreads
+      )
+      const effectiveTargetTeamThreads = buildEventTeamThreadsMap(
+        targetEvent.races,
+        targetEvent.discordTeamThreads
+      )
+      const threadPlan = computeDiscordThreadPlan(
+        {
+          ...sourceEvent,
+          discordTeamThreads:
+            Object.keys(effectiveSourceTeamThreads).length > 0
+              ? effectiveSourceTeamThreads
+              : sourceEvent.discordTeamThreads,
+        },
+        {
+          ...targetEvent,
+          discordTeamThreads:
+            Object.keys(effectiveTargetTeamThreads).length > 0
+              ? effectiveTargetTeamThreads
+              : targetEvent.discordTeamThreads,
+        },
+        orderedRaceMapping
+      )
       const threadResolution = resolveDiscordThreadSelections(threadPlan, {
         keptEventThreadId,
         keptTeamThreadIds,
@@ -520,6 +590,11 @@ export async function mergeCustomEventIntoSyncedEvent(
         if (cc.externalId < 0) candidateOrphanClassIdSet.add(cc.id)
       }
       for (const sourceRace of sourceEvent.races) {
+        for (const rt of sourceRace.raceTeams ?? []) {
+          if (rt.carClass && rt.carClass.externalId < 0) {
+            candidateOrphanClassIdSet.add(rt.carClass.id)
+          }
+        }
         for (const reg of sourceRace.registrations) {
           if (reg.carClass.externalId < 0) {
             candidateOrphanClassIdSet.add(reg.carClass.id)
@@ -527,6 +602,97 @@ export async function mergeCustomEventIntoSyncedEvent(
         }
       }
       const candidateOrphanClassIds = Array.from(candidateOrphanClassIdSet)
+
+      // 3b. Merge/upsert canonical RaceTeam slots on target races BEFORE moving registrations
+      // so moved & deduplicated registrations point to target RaceTeams rather than source RaceTeams
+      // (which cascade-delete when sourceEvent is deleted in Step 7).
+      const targetRaceTeamByKey = new Map<
+        string,
+        { id: string; carClassId: string; discordThreadId: string | null }
+      >()
+      const desiredTargetRaceTeams = new Map<
+        string,
+        { raceId: string; teamId: string; carClassId: string; discordThreadId: string | null }
+      >()
+
+      for (const targetRace of targetEvent.races) {
+        for (const rt of targetRace.raceTeams ?? []) {
+          const key = `${targetRace.id}:${rt.teamId}`
+          const resolvedThreadId =
+            threadResolution.mergedTeamThreads[targetRace.id]?.[rt.teamId] ??
+            rt.discordThreadId ??
+            null
+          targetRaceTeamByKey.set(key, {
+            id: rt.id,
+            carClassId: rt.carClassId,
+            discordThreadId: rt.discordThreadId,
+          })
+          desiredTargetRaceTeams.set(key, {
+            raceId: targetRace.id,
+            teamId: rt.teamId,
+            carClassId: rt.carClassId,
+            discordThreadId: resolvedThreadId,
+          })
+        }
+      }
+
+      for (const sourceRace of sourceEvent.races) {
+        const targetRaceId = orderedRaceMapping[sourceRace.id]
+        for (const rt of sourceRace.raceTeams ?? []) {
+          const key = `${targetRaceId}:${rt.teamId}`
+          if (!desiredTargetRaceTeams.has(key)) {
+            desiredTargetRaceTeams.set(key, {
+              raceId: targetRaceId,
+              teamId: rt.teamId,
+              carClassId: validatedCarClassMapping[rt.carClassId],
+              discordThreadId:
+                threadResolution.mergedTeamThreads[targetRaceId]?.[rt.teamId] ??
+                rt.discordThreadId ??
+                null,
+            })
+          }
+        }
+        for (const srcReg of sourceRace.registrations) {
+          if (!srcReg.teamId) continue
+          const key = `${targetRaceId}:${srcReg.teamId}`
+          if (!desiredTargetRaceTeams.has(key)) {
+            desiredTargetRaceTeams.set(key, {
+              raceId: targetRaceId,
+              teamId: srcReg.teamId,
+              carClassId: validatedCarClassMapping[srcReg.carClassId],
+              discordThreadId:
+                threadResolution.mergedTeamThreads[targetRaceId]?.[srcReg.teamId] ?? null,
+            })
+          }
+        }
+      }
+
+      if (typeof tx.raceTeam?.upsert === 'function') {
+        for (const [key, desired] of desiredTargetRaceTeams.entries()) {
+          const existing = targetRaceTeamByKey.get(key)
+          if (existing && existing.discordThreadId === desired.discordThreadId) {
+            continue
+          }
+          const upserted = await tx.raceTeam.upsert({
+            where: {
+              raceId_teamId: { raceId: desired.raceId, teamId: desired.teamId },
+            },
+            create: {
+              raceId: desired.raceId,
+              teamId: desired.teamId,
+              carClassId: desired.carClassId,
+              discordThreadId: desired.discordThreadId,
+            },
+            update: {
+              discordThreadId: desired.discordThreadId,
+            },
+            select: { id: true, carClassId: true, discordThreadId: true },
+          })
+          if (upserted) {
+            targetRaceTeamByKey.set(key, upserted)
+          }
+        }
+      }
 
       // 4. Move & deduplicate registrations with live per-target-race collision tracking
       const liveByUserId = new Map<string, Map<string, LiveTargetRegistration>>()
@@ -541,6 +707,7 @@ export async function mergeCustomEventIntoSyncedEvent(
             userId: reg.userId,
             manualDriverId: reg.manualDriverId,
             teamId: reg.teamId,
+            raceTeamId: reg.raceTeamId ?? null,
             carClassId: reg.carClassId,
             notes: reg.notes,
           }
@@ -569,11 +736,20 @@ export async function mergeCustomEventIntoSyncedEvent(
               : undefined
 
           if (!existingTargetReg) {
+            const targetRaceTeam = srcReg.teamId
+              ? targetRaceTeamByKey.get(`${targetRaceId}:${srcReg.teamId}`)
+              : undefined
+            const movedCarClassId = targetRaceTeam?.carClassId ?? mappedCarClassId
+            const movedRaceTeamId = targetRaceTeam?.id ?? null
+
             await tx.registration.update({
               where: { id: srcReg.id },
               data: {
                 raceId: targetRaceId,
-                carClassId: mappedCarClassId,
+                carClassId: movedCarClassId,
+                ...(movedRaceTeamId !== null || srcReg.raceTeamId
+                  ? { raceTeamId: movedRaceTeamId }
+                  : {}),
               },
             })
 
@@ -582,7 +758,8 @@ export async function mergeCustomEventIntoSyncedEvent(
               userId: srcReg.userId,
               manualDriverId: srcReg.manualDriverId,
               teamId: srcReg.teamId,
-              carClassId: mappedCarClassId,
+              raceTeamId: movedRaceTeamId,
+              carClassId: movedCarClassId,
               notes: srcReg.notes,
             }
             if (movedLive.userId) userMap.set(movedLive.userId, movedLive)
@@ -590,14 +767,20 @@ export async function mergeCustomEventIntoSyncedEvent(
             movedRegistrations++
           } else {
             const mergedTeamId = existingTargetReg.teamId ?? srcReg.teamId
+            const targetRaceTeam = mergedTeamId
+              ? targetRaceTeamByKey.get(`${targetRaceId}:${mergedTeamId}`)
+              : undefined
+            const mergedRaceTeamId = targetRaceTeam?.id ?? existingTargetReg.raceTeamId
             const mergedCarClassId =
-              !existingTargetReg.teamId && srcReg.teamId
+              targetRaceTeam?.carClassId ??
+              (!existingTargetReg.teamId && srcReg.teamId
                 ? mappedCarClassId
-                : existingTargetReg.carClassId
+                : existingTargetReg.carClassId)
             const mergedNotes = combineDistinctNotes(existingTargetReg.notes, srcReg.notes)
 
             if (
               mergedTeamId !== existingTargetReg.teamId ||
+              mergedRaceTeamId !== existingTargetReg.raceTeamId ||
               mergedCarClassId !== existingTargetReg.carClassId ||
               mergedNotes !== existingTargetReg.notes
             ) {
@@ -605,11 +788,15 @@ export async function mergeCustomEventIntoSyncedEvent(
                 where: { id: existingTargetReg.id },
                 data: {
                   teamId: mergedTeamId,
+                  ...(mergedRaceTeamId !== existingTargetReg.raceTeamId
+                    ? { raceTeamId: mergedRaceTeamId }
+                    : {}),
                   carClassId: mergedCarClassId,
                   notes: mergedNotes,
                 },
               })
               existingTargetReg.teamId = mergedTeamId
+              existingTargetReg.raceTeamId = mergedRaceTeamId
               existingTargetReg.carClassId = mergedCarClassId
               existingTargetReg.notes = mergedNotes
             }
@@ -726,6 +913,7 @@ export async function mergeCustomEventIntoSyncedEvent(
             externalId: { lt: 0 },
             events: { none: {} },
             registrations: { none: {} },
+            raceTeams: { none: {} },
           },
         })
         deletedOrphanClasses = deleteResult.count

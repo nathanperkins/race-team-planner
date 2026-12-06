@@ -91,6 +91,7 @@ model Event {
   /// For custom events, user-typed car class names
   customCarClasses     String[]
   discordTeamsThreadId String?
+  /// Deprecated: dual-written alongside RaceTeam.discordThreadId for zero-downtime expand-and-contract safety; will be dropped in a follow-up release.
   discordTeamThreads   Json?
   races                Race[]
   carClasses           CarClass[]   @relation("CarClassToEvent")
@@ -113,11 +114,30 @@ model Race {
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
   event                  Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  raceTeams              RaceTeam[]
   registrations          Registration[]
   raceResults            RaceResult[]
 
   @@unique([eventId, startTime])
   @@index([resultsSyncStatus, endTime])
+}
+
+model RaceTeam {
+  id              String         @id @default(cuid())
+  raceId          String
+  teamId          String
+  carClassId      String
+  discordThreadId String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  race            Race           @relation(fields: [raceId], references: [id], onDelete: Cascade)
+  team            Team           @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  carClass        CarClass       @relation(fields: [carClassId], references: [id], onDelete: Restrict)
+  registrations   Registration[]
+
+  @@unique([raceId, teamId])
+  @@index([teamId])
+  @@index([carClassId])
 }
 
 enum TeamAssignmentStrategy {
@@ -132,16 +152,21 @@ model Registration {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   raceId         String
+  /// Denormalized copy; must match raceTeam.carClassId when assigned to a RaceTeam
   carClassId     String
+  /// Denormalized copy kept in sync with raceTeam.teamId for backwards compatibility
   teamId         String?
+  raceTeamId     String?
   carClass       CarClass      @relation(fields: [carClassId], references: [id])
   manualDriver   ManualDriver? @relation(fields: [manualDriverId], references: [id])
   race           Race          @relation(fields: [raceId], references: [id], onDelete: Cascade)
+  raceTeam       RaceTeam?     @relation(fields: [raceTeamId], references: [id], onDelete: SetNull)
   team           Team?         @relation(fields: [teamId], references: [id])
   user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, raceId])
   @@unique([manualDriverId, raceId])
+  @@index([raceTeamId])
 }
 
 model ManualDriver {
@@ -161,6 +186,7 @@ model CarClass {
   shortName     String
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
+  raceTeams     RaceTeam[]
   registrations Registration[]
   events        Event[]        @relation("CarClassToEvent")
   raceResults   RaceResult[]
@@ -184,6 +210,7 @@ model Team {
   updatedAt             DateTime         @updatedAt
   iracingTeamId         Int              @unique
   requiredForOnboarding Boolean          @default(false)
+  raceTeams             RaceTeam[]
   registrations         Registration[]
   roles                 TeamMemberRole[]
   teamMembers           TeamMember[]     @relation("TeamToTeamMember")

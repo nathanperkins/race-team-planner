@@ -1703,4 +1703,210 @@ describe('RaceDetails Assign Teams', () => {
       expect(teamTile).toHaveTextContent('Manual Guest')
     })
   })
+
+  describe('canonical RaceTeam slots (#118)', () => {
+    it('renders persisted empty RaceTeam slots and serializes canonical raceTeams on save', async () => {
+      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' } as any)
+      const future = new Date(Date.now() + 86400000)
+
+      const mockRace = {
+        id: 'race-empty-slot-1',
+        startTime: future,
+        endTime: new Date(future.getTime() + 7200000),
+        teamsAssigned: true,
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        raceTeams: [
+          {
+            id: 'rt-alpha',
+            raceId: 'race-empty-slot-1',
+            teamId: 'team-alpha',
+            carClassId: 'class-gt3',
+            discordThreadId: null,
+            team: { id: 'team-alpha', name: 'Team Alpha', alias: 'Alpha' },
+            carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+          },
+        ],
+        registrations: [],
+      }
+
+      render(
+        <RaceDetails
+          race={mockRace}
+          {...raceEventProps}
+          userId="admin-user"
+          isAdmin
+          carClasses={[
+            { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            { id: 'class-gtp', name: 'IMSA GTP', shortName: 'GTP' },
+          ]}
+          teams={[
+            { id: 'team-alpha', name: 'Alpha', iracingTeamId: -1001, memberCount: 0 },
+            { id: 'team-beta', name: 'Beta', iracingTeamId: -1002, memberCount: 0 },
+          ]}
+          allDrivers={[]}
+        />
+      )
+
+      // Empty persisted RaceTeam slot is visible on the race card without drivers
+      expect(screen.getByText('Alpha')).toBeInTheDocument()
+      expect(screen.getByText('No drivers assigned')).toBeInTheDocument()
+      expect(screen.queryByText('No drivers registered for this race.')).not.toBeInTheDocument()
+
+      // Open modal and close immediately without edits -> should close cleanly with no discard warning
+      fireEvent.click(screen.getByTestId('team-picker-trigger'))
+      expect(screen.getByRole('dialog', { name: 'Assign Teams' })).toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText('Close team assignment'))
+      expect(screen.queryByText('Discard Unsaved Changes?')).not.toBeInTheDocument()
+
+      // Reopen modal and save -> raceTeams FormData preserves the empty persisted slot
+      fireEvent.click(screen.getByTestId('team-picker-trigger'))
+      fireEvent.click(screen.getByRole('button', { name: 'Save and Notify' }))
+      fireEvent.click(screen.getByLabelText('Confirm save and notify'))
+
+      await waitFor(() => {
+        expect(saveRaceEdits).toHaveBeenCalledTimes(1)
+      })
+      const savedFormData = vi.mocked(saveRaceEdits).mock.calls[0][0] as FormData
+      expect(JSON.parse((savedFormData.get('raceTeams') as string) ?? '[]')).toEqual([
+        { teamId: 'team-alpha', carClassId: 'class-gt3' },
+      ])
+    })
+
+    it('adds the next unused team via + Add Team when a persisted empty RaceTeam exists, and clears removal state if re-added', async () => {
+      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' } as any)
+      const future = new Date(Date.now() + 86400000)
+
+      const mockRace = {
+        id: 'race-empty-slot-2',
+        startTime: future,
+        endTime: new Date(future.getTime() + 7200000),
+        teamsAssigned: true,
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        raceTeams: [
+          {
+            id: 'rt-alpha',
+            raceId: 'race-empty-slot-2',
+            teamId: 'team-alpha',
+            carClassId: 'class-gt3',
+            discordThreadId: null,
+            team: { id: 'team-alpha', name: 'Alpha', alias: null },
+            carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+          },
+        ],
+        registrations: [],
+      }
+
+      render(
+        <RaceDetails
+          race={mockRace}
+          {...raceEventProps}
+          userId="admin-user"
+          isAdmin
+          carClasses={[
+            { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            { id: 'class-gtp', name: 'IMSA GTP', shortName: 'GTP' },
+          ]}
+          teams={[
+            { id: 'team-alpha', name: 'Alpha', iracingTeamId: -1001, memberCount: 2 },
+            { id: 'team-beta', name: 'Beta', iracingTeamId: -1002, memberCount: 2 },
+          ]}
+          allDrivers={[]}
+        />
+      )
+
+      fireEvent.click(screen.getByTestId('team-picker-trigger'))
+      const dialog = screen.getByRole('dialog', { name: 'Assign Teams' })
+
+      // Clicking + Add Team must reveal Beta (next unused), NOT duplicate/no-op on Alpha
+      fireEvent.click(screen.getByText('Add Team'))
+      expect(dialog).toHaveTextContent('Alpha')
+      expect(dialog).toHaveTextContent('Beta')
+
+      // Unlock Alpha, remove Alpha, then click + Add Team again to re-add Alpha and save
+      fireEvent.click(screen.getByTitle('Unlock team'))
+      const removeButtons = screen.getAllByTitle('Remove team')
+      fireEvent.click(removeButtons[0])
+      expect(dialog).not.toHaveTextContent('Alpha')
+
+      fireEvent.click(screen.getByText('Add Team'))
+      expect(dialog).toHaveTextContent('Alpha')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save and Notify' }))
+      fireEvent.click(screen.getByLabelText('Confirm save and notify'))
+
+      await waitFor(() => {
+        expect(saveRaceEdits).toHaveBeenCalledTimes(1)
+      })
+      const savedFormData = vi.mocked(saveRaceEdits).mock.calls[0][0] as FormData
+      expect(JSON.parse((savedFormData.get('raceTeams') as string) ?? '[]')).toEqual([
+        { teamId: 'team-alpha', carClassId: 'class-gt3' },
+      ])
+    })
+
+    it('preserves canonical car class of a persisted empty RaceTeam slot during Form/Rebalance Teams', async () => {
+      const future = new Date(Date.now() + 86400000)
+
+      const mockRace = {
+        id: 'race-rebalance-empty-slot',
+        startTime: future,
+        endTime: new Date(future.getTime() + 7200000),
+        teamsAssigned: false,
+        maxDriversPerTeam: 4,
+        teamAssignmentStrategy: 'BALANCED_IRATING' as const,
+        raceTeams: [
+          {
+            id: 'rt-alpha',
+            raceId: 'race-rebalance-empty-slot',
+            teamId: 'team-alpha',
+            carClassId: 'class-gt3',
+            discordThreadId: null,
+            team: { id: 'team-alpha', name: 'Alpha', alias: null },
+            carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+          },
+        ],
+        registrations: [
+          {
+            id: 'reg-gtp-1',
+            carClass: { id: 'class-gtp', name: 'IMSA GTP', shortName: 'GTP' },
+            userId: 'driver-1',
+            user: { name: 'GTP Driver', image: null, racerStats: [] },
+            manualDriver: null,
+            teamId: null,
+            team: null,
+          },
+        ],
+      }
+
+      render(
+        <RaceDetails
+          race={mockRace}
+          {...raceEventProps}
+          userId="admin-user"
+          isAdmin
+          carClasses={[
+            { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            { id: 'class-gtp', name: 'IMSA GTP', shortName: 'GTP' },
+          ]}
+          teams={[
+            { id: 'team-alpha', name: 'Alpha', iracingTeamId: -1001, memberCount: 2 },
+            { id: 'team-beta', name: 'Beta', iracingTeamId: -1002, memberCount: 2 },
+          ]}
+          allDrivers={[]}
+        />
+      )
+
+      fireEvent.click(screen.getByTestId('team-picker-trigger'))
+      fireEvent.click(screen.getByRole('button', { name: 'Form/Rebalance Teams' }))
+
+      const dialog = screen.getByRole('dialog', { name: 'Assign Teams' })
+      // GTP driver must be placed in Beta, NOT in Alpha which is reserved for GT3
+      const betaTile = Array.from(dialog.querySelectorAll('[class*="teamGroup_"]')).find((tile) =>
+        tile.textContent?.includes('Beta')
+      )
+      expect(betaTile).toBeDefined()
+      expect(betaTile).toHaveTextContent('GTP Driver')
+    })
+  })
 })

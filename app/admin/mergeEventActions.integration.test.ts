@@ -624,4 +624,131 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
     expect(untouchedReg.carClassId).toBe(customClass.id)
     expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
   })
+
+  it('migrates populated and empty RaceTeam slots, re-links Registration.raceTeamId to target RaceTeams, carries chosen discordThreadId, and cleans up source custom CarClass (#118)', async () => {
+    const alice = await testPrisma.user.create({
+      data: { email: 'rt-alice@example.com', name: 'Alice', role: UserRole.USER },
+    })
+    const [teamAlpha, teamBeta] = await Promise.all([
+      testPrisma.team.create({ data: { name: 'Merge Team Alpha', iracingTeamId: -4001 } }),
+      testPrisma.team.create({ data: { name: 'Merge Team Beta', iracingTeamId: -4002 } }),
+    ])
+    const [customGt3, syncedGt3] = await Promise.all([
+      testPrisma.carClass.create({
+        data: { externalId: -401, name: 'Custom GT3', shortName: 'GT3' },
+      }),
+      testPrisma.carClass.create({
+        data: { externalId: 401, name: 'Synced GT3', shortName: 'GT3' },
+      }),
+    ])
+
+    const sourceEvent = await testPrisma.event.create({
+      data: {
+        name: 'Manual RaceTeam Event',
+        track: 'Spa',
+        startTime: new Date('2026-09-01T12:00:00Z'),
+        endTime: new Date('2026-09-01T18:00:00Z'),
+        customCarClasses: ['GT3'],
+        carClasses: { connect: [{ id: customGt3.id }] },
+        races: {
+          create: [
+            {
+              startTime: new Date('2026-09-01T12:00:00Z'),
+              endTime: new Date('2026-09-01T18:00:00Z'),
+              teamsAssigned: true,
+            },
+          ],
+        },
+      },
+      include: { races: true },
+    })
+
+    const targetEvent = await testPrisma.event.create({
+      data: {
+        externalId: 'sync-spa-rt',
+        name: 'Synced Spa',
+        track: 'Spa-Francorchamps',
+        startTime: new Date('2026-09-01T12:00:00Z'),
+        endTime: new Date('2026-09-01T18:00:00Z'),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: syncedGt3.id }] },
+        races: {
+          create: [
+            {
+              externalId: 'sync-spa-rt-r1',
+              startTime: new Date('2026-09-01T12:00:00Z'),
+              endTime: new Date('2026-09-01T18:00:00Z'),
+            },
+          ],
+        },
+      },
+      include: { races: true },
+    })
+
+    const srcRace = sourceEvent.races[0]
+    const tgtRace = targetEvent.races[0]
+
+    // Populated RaceTeam on source + empty pre-allocated RaceTeam on source
+    const srcAlphaRt = await testPrisma.raceTeam.create({
+      data: {
+        raceId: srcRace.id,
+        teamId: teamAlpha.id,
+        carClassId: customGt3.id,
+        discordThreadId: 'src-canonical-alpha-thread',
+      },
+    })
+    await testPrisma.raceTeam.create({
+      data: {
+        raceId: srcRace.id,
+        teamId: teamBeta.id,
+        carClassId: customGt3.id,
+        discordThreadId: null,
+      },
+    })
+    const aliceReg = await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: srcRace.id,
+        carClassId: customGt3.id,
+        teamId: teamAlpha.id,
+        raceTeamId: srcAlphaRt.id,
+      },
+    })
+
+    const result = await mergeCustomEventIntoSyncedEvent({
+      sourceEventId: sourceEvent.id,
+      targetEventId: targetEvent.id,
+      raceMapping: { [srcRace.id]: tgtRace.id },
+      carClassMapping: { [customGt3.id]: syncedGt3.id },
+    })
+
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(result.deletedOrphanClasses).toBe(1)
+
+    // Both RaceTeam slots exist on targetRace with mapped syncedGt3 class and migrated discordThreadId
+    const targetRaceTeams = await testPrisma.raceTeam.findMany({
+      where: { raceId: tgtRace.id },
+      orderBy: { teamId: 'asc' },
+    })
+    expect(targetRaceTeams).toHaveLength(2)
+
+    const tgtAlphaRt = targetRaceTeams.find((rt) => rt.teamId === teamAlpha.id)!
+    const tgtBetaRt = targetRaceTeams.find((rt) => rt.teamId === teamBeta.id)!
+    expect(tgtAlphaRt.carClassId).toBe(syncedGt3.id)
+    expect(tgtAlphaRt.discordThreadId).toBe('src-canonical-alpha-thread')
+    expect(tgtBetaRt.carClassId).toBe(syncedGt3.id)
+
+    // Alice's moved registration points to the TARGET RaceTeam (NOT null after sourceEvent cascade delete!)
+    const movedAlice = await testPrisma.registration.findUniqueOrThrow({
+      where: { id: aliceReg.id },
+    })
+    expect(movedAlice.raceId).toBe(tgtRace.id)
+    expect(movedAlice.carClassId).toBe(syncedGt3.id)
+    expect(movedAlice.teamId).toBe(teamAlpha.id)
+    expect(movedAlice.raceTeamId).toBe(tgtAlphaRt.id)
+
+    // Orphan custom negative CarClass was deleted cleanly
+    expect(await testPrisma.carClass.findUnique({ where: { id: customGt3.id } })).toBeNull()
+  })
 })
