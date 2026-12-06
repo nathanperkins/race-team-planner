@@ -194,8 +194,47 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     },
   ]
 
+  it('defaults to Rolling (Last 1 Year) when no timeframe param is provided and filters deterministically via injected now', () => {
+    const fixedNow = new Date('2026-12-06T12:00:00Z')
+    const defaultFilter = resolveHallOfFameFilter(sampleParticipations, {}, fixedNow)
+    expect(defaultFilter.timeframe).toBe('rolling')
+    expect(defaultFilter.selectedRollingWindow).toBe('1y')
+    expect(defaultFilter.periodLabel).toBe('Last 1 Year')
+    expect(defaultFilter.availableYears).toEqual([2026, 2025])
+    expect(defaultFilter.availableSeasons.map((s) => s.label)).toEqual([
+      '2026 S4',
+      '2026 S3',
+      '2025 S1',
+    ])
+
+    // Only 2026 races fall within Last 1 Year of 2026-12-06 (2025-01-18 is excluded)
+    const standings = computeHallOfFameStandings(sampleParticipations, defaultFilter, fixedNow)
+    expect(standings.map((s) => [s.userId, s.points, s.rankLabel])).toEqual([
+      ['u-alice', 3, '1'],
+      ['u-bob', 2, '2'],
+      ['u-charlie', 1, '3'],
+    ])
+
+    // Rolling 3m only includes 2026-11-22 (excludes 2026-07-19 and 2025-01-18)
+    const rolling3m = resolveHallOfFameFilter(
+      sampleParticipations,
+      { timeframe: 'rolling', rolling: '3m' },
+      fixedNow
+    )
+    expect(rolling3m.periodLabel).toBe('Last 3 Months')
+    expect(
+      computeHallOfFameStandings(sampleParticipations, rolling3m, fixedNow).map((s) => [
+        s.userId,
+        s.points,
+      ])
+    ).toEqual([
+      ['u-alice', 2],
+      ['u-bob', 1],
+    ])
+  })
+
   it('computes All-Time standings with motorsport timing-tower ranking (1, =2, =2, 4) and alphabetical tie-breaker', () => {
-    const filter = resolveHallOfFameFilter(sampleParticipations, {})
+    const filter = resolveHallOfFameFilter(sampleParticipations, { timeframe: 'all' })
     expect(filter.timeframe).toBe('all')
     expect(filter.periodLabel).toBe('All-Time')
     expect(filter.availableYears).toEqual([2026, 2025])
@@ -393,7 +432,7 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
   })
 
   it('handles empty participations gracefully across all timeframes', () => {
-    for (const timeframe of ['all', 'year', 'season'] as const) {
+    for (const timeframe of ['rolling', 'all', 'year', 'season'] as const) {
       const filter = resolveHallOfFameFilter([], { timeframe })
       expect(filter.availableYears).toEqual([])
       expect(filter.availableSeasons).toEqual([])

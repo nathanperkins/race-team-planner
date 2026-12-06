@@ -1,16 +1,44 @@
-import { getIracingSeasonInfo } from '@/lib/season-utils'
 import type { RaceResultSource } from '@/lib/generated/prisma/enums'
+import {
+  DEFAULT_ROLLING_WINDOW,
+  ROLLING_WINDOW_OPTIONS,
+  buildResultsTimeframeHref,
+  getIracingSeasonOption,
+  getRollingCutoffDate,
+  getRollingWindowOption,
+  matchesResultsTimeframe,
+  normalizeRollingWindowParam,
+  normalizeSeasonParam,
+  resolveResultsTimeframeFilter,
+  subtractUtcMonths,
+  type ResolvedResultsTimeframeFilter,
+  type ResultsSeasonOption,
+  type ResultsTimeframe,
+  type ResultsTimeframeMatchFilter,
+  type ResultsTimeframeRawSearchParams,
+  type RollingWindowKey,
+  type RollingWindowOption,
+} from '@/lib/results-timeframe-utils'
 
-export type HallOfFameTimeframe = 'all' | 'year' | 'season'
-
-export interface HallOfFameSeasonOption {
-  /** URL-friendly slug, e.g. "2026-S4" */
-  key: string
-  /** Human-readable label, e.g. "2026 S4" */
-  label: string
-  year: number
-  quarter: number
+export {
+  DEFAULT_ROLLING_WINDOW,
+  ROLLING_WINDOW_OPTIONS,
+  buildResultsTimeframeHref,
+  getIracingSeasonOption,
+  getRollingCutoffDate,
+  getRollingWindowOption,
+  matchesResultsTimeframe,
+  normalizeRollingWindowParam,
+  normalizeSeasonParam,
+  resolveResultsTimeframeFilter,
+  subtractUtcMonths,
+  type RollingWindowKey,
+  type RollingWindowOption,
 }
+
+export type HallOfFameTimeframe = ResultsTimeframe
+
+export type HallOfFameSeasonOption = ResultsSeasonOption
 
 export interface HallOfFameRacerStat {
   categoryId: number
@@ -49,76 +77,14 @@ export interface HallOfFameStanding {
   primaryStats: HallOfFameRacerStat | null
 }
 
-export interface ResolvedHallOfFameFilter {
-  timeframe: HallOfFameTimeframe
-  selectedYear: number | null
-  selectedSeason: HallOfFameSeasonOption | null
-  periodLabel: string
-  availableYears: number[]
-  availableSeasons: HallOfFameSeasonOption[]
-}
+export type ResolvedHallOfFameFilter = ResolvedResultsTimeframeFilter
 
-export interface HallOfFameRawSearchParams {
-  timeframe?: string | string[]
-  year?: string | string[]
-  season?: string | string[]
-}
+export type HallOfFameRawSearchParams = ResultsTimeframeRawSearchParams
 
-const SEASON_ANCHOR_MS = Date.UTC(2024, 11, 17, 0, 0, 0) // 2024-12-17T00:00:00Z = 2025 S1
-const ANCHOR_YEAR = 2025
-const ANCHOR_QUARTER = 1
-const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000
 const IRACING_RESULT_BASE_URL = 'https://members-ng.iracing.com/web/racing/results-stats/results'
-
-function firstParam(value: string | string[] | undefined): string | undefined {
-  if (Array.isArray(value)) return value[0]
-  return value
-}
 
 export function buildIRacingResultUrl(subsessionId: number): string {
   return `${IRACING_RESULT_BASE_URL}?subsessionid=${encodeURIComponent(String(subsessionId))}`
-}
-
-/**
- * Maps any race start timestamp to an iRacing season option (`YYYY S#`).
- * Delegates on/after the 2025 S1 anchor to `getIracingSeasonInfo`, and extrapolates
- * backwards in 13-week seasons for pre-anchor historical imports so they never throw.
- */
-export function getIracingSeasonOption(date: Date | string): HallOfFameSeasonOption {
-  const parsed = date instanceof Date ? date : new Date(date)
-  if (Number.isNaN(parsed.getTime())) {
-    throw new Error('Invalid race start timestamp')
-  }
-
-  let seasonYear: number
-  let seasonQuarter: number
-
-  if (parsed.getTime() >= SEASON_ANCHOR_MS) {
-    const info = getIracingSeasonInfo(parsed)
-    seasonYear = info.seasonYear
-    seasonQuarter = info.seasonQuarter
-  } else {
-    const diff = parsed.getTime() - SEASON_ANCHOR_MS
-    const totalWeeks = Math.floor(diff / MS_PER_WEEK)
-    const totalSeasons = Math.floor(totalWeeks / 13)
-    const zeroBasedQuarter = ANCHOR_QUARTER - 1 + totalSeasons
-    seasonYear = ANCHOR_YEAR + Math.floor(zeroBasedQuarter / 4)
-    seasonQuarter = (((zeroBasedQuarter % 4) + 4) % 4) + 1
-  }
-
-  return {
-    key: `${seasonYear}-S${seasonQuarter}`,
-    label: `${seasonYear} S${seasonQuarter}`,
-    year: seasonYear,
-    quarter: seasonQuarter,
-  }
-}
-
-export function normalizeSeasonParam(raw: string | undefined): string | null {
-  if (!raw) return null
-  const match = raw.trim().match(/^(\d{4})[\s-]+S([1-4])$/i)
-  if (!match) return null
-  return `${match[1]}-S${match[2]}`
 }
 
 export function getDriverInitials(name: string): string {
@@ -144,75 +110,11 @@ export function selectPrimaryRacerStats(
 
 export function resolveHallOfFameFilter(
   participations: HallOfFameParticipationInput[],
-  rawParams: HallOfFameRawSearchParams = {}
+  rawParams: HallOfFameRawSearchParams = {},
+  now: Date = new Date()
 ): ResolvedHallOfFameFilter {
-  const yearSet = new Set<number>()
-  const seasonMap = new Map<string, HallOfFameSeasonOption>()
-
-  for (const entry of participations) {
-    if (!entry.userId || !entry.user) continue
-    const start = entry.startTime instanceof Date ? entry.startTime : new Date(entry.startTime)
-    if (Number.isNaN(start.getTime())) continue
-
-    yearSet.add(start.getUTCFullYear())
-    const seasonOption = getIracingSeasonOption(start)
-    seasonMap.set(seasonOption.key, seasonOption)
-  }
-
-  const availableYears = Array.from(yearSet).sort((a, b) => b - a)
-  const availableSeasons = Array.from(seasonMap.values()).sort(
-    (a, b) => b.year - a.year || b.quarter - a.quarter
-  )
-
-  const rawTimeframe = firstParam(rawParams.timeframe)?.toLowerCase()
-  const timeframe: HallOfFameTimeframe =
-    rawTimeframe === 'year' || rawTimeframe === 'season' ? rawTimeframe : 'all'
-
-  if (timeframe === 'year') {
-    const rawYear = firstParam(rawParams.year)
-    const parsedYear = rawYear && /^\d{4}$/.test(rawYear.trim()) ? Number(rawYear.trim()) : null
-    const selectedYear =
-      parsedYear !== null && availableYears.includes(parsedYear)
-        ? parsedYear
-        : (availableYears[0] ?? null)
-
-    return {
-      timeframe,
-      selectedYear,
-      selectedSeason: null,
-      periodLabel: selectedYear !== null ? String(selectedYear) : 'Year',
-      availableYears,
-      availableSeasons,
-    }
-  }
-
-  if (timeframe === 'season') {
-    const normalizedSeason = normalizeSeasonParam(firstParam(rawParams.season))
-    const selectedSeason =
-      (normalizedSeason
-        ? availableSeasons.find((option) => option.key === normalizedSeason)
-        : undefined) ??
-      availableSeasons[0] ??
-      null
-
-    return {
-      timeframe,
-      selectedYear: null,
-      selectedSeason,
-      periodLabel: selectedSeason ? selectedSeason.label : 'iRacing Season',
-      availableYears,
-      availableSeasons,
-    }
-  }
-
-  return {
-    timeframe: 'all',
-    selectedYear: null,
-    selectedSeason: null,
-    periodLabel: 'All-Time',
-    availableYears,
-    availableSeasons,
-  }
+  const registeredParticipations = participations.filter((entry) => entry.userId && entry.user)
+  return resolveResultsTimeframeFilter(registeredParticipations, rawParams, now)
 }
 
 /**
@@ -221,13 +123,26 @@ export function resolveHallOfFameFilter(
  */
 export function computeHallOfFameStandings(
   participations: HallOfFameParticipationInput[],
-  filter: Pick<ResolvedHallOfFameFilter, 'timeframe' | 'selectedYear' | 'selectedSeason'>
+  filter: ResultsTimeframeMatchFilter,
+  now?: Date
 ): HallOfFameStanding[] {
   interface UserAggregate {
     user: HallOfFameUserSummary
     subsessions: Set<number>
     lastRaceDate: Date
   }
+
+  const windowKey = filter.selectedRollingWindow ?? DEFAULT_ROLLING_WINDOW
+  const effectiveFilter: ResultsTimeframeMatchFilter =
+    filter.timeframe === 'rolling'
+      ? {
+          ...filter,
+          selectedRollingWindow: windowKey,
+          rollingCutoff: now
+            ? getRollingCutoffDate(windowKey, now)
+            : (filter.rollingCutoff ?? getRollingCutoffDate(windowKey, new Date())),
+        }
+      : filter
 
   const aggregates = new Map<string, UserAggregate>()
 
@@ -238,17 +153,8 @@ export function computeHallOfFameStandings(
     const start = entry.startTime instanceof Date ? entry.startTime : new Date(entry.startTime)
     if (Number.isNaN(start.getTime())) continue
 
-    if (filter.timeframe === 'year') {
-      if (filter.selectedYear === null || start.getUTCFullYear() !== filter.selectedYear) {
-        continue
-      }
-    } else if (filter.timeframe === 'season') {
-      if (
-        !filter.selectedSeason ||
-        getIracingSeasonOption(start).key !== filter.selectedSeason.key
-      ) {
-        continue
-      }
+    if (!matchesResultsTimeframe(start, effectiveFilter)) {
+      continue
     }
 
     const existing = aggregates.get(entry.userId)

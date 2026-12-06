@@ -1,9 +1,17 @@
 'use client'
 
+import Link from 'next/link'
 import { useMemo } from 'react'
 import AdminFeaturePreviewBanner from '@/app/components/AdminFeaturePreviewBanner'
 import DentistryThresholdControls from '@/app/components/DentistryThresholdControls'
+import ResultsTimeframeFilters from '@/components/ResultsTimeframeFilters'
 import { useAdminPreviewSettings } from '@/lib/admin-preview'
+import {
+  buildResultsTimeframeHref,
+  matchesResultsTimeframe,
+  resolveResultsTimeframeFilter,
+  type ResultsTimeframeRawSearchParams,
+} from '@/lib/results-timeframe-utils'
 import { expandTrophyCards, type TrophyRaceResultInput } from '@/lib/trophy-utils'
 import TrophyCard from './TrophyCard'
 import { DentistryAwardEmblem, PodiumTrophyEmblem } from './TrophyEmblems'
@@ -16,13 +24,22 @@ export interface SerializedTrophyRaceResult extends Omit<TrophyRaceResultInput, 
 interface TrophyRoomClientProps {
   results: readonly SerializedTrophyRaceResult[]
   viewerTimeZone: string
+  rawSearchParams: ResultsTimeframeRawSearchParams
+  serverNowIso: string
 }
 
-export default function TrophyRoomClient({ results, viewerTimeZone }: TrophyRoomClientProps) {
+export default function TrophyRoomClient({
+  results,
+  viewerTimeZone,
+  rawSearchParams,
+  serverNowIso,
+}: TrophyRoomClientProps) {
   const { settings, setShowDentistryAwards, setDentistryThresholds, resetDentistryThresholds } =
     useAdminPreviewSettings(true)
 
-  const cards = useMemo(
+  const now = useMemo(() => new Date(serverNowIso), [serverNowIso])
+
+  const allEligibleCards = useMemo(
     () =>
       expandTrophyCards(results, {
         includeDentistry: settings.showDentistryAwards,
@@ -30,6 +47,19 @@ export default function TrophyRoomClient({ results, viewerTimeZone }: TrophyRoom
       }),
     [results, settings.showDentistryAwards, settings.dentistryThresholds]
   )
+
+  const filter = useMemo(
+    () => resolveResultsTimeframeFilter(allEligibleCards, rawSearchParams, now),
+    [allEligibleCards, rawSearchParams, now]
+  )
+
+  const cards = useMemo(
+    () => allEligibleCards.filter((card) => matchesResultsTimeframe(card.startTime, filter, now)),
+    [allEligibleCards, filter, now]
+  )
+
+  const hasAnyTrophies = allEligibleCards.length > 0
+  const isPeriodEmpty = hasAnyTrophies && filter.timeframe !== 'all'
 
   const { podiumCount, dentistryCount } = useMemo(() => {
     let podium = 0
@@ -92,12 +122,24 @@ export default function TrophyRoomClient({ results, viewerTimeZone }: TrophyRoom
         </div>
 
         <header className={styles.header}>
-          <h1 className={styles.title}>Trophy Room</h1>
-          <p className={styles.subtitle}>
-            {settings.showDentistryAwards
-              ? "Celebrating our community's podium finishes and clean-driving Dentistry Awards together — newest first."
-              : "Celebrating our community's podium finishes together — newest first."}
-          </p>
+          <div className={styles.titleGroup}>
+            <h1 className={styles.title}>Trophy Room</h1>
+            <p className={styles.subtitle}>
+              {settings.showDentistryAwards
+                ? "Celebrating our community's podium finishes and clean-driving Dentistry Awards together — newest first."
+                : "Celebrating our community's podium finishes together — newest first."}
+            </p>
+          </div>
+
+          <ResultsTimeframeFilters
+            basePath="/trophy-room"
+            timeframe={filter.timeframe}
+            selectedRollingWindow={filter.selectedRollingWindow}
+            selectedYear={filter.selectedYear}
+            selectedSeasonKey={filter.selectedSeason?.key ?? null}
+            availableYears={filter.availableYears}
+            availableSeasons={filter.availableSeasons}
+          />
         </header>
 
         {cards.length > 0 ? (
@@ -129,22 +171,39 @@ export default function TrophyRoomClient({ results, viewerTimeZone }: TrophyRoom
                 />
               )}
             </div>
-            <h2 className={styles.emptyTitle}>No trophies on the shelf yet</h2>
+            <h2 className={styles.emptyTitle}>
+              {isPeriodEmpty
+                ? `No trophies on the shelf for ${filter.periodLabel}`
+                : 'No trophies on the shelf yet'}
+            </h2>
             <p className={styles.emptyDescription}>
-              {settings.showDentistryAwards
-                ? 'Podium finishes and clean-driving Dentistry Awards from completed team races will appear here automatically once official results sync.'
-                : 'Podium finishes from completed team races will appear here automatically once official results sync.'}
+              {isPeriodEmpty
+                ? settings.showDentistryAwards
+                  ? 'No podium finishes or clean-driving Dentistry Awards were recorded during this time period.'
+                  : 'No podium finishes were recorded during this time period.'
+                : settings.showDentistryAwards
+                  ? 'Podium finishes and clean-driving Dentistry Awards from completed team races will appear here automatically once official results sync.'
+                  : 'Podium finishes from completed team races will appear here automatically once official results sync.'}
             </p>
-            <div className={styles.emptyCriteria}>
-              <span className={styles.criteriaPill}>Podium: 1st–3rd in class</span>
-              {settings.showDentistryAwards && (
-                <span className={styles.criteriaPill}>
-                  Dentistry: Gold &lt; {settings.dentistryThresholds.gold}x/hr · Silver &lt;{' '}
-                  {settings.dentistryThresholds.silver}x/hr · Bronze &lt;{' '}
-                  {settings.dentistryThresholds.bronze}x/hr
-                </span>
-              )}
-            </div>
+            {isPeriodEmpty ? (
+              <Link
+                href={buildResultsTimeframeHref('/trophy-room', { timeframe: 'all' })}
+                className={styles.emptyAction}
+              >
+                View All-Time Trophies
+              </Link>
+            ) : (
+              <div className={styles.emptyCriteria}>
+                <span className={styles.criteriaPill}>Podium: 1st–3rd in class</span>
+                {settings.showDentistryAwards && (
+                  <span className={styles.criteriaPill}>
+                    Dentistry: Gold &lt; {settings.dentistryThresholds.gold}x/hr · Silver &lt;{' '}
+                    {settings.dentistryThresholds.silver}x/hr · Bronze &lt;{' '}
+                    {settings.dentistryThresholds.bronze}x/hr
+                  </span>
+                )}
+              </div>
+            )}
           </section>
         )}
       </div>
