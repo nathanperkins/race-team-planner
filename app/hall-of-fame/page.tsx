@@ -128,25 +128,54 @@ export default async function HallOfFamePage({ searchParams }: Props) {
           <>
             <section className={styles.spotlightGrid} aria-label="Top participation leaders">
               {topThree.map((entry) => {
-                const isLeader = entry.rank === 1
                 const licenseColor = entry.primaryStats
                   ? getLicenseColor(entry.primaryStats.groupName)
                   : null
+                const stripeColor = licenseColor ?? '#475569'
                 const avatarBorderStyle = licenseColor ? { borderColor: licenseColor } : undefined
+                const positionDescription = entry.isTied
+                  ? `Tied for P${entry.rank}`
+                  : `P${entry.rank}`
+                const cardTierClass =
+                  entry.rank === 1
+                    ? styles.spotlightLeader
+                    : entry.rank === 2
+                      ? styles.spotlightSecond
+                      : entry.rank === 3
+                        ? styles.spotlightThird
+                        : ''
+                const tileTierClass =
+                  entry.rank === 1
+                    ? styles.positionTileP1
+                    : entry.rank === 2
+                      ? styles.positionTileP2
+                      : entry.rank === 3
+                        ? styles.positionTileP3
+                        : ''
 
                 return (
                   <Link
                     key={entry.userId}
                     href={`/users/${entry.userId}/registrations?filter=completed`}
-                    className={`${styles.spotlightCard} ${isLeader ? styles.spotlightLeader : ''}`}
+                    className={`${styles.spotlightCard} ${cardTierClass}`}
                   >
                     <div>
                       <div className={styles.spotlightTopRow}>
-                        <span
-                          className={`${styles.rankPill} ${isLeader ? styles.rankPillLeader : ''}`}
-                        >
-                          {entry.spotlightBadge}
-                        </span>
+                        <div className={styles.spotlightPositionGroup}>
+                          <span
+                            className={`${styles.positionTile} ${styles.spotlightTile} ${tileTierClass}`}
+                            title={positionDescription}
+                            aria-label={positionDescription}
+                          >
+                            {entry.spotlightBadge}
+                          </span>
+                          <span
+                            className={styles.licenseStripe}
+                            style={{ backgroundColor: stripeColor }}
+                            aria-hidden="true"
+                          />
+                          {entry.isTied && <span className={styles.tiedChip}>TIED</span>}
+                        </div>
                         <span className={styles.periodTag}>{filter.periodLabel}</span>
                       </div>
 
@@ -199,29 +228,73 @@ export default async function HallOfFamePage({ searchParams }: Props) {
 
             <section className={styles.standingsCard} aria-label="Driver standings">
               <div className={styles.standingsHeader}>
-                <span>Driver Standings ({filter.periodLabel})</span>
-                <span>Points (1 / Race)</span>
+                <div className={styles.standingsHeaderLeft}>
+                  <span className={styles.posHeaderCol}>POS</span>
+                  <span>Driver Standings ({filter.periodLabel})</span>
+                </div>
+                <div className={styles.standingsHeaderRight}>
+                  <span className={styles.gapHeaderCol}>GAP</span>
+                  <span className={styles.racesHeaderCol}>RACES</span>
+                </div>
               </div>
 
               <ol className={styles.standingsList}>
-                {standings.map((entry) => {
+                {standings.map((entry, idx) => {
                   const isLeader = entry.rank === 1
+                  const prevEntry = idx > 0 ? standings[idx - 1] : null
+                  const isTieContinuation = Boolean(
+                    entry.isTied && prevEntry && prevEntry.rank === entry.rank
+                  )
                   const stats = entry.primaryStats
                   const licenseColor = stats ? getLicenseColor(stats.groupName) : null
+                  const stripeColor = licenseColor ?? '#475569'
                   const licenseLetter = stats?.groupName.replace('Class ', '').substring(0, 1)
                   const avatarBorderStyle = licenseColor ? { borderColor: licenseColor } : undefined
+                  const positionDescription = entry.isTied
+                    ? `Tied for P${entry.rank}`
+                    : `P${entry.rank}`
+                  const tileTierClass =
+                    entry.rank === 1
+                      ? styles.positionTileP1
+                      : entry.rank === 2
+                        ? styles.positionTileP2
+                        : entry.rank === 3
+                          ? styles.positionTileP3
+                          : ''
+                  const gapLabel = isLeader
+                    ? entry.isTied
+                      ? 'TIED'
+                      : 'LEADER'
+                    : `-${entry.gapToLeader}`
+                  const gapTitle = isLeader
+                    ? entry.isTied
+                      ? 'Tied for the participation lead'
+                      : 'Participation leader'
+                    : `${entry.gapToLeader} ${entry.gapToLeader === 1 ? 'race' : 'races'} behind leader`
 
                   return (
-                    <li key={entry.userId} className={styles.standingsItem}>
+                    <li
+                      key={entry.userId}
+                      className={`${styles.standingsItem} ${isTieContinuation ? styles.standingsItemTieContinuation : ''}`}
+                    >
                       <Link
                         href={`/users/${entry.userId}/registrations?filter=completed`}
-                        className={styles.standingsRow}
+                        className={`${styles.standingsRow} ${isLeader ? styles.standingsRowLeader : ''}`}
                       >
-                        <span
-                          className={`${styles.rankCell} ${isLeader ? styles.rankCellLeader : ''}`}
-                        >
-                          {entry.rankLabel}
-                        </span>
+                        <div className={styles.towerPosCluster}>
+                          <span
+                            className={`${styles.positionTile} ${styles.towerPositionTile} ${tileTierClass}`}
+                            title={positionDescription}
+                            aria-label={positionDescription}
+                          >
+                            {entry.rankLabel}
+                          </span>
+                          <span
+                            className={styles.licenseStripe}
+                            style={{ backgroundColor: stripeColor }}
+                            aria-hidden="true"
+                          />
+                        </div>
 
                         {entry.image ? (
                           <Image
@@ -269,6 +342,12 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                         </div>
 
                         <div className={styles.rowRight}>
+                          <span
+                            className={`${styles.gapCell} ${isLeader ? styles.gapCellLeader : ''}`}
+                            title={gapTitle}
+                          >
+                            {gapLabel}
+                          </span>
                           <span className={styles.pointsPill}>
                             {entry.points}
                             <span className={styles.pointsPillUnit}>

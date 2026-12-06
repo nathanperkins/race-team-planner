@@ -151,12 +151,6 @@
   font-size: 0.95rem;
 }
 
-.navLinkContent {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
 .link:hover {
   background-color: #1a1a1a;
   color: var(--foreground);
