@@ -79,6 +79,67 @@ export function setRaceTeamThreads(
   return next
 }
 
+export interface RaceTeamThreadLike {
+  teamId: string
+  discordThreadId?: string | null
+}
+
+/**
+ * Resolves the `Record<teamId, threadId>` map for a single race, preferring canonical
+ * `RaceTeam.discordThreadId` entries while falling back to legacy `Event.discordTeamThreads`
+ * entries (e.g., emptied legacy team threads or rolling-deploy writes).
+ */
+export function resolveRaceTeamThreads(
+  raceTeams: ReadonlyArray<RaceTeamThreadLike> | null | undefined,
+  legacyEventThreads: Prisma.JsonValue | unknown,
+  raceId: string
+): Record<string, string> {
+  const result = getRaceTeamThreads(legacyEventThreads, raceId)
+  if (!raceTeams) return result
+
+  for (const raceTeam of raceTeams) {
+    if (
+      isSafeObjectKey(raceTeam.teamId) &&
+      typeof raceTeam.discordThreadId === 'string' &&
+      raceTeam.discordThreadId.length > 0
+    ) {
+      result[raceTeam.teamId] = raceTeam.discordThreadId
+    }
+  }
+
+  return result
+}
+
+/**
+ * Builds a normalized `Record<raceId, Record<teamId, threadId>>` map combining
+ * canonical `RaceTeam.discordThreadId` values across `races` with any legacy
+ * `Event.discordTeamThreads` entries.
+ */
+export function buildEventTeamThreadsMap(
+  races: ReadonlyArray<{ id: string; raceTeams?: ReadonlyArray<RaceTeamThreadLike> | null }>,
+  legacyEventThreads: Prisma.JsonValue | unknown
+): Record<string, Record<string, string>> {
+  let result: Record<string, Record<string, string>> = {}
+
+  if (isPlainRecord(legacyEventThreads)) {
+    for (const existingRaceId of Object.keys(legacyEventThreads)) {
+      const legacyRaceThreads = getRaceTeamThreads(legacyEventThreads, existingRaceId)
+      if (Object.keys(legacyRaceThreads).length > 0) {
+        result = setRaceTeamThreads(result, existingRaceId, legacyRaceThreads)
+      }
+    }
+  }
+
+  for (const race of races) {
+    const merged = resolveRaceTeamThreads(race.raceTeams, result, race.id)
+    if (Object.keys(merged).length > 0) {
+      result = setRaceTeamThreads(result, race.id, merged)
+    }
+  }
+
+  return result
+}
+
 /**
  * Normalizes `Race.discordTeamsSnapshot` (handling both current structured entries
  * and legacy `Record<registrationId, teamId | null>` entries).

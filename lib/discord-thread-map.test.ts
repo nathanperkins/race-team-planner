@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildEventTeamThreadsMap,
   extractSnapshotCarClassByTeamId,
   getRaceTeamThreads,
   isPlainRecord,
   normalizeTeamsSnapshot,
+  resolveRaceTeamThreads,
   setRaceTeamThreads,
 } from './discord-thread-map'
 
@@ -102,6 +104,52 @@ describe('discord-thread-map', () => {
         'race-1': { 'team-1': 'thread-1' },
       })
       expect(setRaceTeamThreads(null, 'race-1', {})).toEqual({})
+    })
+  })
+
+  describe('resolveRaceTeamThreads & buildEventTeamThreadsMap', () => {
+    it('prefers canonical RaceTeam.discordThreadId over legacy Event.discordTeamThreads while preserving legacy fallbacks', () => {
+      const legacy = {
+        'race-1': {
+          'team-1': 'legacy-thread-1',
+          'team-2': 'legacy-emptied-thread-2',
+        },
+      }
+      const raceTeams = [
+        { teamId: 'team-1', discordThreadId: 'canonical-thread-1' },
+        { teamId: 'team-3', discordThreadId: 'canonical-thread-3' },
+        { teamId: 'team-4', discordThreadId: null },
+        { teamId: '__proto__', discordThreadId: 'bad' },
+      ]
+
+      expect(resolveRaceTeamThreads(raceTeams, legacy, 'race-1')).toEqual({
+        'team-1': 'canonical-thread-1',
+        'team-2': 'legacy-emptied-thread-2',
+        'team-3': 'canonical-thread-3',
+      })
+    })
+
+    it('builds a full race-scoped event map combining RaceTeam rows and legacy JSON across races', () => {
+      const legacy = {
+        'race-1': { 'team-1': 'legacy-r1-t1' },
+        'race-legacy': { 'team-9': 'legacy-only' },
+      }
+      const races = [
+        {
+          id: 'race-1',
+          raceTeams: [{ teamId: 'team-1', discordThreadId: 'canonical-r1-t1' }],
+        },
+        {
+          id: 'race-2',
+          raceTeams: [{ teamId: 'team-2', discordThreadId: 'canonical-r2-t2' }],
+        },
+      ]
+
+      expect(buildEventTeamThreadsMap(races, legacy)).toEqual({
+        'race-1': { 'team-1': 'canonical-r1-t1' },
+        'race-2': { 'team-2': 'canonical-r2-t2' },
+        'race-legacy': { 'team-9': 'legacy-only' },
+      })
     })
   })
 

@@ -21,8 +21,8 @@ import {
 import { resolveAppBaseUrl } from '@/lib/discord-utils'
 import {
   extractSnapshotCarClassByTeamId,
-  getRaceTeamThreads,
   isPlainRecord,
+  resolveRaceTeamThreads,
 } from '@/lib/discord-thread-map'
 import {
   loadRaceAssignmentData,
@@ -77,6 +77,37 @@ const SaveRacePendingAdditionsSchema = z
   .max(500)
 
 const SaveRacePendingDropsSchema = z.array(z.string().min(1).max(64)).max(500)
+
+const SaveRaceTeamsSchema = z
+  .array(
+    z.object({
+      teamId: z.string().min(1).max(64),
+      carClassId: z.string().min(1).max(64),
+    })
+  )
+  .max(100)
+
+type RaceTeamUpsertDb = {
+  raceTeam?: {
+    upsert?: typeof prisma.raceTeam.upsert
+  }
+}
+
+async function upsertRaceTeamSlot(
+  db: RaceTeamUpsertDb,
+  raceId: string,
+  teamId: string,
+  carClassId: string
+): Promise<string | null> {
+  if (typeof db.raceTeam?.upsert !== 'function') return null
+  const raceTeam = await db.raceTeam.upsert({
+    where: { raceId_teamId: { raceId, teamId } },
+    create: { raceId, teamId, carClassId },
+    update: { carClassId },
+    select: { id: true },
+  })
+  return raceTeam?.id ?? null
+}
 
 type State = {
   message: string
@@ -163,14 +194,22 @@ async function getAutoTeamId(
   }
 ): Promise<string | null> {
   const excludeRegistrationId = options?.excludeRegistrationId
-  const registrations = await prisma.registration.findMany({
-    where: {
-      raceId,
-      ...(excludeRegistrationId ? { id: { not: excludeRegistrationId } } : {}),
-    },
-    orderBy: { createdAt: 'asc' },
-    select: { carClassId: true, teamId: true },
-  })
+  const [registrations, existingRaceTeams] = await Promise.all([
+    prisma.registration.findMany({
+      where: {
+        raceId,
+        ...(excludeRegistrationId ? { id: { not: excludeRegistrationId } } : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { carClassId: true, teamId: true },
+    }),
+    typeof prisma.raceTeam?.findMany === 'function'
+      ? prisma.raceTeam.findMany({
+          where: { raceId },
+          select: { teamId: true, carClassId: true },
+        })
+      : Promise.resolve([]),
+  ])
 
   let maxDriversPerTeam = options?.maxDriversPerTeam ?? null
   if (maxDriversPerTeam === undefined || maxDriversPerTeam === null) {
@@ -188,11 +227,19 @@ async function getAutoTeamId(
   const usedTeamIds = new Set<string>()
   const teamCounts = new Map<string, number>()
 
+  for (const raceTeam of existingRaceTeams ?? []) {
+    if (raceTeam.carClassId === carClassId) {
+      teamCounts.set(raceTeam.teamId, 0)
+    } else {
+      usedTeamIds.add(raceTeam.teamId)
+    }
+  }
+
   for (const reg of registrations) {
     if (!reg.teamId) continue
-    if (reg.carClassId === carClassId) {
+    if (reg.carClassId === carClassId && !usedTeamIds.has(reg.teamId)) {
       teamCounts.set(reg.teamId, (teamCounts.get(reg.teamId) || 0) + 1)
-    } else {
+    } else if (reg.carClassId !== carClassId) {
       usedTeamIds.add(reg.teamId)
     }
   }
@@ -229,31 +276,48 @@ async function rebalanceTeamsForClass(
 ) {
   if (!maxDriversPerTeam || maxDriversPerTeam < 1) return
 
-  const registrations = await prisma.registration.findMany({
-    where: { raceId },
-    orderBy: { createdAt: 'asc' },
-    select: {
-      id: true,
-      teamId: true,
-      carClassId: true,
-      user: {
-        select: {
-          racerStats: {
-            select: {
-              categoryId: true,
-              category: true,
-              irating: true,
+  const [registrations, existingRaceTeams] = await Promise.all([
+    prisma.registration.findMany({
+      where: { raceId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        teamId: true,
+        raceTeamId: true,
+        carClassId: true,
+        user: {
+          select: {
+            racerStats: {
+              select: {
+                categoryId: true,
+                category: true,
+                irating: true,
+              },
             },
           },
         },
       },
-    },
-  })
+    }),
+    typeof prisma.raceTeam?.findMany === 'function'
+      ? prisma.raceTeam.findMany({
+          where: { raceId },
+          select: { id: true, teamId: true, carClassId: true },
+        })
+      : Promise.resolve([]),
+  ])
 
   const classRegistrations = registrations.filter((reg) => reg.carClassId === carClassId)
   if (classRegistrations.length === 0) return
 
   const usedTeamIds = new Set<string>()
+  const raceTeamSeedIds = new Set<string>()
+  for (const raceTeam of existingRaceTeams ?? []) {
+    if (raceTeam.carClassId === carClassId) {
+      raceTeamSeedIds.add(raceTeam.teamId)
+    } else {
+      usedTeamIds.add(raceTeam.teamId)
+    }
+  }
   for (const reg of registrations) {
     if (reg.teamId && reg.carClassId !== carClassId) {
       usedTeamIds.add(reg.teamId)
@@ -266,8 +330,11 @@ async function rebalanceTeamsForClass(
   })
 
   const teamIdsForClass = Array.from(
-    new Set(classRegistrations.map((reg) => reg.teamId).filter(Boolean) as string[])
-  )
+    new Set([
+      ...raceTeamSeedIds,
+      ...(classRegistrations.map((reg) => reg.teamId).filter(Boolean) as string[]),
+    ])
+  ).filter((id) => !usedTeamIds.has(id))
 
   if (teamIdsForClass.length === 0) {
     const firstTeam = teams.find((team) => !usedTeamIds.has(team.id))
@@ -294,6 +361,15 @@ async function rebalanceTeamsForClass(
   }
 
   if (orderedTeamIds.length === 0) return
+
+  // Ensure canonical RaceTeam rows exist for every target team before linking registrations
+  const raceTeamIdByTeamId = new Map<string, string>()
+  for (const teamId of orderedTeamIds) {
+    const raceTeamId = await upsertRaceTeamSlot(prisma, raceId, teamId, carClassId)
+    if (raceTeamId) {
+      raceTeamIdByTeamId.set(teamId, raceTeamId)
+    }
+  }
 
   const updates: Promise<unknown>[] = []
 
@@ -398,13 +474,20 @@ async function rebalanceTeamsForClass(
     }
 
     for (const team of teamBuckets) {
+      const targetRaceTeamId = raceTeamIdByTeamId.get(team.id) ?? null
       for (const entry of team.regs) {
         if (!entry) continue
-        if (entry.teamId !== team.id) {
+        if (
+          entry.teamId !== team.id ||
+          (targetRaceTeamId && entry.raceTeamId !== targetRaceTeamId)
+        ) {
           updates.push(
             prisma.registration.update({
               where: { id: entry.id },
-              data: { teamId: team.id },
+              data: {
+                teamId: team.id,
+                ...(targetRaceTeamId ? { raceTeamId: targetRaceTeamId } : {}),
+              },
             })
           )
         }
@@ -418,15 +501,22 @@ async function rebalanceTeamsForClass(
     for (const teamId of orderedTeamIds) {
       const targetCount = baseCount + (remainder > 0 ? 1 : 0)
       if (remainder > 0) remainder -= 1
+      const targetRaceTeamId = raceTeamIdByTeamId.get(teamId) ?? null
 
       for (let i = 0; i < targetCount; i += 1) {
         const reg = classRegistrations[regIndex]
         regIndex += 1
-        if (reg && reg.teamId !== teamId) {
+        if (
+          reg &&
+          (reg.teamId !== teamId || (targetRaceTeamId && reg.raceTeamId !== targetRaceTeamId))
+        ) {
           updates.push(
             prisma.registration.update({
               where: { id: reg.id },
-              data: { teamId },
+              data: {
+                teamId,
+                ...(targetRaceTeamId ? { raceTeamId: targetRaceTeamId } : {}),
+              },
             })
           )
         }
@@ -702,6 +792,14 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
             endTime: true,
             eventId: true,
             discordTeamsSnapshot: true,
+            raceTeams: {
+              select: {
+                id: true,
+                teamId: true,
+                carClassId: true,
+                discordThreadId: true,
+              },
+            },
             // Fetch event thread metadata and sibling registrations in a single round-trip
             event: {
               select: {
@@ -762,7 +860,8 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
     // Emit roster-change notifications for user/admin drops without blocking the drop flow.
     try {
       const eventThreadId = registration.race.event?.discordTeamsThreadId ?? null
-      const teamThreads = getRaceTeamThreads(
+      const teamThreads = resolveRaceTeamThreads(
+        registration.race.raceTeams,
         registration.race.event?.discordTeamThreads,
         registration.race.id
       )
@@ -827,6 +926,16 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
               startTime: true,
               endTime: true,
               eventId: true,
+              raceTeams: {
+                select: {
+                  id: true,
+                  teamId: true,
+                  carClassId: true,
+                  discordThreadId: true,
+                  team: { select: { id: true, name: true, alias: true } },
+                  carClass: { select: { id: true, name: true, shortName: true } },
+                },
+              },
               registrations: {
                 select: {
                   id: true,
@@ -1011,10 +1120,13 @@ export async function updateRegistrationCarClass(prevState: State, formData: For
           excludeRegistrationId: registrationId,
           maxDriversPerTeam: resolvedMaxDrivers,
         })
+    const raceTeamId = teamId
+      ? await upsertRaceTeamSlot(prisma, registration.raceId, teamId, carClassId)
+      : null
 
     await prisma.registration.update({
       where: { id: registrationId },
-      data: { carClassId, teamId },
+      data: { carClassId, teamId, raceTeamId },
     })
 
     if (!preserveUnassigned) {
@@ -1163,10 +1275,13 @@ export async function updateRegistrationRaceTime(prevState: State, formData: For
         excludeRegistrationId: registrationId,
         maxDriversPerTeam: resolvedMaxDrivers,
       })
+      const raceTeamId = teamId
+        ? await upsertRaceTeamSlot(prisma, raceId, teamId, registration.carClassId)
+        : null
 
       await prisma.registration.update({
         where: { id: registrationId },
-        data: { raceId, teamId },
+        data: { raceId, teamId, raceTeamId },
       })
 
       await rebalanceTeamsForClass(
@@ -1178,7 +1293,7 @@ export async function updateRegistrationRaceTime(prevState: State, formData: For
     } else {
       await prisma.registration.update({
         where: { id: registrationId },
-        data: { raceId, teamId: null },
+        data: { raceId, teamId: null, raceTeamId: null },
       })
     }
 
@@ -1268,11 +1383,22 @@ async function loadTeamsData(
 ): Promise<Array<{ id: string; name: string; iracingTeamId: number | null }>> {
   const whereClause = raceId
     ? {
-        registrations: {
-          some: {
-            raceId: raceId,
+        OR: [
+          {
+            registrations: {
+              some: {
+                raceId: raceId,
+              },
+            },
           },
-        },
+          {
+            raceTeams: {
+              some: {
+                raceId: raceId,
+              },
+            },
+          },
+        ],
       }
     : {}
 
@@ -1320,6 +1446,7 @@ async function loadRegistrationsByIds(registrationIds: string[]) {
       userId: true,
       raceId: true,
       teamId: true,
+      raceTeamId: true,
     },
   })
 }
@@ -1393,6 +1520,7 @@ async function processTeamEdits(
   teamNameOverrides: Record<string, string>,
   race: {
     id: string
+    raceTeams?: Array<{ teamId: string; discordThreadId: string | null }>
     event: {
       discordTeamThreads: Prisma.JsonValue | null
     } | null
@@ -1434,7 +1562,11 @@ async function processTeamEdits(
     }
 
     // Check if any teams being renamed have Discord threads for this race
-    const threadMap = getRaceTeamThreads(race.event?.discordTeamThreads, race.id)
+    const threadMap = resolveRaceTeamThreads(
+      race.raceTeams,
+      race.event?.discordTeamThreads,
+      race.id
+    )
     for (const update of renameUpdates) {
       if (threadMap[update.id]) {
         throw new UserFacingError(
@@ -1513,8 +1645,10 @@ async function processTeamEdits(
 }
 
 /**
- * Processes pending drops, additions, and updates
- * Combines all registration operations into a single transaction for atomicity
+ * Processes pending drops, additions, updates, and canonical RaceTeam slots.
+ * Combines all RaceTeam and Registration mutations into a single atomic transaction
+ * so Registration.carClassId, Registration.teamId, and Registration.raceTeamId remain
+ * strictly synchronized with canonical RaceTeam.carClassId.
  */
 async function processRegistrationEdits(
   isAdmin: boolean,
@@ -1530,12 +1664,13 @@ async function processRegistrationEdits(
   }>,
   updates: Array<{ id: string; carClassId: string; teamId: string | null }>,
   tempTeamMap: Map<string, string> = new Map(),
-  allowedCarClassIds?: Set<string>
+  allowedCarClassIds?: Set<string>,
+  explicitRaceTeams: Array<{ teamId: string; carClassId: string }> = [],
+  hasExplicitRaceTeams = false
 ): Promise<{
   teamsWereAssigned: boolean
   droppedRegistrations: DroppedRegistrationSnapshot[]
 }> {
-  const allRegistrationOperations: Prisma.PrismaPromise<unknown>[] = []
   let teamsWereAssigned = false
   let droppedRegistrations: DroppedRegistrationSnapshot[] = []
 
@@ -1544,9 +1679,30 @@ async function processRegistrationEdits(
     return tempTeamMap.get(teamId) ?? teamId
   }
 
+  // Map each active teamId in this race to its single canonical carClassId.
+  // Explicit RaceTeam entries (including empty pre-allocated slots) take priority.
+  const canonicalClassByTeamId = new Map<string, string>()
+
+  if (isAdmin && explicitRaceTeams.length > 0) {
+    for (const slot of explicitRaceTeams) {
+      if (
+        allowedCarClassIds &&
+        allowedCarClassIds.size > 0 &&
+        !allowedCarClassIds.has(slot.carClassId)
+      ) {
+        throw new UserFacingError('Invalid car class for this event')
+      }
+      const resolvedTeamId = resolveTeamId(slot.teamId)
+      if (!resolvedTeamId) continue
+      canonicalClassByTeamId.set(resolvedTeamId, slot.carClassId)
+      teamsWereAssigned = true
+    }
+  }
+
   // BATCHED PENDING DROPS - capture pre-drop metadata first so unassigned racers who signed up
   // outside Team Picker still emit drop notifications on save.
-  if (isAdmin && pendingDrops.length > 0) {
+  const hasDrops = isAdmin && pendingDrops.length > 0
+  if (hasDrops) {
     const rowsToDrop = await prisma.registration.findMany({
       where: { id: { in: pendingDrops }, raceId },
       select: {
@@ -1570,12 +1726,21 @@ async function processRegistrationEdits(
       carClassId: row.carClass?.id,
       carClassName: row.carClass?.shortName?.trim() || row.carClass?.name?.trim() || undefined,
     }))
-    allRegistrationOperations.push(
-      prisma.registration.deleteMany({ where: { id: { in: pendingDrops }, raceId } })
-    )
   }
 
-  // BATCHED PENDING ADDITIONS
+  // Prepare pending additions (validate users/manual drivers before opening transaction)
+  const pendingAdditionUpdates: Array<{
+    id: string
+    carClassId: string
+    teamId: string | null
+  }> = []
+  const pendingNewRegistrations: Array<{
+    userId?: string | null
+    manualDriverId?: string | null
+    carClassId: string
+    teamId: string | null
+  }> = []
+
   if (isAdmin && pendingAdditions.length > 0) {
     const userAdditions = pendingAdditions.filter((a) => a.userId)
     const manualDriverAdditions = pendingAdditions.filter((a) => a.manualDriverId)
@@ -1615,26 +1780,29 @@ async function processRegistrationEdits(
       manualDriverIds.map((id, i) => [id, manualDriverExistingRegs[i]])
     )
 
-    // Collect all new registrations for a single createMany call
-    const newRegistrations: Prisma.RegistrationCreateManyInput[] = []
-
     for (const addition of userAdditions) {
       const resolvedTeamId = resolveTeamId(addition.teamId)
-      if (resolvedTeamId) teamsWereAssigned = true
+      if (resolvedTeamId) {
+        teamsWereAssigned = true
+        if (!canonicalClassByTeamId.has(resolvedTeamId)) {
+          canonicalClassByTeamId.set(resolvedTeamId, addition.carClassId)
+        }
+      }
+      const effectiveCarClassId = resolvedTeamId
+        ? canonicalClassByTeamId.get(resolvedTeamId)!
+        : addition.carClassId
 
       const existingId = userExistingMap.get(addition.userId!)
       if (existingId) {
-        allRegistrationOperations.push(
-          prisma.registration.update({
-            where: { id: existingId },
-            data: { carClassId: addition.carClassId, teamId: resolvedTeamId },
-          })
-        )
+        pendingAdditionUpdates.push({
+          id: existingId,
+          carClassId: effectiveCarClassId,
+          teamId: resolvedTeamId,
+        })
       } else {
-        newRegistrations.push({
+        pendingNewRegistrations.push({
           userId: addition.userId,
-          raceId,
-          carClassId: addition.carClassId,
+          carClassId: effectiveCarClassId,
           teamId: resolvedTeamId,
         })
       }
@@ -1642,32 +1810,41 @@ async function processRegistrationEdits(
 
     for (const addition of manualDriverAdditions) {
       const resolvedTeamId = resolveTeamId(addition.teamId)
-      if (resolvedTeamId) teamsWereAssigned = true
+      if (resolvedTeamId) {
+        teamsWereAssigned = true
+        if (!canonicalClassByTeamId.has(resolvedTeamId)) {
+          canonicalClassByTeamId.set(resolvedTeamId, addition.carClassId)
+        }
+      }
+      const effectiveCarClassId = resolvedTeamId
+        ? canonicalClassByTeamId.get(resolvedTeamId)!
+        : addition.carClassId
 
       const existingId = manualDriverExistingMap.get(addition.manualDriverId!)
       if (existingId) {
-        allRegistrationOperations.push(
-          prisma.registration.update({
-            where: { id: existingId },
-            data: { carClassId: addition.carClassId, teamId: resolvedTeamId },
-          })
-        )
+        pendingAdditionUpdates.push({
+          id: existingId,
+          carClassId: effectiveCarClassId,
+          teamId: resolvedTeamId,
+        })
       } else {
-        newRegistrations.push({
+        pendingNewRegistrations.push({
           manualDriverId: addition.manualDriverId,
-          raceId,
-          carClassId: addition.carClassId,
+          carClassId: effectiveCarClassId,
           teamId: resolvedTeamId,
         })
       }
     }
-
-    if (newRegistrations.length > 0) {
-      allRegistrationOperations.push(prisma.registration.createMany({ data: newRegistrations }))
-    }
   }
 
-  // BATCHED REGISTRATION UPDATES
+  // Prepare registration updates (enforce ownership & authorization before opening transaction)
+  const preparedUpdates: Array<{
+    id: string
+    carClassId: string
+    teamId: string | null
+    preservedRaceTeamId: string | null
+  }> = []
+
   if (updates.length > 0) {
     const droppedIdSet = new Set(pendingDrops)
     const regs = await loadRegistrationsByIds(updates.map((u) => u.id))
@@ -1693,20 +1870,129 @@ async function processRegistrationEdits(
       }
 
       const resolvedTeamId = isAdmin ? resolveTeamId(update.teamId) : reg.teamId
-      if (isAdmin && resolvedTeamId) teamsWereAssigned = true
+      if (isAdmin && resolvedTeamId) {
+        teamsWereAssigned = true
+        if (!canonicalClassByTeamId.has(resolvedTeamId)) {
+          canonicalClassByTeamId.set(resolvedTeamId, update.carClassId)
+        }
+      }
 
-      allRegistrationOperations.push(
-        prisma.registration.update({
-          where: { id: update.id },
-          data: { carClassId: update.carClassId, teamId: resolvedTeamId },
-        })
-      )
+      const effectiveCarClassId =
+        isAdmin && resolvedTeamId ? canonicalClassByTeamId.get(resolvedTeamId)! : update.carClassId
+
+      preparedUpdates.push({
+        id: update.id,
+        carClassId: effectiveCarClassId,
+        teamId: resolvedTeamId,
+        preservedRaceTeamId: reg.raceTeamId ?? null,
+      })
     }
   }
 
-  // Execute all registration operations in a single transaction
-  if (allRegistrationOperations.length > 0) {
-    await prisma.$transaction(allRegistrationOperations)
+  const hasWrites =
+    hasDrops ||
+    pendingAdditionUpdates.length > 0 ||
+    pendingNewRegistrations.length > 0 ||
+    preparedUpdates.length > 0 ||
+    canonicalClassByTeamId.size > 0 ||
+    (isAdmin && hasExplicitRaceTeams)
+
+  // Execute all RaceTeam and Registration mutations atomically in a single transaction
+  if (hasWrites) {
+    await prisma.$transaction(async (tx) => {
+      if (hasDrops) {
+        await tx.registration.deleteMany({ where: { id: { in: pendingDrops }, raceId } })
+      }
+
+      const raceTeamIdByTeamId = new Map<string, string>()
+      if (isAdmin && canonicalClassByTeamId.size > 0) {
+        for (const [teamId, carClassId] of canonicalClassByTeamId.entries()) {
+          const raceTeamId = await upsertRaceTeamSlot(tx, raceId, teamId, carClassId)
+          if (raceTeamId) {
+            raceTeamIdByTeamId.set(teamId, raceTeamId)
+          }
+        }
+      }
+
+      for (const update of pendingAdditionUpdates) {
+        const raceTeamId = update.teamId ? (raceTeamIdByTeamId.get(update.teamId) ?? null) : null
+        await tx.registration.update({
+          where: { id: update.id },
+          data: {
+            carClassId: update.carClassId,
+            teamId: update.teamId,
+            raceTeamId,
+          },
+        })
+      }
+
+      if (pendingNewRegistrations.length > 0) {
+        const createData: Prisma.RegistrationCreateManyInput[] = pendingNewRegistrations.map(
+          (entry) => {
+            const raceTeamId = entry.teamId ? (raceTeamIdByTeamId.get(entry.teamId) ?? null) : null
+            return {
+              ...(entry.userId !== undefined ? { userId: entry.userId } : {}),
+              ...(entry.manualDriverId !== undefined
+                ? { manualDriverId: entry.manualDriverId }
+                : {}),
+              raceId,
+              carClassId: entry.carClassId,
+              teamId: entry.teamId,
+              raceTeamId,
+            }
+          }
+        )
+        await tx.registration.createMany({ data: createData })
+      }
+
+      for (const update of preparedUpdates) {
+        const raceTeamId = isAdmin
+          ? update.teamId
+            ? (raceTeamIdByTeamId.get(update.teamId) ?? null)
+            : null
+          : update.preservedRaceTeamId
+        await tx.registration.update({
+          where: { id: update.id },
+          data: {
+            carClassId: update.carClassId,
+            teamId: update.teamId,
+            raceTeamId,
+          },
+        })
+      }
+
+      // Ensure any untouched registrations assigned to an updated RaceTeam stay strictly in sync
+      if (
+        isAdmin &&
+        canonicalClassByTeamId.size > 0 &&
+        typeof tx.registration?.updateMany === 'function'
+      ) {
+        for (const [teamId, carClassId] of canonicalClassByTeamId.entries()) {
+          const raceTeamId = raceTeamIdByTeamId.get(teamId) ?? null
+          await tx.registration.updateMany({
+            where: { raceId, teamId },
+            data: {
+              carClassId,
+              ...(raceTeamId ? { raceTeamId } : {}),
+            },
+          })
+        }
+      }
+
+      // Clean up removed empty RaceTeam slots only when the caller explicitly provided `raceTeams`
+      // so legacy/partial callers omitting `raceTeams` never wipe pre-allocated empty slots.
+      if (isAdmin && hasExplicitRaceTeams && typeof tx.raceTeam?.deleteMany === 'function') {
+        const keepTeamIds = Array.from(canonicalClassByTeamId.keys())
+        await tx.raceTeam.deleteMany({
+          where: {
+            raceId,
+            ...(keepTeamIds.length > 0 ? { teamId: { notIn: keepTeamIds } } : {}),
+            discordThreadId: null,
+            registrations: { none: {} },
+          },
+        })
+      }
+    })
   }
 
   return { teamsWereAssigned, droppedRegistrations }
@@ -1815,6 +2101,9 @@ export async function saveRaceEdits(formData: FormData) {
       typeof formData.get('teamNameOverrides') === 'string'
         ? (formData.get('teamNameOverrides') as string)
         : '{}'
+    const hasExplicitRaceTeams = formData.has('raceTeams')
+    const rawRaceTeams =
+      typeof formData.get('raceTeams') === 'string' ? (formData.get('raceTeams') as string) : '[]'
 
     const race = await prisma.race.findUnique({
       where: { id: raceId },
@@ -1826,6 +2115,12 @@ export async function saveRaceEdits(formData: FormData) {
         maxDriversPerTeam: true,
         teamsAssigned: true,
         discordTeamsSnapshot: true,
+        raceTeams: {
+          select: {
+            teamId: true,
+            discordThreadId: true,
+          },
+        },
         event: {
           select: {
             discordTeamThreads: true,
@@ -1921,6 +2216,17 @@ export async function saveRaceEdits(formData: FormData) {
       return { message: 'Invalid pending drops' }
     }
 
+    let explicitRaceTeams: z.infer<typeof SaveRaceTeamsSchema> = []
+    try {
+      const parsedRaceTeams = SaveRaceTeamsSchema.safeParse(JSON.parse(rawRaceTeams))
+      if (!parsedRaceTeams.success) {
+        return { message: 'Invalid race team slots' }
+      }
+      explicitRaceTeams = parsedRaceTeams.data
+    } catch {
+      return { message: 'Invalid race team slots' }
+    }
+
     // Process team edits (name overrides and new teams)
     let tempTeamMap: Map<string, string> = new Map()
     try {
@@ -1936,7 +2242,7 @@ export async function saveRaceEdits(formData: FormData) {
       ? new Set(race.event.carClasses.map((c) => c.id))
       : undefined
 
-    // Process registration edits (drops, additions, updates)
+    // Process registration and canonical RaceTeam edits atomically
     let teamsWereAssigned = false
     let droppedRegistrations: DroppedRegistrationSnapshot[] = []
     try {
@@ -1948,7 +2254,9 @@ export async function saveRaceEdits(formData: FormData) {
         pendingAdditions,
         updates,
         tempTeamMap,
-        allowedCarClassIds
+        allowedCarClassIds,
+        explicitRaceTeams,
+        hasExplicitRaceTeams
       )
       teamsWereAssigned = result.teamsWereAssigned
       droppedRegistrations = result.droppedRegistrations
@@ -2022,9 +2330,19 @@ interface RaceWithTeamsRegistrationInput {
   manualDriver?: { name?: string | null } | null
 }
 
+interface RaceWithTeamsRaceTeamInput {
+  id: string
+  teamId: string
+  carClassId?: string
+  discordThreadId?: string | null
+  team: { id: string; name: string; alias?: string | null }
+  carClass: { name: string; shortName?: string | null }
+}
+
 interface RaceWithTeamsInput {
   id: string
   startTime: Date
+  raceTeams?: RaceWithTeamsRaceTeamInput[]
   registrations: RaceWithTeamsRegistrationInput[]
   event: {
     id: string
@@ -2072,8 +2390,19 @@ interface RaceWithTeamsOutput {
 
 function racesWithTeams(races: RaceWithTeamsInput[]): RaceWithTeamsOutput[] {
   return races.map((race) => {
-    // Group registrations by team — must be declared per-race to avoid accumulation
+    // Seed from canonical RaceTeam slots first so carClass is always authoritative
+    // and empty team slots (e.g. after the last driver drops) retain their class.
     const teamMap = new Map<string, RaceTeamSummary>()
+    for (const raceTeam of race.raceTeams ?? []) {
+      teamMap.set(raceTeam.teamId, {
+        id: raceTeam.team.id,
+        name: raceTeam.team.name,
+        alias: raceTeam.team.alias ?? null,
+        carClass: raceTeam.carClass,
+        registrations: [],
+      })
+    }
+
     race.registrations.forEach((reg) => {
       if (reg.team && reg.teamId) {
         if (!teamMap.has(reg.teamId)) {
