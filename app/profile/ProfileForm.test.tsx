@@ -289,18 +289,19 @@ describe('ProfileForm', () => {
     expect(screen.getAllByText('SRG Main').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByRole('button', { name: /continue to dashboard/i })).toBeTruthy()
 
-    // Clicking Copy Discord Message copies full public Discord message with ID, name, and My Teams URL
+    // Visible Discord invite preview matches the full copied message with ID, name, and My Teams URL
+    const expectedMessage = [
+      'Hi admins! Could someone please invite me to the required iRacing team for onboarding?',
+      '- iRacing Driver: New Racer (Customer ID: 987654)',
+      '- Missing team:',
+      '  - SRG Main',
+      '- iRacing Teams: https://members-ng.iracing.com/web/racing/teams/my-teams',
+    ].join('\n')
+    expect(screen.getByTestId('invite-message-preview').textContent).toBe(expectedMessage)
+
     fireEvent.click(screen.getByRole('button', { name: /copy discord message/i }))
     await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(
-        [
-          'Hi admins! Could someone please invite me to the required iRacing team for onboarding?',
-          '- iRacing Driver: New Racer (Customer ID: 987654)',
-          '- Missing team:',
-          '  - SRG Main',
-          '- iRacing Teams: https://members-ng.iracing.com/web/racing/teams/my-teams',
-        ].join('\n')
-      )
+      expect(writeText).toHaveBeenCalledWith(expectedMessage)
       expect(screen.getByRole('button', { name: /copied message!/i })).toBeTruthy()
     })
 

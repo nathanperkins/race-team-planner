@@ -69,26 +69,27 @@ describe('TeamMembershipSection', () => {
 
     expect(screen.getByRole('alert').textContent).toContain('Action Required')
     expect(screen.getByRole('alert').textContent).toContain('Admins were notified')
-    expect(screen.getByRole('alert').textContent).toContain('poke an admin in Discord')
+    expect(screen.getByRole('alert').textContent).toContain('copy and paste the message below')
     expect(screen.getByRole('alert').textContent).toContain('accept it in the iRacing UI')
     expect(screen.getByText('1 missing')).toBeTruthy()
-    expect(screen.getByText('iRacing ID: 123456')).toBeTruthy()
     expect(screen.getByText('Member')).toBeTruthy()
     expect(screen.getByText('Not joined yet')).toBeTruthy()
     expect(screen.getByText('SRG LMP2')).toBeTruthy()
 
+    const expectedMessage = [
+      'Hi admins! Could someone please invite me to the required iRacing team for onboarding?',
+      '- iRacing Driver: Alex Driver (Customer ID: 123456)',
+      '- Missing team:',
+      '  - SRG Endurance',
+      '- iRacing Teams: https://members-ng.iracing.com/web/racing/teams/my-teams',
+    ].join('\n')
+
+    expect(screen.getByTestId('invite-message-preview').textContent).toBe(expectedMessage)
+
     fireEvent.click(screen.getByRole('button', { name: /copy discord message/i }))
 
     await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(
-        [
-          'Hi admins! Could someone please invite me to the required iRacing team for onboarding?',
-          '- iRacing Driver: Alex Driver (Customer ID: 123456)',
-          '- Missing team:',
-          '  - SRG Endurance',
-          '- iRacing Teams: https://members-ng.iracing.com/web/racing/teams/my-teams',
-        ].join('\n')
-      )
+      expect(writeText).toHaveBeenCalledWith(expectedMessage)
       expect(screen.getByRole('button', { name: /copied message!/i })).toBeTruthy()
     })
   })

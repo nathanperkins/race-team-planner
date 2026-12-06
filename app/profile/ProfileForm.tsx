@@ -231,6 +231,13 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
 
   if (onboardingTeamsStep) {
     const allJoined = onboardingTeamsStep.missingTeams.length === 0
+    const onboardingInviteMessage = allJoined
+      ? ''
+      : buildTeamInviteRequestMessage({
+          iracingCustomerId: onboardingTeamsStep.customerId,
+          iracingName: onboardingTeamsStep.iracingName,
+          missingTeams: onboardingTeamsStep.missingTeams,
+        })
     return (
       <div
         className={`${styles.onboardingTeamsCard} ${allJoined ? styles.onboardingTeamsCardComplete : ''}`}
@@ -265,7 +272,8 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
                   send you an iRacing team invite for{' '}
                   <strong>{onboardingTeamsStep.missingTeams.map((t) => t.name).join(', ')}</strong>.
                   Once you accept the invite in the iRacing UI, click <strong>Sync Teams</strong> —
-                  or poke an admin in Discord if you don&apos;t see an invite soon.
+                  or copy and paste the message below into Discord if you don&apos;t see an invite
+                  soon.
                 </>
               )}
             </p>
@@ -274,19 +282,22 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
 
         {!allJoined && (
           <>
-            <div className={styles.customerIdCopyRow}>
-              <span className={styles.customerIdPill}>
-                iRacing ID: {onboardingTeamsStep.customerId}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyOnboardingMessage}
-                title="Copy a ready-to-post Discord message with your iRacing ID, missing team(s), and iRacing My Teams link"
-                className={styles.copyIdButton}
-              >
-                {copiedMessage ? <Check size={14} /> : <Copy size={14} />}
-                <span>{copiedMessage ? 'Copied Message!' : 'Copy Discord Message'}</span>
-              </button>
+            <div className={styles.inviteMessageBox}>
+              <div className={styles.inviteMessageHeader}>
+                <span className={styles.inviteMessageLabel}>Message to paste in Discord</span>
+                <button
+                  type="button"
+                  onClick={handleCopyOnboardingMessage}
+                  title="Copy this complete Discord message including your iRacing ID, missing team(s), and iRacing My Teams link"
+                  className={styles.copyIdButton}
+                >
+                  {copiedMessage ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiedMessage ? 'Copied Message!' : 'Copy Discord Message'}</span>
+                </button>
+              </div>
+              <pre className={styles.inviteMessagePreview} data-testid="invite-message-preview">
+                {onboardingInviteMessage}
+              </pre>
             </div>
 
             <div className={styles.requiredTeamsList}>
