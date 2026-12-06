@@ -914,7 +914,6 @@ describe('results-sync-service', () => {
           finishPositionInClass: 2,
           carsInClass: 20,
           eventUrl: 'https://planner.example.com/events?eventId=event-glen',
-          trophyRoomUrl: 'https://planner.example.com/trophy-room',
           drivers: [
             expect.objectContaining({
               custId: 1001,
@@ -929,6 +928,9 @@ describe('results-sync-service', () => {
           ],
         })
       )
+      expect(
+        vi.mocked(sendRaceResultNotification).mock.calls[0]?.[0]?.trophyRoomUrl
+      ).toBeUndefined()
       vi.unstubAllEnvs()
     })
 

@@ -11,8 +11,8 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
 
-vi.mock('@/lib/auth', () => ({
-  auth: vi.fn(),
+vi.mock('@/lib/auth-guards', () => ({
+  verifyAdminSession: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -51,37 +51,55 @@ vi.mock('@/components/FormattedDate', () => ({
   ),
 }))
 
-import { auth } from '@/lib/auth'
+import { verifyAdminSession } from '@/lib/auth-guards'
 import prisma from '@/lib/prisma'
 import HallOfFamePage from './page'
 
-const mockAuth = auth as unknown as ReturnType<typeof vi.fn>
+const mockVerifyAdmin = vi.mocked(verifyAdminSession)
 
 describe('HallOfFamePage', () => {
-  const mockSession = {
-    user: { id: 'u1', name: 'Nathan Perkins', role: 'USER' },
-    expires: '2027-01-01T00:00:00.000Z',
+  const mockAdminGuard = {
+    authorized: true as const,
+    userId: 'u1',
+    session: {
+      user: { id: 'u1', name: 'Nathan Perkins', role: 'ADMIN' },
+      expires: '2027-01-01T00:00:00.000Z',
+    } as never,
   }
 
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('redirects unauthenticated users to /login', async () => {
-    mockAuth.mockResolvedValue(null)
+  it('redirects unauthenticated users (401) to /login without querying the database', async () => {
+    mockVerifyAdmin.mockResolvedValue({ authorized: false, status: 401, error: 'Unauthorized' })
 
     await expect(HallOfFamePage({})).rejects.toThrow('NEXT_REDIRECT:/login')
     expect(mockRedirect).toHaveBeenCalledWith('/login')
     expect(prisma.raceResultDriver.findMany).not.toHaveBeenCalled()
   })
 
-  it('renders empty state when no registered participations exist', async () => {
-    mockAuth.mockResolvedValue(mockSession)
+  it('redirects non-admin users (403) to /events without querying the database', async () => {
+    mockVerifyAdmin.mockResolvedValue({ authorized: false, status: 403, error: 'Forbidden' })
+
+    await expect(HallOfFamePage({})).rejects.toThrow('NEXT_REDIRECT:/events')
+    expect(mockRedirect).toHaveBeenCalledWith('/events')
+    expect(prisma.raceResultDriver.findMany).not.toHaveBeenCalled()
+  })
+
+  it('renders Admin Preview Banner and empty state when no registered participations exist', async () => {
+    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
     vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
 
     const jsx = await HallOfFamePage({})
     render(jsx)
 
+    expect(screen.getByTestId('admin-preview-banner')).toBeInTheDocument()
+    expect(screen.getByText(/Secret Upcoming Feature — Admin Preview/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /manage preview toggles/i })).toHaveAttribute(
+      'href',
+      '/admin#feature-previews'
+    )
     expect(screen.getByRole('heading', { name: 'Hall of Fame' })).toBeInTheDocument()
     expect(
       screen.getByText(
@@ -100,7 +118,7 @@ describe('HallOfFamePage', () => {
   })
 
   it('renders top-3 spotlight cards, competition-ranked standings, completed registrations links, and queries non-PII fields only', async () => {
-    mockAuth.mockResolvedValue(mockSession)
+    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
 
     const u1 = {
       id: 'u1',
@@ -237,7 +255,7 @@ describe('HallOfFamePage', () => {
   })
 
   it('filters standings by iRacing Season search param', async () => {
-    mockAuth.mockResolvedValue(mockSession)
+    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
     const u1 = { id: 'u1', name: 'Nathan Perkins', image: null, iracingName: null, racerStats: [] }
     const u2 = { id: 'u2', name: 'Maya Lin', image: null, iracingName: null, racerStats: [] }
 
@@ -269,7 +287,7 @@ describe('HallOfFamePage', () => {
   })
 
   it('renders =P1 spotlight badges and =1 standings tiles when multiple drivers share the lead', async () => {
-    mockAuth.mockResolvedValue(mockSession)
+    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
     const u1 = { id: 'u1', name: 'Alice Driver', image: null, iracingName: null, racerStats: [] }
     const u2 = { id: 'u2', name: 'Bob Racer', image: null, iracingName: null, racerStats: [] }
 

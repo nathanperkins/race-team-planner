@@ -1056,7 +1056,6 @@ async function executeRaceResultsSync(
                     incidents: driver.incidents,
                   })),
                   eventUrl: `${baseUrl}/events?eventId=${encodeURIComponent(race.event.id)}`,
-                  trophyRoomUrl: `${baseUrl}/trophy-room`,
                 })
               } catch (notifyError) {
                 logger.warn(

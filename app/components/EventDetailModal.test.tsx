@@ -479,7 +479,9 @@ describe('EventDetailModal', () => {
     expect(screen.getByTestId('event-race-results')).toBeInTheDocument()
     expect(screen.getByText('Verified Race Results')).toBeInTheDocument()
     expect(screen.getByText('1st of 16 in GT3')).toBeInTheDocument()
-    expect(screen.getByText(/Gold Dentistry · 1\.00x\/hr \(6x in 6h\)/)).toBeInTheDocument()
+    // Non-admin viewer never sees Dentistry Awards or preview bar
+    expect(screen.queryByText(/Dentistry/)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('event-dentistry-preview-bar')).not.toBeInTheDocument()
     expect(screen.getByText('Planner One')).toBeInTheDocument()
   })
 })

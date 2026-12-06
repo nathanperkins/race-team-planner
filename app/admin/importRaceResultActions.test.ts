@@ -247,7 +247,7 @@ describe('importRaceResultActions', () => {
       expect(preview.teamEntries[0].matchedOrgTeamId).toBe('team-blue')
       expect(preview.teamEntries[0].alreadyImported).toBe(true)
       expect(preview.teamEntries[0].podiumTier).toBe('SILVER')
-      expect(preview.teamEntries[0].dentistryAward?.tier).toBe('GOLD')
+      expect(preview.teamEntries[0].dentistryAward?.tier).toBe('SILVER')
       expect(preview.teamEntries[0].dentistryAward?.incidentsPerHour).toBe(1.5)
 
       // Drivers preserve 0-lap entries and annotate linked planner users vs unlinked drivers
@@ -282,7 +282,7 @@ describe('importRaceResultActions', () => {
       expect(preview.teamEntries[1].iracingTeamId).toBe(-999001)
       expect(preview.teamEntries[1].matchedOrgTeamId).toBeNull()
       expect(preview.teamEntries[1].podiumTier).toBe('GOLD')
-      expect(preview.teamEntries[1].dentistryAward?.tier).toBe('SILVER')
+      expect(preview.teamEntries[1].dentistryAward?.tier).toBe('BRONZE')
     })
   })
 
