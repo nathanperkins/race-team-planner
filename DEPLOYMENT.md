@@ -109,6 +109,32 @@ To minimize GCP billing when a non-production environment (like `staging`) is no
 > - Pausing `prod` / `production` requires interactive confirmation (or `--force` in non-interactive shells).
 > - Running `./scripts/deploy.sh <env>` later applies Terraform (`ingress = "INGRESS_TRAFFIC_ALL"`) and brings the service back online; run `./scripts/toggle-env.sh <env> resume` if you also want to resume the scheduler jobs without redeploying.
 
+## Maintenance Mode & Emergency Escape Hatch
+
+Admins can activate **Maintenance Mode** from `/admin#maintenance` (with an optional expected duration and status note) before running production backups, migrations, and live smoke tests. While active, only the specific admin who activated maintenance retains access, all other users (including other admins) see `/maintenance`, non-exempt API/Server Action writes return `503`, and scheduled cron jobs pause automatically.
+
+If the activating admin is unavailable and another operator needs to disable Maintenance Mode:
+
+1. **Direct SQL (takes effect within ~2 seconds without restarting Cloud Run):**
+   ```sql
+   UPDATE "MaintenanceMode"
+   SET "enabled" = false,
+       "activatedByUserId" = NULL,
+       "activatedByName" = NULL,
+       "activatedAt" = NULL,
+       "expectedDurationMinutes" = NULL,
+       "message" = NULL
+   WHERE "id" = 'singleton';
+   ```
+2. **Cloud Run environment override (bypasses Maintenance Mode immediately without DB access):**
+   ```bash
+   gcloud run services update iracing-team-planner \
+     --region=<region> \
+     --project=<project_id> \
+     --update-env-vars=MAINTENANCE_BYPASS=true
+   ```
+   Remember to remove `MAINTENANCE_BYPASS` (`--remove-env-vars=MAINTENANCE_BYPASS`) once Maintenance Mode has been disabled in the database.
+
 ## Troubleshooting
 
 - **Permission Errors**: Ensure your local `gcloud` user has the Editor or Owner role on the project.

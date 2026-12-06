@@ -340,5 +340,21 @@ export const v174ToV180UpgradeSpec: MigrationUpgradeSpec = {
       data: { iracePlanUrl: 'https://iraceplan.com/plan/123' },
     })
     expect(updatedRaceTeam.iracePlanUrl).toBe('https://iraceplan.com/plan/123')
+
+    // MaintenanceMode singleton CRUD (#376)
+    const maintenanceRow = await prisma.maintenanceMode.create({
+      data: {
+        id: 'singleton',
+        enabled: true,
+        activatedByUserId: 'user-alice',
+        activatedByName: 'Alice Racer',
+        activatedAt: new Date('2026-12-06T20:00:00.000Z'),
+        expectedDurationMinutes: 30,
+        message: 'Upgrade verification window',
+      },
+    })
+    expect(maintenanceRow.enabled).toBe(true)
+    expect(maintenanceRow.activatedByUserId).toBe('user-alice')
+    expect(maintenanceRow.expectedDurationMinutes).toBe(30)
   },
 }

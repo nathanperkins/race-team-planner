@@ -3,9 +3,14 @@ import { NextRequest } from 'next/server'
 
 const mockRunRaceResultsSync = vi.fn()
 const mockFlushTelemetry = vi.fn().mockResolvedValue(undefined)
+const mockGetMaintenanceState = vi.fn()
 
 vi.mock('@/lib/services/results-sync-service', () => ({
   runRaceResultsSync: (...args: unknown[]) => mockRunRaceResultsSync(...args),
+}))
+
+vi.mock('@/lib/maintenance', () => ({
+  getMaintenanceState: (...args: unknown[]) => mockGetMaintenanceState(...args),
 }))
 
 vi.mock('@/lib/telemetry', () => ({
@@ -25,6 +30,7 @@ import { GET } from './route'
 describe('GET /api/cron/sync-results', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockGetMaintenanceState.mockResolvedValue({ enabled: false })
     vi.stubEnv('CRON_OIDC_SERVICE_ACCOUNT_EMAIL', '')
     vi.stubEnv('CRON_OIDC_AUDIENCE', '')
     vi.stubEnv('CRON_SECRET', 'test-secret')
@@ -155,6 +161,25 @@ describe('GET /api/cron/sync-results', () => {
     expect(res.status).toBe(500)
     expect(body).toEqual({ message: 'Race results synchronization failed' })
     expect(JSON.stringify(body)).not.toContain('Sensitive')
+    expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips cleanly and flushes telemetry when maintenance mode is active', async () => {
+    mockGetMaintenanceState.mockResolvedValueOnce({
+      enabled: true,
+      activatedByName: 'Nathan',
+    })
+
+    const req = new NextRequest('http://localhost/api/cron/sync-results', {
+      headers: { authorization: 'Bearer test-secret' },
+    })
+
+    const res = await GET(req)
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({ skipped: true, reason: 'maintenance_mode' })
+    expect(mockRunRaceResultsSync).not.toHaveBeenCalled()
     expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
   })
 })

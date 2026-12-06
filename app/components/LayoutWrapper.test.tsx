@@ -18,6 +18,10 @@ vi.mock('./Sidebar', () => ({
   default: () => <div data-testid="sidebar" />,
 }))
 
+vi.mock('./MaintenanceBanner', () => ({
+  default: () => <div data-testid="maintenance-banner" />,
+}))
+
 const baseSession: Session = {
   user: {
     id: 'user-1',

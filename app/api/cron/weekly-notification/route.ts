@@ -4,6 +4,7 @@ import { sendWeeklyScheduleNotification } from '@/lib/discord'
 import { createLogger } from '@/lib/logger'
 import { flushTelemetry } from '@/lib/telemetry'
 import { verifyCronAuthorization } from '@/lib/cron-auth'
+import { getMaintenanceState } from '@/lib/maintenance'
 
 const logger = createLogger('api-cron-weekly-notification')
 
@@ -21,6 +22,19 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const maintenance = await getMaintenanceState({ bypassCache: true })
+    if (maintenance.enabled) {
+      logger.info(
+        { activatedByName: maintenance.activatedByName },
+        'Skipping weekly schedule notification while maintenance mode is active'
+      )
+      return NextResponse.json({
+        skipped: true,
+        reason: 'maintenance_mode',
+        message: 'Skipped weekly notification during maintenance mode',
+      })
+    }
+
     // 1. Determine "Upcoming Weekend" range.
     // Simplified logic: Look for events starting in the next 7 days.
     const startWindow = new Date()
