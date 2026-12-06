@@ -1,5 +1,5 @@
 import React from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 
 const mockRedirect = vi.fn((path: string) => {
@@ -69,6 +69,12 @@ describe('HallOfFamePage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-06T12:00:00Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('redirects unauthenticated users (401) to /login without querying the database', async () => {
@@ -117,7 +123,65 @@ describe('HallOfFamePage', () => {
     )
   })
 
-  it('renders top-3 spotlight cards, competition-ranked standings, completed registrations links, and queries non-PII fields only', async () => {
+  it('defaults to Rolling (Last 1 Year) and excludes participations older than 1 year', async () => {
+    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
+    const u1 = { id: 'u1', name: 'Nathan Perkins', image: null, iracingName: null, racerStats: [] }
+    const u2 = { id: 'u2', name: 'Devon Brooks', image: null, iracingName: null, racerStats: [] }
+
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
+      {
+        userId: 'u1',
+        raceResultId: 'rr1',
+        raceResult: { subsessionId: 81001, startTime: new Date('2026-11-22T12:00:00Z') },
+        user: u1,
+      },
+      {
+        userId: 'u2',
+        raceResultId: 'rr2',
+        raceResult: { subsessionId: 71001, startTime: new Date('2025-01-18T12:00:00Z') },
+        user: u2,
+      },
+    ] as never)
+
+    const jsx = await HallOfFamePage({})
+    render(jsx)
+
+    expect(screen.getByRole('button', { name: 'Rolling' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Select rolling time period')).toHaveValue('1y')
+    expect(screen.getByText('Driver Standings (Last 1 Year)')).toBeInTheDocument()
+
+    const standingsSection = screen.getByLabelText('Driver standings')
+    expect(within(standingsSection).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(standingsSection).getByText('Nathan Perkins')).toBeInTheDocument()
+    expect(within(standingsSection).queryByText('Devon Brooks')).not.toBeInTheDocument()
+  })
+
+  it('renders period-specific empty state linking to /hall-of-fame?timeframe=all when a rolling window has 0 participations', async () => {
+    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
+    const u1 = { id: 'u1', name: 'Devon Brooks', image: null, iracingName: null, racerStats: [] }
+
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
+      {
+        userId: 'u1',
+        raceResultId: 'rr-old',
+        raceResult: { subsessionId: 71001, startTime: new Date('2025-01-18T12:00:00Z') },
+        user: u1,
+      },
+    ] as never)
+
+    const jsx = await HallOfFamePage({
+      searchParams: Promise.resolve({ timeframe: 'rolling', rolling: '3m' }),
+    })
+    render(jsx)
+
+    expect(screen.getByText('No participations recorded for Last 3 Months')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View All-Time Standings' })).toHaveAttribute(
+      'href',
+      '/hall-of-fame?timeframe=all'
+    )
+  })
+
+  it('renders top-3 spotlight cards, competition-ranked All-Time standings, completed registrations links, and queries non-PII fields only', async () => {
     mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
 
     const u1 = {
@@ -203,7 +267,9 @@ describe('HallOfFamePage', () => {
       },
     ] as never)
 
-    const jsx = await HallOfFamePage({})
+    const jsx = await HallOfFamePage({
+      searchParams: Promise.resolve({ timeframe: 'all' }),
+    })
     render(jsx)
 
     // Verify Prisma query filters to registered users and excludes PII (email)
@@ -221,6 +287,7 @@ describe('HallOfFamePage', () => {
       )
     ).toBeInTheDocument()
     expect(screen.getByText(/Based on verified iRacing team race results/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'All-Time' })).toHaveAttribute('aria-pressed', 'true')
 
     // Spotlight section shows top 3 with P1 and =P2 (+ TIED) badges linking to completed registrations
     const spotlight = screen.getByLabelText('Top participation leaders')

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ADMIN_PREVIEW_STORAGE_KEY } from '@/lib/admin-preview'
@@ -12,6 +13,23 @@ const mockCookieGet = vi.fn()
 
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => mockRedirect(url),
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    className,
+  }: {
+    href: string
+    children: React.ReactNode
+    className?: string
+  }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ),
 }))
 
 vi.mock('next/headers', () => ({
@@ -108,6 +126,12 @@ describe('TrophyRoomPage', () => {
     vi.clearAllMocks()
     window.localStorage.clear()
     mockCookieGet.mockReturnValue(undefined)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-06T12:00:00Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('redirects unauthenticated visitors (401) to /login without querying the database', async () => {
@@ -120,7 +144,7 @@ describe('TrophyRoomPage', () => {
       error: 'Unauthorized',
     })
 
-    await expect(TrophyRoomPage()).rejects.toThrow('NEXT_REDIRECT:/login')
+    await expect(TrophyRoomPage({})).rejects.toThrow('NEXT_REDIRECT:/login')
     expect(mockRedirect).toHaveBeenCalledWith('/login')
     expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
   })
@@ -135,20 +159,20 @@ describe('TrophyRoomPage', () => {
       error: 'Forbidden',
     })
 
-    await expect(TrophyRoomPage()).rejects.toThrow('NEXT_REDIRECT:/events')
+    await expect(TrophyRoomPage({})).rejects.toThrow('NEXT_REDIRECT:/events')
     expect(mockRedirect).toHaveBeenCalledWith('/events')
     expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
   })
 
-  it('shows playful Admin Preview Banner and Podium-only cards by default until Dentistry Preview is toggled on', async () => {
+  it('shows playful Admin Preview Banner, shared timeframe filters (default Rolling 1y), and Podium-only cards by default until Dentistry Preview is toggled on', async () => {
     const { verifyAdminSession } = await import('@/lib/auth-guards')
     const prisma = (await import('@/lib/prisma')).default
 
     vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
-    const jsx = await TrophyRoomPage()
-    render(jsx)
+    const jsx = await TrophyRoomPage({})
+    const { container } = render(jsx)
 
     // Verify Prisma query filters finished non-DQ rows and omits PII / per-driver competitive stats
     expect(prisma.raceResult.findMany).toHaveBeenCalledWith(
@@ -181,6 +205,10 @@ describe('TrophyRoomPage', () => {
       screen.getByText("Celebrating our community's podium finishes together — newest first.")
     ).toBeInTheDocument()
 
+    // Default timeframe is Rolling (Last 1 Year)
+    expect(screen.getByRole('button', { name: 'Rolling' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Select rolling time period')).toHaveValue('1y')
+
     // Dentistry Preview is OFF by default -> only the 2 Podium cards render
     const cards = screen.getAllByRole('article')
     expect(cards).toHaveLength(2)
@@ -194,6 +222,12 @@ describe('TrophyRoomPage', () => {
     expect(cards[1]).toHaveAttribute('data-trophy-kind', 'podium')
     expect(within(cards[1]).getByText('1st of 1 in LMP2')).toBeInTheDocument()
     expect(within(cards[1]).queryByText(/SOF/)).not.toBeInTheDocument()
+
+    // Non-competitive guardrails (no search, tables, leaderboards, or trophy counters outside preview controls)
+    expect(container.querySelectorAll('table')).toHaveLength(0)
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    expect(screen.queryByText(/leaderboard/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/total trophies/i)).not.toBeInTheDocument()
   })
 
   it('toggles Dentistry Awards Preview on, evaluates 1/3/5 defaults, and live-updates cards when editing cutoffs', async () => {
@@ -204,7 +238,7 @@ describe('TrophyRoomPage', () => {
     vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
-    const jsx = await TrophyRoomPage()
+    const jsx = await TrophyRoomPage({})
     const { container } = render(jsx)
 
     const toggle = screen.getByRole('switch', { name: /dentistry awards preview/i })
@@ -258,6 +292,178 @@ describe('TrophyRoomPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('filters trophies by Rolling (default 1y), All-Time, Year, and iRacing Season, deriving options strictly from currently visible eligible trophies', async () => {
+    const user = userEvent.setup()
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        id: 'race-2026-s4',
+        subsessionId: 81492031,
+        eventName: 'Petit Le Mans 2026',
+        trackName: 'Road Atlanta',
+        trackConfig: null,
+        carClassName: 'GT3',
+        startTime: new Date('2026-10-24T14:00:00Z'),
+        raceDurationMins: 360,
+        finishPositionInClass: 1,
+        carsInClass: 18,
+        strengthOfField: 2180,
+        incidents: 40, // Podium only
+        isFinished: true,
+        isDisqualified: false,
+        drivers: [{ custId: 1, displayName: 'Driver One', user: null }],
+      },
+      {
+        id: 'race-2025-s1',
+        subsessionId: 71001001,
+        eventName: 'Daytona 24h 2025',
+        trackName: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        carClassName: 'GTP',
+        startTime: new Date('2025-01-18T12:00:00Z'),
+        raceDurationMins: 1440,
+        finishPositionInClass: 2,
+        carsInClass: 20,
+        strengthOfField: 2500,
+        incidents: 200, // Podium only (>1 year old relative to 2026-12-06)
+        isFinished: true,
+        isDisqualified: false,
+        drivers: [{ custId: 2, displayName: 'Driver Two', user: null }],
+      },
+      {
+        // Clean 2024 non-podium race -> 2024 only appears in availableYears when Dentistry Preview is ON!
+        id: 'race-2024-dentistry',
+        subsessionId: 60001002,
+        eventName: 'Clean Spa 2024',
+        trackName: 'Circuit de Spa-Francorchamps',
+        trackConfig: null,
+        carClassName: 'GT3',
+        startTime: new Date('2024-07-10T12:00:00Z'),
+        raceDurationMins: 360,
+        finishPositionInClass: 7,
+        carsInClass: 20,
+        strengthOfField: 2000,
+        incidents: 4, // 0.67x/hr -> Gold Dentistry under 1/3/5
+        isFinished: true,
+        isDisqualified: false,
+        drivers: [{ custId: 4, displayName: 'Driver Four', user: null }],
+      },
+      {
+        // Non-qualifying 2023 result -> 2023 must NEVER appear in availableYears
+        id: 'race-2023-miss',
+        subsessionId: 50001001,
+        eventName: 'Rough Race 2023',
+        trackName: 'Monza',
+        trackConfig: null,
+        carClassName: 'GT3',
+        startTime: new Date('2023-06-10T12:00:00Z'),
+        raceDurationMins: 360,
+        finishPositionInClass: 9,
+        carsInClass: 20,
+        strengthOfField: 1900,
+        incidents: 50,
+        isFinished: true,
+        isDisqualified: false,
+        drivers: [{ custId: 3, displayName: 'Driver Three', user: null }],
+      },
+    ] as any)
+
+    // 1. Default Rolling (Last 1 Year) includes 2026 only
+    const defaultView = render(await TrophyRoomPage({}))
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Petit Le Mans 2026')).toBeInTheDocument()
+    expect(screen.queryByText('Daytona 24h 2025')).not.toBeInTheDocument()
+    defaultView.unmount()
+
+    // 2. All-Time includes both eligible podium trophies when Dentistry is OFF
+    const allView = render(
+      await TrophyRoomPage({ searchParams: Promise.resolve({ timeframe: 'all' }) })
+    )
+    expect(screen.getByRole('button', { name: 'All-Time' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getByText('Petit Le Mans 2026')).toBeInTheDocument()
+    expect(screen.getByText('Daytona 24h 2025')).toBeInTheDocument()
+    allView.unmount()
+
+    // 3. Year filter shows only years with currently visible eligible trophies (2026, 2025 when Dentistry OFF;
+    //    adds 2024 live when Dentistry is toggled ON — never 2023)
+    const yearView = render(
+      await TrophyRoomPage({
+        searchParams: Promise.resolve({ timeframe: 'year', year: '2025' }),
+      })
+    )
+    const yearSelect = screen.getByLabelText('Select calendar year')
+    expect(Array.from(yearSelect.querySelectorAll('option')).map((o) => o.value)).toEqual([
+      '2026',
+      '2025',
+    ])
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Daytona 24h 2025')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('switch', { name: /dentistry awards preview/i }))
+    expect(Array.from(yearSelect.querySelectorAll('option')).map((o) => o.value)).toEqual([
+      '2026',
+      '2025',
+      '2024',
+    ])
+    // Live match summary reflects the active 2025 timeframe (0 Dentistry · 1 Podium)
+    expect(screen.getByText('Showing 0 Dentistry Awards · 1 Podium Trophy')).toBeInTheDocument()
+    yearView.unmount()
+
+    // 4. Season filter
+    const seasonView = render(
+      await TrophyRoomPage({
+        searchParams: Promise.resolve({ timeframe: 'season', season: '2026-S4' }),
+      })
+    )
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Petit Le Mans 2026')).toBeInTheDocument()
+    seasonView.unmount()
+  })
+
+  it('renders a period-aware empty state with a View All-Time Trophies link when a rolling window has 0 trophies', async () => {
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        id: 'race-old-podium',
+        subsessionId: 71001001,
+        eventName: 'Daytona 24h 2025',
+        trackName: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        carClassName: 'GTP',
+        startTime: new Date('2025-01-18T12:00:00Z'),
+        raceDurationMins: 1440,
+        finishPositionInClass: 1,
+        carsInClass: 20,
+        strengthOfField: 2500,
+        incidents: 200,
+        isFinished: true,
+        isDisqualified: false,
+        drivers: [{ custId: 1, displayName: 'Driver One', user: null }],
+      },
+    ] as any)
+
+    const jsx = await TrophyRoomPage({
+      searchParams: Promise.resolve({ timeframe: 'rolling', rolling: '3m' }),
+    })
+    render(jsx)
+
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'No trophies on the shelf for Last 3 Months' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View All-Time Trophies' })).toHaveAttribute(
+      'href',
+      '/trophy-room?timeframe=all'
+    )
+    expect(screen.queryAllByRole('article')).toHaveLength(0)
+  })
+
   it('respects the viewer timezone cookie when formatting race dates', async () => {
     const { verifyAdminSession } = await import('@/lib/auth-guards')
     const prisma = (await import('@/lib/prisma')).default
@@ -285,7 +491,7 @@ describe('TrophyRoomPage', () => {
       },
     ] as any)
 
-    const jsx = await TrophyRoomPage()
+    const jsx = await TrophyRoomPage({})
     render(jsx)
 
     expect(screen.getByText('Nov 22, 2026')).toBeInTheDocument()
@@ -298,7 +504,7 @@ describe('TrophyRoomPage', () => {
     vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
 
-    const jsx = await TrophyRoomPage()
+    const jsx = await TrophyRoomPage({})
     const { unmount } = render(jsx)
 
     expect(
@@ -318,7 +524,7 @@ describe('TrophyRoomPage', () => {
       })
     )
 
-    const jsx2 = await TrophyRoomPage()
+    const jsx2 = await TrophyRoomPage({})
     render(jsx2)
 
     expect(

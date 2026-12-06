@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { verifyAdminSession } from '@/lib/auth-guards'
 import prisma from '@/lib/prisma'
+import type { ResultsTimeframeRawSearchParams } from '@/lib/results-timeframe-utils'
 import { DEFAULT_TIMEZONE, TIMEZONE_COOKIE_NAME, parseTimeZoneCookie } from '@/lib/timezone-utils'
 import TrophyRoomClient, { type SerializedTrophyRaceResult } from './TrophyRoomClient'
 
@@ -11,11 +12,24 @@ export const metadata: Metadata = {
   description: 'Celebrating our team podium finishes together, newest first.',
 }
 
-export default async function TrophyRoomPage() {
+interface Props {
+  searchParams?: Promise<ResultsTimeframeRawSearchParams>
+}
+
+export default async function TrophyRoomPage({ searchParams }: Props) {
   const guard = await verifyAdminSession()
   if (!guard.authorized) {
     redirect(guard.status === 401 ? '/login' : '/events')
   }
+
+  const resolvedSearchParams = (await searchParams) || {}
+  const timeframeParams: ResultsTimeframeRawSearchParams = {
+    timeframe: resolvedSearchParams.timeframe,
+    rolling: resolvedSearchParams.rolling,
+    year: resolvedSearchParams.year,
+    season: resolvedSearchParams.season,
+  }
+  const serverNowIso = new Date().toISOString()
 
   const cookieStore = await cookies()
   const viewerTimeZone =
@@ -62,5 +76,12 @@ export default async function TrophyRoomPage() {
     startTime: result.startTime.toISOString(),
   }))
 
-  return <TrophyRoomClient results={serializedResults} viewerTimeZone={viewerTimeZone} />
+  return (
+    <TrophyRoomClient
+      results={serializedResults}
+      viewerTimeZone={viewerTimeZone}
+      rawSearchParams={timeframeParams}
+      serverNowIso={serverNowIso}
+    />
+  )
 }

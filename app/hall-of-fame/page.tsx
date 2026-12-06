@@ -8,16 +8,18 @@ import FormattedDate from '@/components/FormattedDate'
 import AdminFeaturePreviewBanner from '@/app/components/AdminFeaturePreviewBanner'
 import { getLicenseColor } from '@/lib/utils'
 import {
+  buildResultsTimeframeHref,
   computeHallOfFameStandings,
   resolveHallOfFameFilter,
   type HallOfFameParticipationInput,
 } from '@/lib/hall-of-fame-utils'
-import HallOfFameFilters from './HallOfFameFilters'
+import ResultsTimeframeFilters from '@/components/ResultsTimeframeFilters'
 import styles from './hall-of-fame.module.css'
 
 interface Props {
   searchParams?: Promise<{
     timeframe?: string | string[]
+    rolling?: string | string[]
     year?: string | string[]
     season?: string | string[]
   }>
@@ -82,6 +84,8 @@ export default async function HallOfFamePage({ searchParams }: Props) {
   const filter = resolveHallOfFameFilter(participations, rawSearchParams)
   const standings = computeHallOfFameStandings(participations, filter)
   const topThree = standings.slice(0, 3)
+  const hasAnyParticipations = filter.availableYears.length > 0
+  const isPeriodEmpty = hasAnyParticipations && filter.timeframe !== 'all'
 
   return (
     <div className={styles.container}>
@@ -100,8 +104,10 @@ export default async function HallOfFamePage({ searchParams }: Props) {
             </p>
           </div>
 
-          <HallOfFameFilters
+          <ResultsTimeframeFilters
+            basePath="/hall-of-fame"
             timeframe={filter.timeframe}
+            selectedRollingWindow={filter.selectedRollingWindow}
             selectedYear={filter.selectedYear}
             selectedSeasonKey={filter.selectedSeason?.key ?? null}
             availableYears={filter.availableYears}
@@ -115,9 +121,9 @@ export default async function HallOfFamePage({ searchParams }: Props) {
               <Medal size={24} aria-hidden="true" />
             </div>
             <h2 className={styles.emptyTitle}>
-              {filter.timeframe === 'all'
-                ? 'No race participations recorded yet'
-                : `No participations recorded for ${filter.periodLabel}`}
+              {isPeriodEmpty
+                ? `No participations recorded for ${filter.periodLabel}`
+                : 'No race participations recorded yet'}
             </h2>
             <p className={styles.emptyDescription}>
               Points come from verified iRacing race results — automatically synced after team races
@@ -125,10 +131,14 @@ export default async function HallOfFamePage({ searchParams }: Props) {
               teammate on the entry.
             </p>
             <Link
-              href={filter.timeframe === 'all' ? '/events' : '/hall-of-fame'}
+              href={
+                isPeriodEmpty
+                  ? buildResultsTimeframeHref('/hall-of-fame', { timeframe: 'all' })
+                  : '/events'
+              }
               className={styles.emptyAction}
             >
-              {filter.timeframe === 'all' ? 'Browse Upcoming Events' : 'View All-Time Standings'}
+              {isPeriodEmpty ? 'View All-Time Standings' : 'Browse Upcoming Events'}
             </Link>
           </section>
         ) : (
