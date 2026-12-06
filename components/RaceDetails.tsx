@@ -68,6 +68,24 @@ import {
 const logger = createLogger('RaceDetails')
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
+export interface RaceTeamSlot {
+  id: string
+  raceId?: string
+  teamId: string
+  carClassId: string
+  discordThreadId?: string | null
+  team: {
+    id: string
+    name: string
+    alias?: string | null
+  }
+  carClass: {
+    id: string
+    name: string
+    shortName: string
+  }
+}
+
 export interface RaceWithRegistrations {
   id: string
   startTime: Date
@@ -75,6 +93,7 @@ export interface RaceWithRegistrations {
   teamsAssigned?: boolean | null
   maxDriversPerTeam: number | null
   teamAssignmentStrategy: 'BALANCED_IRATING'
+  raceTeams?: RaceTeamSlot[]
   registrations: Array<{
     id: string
     carClass: {
@@ -91,6 +110,7 @@ export interface RaceWithRegistrations {
       image: string | null
     } | null
     teamId?: string | null
+    raceTeamId?: string | null
     team?: {
       id: string
       name: string
@@ -409,6 +429,7 @@ export default function RaceDetails({
   const [emptyTeamCarClassOverrides, setEmptyTeamCarClassOverrides] = useState<
     Record<string, string>
   >({})
+  const [removedPersistedTeamIds, setRemovedPersistedTeamIds] = useState<Set<string>>(new Set())
   const [teamOrder, setTeamOrder] = useState<string[]>([])
   const lastDropdownState = useRef<boolean | null>(null)
   const extraTeamCounter = useRef(1)
@@ -425,15 +446,22 @@ export default function RaceDetails({
     RaceWithRegistrations['registrations'][0]
   > | null>(null)
 
+  const persistedRaceTeamByTeamId = useMemo(() => {
+    const map = new Map<string, RaceTeamSlot>()
+    ;(race.raceTeams ?? []).forEach((rt) => map.set(rt.teamId, rt))
+    return map
+  }, [race.raceTeams])
+
   const teamList = useMemo(() => [...teams, ...extraTeams], [extraTeams, teams])
   const revealedTeamSet = useMemo(() => new Set(revealedTeamIds), [revealedTeamIds])
 
   const teamNameById = useMemo(() => {
     const map = new Map<string, string>()
+    ;(race.raceTeams ?? []).forEach((rt) => map.set(rt.teamId, rt.team.alias || rt.team.name))
     teamList.forEach((team) => map.set(team.id, team.name))
     Object.entries(teamNameOverrides).forEach(([id, name]) => map.set(id, name))
     return map
-  }, [teamList, teamNameOverrides])
+  }, [race.raceTeams, teamList, teamNameOverrides])
 
   const teamMemberCustomerIdsById = useMemo(() => {
     const map = new Map<string, Set<number>>()
@@ -525,13 +553,19 @@ export default function RaceDetails({
         })
         const requiredTeams = Math.ceil(assignableRegs.length / maxDrivers)
         const seedSet = classSeedTeams.get(classId) ?? new Set<string>()
+        const reservedByOtherClasses = new Set<string>()
+        classSeedTeams.forEach((teamsForClass, otherClassId) => {
+          if (otherClassId === classId) return
+          teamsForClass.forEach((id) => reservedByOtherClasses.add(id))
+        })
         const seedTeams = availableTeamIds.filter((id) => seedSet.has(id) && !usedTeamIds.has(id))
         const availableTeams = preferredTeamIds.filter(
           (id) =>
             teamOrder.includes(id) &&
             availableTeamIds.includes(id) &&
             !seedSet.has(id) &&
-            !usedTeamIds.has(id)
+            !usedTeamIds.has(id) &&
+            !reservedByOtherClasses.has(id)
         )
         const selectedTeams: string[] = []
         for (const teamId of seedTeams) {
@@ -710,11 +744,20 @@ export default function RaceDetails({
         if (requiredTeams === 0) continue
 
         const seedSet = classSeedTeams.get(classId) ?? new Set<string>()
+        const reservedByOtherClasses = new Set<string>()
+        classSeedTeams.forEach((teamsForClass, otherClassId) => {
+          if (otherClassId === classId) return
+          teamsForClass.forEach((id) => reservedByOtherClasses.add(id))
+        })
         const seedTeams = availableTeamIds.filter((id) => seedSet.has(id) && !usedTeamIds.has(id))
         seedTeams.forEach((id) => usedTeamIds.add(id))
 
         const availableTeams = preferredTeamIds.filter(
-          (id) => availableTeamIds.includes(id) && !seedSet.has(id) && !usedTeamIds.has(id)
+          (id) =>
+            availableTeamIds.includes(id) &&
+            !seedSet.has(id) &&
+            !usedTeamIds.has(id) &&
+            !reservedByOtherClasses.has(id)
         )
         const selectedTeams: string[] = []
         for (const teamId of seedTeams) {
@@ -762,13 +805,23 @@ export default function RaceDetails({
       const teamNameLookup = buildTeamNameLookup(baseTeams)
       Object.entries(teamNameOverrides).forEach(([id, name]) => teamNameLookup.set(id, name))
 
+      const activePersistedEmptyClasses: Record<string, string> = {}
+      ;(race.raceTeams ?? []).forEach((rt) => {
+        if (removedPersistedTeamIds.has(rt.teamId)) return
+        activePersistedEmptyClasses[rt.teamId] = rt.carClassId
+      })
+      const effectiveEmptyTeamCarClasses: Record<string, string> = {
+        ...activePersistedEmptyClasses,
+        ...emptyTeamCarClassOverrides,
+      }
+
       const shortfall = computeTeamShortfall(
         pendingRegistrations,
         pendingMaxDrivers,
         lockedTeamIds,
         teamIds,
         preferredTeamIds,
-        emptyTeamCarClassOverrides
+        effectiveEmptyTeamCarClasses
       )
 
       if (shortfall > 0) {
@@ -798,7 +851,7 @@ export default function RaceDetails({
         teamIds,
         teamNameLookup,
         preferredTeamIds,
-        emptyTeamCarClassOverrides
+        effectiveEmptyTeamCarClasses
       )
       setPendingRegistrations(next)
       const usedTeamIds = new Set(
@@ -846,7 +899,9 @@ export default function RaceDetails({
       pendingMaxDrivers,
       pendingRegistrations,
       pendingStrategy,
+      race.raceTeams,
       recomputeAssignments,
+      removedPersistedTeamIds,
       teamNameOverrides,
       teams,
     ]
@@ -868,8 +923,11 @@ export default function RaceDetails({
       const teamId = reg.teamId ?? reg.team?.id ?? null
       if (teamId) initialLocked.add(teamId)
     })
+    ;(race.raceTeams ?? []).forEach((rt) => {
+      if (rt.teamId) initialLocked.add(rt.teamId)
+    })
     setLockedTeamIds(initialLocked)
-  }, [pendingRegistrations, teamsAssigned])
+  }, [pendingRegistrations, race.raceTeams, teamsAssigned])
 
   const toggleTeamLock = useCallback((teamId: string) => {
     setLockedTeamIds((prev) => {
@@ -931,6 +989,7 @@ export default function RaceDetails({
       setIsAddUnassignedClassOpen(false)
       setUnassignedClassSearch('')
       setEmptyTeamCarClassOverrides({})
+      setRemovedPersistedTeamIds(new Set())
       setTeamOrder([])
       setTeamsAssigned(!!race.teamsAssigned)
       teamOverridesRef.current = new Map()
@@ -1141,7 +1200,37 @@ export default function RaceDetails({
         .map((reg) => reg.teamId ?? reg.team?.id ?? null)
         .filter((id): id is string => !!id)
     )
-    const newTeamsPayload = extraTeams.filter((team) => teamsWithDrivers.has(team.id))
+
+    // Collect canonical RaceTeam slots (active teams with drivers + persisted/pre-allocated empty slots)
+    const raceTeamClassById = new Map<string, string>()
+    pendingRegistrations.forEach((reg) => {
+      const teamId = reg.teamId ?? reg.team?.id ?? null
+      if (teamId && !raceTeamClassById.has(teamId)) {
+        raceTeamClassById.set(teamId, reg.carClass.id)
+      }
+    })
+    ;(race.raceTeams ?? []).forEach((rt) => {
+      if (removedPersistedTeamIds.has(rt.teamId)) return
+      if (!raceTeamClassById.has(rt.teamId)) {
+        raceTeamClassById.set(rt.teamId, emptyTeamCarClassOverrides[rt.teamId] || rt.carClassId)
+      }
+    })
+    Object.entries(emptyTeamCarClassOverrides).forEach(([teamId, carClassId]) => {
+      if (!carClassId || removedPersistedTeamIds.has(teamId)) return
+      if (!raceTeamClassById.has(teamId)) {
+        raceTeamClassById.set(teamId, carClassId)
+      }
+    })
+    const raceTeamsPayload = Array.from(raceTeamClassById.entries()).map(
+      ([teamId, carClassId]) => ({
+        teamId,
+        carClassId,
+      })
+    )
+
+    const newTeamsPayload = extraTeams.filter(
+      (team) => teamsWithDrivers.has(team.id) || raceTeamClassById.has(team.id)
+    )
 
     const formData = new FormData()
     formData.set('raceId', race.id)
@@ -1153,6 +1242,7 @@ export default function RaceDetails({
     formData.set('pendingAdditions', JSON.stringify(pendingAdditions))
     formData.set('pendingDrops', JSON.stringify(Array.from(pendingDrops)))
     formData.set('teamNameOverrides', JSON.stringify(teamNameOverrides))
+    formData.set('raceTeams', JSON.stringify(raceTeamsPayload))
 
     setSaveError('')
     startSaveTransition(async () => {
@@ -1180,12 +1270,16 @@ export default function RaceDetails({
         setTeamPickerQuery('')
         setTeamNameOverrides({})
         setEmptyTeamCarClassOverrides({})
+        setRemovedPersistedTeamIds(new Set())
         setTeamOrder([])
         setTeamClassWarning(null)
         setTeamMembershipWarning(null)
         setAcknowledgedTeamMembershipDriverKeys(new Set())
         if (isAdmin) {
-          setTeamsAssigned(pendingRegistrations.some((reg) => !!(reg.teamId || reg.team?.id)))
+          setTeamsAssigned(
+            pendingRegistrations.some((reg) => !!(reg.teamId || reg.team?.id)) ||
+              raceTeamsPayload.length > 0
+          )
         }
       } catch (error) {
         const message =
@@ -1198,6 +1292,7 @@ export default function RaceDetails({
   const handleOpenTeamModal = useCallback(() => {
     modalBaselineRef.current = createTeamModalBaseline({
       registrations: pendingRegistrations,
+      raceTeams: race.raceTeams,
       maxDrivers: pendingMaxDrivers,
       strategy: pendingStrategy,
       raceSnapshot: lastRegistrationSnapshotRef.current,
@@ -1209,6 +1304,7 @@ export default function RaceDetails({
     setRevealedUnassignedClassIds([])
     setIsAddUnassignedClassOpen(false)
     setUnassignedClassSearch('')
+    setRemovedPersistedTeamIds(new Set())
     setTeamOrder([])
     teamOverridesRef.current = new Map()
     setPendingAdditions([])
@@ -1216,7 +1312,13 @@ export default function RaceDetails({
     setAcknowledgedTeamMembershipDriverKeys(new Set())
     setIsTeamModalOpen(true)
     initializeLockedTeams()
-  }, [initializeLockedTeams, pendingMaxDrivers, pendingRegistrations, pendingStrategy])
+  }, [
+    initializeLockedTeams,
+    pendingMaxDrivers,
+    pendingRegistrations,
+    pendingStrategy,
+    race.raceTeams,
+  ])
 
   const handleCloseTeamModal = useCallback(() => {
     const baseline = modalBaselineRef.current
@@ -1249,6 +1351,7 @@ export default function RaceDetails({
     setTeamPickerQuery('')
     setTeamNameOverrides({})
     setEmptyTeamCarClassOverrides({})
+    setRemovedPersistedTeamIds(new Set())
     setTeamOrder([])
     if (baseline) {
       setPendingMaxDrivers(baseline.maxDrivers)
@@ -1271,6 +1374,7 @@ export default function RaceDetails({
       teamOrder,
       pendingMaxDrivers,
       pendingStrategy,
+      removedPersistedTeamIdsCount: removedPersistedTeamIds.size,
     })
     if (hasPendingChanges) {
       setConfirmDiscardOpen(true)
@@ -1287,6 +1391,7 @@ export default function RaceDetails({
     pendingMaxDrivers,
     pendingRegistrations,
     pendingStrategy,
+    removedPersistedTeamIds.size,
     revealedTeamIds,
     teamNameOverrides,
     teamOrder,
@@ -1315,13 +1420,28 @@ export default function RaceDetails({
         const teamId = reg.teamId ?? reg.team?.id
         if (teamId) usedTeamIds.add(teamId)
       })
+      ;(race.raceTeams ?? []).forEach((rt) => {
+        if (!removedPersistedTeamIds.has(rt.teamId)) {
+          usedTeamIds.add(rt.teamId)
+        }
+      })
       revealedTeamIds.forEach((id) => usedTeamIds.add(id))
+
+      const clearRemovedPersistedTeamId = (teamId: string) => {
+        setRemovedPersistedTeamIds((prev) => {
+          if (!prev.has(teamId)) return prev
+          const next = new Set(prev)
+          next.delete(teamId)
+          return next
+        })
+      }
 
       if (allowOfficial) {
         const availableOfficial = teams.find(
           (team) => (team.memberCount ?? 0) > 0 && !usedTeamIds.has(team.id)
         )
         if (availableOfficial) {
+          clearRemovedPersistedTeamId(availableOfficial.id)
           setRevealedTeamIds((prev) =>
             prev.includes(availableOfficial.id) ? prev : [...prev, availableOfficial.id]
           )
@@ -1335,6 +1455,7 @@ export default function RaceDetails({
           (team) => (team.memberCount ?? 0) === 0 && !usedTeamIds.has(team.id)
         )
         if (availableManual) {
+          clearRemovedPersistedTeamId(availableManual.id)
           setRevealedTeamIds((prev) =>
             prev.includes(availableManual.id) ? prev : [...prev, availableManual.id]
           )
@@ -1348,7 +1469,14 @@ export default function RaceDetails({
       const created = createTempTeam()
       return { id: created.id, name: created.name, isTemp: true }
     },
-    [createTempTeam, pendingRegistrations, revealedTeamIds, teams]
+    [
+      createTempTeam,
+      pendingRegistrations,
+      race.raceTeams,
+      removedPersistedTeamIds,
+      revealedTeamIds,
+      teams,
+    ]
   )
 
   const resolveTeamForClass = useCallback(
@@ -1461,6 +1589,13 @@ export default function RaceDetails({
         })
       )
       affectedIds.forEach((id) => teamOverridesRef.current.set(id, { teamId: null }))
+      if (persistedRaceTeamByTeamId.has(teamId)) {
+        setRemovedPersistedTeamIds((prev) => {
+          const next = new Set(prev)
+          next.add(teamId)
+          return next
+        })
+      }
       setExtraTeams((prev) => prev.filter((team) => team.id !== teamId))
       setRevealedTeamIds((prev) => prev.filter((id) => id !== teamId))
       setTeamOrder((prev) => prev.filter((id) => id !== teamId))
@@ -1481,7 +1616,7 @@ export default function RaceDetails({
         setTeamPickerQuery('')
       }
     },
-    [teamPickerId]
+    [persistedRaceTeamByTeamId, teamPickerId]
   )
 
   const openTeamPicker = useCallback((teamId: string) => {
@@ -1568,6 +1703,14 @@ export default function RaceDetails({
         })
       )
 
+      if (persistedRaceTeamByTeamId.has(currentTeamId)) {
+        setRemovedPersistedTeamIds((prev) => {
+          const next = new Set(prev)
+          next.add(currentTeamId)
+          next.delete(nextTeamId)
+          return next
+        })
+      }
       setExtraTeams((prev) => prev.filter((team) => team.id !== currentTeamId))
       setRevealedTeamIds((prev) => prev.filter((id) => id !== currentTeamId))
       setTeamNameOverrides((prev) => {
@@ -1576,10 +1719,16 @@ export default function RaceDetails({
         delete next[currentTeamId]
         return next
       })
+      const carriedClassId = persistedRaceTeamByTeamId.get(currentTeamId)?.carClassId
       setEmptyTeamCarClassOverrides((prev) => {
-        if (!(currentTeamId in prev)) return prev
+        const existingOverride = prev[currentTeamId]
+        if (!existingOverride && !carriedClassId) return prev
         const next = { ...prev }
         delete next[currentTeamId]
+        const nextClass = existingOverride || carriedClassId
+        if (nextClass) {
+          next[nextTeamId] = nextClass
+        }
         return next
       })
       setLockedTeamIds((prev) => {
@@ -1591,7 +1740,7 @@ export default function RaceDetails({
       })
       closeTeamPicker()
     },
-    [closeTeamPicker, isTempRegistrationId, updatePendingAddition]
+    [closeTeamPicker, isTempRegistrationId, persistedRaceTeamByTeamId, updatePendingAddition]
   )
 
   const replaceTeamAssignments = useCallback(
@@ -1649,6 +1798,12 @@ export default function RaceDetails({
       }
       teamOverridesRef.current.set(registrationId, { teamId, teamName })
       if (teamId) {
+        setRemovedPersistedTeamIds((prev) => {
+          if (!prev.has(teamId)) return prev
+          const next = new Set(prev)
+          next.delete(teamId)
+          return next
+        })
         setEmptyTeamCarClassOverrides((prev) => {
           if (!(teamId in prev)) return prev
           const next = { ...prev }
@@ -1750,7 +1905,9 @@ export default function RaceDetails({
         if (isTeamModalOpen) {
           const targetTeamClass =
             pendingRegistrations.find((reg) => (reg.teamId ?? reg.team?.id) === teamId)?.carClass
-              .id || emptyTeamCarClassOverrides[teamId]
+              .id ||
+            emptyTeamCarClassOverrides[teamId] ||
+            persistedRaceTeamByTeamId.get(teamId)?.carClassId
           if (targetTeamClass && draggedReg && draggedReg.carClass.id !== targetTeamClass) {
             setCrossClassWarning({
               registrationId,
@@ -1769,6 +1926,7 @@ export default function RaceDetails({
       moveRegistrationToTeam,
       moveRegistrationToTeamWithClass,
       pendingRegistrations,
+      persistedRaceTeamByTeamId,
       queueMembershipWarningOrMove,
     ]
   )
@@ -1926,7 +2084,9 @@ export default function RaceDetails({
 
       teamList.forEach((team) => {
         if (seen.has(team.id)) return
-        if (!revealedTeamSet.has(team.id)) {
+        const isPersisted =
+          persistedRaceTeamByTeamId.has(team.id) && !removedPersistedTeamIds.has(team.id)
+        if (!revealedTeamSet.has(team.id) && !isPersisted) {
           const hasRegs = pendingRegistrations.some(
             (reg) => (reg.teamId ?? reg.team?.id) === team.id
           )
@@ -1934,6 +2094,13 @@ export default function RaceDetails({
         }
         seen.add(team.id)
         next.push(team.id)
+      })
+
+      ;(race.raceTeams ?? []).forEach((rt) => {
+        if (removedPersistedTeamIds.has(rt.teamId)) return
+        if (seen.has(rt.teamId)) return
+        seen.add(rt.teamId)
+        next.push(rt.teamId)
       })
 
       revealedTeamIds.forEach((id) => {
@@ -1951,7 +2118,16 @@ export default function RaceDetails({
 
       return next
     })
-  }, [isTeamModalOpen, pendingRegistrations, revealedTeamIds, revealedTeamSet, teamList])
+  }, [
+    isTeamModalOpen,
+    pendingRegistrations,
+    persistedRaceTeamByTeamId,
+    race.raceTeams,
+    removedPersistedTeamIds,
+    revealedTeamIds,
+    revealedTeamSet,
+    teamList,
+  ])
 
   const upsertRegistration = useCallback(
     (
@@ -2404,9 +2580,18 @@ export default function RaceDetails({
 
       teamList.forEach((team) => {
         if (seenTeams.has(team.id)) return
-        if (!grouped[team.id] && !revealedTeamSet.has(team.id)) return
+        const isPersisted =
+          persistedRaceTeamByTeamId.has(team.id) && !removedPersistedTeamIds.has(team.id)
+        if (!grouped[team.id] && !revealedTeamSet.has(team.id) && !isPersisted) return
         seenTeams.add(team.id)
         sortedTeams.push(team.id)
+      })
+
+      ;(race.raceTeams ?? []).forEach((rt) => {
+        if (removedPersistedTeamIds.has(rt.teamId)) return
+        if (seenTeams.has(rt.teamId)) return
+        seenTeams.add(rt.teamId)
+        sortedTeams.push(rt.teamId)
       })
 
       revealedTeamIds.forEach((teamId) => {
@@ -2427,9 +2612,16 @@ export default function RaceDetails({
     } else {
       teamList.forEach((team) => {
         if (seenTeams.has(team.id)) return
-        if (!grouped[team.id] && !revealedTeamSet.has(team.id)) return
+        const isPersisted = persistedRaceTeamByTeamId.has(team.id)
+        if (!grouped[team.id] && !revealedTeamSet.has(team.id) && !isPersisted) return
         seenTeams.add(team.id)
         sortedTeams.push(team.id)
+      })
+
+      ;(race.raceTeams ?? []).forEach((rt) => {
+        if (seenTeams.has(rt.teamId)) return
+        seenTeams.add(rt.teamId)
+        sortedTeams.push(rt.teamId)
       })
 
       revealedTeamIds.forEach((teamId) => {
@@ -2453,7 +2645,10 @@ export default function RaceDetails({
       teamId === 'unassigned' ? 'Unassigned' : teamNameById.get(teamId) || 'Team'
 
     const filteredTeams = sortedTeams.filter(
-      (teamId) => includeAddTeam || (grouped[teamId]?.length ?? 0) > 0
+      (teamId) =>
+        includeAddTeam ||
+        (grouped[teamId]?.length ?? 0) > 0 ||
+        (persistedRaceTeamByTeamId.has(teamId) && !removedPersistedTeamIds.has(teamId))
     )
     const assignedTeams = filteredTeams.filter((teamId) => teamId !== 'unassigned')
     const unassignedTeams = filteredTeams.filter((teamId) => teamId === 'unassigned')
@@ -2469,12 +2664,19 @@ export default function RaceDetails({
           ? Math.round(ratings.reduce((sum, value) => sum + value, 0) / ratings.length)
           : 0
       const isLocked = allowAdminEdits && teamId !== 'unassigned' && isTeamLocked(teamId)
-      const teamCarClassId = teamRegistrations[0]?.carClass.id || emptyTeamCarClassOverrides[teamId]
-      const teamCarClassLabel =
-        teamRegistrations[0]?.carClass.shortName ||
-        teamRegistrations[0]?.carClass.name ||
-        carClasses.find((cc) => cc.id === emptyTeamCarClassOverrides[teamId])?.shortName ||
-        carClasses.find((cc) => cc.id === emptyTeamCarClassOverrides[teamId])?.name
+      const persistedRaceTeam = persistedRaceTeamByTeamId.get(teamId)
+      const overrideClassId = emptyTeamCarClassOverrides[teamId]
+      const overrideCarClass = overrideClassId
+        ? carClasses.find((cc) => cc.id === overrideClassId)
+        : undefined
+      // In read-only view, persisted RaceTeam.carClass is canonical; in modal editing,
+      // live edits (override or updated registrations) take precedence before save.
+      const canonicalCarClass =
+        !isTeamModalOpen && persistedRaceTeam?.carClass
+          ? persistedRaceTeam.carClass
+          : (overrideCarClass ?? teamRegistrations[0]?.carClass ?? persistedRaceTeam?.carClass)
+      const teamCarClassId = canonicalCarClass?.id ?? overrideClassId
+      const teamCarClassLabel = canonicalCarClass?.shortName || canonicalCarClass?.name
       const unassignedLabel = options?.unassignedLabel
       const unassignedClassId = options?.unassignedClassId
       const dropTargetKey = unassignedClassId ? `unassigned:${unassignedClassId}` : teamId
@@ -2552,6 +2754,11 @@ export default function RaceDetails({
                               pendingRegistrations.forEach((reg) => {
                                 const id = reg.teamId ?? reg.team?.id
                                 if (id) usedTeamIds.add(id)
+                              })
+                              ;(race.raceTeams ?? []).forEach((rt) => {
+                                if (!removedPersistedTeamIds.has(rt.teamId)) {
+                                  usedTeamIds.add(rt.teamId)
+                                }
                               })
                               revealedTeamIds.forEach((id) => usedTeamIds.add(id))
                               const availableTeams = teams.filter(
@@ -2739,6 +2946,9 @@ export default function RaceDetails({
             {teamRegistrations.length === 0 && teamId === 'unassigned' && (
               <p className={styles.emptyUnassignedText}>No unassigned drivers</p>
             )}
+            {teamRegistrations.length === 0 && teamId !== 'unassigned' && !includeAddTeam && (
+              <p className={styles.emptyUnassignedText}>No drivers assigned</p>
+            )}
             {teamRegistrations.map((reg) =>
               renderDriverRow(reg, {
                 allowAdminEdits,
@@ -2782,7 +2992,8 @@ export default function RaceDetails({
                 const resolvedTileClassId =
                   unassignedClassId ||
                   teamRegistrations[0]?.carClass.id ||
-                  emptyTeamCarClassOverrides[teamId]
+                  emptyTeamCarClassOverrides[teamId] ||
+                  persistedRaceTeam?.carClassId
                 const resolvedDefaultClassId = resolvedTileClassId || lastDriverCarClass
                 return (
                   <AdminDriverSearch
@@ -3137,7 +3348,7 @@ export default function RaceDetails({
             })()}
           </div>
 
-          {pendingRegistrations.length === 0 ? (
+          {pendingRegistrations.length === 0 && (race.raceTeams?.length ?? 0) === 0 ? (
             <p className="text-sm text-gray-500 mt-2">No drivers registered for this race.</p>
           ) : (
             <div className={styles.driverList}>{renderTeamGrid()}</div>

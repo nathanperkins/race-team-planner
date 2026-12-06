@@ -56,6 +56,12 @@ export async function getEvent(eventId: string) {
       races: {
         orderBy: { startTime: 'asc' as const },
         include: {
+          raceTeams: {
+            include: {
+              team: true,
+              carClass: true,
+            },
+          },
           registrations: {
             include: {
               user: {

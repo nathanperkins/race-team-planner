@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { getTeams, setTeamRequiredForOnboarding, syncTeamMembers } from './actions'
+import { deleteTeam, getTeams, setTeamRequiredForOnboarding, syncTeamMembers } from './actions'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { syncSingleTeamMembers } from '@/lib/services/sync-service'
@@ -12,6 +12,13 @@ vi.mock('@/lib/prisma', () => ({
       findUnique: vi.fn(),
       findMany: vi.fn(),
       update: vi.fn(),
+      delete: vi.fn(),
+    },
+    registration: {
+      count: vi.fn(),
+    },
+    raceTeam: {
+      count: vi.fn(),
     },
     user: {
       findUnique: vi.fn(),
@@ -195,5 +202,32 @@ describe('setTeamRequiredForOnboarding', () => {
       'Invalid team ID'
     )
     expect(prisma.team.findUnique).not.toHaveBeenCalled()
+  })
+})
+
+describe('deleteTeam', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(prisma.registration.count).mockResolvedValue(0)
+    vi.mocked(prisma.raceTeam.count).mockResolvedValue(0)
+    vi.mocked(prisma.team.delete).mockResolvedValue({} as any)
+  })
+
+  it('blocks deletion when team is referenced by a canonical RaceTeam slot', async () => {
+    vi.mocked(prisma.raceTeam.count).mockResolvedValue(2)
+
+    await expect(deleteTeam('team-1')).rejects.toThrow(
+      'Cannot delete team: It is currently assigned to 2 race team slot(s).'
+    )
+    expect(prisma.team.delete).not.toHaveBeenCalled()
+  })
+
+  it('deletes team when unused by registrations and RaceTeam slots', async () => {
+    await deleteTeam('team-1')
+
+    expect(prisma.team.delete).toHaveBeenCalledWith({ where: { id: 'team-1' } })
+    expect(revalidatePath).toHaveBeenCalledWith('/admin')
   })
 })

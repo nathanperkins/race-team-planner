@@ -22,6 +22,7 @@ export interface TeamModalBaseline<
  */
 export function createTeamModalBaseline<TReg extends TeamModalRegistrationLike>(params: {
   registrations: TReg[]
+  raceTeams?: Array<{ teamId: string; carClassId: string }>
   maxDrivers: number | null
   strategy: 'BALANCED_IRATING'
   raceSnapshot: string
@@ -34,6 +35,12 @@ export function createTeamModalBaseline<TReg extends TeamModalRegistrationLike>(
     registrationsById.set(reg.id, { teamId, carClassId: reg.carClass.id })
     if (teamId) {
       assignedTeamIds.add(teamId)
+    }
+  })
+
+  params.raceTeams?.forEach((rt) => {
+    if (rt.teamId) {
+      assignedTeamIds.add(rt.teamId)
     }
   })
 
@@ -83,6 +90,7 @@ export function hasTeamModalPendingChanges(params: {
   teamOrder: string[]
   pendingMaxDrivers: number | null
   pendingStrategy: 'BALANCED_IRATING'
+  removedPersistedTeamIdsCount?: number
 }): boolean {
   const {
     baseline,
@@ -96,6 +104,7 @@ export function hasTeamModalPendingChanges(params: {
     teamOrder,
     pendingMaxDrivers,
     pendingStrategy,
+    removedPersistedTeamIdsCount = 0,
   } = params
 
   if (!baseline) return false
@@ -103,6 +112,7 @@ export function hasTeamModalPendingChanges(params: {
   if (pendingAdditionsCount > 0) return true
   if (pendingDropsCount > 0) return true
   if (extraTeamsCount > 0) return true
+  if (removedPersistedTeamIdsCount > 0) return true
   if (Object.keys(teamNameOverrides).length > 0) return true
   if (pendingMaxDrivers !== baseline.maxDrivers) return true
   if (pendingStrategy !== baseline.strategy) return true
