@@ -31,6 +31,7 @@ import { formatRaceDateTime } from '@/lib/timezone-utils'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
 import type { OverlappingRaceInfo } from '@/lib/registration-utils'
+import type { EventRaceResultItem } from './EventRaceResults'
 
 type EventWithRaces = Prisma.EventGetPayload<{
   include: {
@@ -56,7 +57,9 @@ type EventWithRaces = Prisma.EventGetPayload<{
       }
     }
   }
-}>
+}> & {
+  raceResults?: EventRaceResultItem[]
+}
 
 type LicenseStyle = CSSProperties & {
   ['--licColor']?: string

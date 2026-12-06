@@ -43,9 +43,13 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-vi.mock('@/lib/queries', () => ({
-  getEvent: vi.fn().mockResolvedValue(null),
-}))
+vi.mock('@/lib/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/queries')>()
+  return {
+    ...actual,
+    getEvent: vi.fn().mockResolvedValue(null),
+  }
+})
 
 vi.mock('@/components/LastSyncStatus', () => ({
   default: () => <div data-testid="last-sync-status" />,

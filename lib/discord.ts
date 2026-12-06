@@ -3,6 +3,7 @@ import { appTitle, appLocale, appTimeZone } from './config'
 import {
   NewEventNotificationData,
   OnboardingNotificationData,
+  RaceResultNotificationData,
   RegistrationNotificationData,
   WeeklyScheduleEvent,
   buildDiscordWebLink,
@@ -11,6 +12,8 @@ import {
   buildMainEventThreadButton,
   buildNewEventEmbeds,
   buildOnboardingEmbed,
+  buildRaceResultButtons,
+  buildRaceResultEmbed,
   buildRegistrationEmbed,
   buildTeamThreadName,
   buildTeamsAssignedEmbeds,
@@ -821,6 +824,75 @@ export async function sendNewEventsNotification(
     return allSucceeded
   } catch (error) {
     logger.error({ err: error }, 'Error sending Discord new events notification')
+    return false
+  }
+}
+
+/**
+ * Sends a post-race results notification strictly to the main Discord notifications channel
+ * (`DISCORD_NOTIFICATIONS_CHANNEL_ID`). Never posts to event or team threads.
+ * Returns `false` non-fatally if Discord is unconfigured or the API call fails.
+ */
+export async function sendRaceResultNotification(
+  data: RaceResultNotificationData
+): Promise<boolean> {
+  const botToken = process.env.DISCORD_BOT_TOKEN
+  const channelId = process.env.DISCORD_NOTIFICATIONS_CHANNEL_ID
+
+  if (!botToken || !channelId) {
+    logger.warn(
+      'Discord race result notification skipped: DISCORD_BOT_TOKEN or DISCORD_NOTIFICATIONS_CHANNEL_ID not configured'
+    )
+    return false
+  }
+
+  try {
+    const embed = buildRaceResultEmbed(data, appTitle)
+    const components = buildRaceResultButtons(data)
+
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bot ${botToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        embeds: [embed],
+        ...(components ? { components } : {}),
+        flags: 4096, // Suppress notifications (silent)
+      }),
+    })
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      logger.error(
+        {
+          status: response.status,
+          statusText: response.statusText,
+          errorText,
+          subsessionId: data.subsessionId,
+          teamName: data.teamName,
+        },
+        'Failed to send Discord race result notification'
+      )
+      return false
+    }
+
+    logger.info(
+      {
+        eventName: data.eventName,
+        teamName: data.teamName,
+        subsessionId: data.subsessionId,
+        finishPositionInClass: data.finishPositionInClass,
+      },
+      'Race result notification sent to main notifications channel'
+    )
+    return true
+  } catch (error) {
+    logger.error(
+      { err: error, subsessionId: data.subsessionId, teamName: data.teamName },
+      'Error sending Discord race result notification'
+    )
     return false
   }
 }

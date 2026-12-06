@@ -27,7 +27,11 @@ import {
   parseDiscordErrorBody,
   buildNewEventEmbeds,
   getDiscordEmbedCharCount,
+  isSafeHttpUrl,
+  buildRaceResultEmbed,
+  buildRaceResultButtons,
   type NewEventNotificationData,
+  type RaceResultNotificationData,
 } from './discord-utils'
 
 describe('Discord Utils', () => {
@@ -1639,6 +1643,184 @@ describe('Discord Utils', () => {
           ],
         })
       ).toBe(5 + 6 + 6 + 6 + 6 + 8)
+    })
+  })
+
+  describe('isSafeHttpUrl', () => {
+    it('accepts https and http URLs and rejects unsafe or invalid URLs', () => {
+      expect(isSafeHttpUrl('https://planner.example.com/events?eventId=1')).toBe(true)
+      expect(isSafeHttpUrl('http://localhost:3000/trophy-room')).toBe(true)
+      expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false)
+      expect(isSafeHttpUrl('data:text/html,<h1>x</h1>')).toBe(false)
+      expect(isSafeHttpUrl('discord://-/channels/1/2')).toBe(false)
+      expect(isSafeHttpUrl('not-a-url')).toBe(false)
+      expect(isSafeHttpUrl('')).toBe(false)
+      expect(isSafeHttpUrl(null)).toBe(false)
+    })
+  })
+
+  describe('buildRaceResultEmbed & buildRaceResultButtons', () => {
+    const makeResultData = (
+      overrides: Partial<RaceResultNotificationData> = {}
+    ): RaceResultNotificationData => ({
+      eventName: 'Watkins Glen 6 Hours',
+      trackName: 'Watkins Glen International',
+      trackConfig: 'Boot',
+      carClassName: 'GT3',
+      teamName: 'APEX Blue',
+      subsessionId: 80123456,
+      startTime: new Date('2026-06-20T12:00:00Z'),
+      raceDurationMins: 360,
+      finishPosition: 2,
+      finishPositionInClass: 1,
+      carsInClass: 18,
+      carsOverall: 45,
+      strengthOfField: 2450,
+      lapsComplete: 210,
+      incidents: 8,
+      isFinished: true,
+      isDisqualified: false,
+      reasonOut: 'Running',
+      drivers: [
+        { custId: 1001, displayName: 'Alice iRacing', plannerName: 'Alice Planner' },
+        { custId: 1002, displayName: 'Bob Unlinked', plannerName: null },
+      ],
+      eventUrl: 'https://planner.example.com/events?eventId=ev-1',
+      trophyRoomUrl: 'https://planner.example.com/trophy-room',
+      ...overrides,
+    })
+
+    it('celebrates BOTH Podium Trophy and Dentistry Award when both are earned', () => {
+      const data = makeResultData()
+      const embed = buildRaceResultEmbed(data, 'Race Team Planner')
+      const buttons = buildRaceResultButtons(data)
+
+      expect(embed.title).toBe('🥇 APEX Blue — Watkins Glen 6 Hours')
+      expect(embed.color).toBe(0xf59e0b)
+      expect(embed.url).toBe('https://planner.example.com/events?eventId=ev-1')
+      expect(embed.description).toContain('Watkins Glen International (Boot)')
+      expect(embed.description).toContain('Podium Trophy:')
+      expect(embed.description).toContain('1st of 18 in GT3')
+      expect(embed.description).toContain('Dentistry Award:')
+      expect(embed.description).toContain('Gold Dentistry · 1.33x/hr (8x in 6h)')
+
+      const driversField = embed.fields.find((f) => f.name.includes('Drivers'))
+      expect(driversField?.value).toContain('Alice Planner')
+      expect(driversField?.value).not.toContain('Alice iRacing')
+      expect(driversField?.value).toContain('Bob Unlinked')
+
+      expect(buttons).toHaveLength(1)
+      const labels = (buttons![0].components as Array<{ label: string }>).map((b) => b.label)
+      expect(labels).toEqual(['iRacing Result', 'View Event', 'Trophy Room'])
+    })
+
+    it('celebrates Podium-only finish without Dentistry Award', () => {
+      const data = makeResultData({
+        finishPositionInClass: 2,
+        incidents: 42, // 7x/hr >= 6 -> no dentistry
+      })
+      const embed = buildRaceResultEmbed(data, 'Race Team Planner')
+      const buttons = buildRaceResultButtons(data)
+
+      expect(embed.title).toContain('🥈')
+      expect(embed.color).toBe(0x94a3b8)
+      expect(embed.description).toContain('Podium Trophy:')
+      expect(embed.description).toContain('2nd of 18 in GT3')
+      expect(embed.description).not.toContain('Dentistry Award:')
+      const labels = (buttons![0].components as Array<{ label: string }>).map((b) => b.label)
+      expect(labels).toContain('Trophy Room')
+    })
+
+    it('celebrates Dentistry-only finish outside podium', () => {
+      const data = makeResultData({
+        finishPosition: 12,
+        finishPositionInClass: 6,
+        incidents: 18, // 3x/hr -> Silver Dentistry
+      })
+      const embed = buildRaceResultEmbed(data, 'Race Team Planner')
+      const buttons = buildRaceResultButtons(data)
+
+      expect(embed.title).toContain('🦷✨')
+      expect(embed.color).toBe(0x10b981)
+      expect(embed.description).not.toContain('Podium Trophy:')
+      expect(embed.description).toContain('Silver Dentistry · 3.00x/hr (18x in 6h)')
+      const labels = (buttons![0].components as Array<{ label: string }>).map((b) => b.label)
+      expect(labels).toContain('Trophy Room')
+    })
+
+    it('renders regular non-award finish cleanly without Trophy Room button', () => {
+      const data = makeResultData({
+        finishPosition: 14,
+        finishPositionInClass: 7,
+        incidents: 40, // 6.67x/hr -> no dentistry
+      })
+      const embed = buildRaceResultEmbed(data, 'Race Team Planner')
+      const buttons = buildRaceResultButtons(data)
+
+      expect(embed.title).toBe('🏁 APEX Blue — Watkins Glen 6 Hours')
+      expect(embed.color).toBe(0x3b82f6)
+      expect(embed.description).not.toContain('Podium Trophy:')
+      expect(embed.description).not.toContain('Dentistry Award:')
+      const labels = (buttons![0].components as Array<{ label: string }>).map((b) => b.label)
+      expect(labels).toEqual(['iRacing Result', 'View Event'])
+    })
+
+    it('handles DNF and DQ finishes without awarding trophies or dentistry badges', () => {
+      const dnf = makeResultData({
+        finishPositionInClass: 1,
+        incidents: 0,
+        isFinished: false,
+        reasonOut: 'Disconnected',
+      })
+      const dnfEmbed = buildRaceResultEmbed(dnf, 'Race Team Planner')
+      expect(dnfEmbed.color).toBe(0x64748b)
+      expect(dnfEmbed.description).toContain('DNF (Disconnected)')
+      expect(dnfEmbed.description).not.toContain('Podium Trophy:')
+      expect(dnfEmbed.description).not.toContain('Dentistry Award:')
+
+      const dq = makeResultData({
+        finishPositionInClass: 1,
+        incidents: 0,
+        isFinished: true,
+        isDisqualified: true,
+        reasonOut: 'Incident limit',
+      })
+      const dqEmbed = buildRaceResultEmbed(dq, 'Race Team Planner')
+      expect(dqEmbed.color).toBe(0x64748b)
+      expect(dqEmbed.description).toContain('Disqualified (Incident limit)')
+      expect(dqEmbed.description).not.toContain('Podium Trophy:')
+      expect(dqEmbed.description).not.toContain('Dentistry Award:')
+    })
+
+    it('enforces Discord character limits and filters unsafe URLs', () => {
+      const adversarial = makeResultData({
+        eventName: 'E'.repeat(400),
+        teamName: 'T'.repeat(300),
+        trackName: 'R'.repeat(600),
+        drivers: Array.from({ length: 80 }, (_, idx) => ({
+          custId: 2000 + idx,
+          displayName: `Very Long Driver Name ${idx} ${'D'.repeat(40)}`,
+        })),
+        eventUrl: 'javascript:alert(1)',
+        trophyRoomUrl: 'data:text/html,bad',
+      })
+
+      const embed = buildRaceResultEmbed(adversarial, 'Race Team Planner')
+      const buttons = buildRaceResultButtons(adversarial)
+
+      expect(embed.title.length).toBeLessThanOrEqual(256)
+      expect(embed.description.length).toBeLessThanOrEqual(4096)
+      for (const field of embed.fields) {
+        expect(field.name.length).toBeLessThanOrEqual(256)
+        expect(field.value.length).toBeLessThanOrEqual(1024)
+      }
+      expect(getDiscordEmbedCharCount(embed)).toBeLessThanOrEqual(6000)
+
+      // Unsafe eventUrl falls back to safe iRacing result URL
+      expect(embed.url).toContain('https://members-ng.iracing.com/')
+      // Only safe iRacing Result button survives
+      const labels = (buttons![0].components as Array<{ label: string }>).map((b) => b.label)
+      expect(labels).toEqual(['iRacing Result'])
     })
   })
 })

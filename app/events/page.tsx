@@ -9,7 +9,7 @@ import EventsClient from '../components/EventsClient'
 import type { Prisma } from '@/lib/generated/prisma/client'
 import { getLicenseLevelFromName, getLicenseForGroup, isLicenseEligible } from '@/lib/utils'
 import { isValidRouteId } from '@/lib/validation'
-import { getEvent } from '@/lib/queries'
+import { EVENT_RACE_RESULT_SELECT, getEvent } from '@/lib/queries'
 import {
   DEFAULT_TIMEZONE,
   TIMEZONE_COOKIE_NAME,
@@ -65,6 +65,9 @@ interface WeekGroup {
 type EventWithRaces = Prisma.EventGetPayload<{
   include: {
     carClasses: true
+    raceResults: {
+      select: typeof EVENT_RACE_RESULT_SELECT
+    }
     races: {
       include: {
         registrations: {
@@ -268,6 +271,10 @@ export default async function EventsPage({ searchParams }: PageProps) {
     where,
     include: {
       carClasses: true,
+      raceResults: {
+        select: EVENT_RACE_RESULT_SELECT,
+        orderBy: [{ finishPositionInClass: 'asc' }, { startTime: 'desc' }],
+      },
       races: {
         include: {
           registrations: {
