@@ -172,7 +172,6 @@ export default function TeamMembershipSection({
                 iRacing <strong>My Teams</strong> page (or under{' '}
                 <strong>Teams &rarr; My Teams</strong> in the iRacing UI), accept{' '}
                 {missingCount === 1 ? 'it' : 'them'}, and click <strong>Sync Teams</strong>.
-                Haven&apos;t received an invite yet? Copy and paste the message below into Discord.
               </p>
               <div className={styles.inviteActionRow}>
                 <a
@@ -185,6 +184,9 @@ export default function TeamMembershipSection({
                   <ExternalLink size={14} aria-hidden="true" />
                 </a>
               </div>
+              <p className={styles.teamsWarningBody}>
+                Haven&apos;t received an invite yet? Copy and paste the message below into Discord.
+              </p>
               <div className={styles.inviteMessageBox}>
                 <div className={styles.inviteMessageHeader}>
                   <span className={styles.inviteMessageLabel}>Message to paste in Discord</span>

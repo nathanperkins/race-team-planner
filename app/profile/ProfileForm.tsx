@@ -276,8 +276,7 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
                   Check your pending invites on your iRacing <strong>My Teams</strong> page (or
                   under <strong>Teams &rarr; My Teams</strong> in the iRacing UI), accept{' '}
                   {onboardingTeamsStep.missingTeams.length === 1 ? 'it' : 'them'}, and click{' '}
-                  <strong>Sync Teams</strong> — or copy and paste the message below into Discord if
-                  you don&apos;t see an invite soon.
+                  <strong>Sync Teams</strong>.
                 </>
               )}
             </p>
@@ -297,6 +296,10 @@ export default function ProfileForm({ initialCustomerId, initialIracingName }: P
                 <ExternalLink size={14} aria-hidden="true" />
               </a>
             </div>
+
+            <p className={styles.onboardingTeamsSubtitle}>
+              Haven&apos;t received an invite yet? Copy and paste the message below into Discord.
+            </p>
 
             <div className={styles.inviteMessageBox}>
               <div className={styles.inviteMessageHeader}>
