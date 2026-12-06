@@ -2,11 +2,20 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, Check, CheckCircle2, Copy, Loader2, RefreshCw } from 'lucide-react'
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+} from 'lucide-react'
 import { syncUserTeams } from '@/app/actions/sync-user-teams'
 import {
   buildTeamInviteRequestMessage,
   formatCooldownDuration,
+  IRACING_MY_TEAMS_URL,
   type UserTeamMembershipOverview,
 } from '@/lib/team-onboarding-utils'
 import styles from './profile.module.css'
@@ -98,7 +107,7 @@ export default function TeamMembershipSection({
           const missingNames = remaining.map((team) => team.name).join(', ')
           setFeedback({
             type: 'warning',
-            text: `Synced — still missing ${missingNames}. Accept your pending invite in iRacing and try again, or copy the Discord message above to ask an admin for an invite.`,
+            text: `Synced — still missing ${missingNames}. Accept your pending invite under Teams → My Teams in iRacing and try again, or copy the Discord message above to ask an admin for an invite.`,
           })
         }
       } catch {
@@ -159,10 +168,23 @@ export default function TeamMembershipSection({
               <p className={styles.teamsWarningBody}>
                 You&apos;re not on{' '}
                 <strong>{overview.missingRequiredTeams.map((t) => t.name).join(', ')}</strong> yet.
-                Admins were notified to send you an invite — accept it in the iRacing UI and click{' '}
-                <strong>Sync Teams</strong>, or copy and paste the message below into Discord if you
-                haven&apos;t received an invite yet.
+                Admins were notified to send you an invite — check your pending invites on your
+                iRacing <strong>My Teams</strong> page (or under{' '}
+                <strong>Teams &rarr; My Teams</strong> in the iRacing UI), accept{' '}
+                {missingCount === 1 ? 'it' : 'them'}, and click <strong>Sync Teams</strong>.
+                Haven&apos;t received an invite yet? Copy and paste the message below into Discord.
               </p>
+              <div className={styles.inviteActionRow}>
+                <a
+                  href={IRACING_MY_TEAMS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.iracingInvitesLink}
+                >
+                  <span>Check iRacing Team Invites</span>
+                  <ExternalLink size={14} aria-hidden="true" />
+                </a>
+              </div>
               <div className={styles.inviteMessageBox}>
                 <div className={styles.inviteMessageHeader}>
                   <span className={styles.inviteMessageLabel}>Message to paste in Discord</span>

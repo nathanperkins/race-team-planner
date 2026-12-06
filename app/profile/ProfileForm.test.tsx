@@ -4,6 +4,7 @@ import ProfileForm from './ProfileForm'
 import { updateProfile, validateCustomerId } from '../actions/update-profile'
 import { syncUserTeams } from '@/app/actions/sync-user-teams'
 import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
+import { IRACING_MY_TEAMS_URL } from '@/lib/team-onboarding-utils'
 import { SessionContextValue, useSession } from 'next-auth/react'
 
 vi.mock('next/navigation', () => ({
@@ -37,6 +38,7 @@ vi.mock('lucide-react', () => ({
   Check: () => <span data-testid="check-icon" />,
   CheckCircle2: () => <span data-testid="check-circle-icon" />,
   Copy: () => <span data-testid="copy-icon" />,
+  ExternalLink: () => <span data-testid="external-link-icon" />,
   RefreshCw: () => <span data-testid="refresh-icon" />,
 }))
 
@@ -286,8 +288,14 @@ describe('ProfileForm', () => {
 
     expect(screen.getByText(/one last step: join our iracing teams/i)).toBeTruthy()
     expect(screen.getByText(/admins have been notified in discord/i)).toBeTruthy()
+    expect(screen.getByTestId('onboarding-teams-step').textContent).toContain('Teams → My Teams')
     expect(screen.getAllByText('SRG Main').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByRole('button', { name: /continue to dashboard/i })).toBeTruthy()
+
+    const invitesLink = screen.getByRole('link', { name: /check iracing team invites/i })
+    expect(invitesLink).toHaveAttribute('href', IRACING_MY_TEAMS_URL)
+    expect(invitesLink).toHaveAttribute('target', '_blank')
+    expect(invitesLink).toHaveAttribute('rel', 'noopener noreferrer')
 
     // Visible Discord invite preview matches the full copied message with ID, name, and My Teams URL
     const expectedMessage = [
@@ -311,5 +319,6 @@ describe('ProfileForm', () => {
     await waitFor(() => {
       expect(screen.getByText(/you're all set on iracing teams/i)).toBeTruthy()
     })
+    expect(screen.queryByRole('link', { name: /check iracing team invites/i })).toBeNull()
   })
 })
