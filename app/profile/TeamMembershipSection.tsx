@@ -37,15 +37,17 @@ export default function TeamMembershipSection({
   const overview = syncedOverview ?? initialOverview
   const missingCount = overview.missingRequiredTeams.length
   const hasMissingRequired = customerId !== null && missingCount > 0
-
-  const handleCopyInviteMessage = async () => {
-    if (!customerId || !navigator.clipboard) return
-    try {
-      const inviteMessage = buildTeamInviteRequestMessage({
+  const inviteMessage = hasMissingRequired
+    ? buildTeamInviteRequestMessage({
         iracingCustomerId: customerId,
         iracingName,
         missingTeams: overview.missingRequiredTeams,
       })
+    : ''
+
+  const handleCopyInviteMessage = async () => {
+    if (!inviteMessage || !navigator.clipboard) return
+    try {
       await navigator.clipboard.writeText(inviteMessage)
       setCopiedMessage(true)
       setTimeout(() => setCopiedMessage(false), 2000)
@@ -96,7 +98,7 @@ export default function TeamMembershipSection({
           const missingNames = remaining.map((team) => team.name).join(', ')
           setFeedback({
             type: 'warning',
-            text: `Synced — still missing ${missingNames}. Accept your pending invite in iRacing and try again, or poke an admin in Discord if you haven't received an invite yet.`,
+            text: `Synced — still missing ${missingNames}. Accept your pending invite in iRacing and try again, or copy the Discord message above to ask an admin for an invite.`,
           })
         }
       } catch {
@@ -158,20 +160,25 @@ export default function TeamMembershipSection({
                 You&apos;re not on{' '}
                 <strong>{overview.missingRequiredTeams.map((t) => t.name).join(', ')}</strong> yet.
                 Admins were notified to send you an invite — accept it in the iRacing UI and click{' '}
-                <strong>Sync Teams</strong>, or poke an admin in Discord with your iRacing Customer
-                ID if you haven&apos;t received an invite yet.
+                <strong>Sync Teams</strong>, or copy and paste the message below into Discord if you
+                haven&apos;t received an invite yet.
               </p>
-              <div className={styles.customerIdCopyRow}>
-                <span className={styles.customerIdPill}>iRacing ID: {customerId}</span>
-                <button
-                  type="button"
-                  onClick={handleCopyInviteMessage}
-                  title="Copy a ready-to-post Discord message with your iRacing ID, missing team(s), and iRacing My Teams link"
-                  className={styles.copyIdButton}
-                >
-                  {copiedMessage ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiedMessage ? 'Copied Message!' : 'Copy Discord Message'}</span>
-                </button>
+              <div className={styles.inviteMessageBox}>
+                <div className={styles.inviteMessageHeader}>
+                  <span className={styles.inviteMessageLabel}>Message to paste in Discord</span>
+                  <button
+                    type="button"
+                    onClick={handleCopyInviteMessage}
+                    title="Copy this complete Discord message including your iRacing ID, missing team(s), and iRacing My Teams link"
+                    className={styles.copyIdButton}
+                  >
+                    {copiedMessage ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiedMessage ? 'Copied Message!' : 'Copy Discord Message'}</span>
+                  </button>
+                </div>
+                <pre className={styles.inviteMessagePreview} data-testid="invite-message-preview">
+                  {inviteMessage}
+                </pre>
               </div>
             </div>
           )}
