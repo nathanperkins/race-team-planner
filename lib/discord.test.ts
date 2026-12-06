@@ -14,6 +14,7 @@ import {
   postRosterChangeNotifications,
   sendWeeklyScheduleNotification,
   sendNewEventsNotification,
+  sendRaceResultNotification,
   createOrUpdateEventThread,
   createOrUpdateTeamThread,
   refreshAllTeamThreads,
@@ -25,6 +26,7 @@ import {
 import {
   getDiscordEmbedCharCount,
   type NewEventNotificationData,
+  type RaceResultNotificationData,
   type WeeklyScheduleEvent,
 } from './discord-utils'
 
@@ -3461,5 +3463,86 @@ describe('archiveAndLockDiscordThread', () => {
 
     vi.mocked(fetch).mockRejectedValueOnce(new Error('timeout'))
     expect(await archiveAndLockDiscordThread('thread-net', 'bot-tok')).toBe('error')
+  })
+})
+
+describe('sendRaceResultNotification', () => {
+  const sampleResult = (
+    overrides: Partial<RaceResultNotificationData> = {}
+  ): RaceResultNotificationData => ({
+    eventName: 'Watkins Glen 6 Hours',
+    trackName: 'Watkins Glen International',
+    trackConfig: 'Boot',
+    carClassName: 'GT3',
+    teamName: 'APEX Blue',
+    subsessionId: 80123456,
+    startTime: new Date('2026-06-20T12:00:00Z'),
+    raceDurationMins: 360,
+    finishPosition: 2,
+    finishPositionInClass: 1,
+    carsInClass: 18,
+    carsOverall: 45,
+    strengthOfField: 2450,
+    lapsComplete: 210,
+    incidents: 8,
+    isFinished: true,
+    isDisqualified: false,
+    reasonOut: 'Running',
+    drivers: [{ custId: 1001, displayName: 'Alice', plannerName: 'Alice Planner' }],
+    eventUrl: 'https://planner.example.com/events?eventId=ev-1',
+    trophyRoomUrl: 'https://planner.example.com/trophy-room',
+    ...overrides,
+  })
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    vi.stubEnv('DISCORD_BOT_TOKEN', 'bot-token')
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', 'main-notif-chan')
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('skips gracefully when bot token or main notifications channel is missing', async () => {
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', '')
+    expect(await sendRaceResultNotification(sampleResult())).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', 'main-notif-chan')
+    vi.stubEnv('DISCORD_BOT_TOKEN', '')
+    expect(await sendRaceResultNotification(sampleResult())).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('posts strictly to the main notifications channel with embed, link buttons, and silent flag', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+
+    const ok = await sendRaceResultNotification(sampleResult())
+
+    expect(ok).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [url, init] = vi.mocked(fetch).mock.calls[0]
+    expect(url).toBe('https://discord.com/api/v10/channels/main-notif-chan/messages')
+    const body = JSON.parse(init!.body as string)
+    expect(body.flags).toBe(4096)
+    expect(body.embeds).toHaveLength(1)
+    expect(body.embeds[0].title).toContain('🥇 APEX Blue')
+    expect(body.components).toHaveLength(1)
+  })
+
+  it('returns false non-fatally on Discord HTTP or network errors', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      statusText: 'Internal Server Error',
+      text: async () => 'err',
+    } as Response)
+    expect(await sendRaceResultNotification(sampleResult())).toBe(false)
+
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('network timeout'))
+    expect(await sendRaceResultNotification(sampleResult())).toBe(false)
   })
 })

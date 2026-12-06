@@ -10,6 +10,7 @@ import {
   type IRacingSubsessionResult,
   type IRacingTeamResultEntry,
 } from '@/lib/iracing'
+import { sendRaceResultNotification } from '@/lib/discord'
 import { createLogger } from '@/lib/logger'
 import prisma from '@/lib/prisma'
 
@@ -214,7 +215,7 @@ function isClosestRaceInEvent(
 }
 
 function safeRevalidateResultsPages(): void {
-  for (const route of ['/hall-of-fame', '/trophy-room']) {
+  for (const route of ['/events', '/hall-of-fame', '/trophy-room']) {
     try {
       revalidatePath(route)
     } catch (err) {
@@ -779,7 +780,7 @@ async function executeRaceResultsSync(
       }),
       db.user.findMany({
         where: { iracingCustomerId: { not: null } },
-        select: { id: true, iracingCustomerId: true },
+        select: { id: true, name: true, iracingCustomerId: true },
       }),
       db.carClass.findMany({
         select: { id: true, externalId: true },
@@ -790,9 +791,14 @@ async function executeRaceResultsSync(
       registeredTeams.map((team) => [team.iracingTeamId, team])
     )
     const userIdByCustId = new Map<number, string>()
+    const userNameByCustId = new Map<number, string>()
     for (const user of enrolledUsers) {
       if (user.iracingCustomerId !== null) {
         userIdByCustId.set(user.iracingCustomerId, user.id)
+        const trimmedName = user.name?.trim()
+        if (trimmedName) {
+          userNameByCustId.set(user.iracingCustomerId, trimmedName)
+        }
       }
     }
     const carClassIdByExternalId = new Map(carClasses.map((cc) => [cc.externalId, cc.id]))
@@ -1009,6 +1015,60 @@ async function executeRaceResultsSync(
               resultsCreated += 1
             } else {
               resultsUpdated += 1
+            }
+
+            if (source === RaceResultSource.AUTO_SYNC && upsertRes.created) {
+              try {
+                const baseUrl = (process.env.NEXTAUTH_URL || 'http://localhost:3000').replace(
+                  /\/+$/,
+                  ''
+                )
+                const dedupedDrivers = new Map<number, IRacingResultDriver>()
+                for (const driver of teamEntry.driverResults) {
+                  if (!Number.isSafeInteger(driver.custId) || driver.custId <= 0) continue
+                  dedupedDrivers.set(driver.custId, driver)
+                }
+
+                await sendRaceResultNotification({
+                  eventName: upsertRes.raceResult.eventName,
+                  trackName: upsertRes.raceResult.trackName,
+                  trackConfig: upsertRes.raceResult.trackConfig,
+                  carClassName: upsertRes.raceResult.carClassName,
+                  teamName: upsertRes.raceResult.teamName,
+                  subsessionId: upsertRes.raceResult.subsessionId,
+                  startTime: upsertRes.raceResult.startTime,
+                  raceDurationMins: upsertRes.raceResult.raceDurationMins,
+                  finishPosition: upsertRes.raceResult.finishPosition,
+                  finishPositionInClass: upsertRes.raceResult.finishPositionInClass,
+                  carsInClass: upsertRes.raceResult.carsInClass,
+                  carsOverall: upsertRes.raceResult.carsOverall,
+                  strengthOfField: upsertRes.raceResult.strengthOfField,
+                  lapsComplete: upsertRes.raceResult.lapsComplete,
+                  incidents: upsertRes.raceResult.incidents,
+                  isFinished: upsertRes.raceResult.isFinished,
+                  isDisqualified: upsertRes.raceResult.isDisqualified,
+                  reasonOut: upsertRes.raceResult.reasonOut,
+                  drivers: Array.from(dedupedDrivers.values()).map((driver) => ({
+                    custId: driver.custId,
+                    displayName: driver.displayName,
+                    plannerName: userNameByCustId.get(driver.custId) ?? null,
+                    lapsComplete: driver.lapsComplete,
+                    incidents: driver.incidents,
+                  })),
+                  eventUrl: `${baseUrl}/events?eventId=${encodeURIComponent(race.event.id)}`,
+                  trophyRoomUrl: `${baseUrl}/trophy-room`,
+                })
+              } catch (notifyError) {
+                logger.warn(
+                  {
+                    err: notifyError,
+                    raceId: race.id,
+                    subsessionId: subsession.subsessionId,
+                    iracingTeamId: teamEntry.iracingTeamId,
+                  },
+                  'Failed to send Discord post-race result notification'
+                )
+              }
             }
 
             matches.push({

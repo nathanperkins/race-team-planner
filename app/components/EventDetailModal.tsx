@@ -38,6 +38,7 @@ import TimeZoneSelector from '@/components/TimeZoneSelector'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import { getRaceTeamThreads } from '@/lib/discord-thread-map'
 import type { OverlappingRaceInfo } from '@/lib/registration-utils'
+import EventRaceResults, { type EventRaceResultItem } from './EventRaceResults'
 import styles from './EventDetailModal.module.css'
 
 type EventWithRaces = Prisma.EventGetPayload<{
@@ -64,7 +65,9 @@ type EventWithRaces = Prisma.EventGetPayload<{
       }
     }
   }
-}>
+}> & {
+  raceResults?: EventRaceResultItem[]
+}
 
 interface Driver {
   id: string
@@ -349,6 +352,11 @@ export default function EventDetailModal({
                 </div>
               )}
             </div>
+
+            {/* Verified Race Results */}
+            {event.raceResults && event.raceResults.length > 0 && (
+              <EventRaceResults raceResults={event.raceResults} />
+            )}
 
             {/* Race Sessions */}
             <div className={styles.racesSection}>
