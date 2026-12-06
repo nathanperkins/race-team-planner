@@ -4,13 +4,13 @@ The most notable changes to this project are documented here.
 
 ## Version 1.8 {#version-1.8}
 
-**Released on <time datetime="2026-12-05">December 5, 2026</time>**
+**Released on <time datetime="2026-12-06">December 6, 2026</time>**
 
-[14 issues completed][Milestone 10] by **[Nathan]**.
+[15 issues completed][Milestone 10] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8 launches the members-only **Hall of Fame** participation leaderboard and **Trophy Room** (celebrating team Podium Trophies and clean-driving Dentistry Awards) with verified iRacing race results published automatically in Event Details, completed registrations, and the main Discord notifications channel plus an Admin **Import Race Result** tool for hosted/league/historical subsessions, introduces a canonical per-race **`RaceTeam`** model (with SQL backfill, persisted empty team slots, and admin-managed **`iraceplan.com`** strategy links synced to team Discord threads), introduces automated post-race iRacing results syncing, driver auto-linking, and historical backfill on top of a new Race Results database and API client foundation, introduces self-serve iRacing team membership syncing with required-team onboarding guidance, restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
+Version 1.8 launches the members-only **Hall of Fame** participation leaderboard and **Trophy Room** (celebrating team Podium Trophies and clean-driving Dentistry Awards) with verified iRacing race results published automatically in Event Details, completed registrations, and the main Discord notifications channel plus an Admin **Import Race Result** tool for hosted/league/historical subsessions, introduces a canonical per-race **`RaceTeam`** model (with SQL backfill, persisted empty team slots, and admin-managed **`iraceplan.com`** strategy links synced to team Discord threads), introduces automated post-race iRacing results syncing, driver auto-linking, and historical backfill on top of a new Race Results database and API client foundation, adds admin-activated **Maintenance Mode** (locking out all non-activating users and pausing crons for safe backups, deploys, and live verification), introduces self-serve iRacing team membership syncing with required-team onboarding guidance, restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
 
 ### Onboarding & Team Management
 
@@ -37,8 +37,9 @@ Version 1.8 launches the members-only **Hall of Fame** participation leaderboard
 
 - **"How to Sign Up" in new registration notifications** - Added a concise "How to Sign Up" section to new race registration notifications in the main Discord notifications channel with step-by-step instructions, a direct link to the event page, and an optional User Guide link when `USER_GUIDE_URL` is configured ([#47](https://github.com/nathanperkins/race-team-planner/issues/47) by [Nathan])
 
-### Performance & Sync
+### Performance, Operations & Sync
 
+- **Admin-activated Maintenance Mode** - Added database-backed Maintenance Mode in `/admin#maintenance` allowing an admin to lock out all other users (including other admins), pause scheduled cron jobs, and display a dedicated `/maintenance` screen and persistent activating-admin banner showing who activated maintenance, start time, live elapsed duration, expected duration/ETA, and optional status note — with emergency SQL and `MAINTENANCE_BYPASS=true` escape hatches ([#376](https://github.com/nathanperkins/race-team-planner/issues/376) by [Nathan])
 - **Automated iRacing sync performance & timing telemetry** - Optimized global iRacing sync with bounded concurrency, batched lookups, skip-unchanged diffing across car classes, events/races, driver stats, and team memberships, OAuth token request coalescing, and structured per-phase duration logging (`phaseDurationsMs`) with coarse OpenTelemetry phase spans ([#228](https://github.com/nathanperkins/race-team-planner/issues/228) by [Nathan])
 
 ## Version 1.7.4 {#version-1.7.4}

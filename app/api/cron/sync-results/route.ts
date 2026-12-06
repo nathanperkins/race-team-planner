@@ -3,6 +3,7 @@ import { verifyCronAuthorization } from '@/lib/cron-auth'
 import { createLogger } from '@/lib/logger'
 import { runRaceResultsSync } from '@/lib/services/results-sync-service'
 import { flushTelemetry } from '@/lib/telemetry'
+import { getMaintenanceState } from '@/lib/maintenance'
 
 const logger = createLogger('api-cron-sync-results')
 
@@ -19,6 +20,19 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const maintenance = await getMaintenanceState({ bypassCache: true })
+    if (maintenance.enabled) {
+      logger.info(
+        { activatedByName: maintenance.activatedByName },
+        'Skipping automated race results synchronization while maintenance mode is active'
+      )
+      return NextResponse.json({
+        skipped: true,
+        reason: 'maintenance_mode',
+        message: 'Skipped race results synchronization during maintenance mode',
+      })
+    }
+
     const result = await runRaceResultsSync()
 
     if (result.success) {

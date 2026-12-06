@@ -9,6 +9,8 @@ import TriggerReportButton from './TriggerReportButton'
 import TeamManagement from './TeamManagement'
 import BackfillNicknamesButton from './BackfillNicknamesButton'
 import ImportRaceResultButton from './ImportRaceResultButton'
+import MaintenanceModeControl from './MaintenanceModeControl'
+import { getMaintenanceState, getServerNowMs } from '@/lib/maintenance'
 
 export default async function AdminPage() {
   const guard = await verifyAdminSession()
@@ -17,7 +19,7 @@ export default async function AdminPage() {
     redirect(guard.status === 401 ? '/login' : '/events')
   }
 
-  const [availableCarClasses, rawManualEvents] = await Promise.all([
+  const [availableCarClasses, rawManualEvents, maintenanceState] = await Promise.all([
     prisma.carClass.findMany({
       where: { externalId: { gte: 0 } },
       select: { id: true, name: true, shortName: true, externalId: true },
@@ -42,6 +44,7 @@ export default async function AdminPage() {
         },
       },
     }),
+    getMaintenanceState({ bypassCache: true }),
   ])
 
   const manualEvents: AdminManualEventItem[] = rawManualEvents.map((event) => ({
@@ -67,6 +70,9 @@ export default async function AdminPage() {
       registrationCount: race._count.registrations,
     })),
   }))
+
+  const serverNowMs = getServerNowMs()
+  const maintenanceControlKey = `${maintenanceState.enabled}-${maintenanceState.activatedAt ?? ''}-${maintenanceState.expectedDurationMinutes ?? ''}-${maintenanceState.message ?? ''}`
 
   return (
     <div className={styles.container}>
@@ -104,6 +110,21 @@ export default async function AdminPage() {
           Import iRacing team race results by Subsession ID for hosted, league, or historical races
           not covered by automated sync.
         </p>
+      </section>
+
+      <section id="maintenance" className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <h2 className={styles.sectionTitle}>Maintenance Mode</h2>
+        </div>
+        <p className={styles.description}>
+          Temporarily display a maintenance screen to all other users (including other admins) and
+          pause scheduled cron jobs while you take a backup, deploy, and verify changes.
+        </p>
+        <MaintenanceModeControl
+          key={maintenanceControlKey}
+          initialState={maintenanceState}
+          initialNowMs={serverNowMs}
+        />
       </section>
 
       <section className={styles.section}>
