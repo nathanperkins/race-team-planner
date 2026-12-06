@@ -6,6 +6,7 @@ import Image from 'next/image'
 import styles from './roster.module.css'
 import UserRoleBadge from '@/components/UserRoleBadge'
 import { getLicenseColor } from '@/lib/utils'
+import { countCompletedEvents } from '@/lib/hall-of-fame-utils'
 import { CalendarDays, Hash } from 'lucide-react'
 import CompletedEventsButton from '@/components/CompletedEventsButton'
 
@@ -23,7 +24,7 @@ export default async function RosterPage({ searchParams }: Props) {
   const sort = typeof params.sort === 'string' ? params.sort : 'name'
   const view = typeof params.view === 'string' ? params.view : 'grid'
 
-  // Fetch users with explicit non-PII fields and registration end times
+  // Fetch users with explicit non-PII fields, registration end times, and verified results
   const usersData = await prisma.user.findMany({
     select: {
       id: true,
@@ -41,6 +42,7 @@ export default async function RosterPage({ searchParams }: Props) {
       },
       registrations: {
         select: {
+          raceId: true,
           race: {
             select: {
               endTime: true,
@@ -48,32 +50,48 @@ export default async function RosterPage({ searchParams }: Props) {
           },
         },
       },
+      raceResultDrivers: {
+        select: {
+          raceResult: {
+            select: {
+              raceId: true,
+            },
+          },
+        },
+      },
     },
   })
 
-  // Process counts and sort
+  // Process counts and sort (merging verified-only results so Completed matches /users/[id]/registrations?filter=completed)
   const now = new Date()
   const users = usersData.map((user) => {
-    const upcomingCount = user.registrations.filter((r) => r.race.endTime > now).length
-    const completedCount = user.registrations.length - upcomingCount
+    const completedRegistrations = user.registrations.filter((r) => r.race.endTime <= now)
+    const upcomingCount = user.registrations.length - completedRegistrations.length
+    const completedCount = countCompletedEvents(
+      completedRegistrations,
+      user.raceResultDrivers ?? []
+    )
 
     return {
       ...user,
       upcoming: upcomingCount,
       completed: completedCount,
+      total: upcomingCount + completedCount,
     }
   })
 
   users.sort((a, b) => {
+    const nameA = a.name || ''
+    const nameB = b.name || ''
     switch (sort) {
       case 'total':
-        return b.registrations.length - a.registrations.length || a.name!.localeCompare(b.name!)
+        return b.total - a.total || nameA.localeCompare(nameB)
       case 'upcoming':
-        return b.upcoming - a.upcoming || a.name!.localeCompare(b.name!)
+        return b.upcoming - a.upcoming || nameA.localeCompare(nameB)
       case 'completed':
-        return b.completed - a.completed || a.name!.localeCompare(b.name!)
+        return b.completed - a.completed || nameA.localeCompare(nameB)
       default: // name
-        return (a.name || '').localeCompare(b.name || '')
+        return nameA.localeCompare(nameB)
     }
   })
 

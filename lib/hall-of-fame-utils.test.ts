@@ -3,6 +3,7 @@ import { RaceResultSource } from '@/lib/generated/prisma/enums'
 import {
   buildIRacingResultUrl,
   computeHallOfFameStandings,
+  countCompletedEvents,
   getDriverInitials,
   getIracingSeasonOption,
   mergeRegistrationsWithVerifiedResults,
@@ -531,5 +532,42 @@ describe('mergeRegistrationsWithVerifiedResults', () => {
       subsessionId: 71122004,
       source: RaceResultSource.ADMIN_IMPORT,
     })
+
+    // countCompletedEvents must match merged row count exactly
+    expect(
+      countCompletedEvents(
+        [regNormal, regSwappedTeam, regUnverified],
+        [verifiedNormal, verifiedTeamSwap, verifiedAdminImport]
+      )
+    ).toBe(merged.length)
+  })
+})
+
+describe('countCompletedEvents', () => {
+  it('returns 0 when both lists are empty', () => {
+    expect(countCompletedEvents([], [])).toBe(0)
+  })
+
+  it('deduplicates matched raceIds 1-to-1 while counting standalone (null raceId), unregistered, and extra subsessions', () => {
+    const completedRegs = [{ raceId: 'race-1' }, { raceId: 'race-2' }]
+    const verified = [
+      // Matched 1-to-1 with race-1 -> consumed (no double count)
+      { raceResult: { raceId: 'race-1' } },
+      // Second verified result for race-1 (e.g., second subsession/team) -> unmatched (+1)
+      { raceResult: { raceId: 'race-1' } },
+      // Standalone admin-imported race (raceId: null) -> unmatched (+1)
+      { raceResult: { raceId: null } },
+      // Substitute driver who raced without registering for race-3 -> unmatched (+1)
+      { raceResult: { raceId: 'race-3' } },
+    ]
+
+    // 2 completed registrations + 3 unmatched verified results = 5
+    expect(countCompletedEvents(completedRegs, verified)).toBe(5)
+  })
+
+  it('counts verified-only results when a driver has zero registrations', () => {
+    expect(
+      countCompletedEvents([], [{ raceResult: { raceId: null } }, { raceResult: { raceId: 'r9' } }])
+    ).toBe(2)
   })
 })

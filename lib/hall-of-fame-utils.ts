@@ -461,3 +461,31 @@ export function mergeRegistrationsWithVerifiedResults<
 
   return items
 }
+
+/**
+ * Counts total completed event entries for a driver using the exact same 1-to-1 `raceId`
+ * matching rules as `mergeRegistrationsWithVerifiedResults`, so summary badges (e.g. `/roster`)
+ * always match the row count rendered on `/users/[userId]/registrations?filter=completed`.
+ */
+export function countCompletedEvents(
+  completedRegistrations: ReadonlyArray<{ raceId: string }>,
+  verifiedParticipations: ReadonlyArray<{ raceResult: { raceId: string | null } }>
+): number {
+  const remainingByRaceId = new Map<string, number>()
+  for (const reg of completedRegistrations) {
+    remainingByRaceId.set(reg.raceId, (remainingByRaceId.get(reg.raceId) ?? 0) + 1)
+  }
+
+  let unmatchedVerifiedCount = 0
+  for (const participation of verifiedParticipations) {
+    const raceId = participation.raceResult.raceId
+    const remaining = raceId ? (remainingByRaceId.get(raceId) ?? 0) : 0
+    if (raceId && remaining > 0) {
+      remainingByRaceId.set(raceId, remaining - 1)
+    } else {
+      unmatchedVerifiedCount++
+    }
+  }
+
+  return completedRegistrations.length + unmatchedVerifiedCount
+}
