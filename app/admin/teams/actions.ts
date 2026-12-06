@@ -320,14 +320,27 @@ export async function deleteTeam(id: string) {
     throw new Error('Unauthorized')
   }
 
-  // Check if team is in use
-  const usageCount = await prisma.registration.count({
-    where: { teamId: id },
-  })
+  // Check if team is in use by registrations or canonical race team slots
+  const [usageCount, raceTeamCount] = await Promise.all([
+    prisma.registration.count({
+      where: { teamId: id },
+    }),
+    typeof prisma.raceTeam?.count === 'function'
+      ? prisma.raceTeam.count({
+          where: { teamId: id },
+        })
+      : Promise.resolve(0),
+  ])
 
   if (usageCount > 0) {
     throw new Error(
       `Cannot delete team: It is currently assigned to ${usageCount} registration(s).`
+    )
+  }
+
+  if (raceTeamCount > 0) {
+    throw new Error(
+      `Cannot delete team: It is currently assigned to ${raceTeamCount} race team slot(s).`
     )
   }
 

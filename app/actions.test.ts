@@ -39,9 +39,19 @@ vi.mock('@/lib/prisma', () => {
       delete: vi.fn(),
       deleteMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       findUnique: vi.fn(),
       findFirst: vi.fn(),
       findMany: vi.fn(),
+    },
+    raceTeam: {
+      findUnique: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      upsert: vi.fn(async (args: { create: { raceId: string; teamId: string } }) => ({
+        id: `rt-${args.create.raceId}-${args.create.teamId}`,
+      })),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     user: {
       findUnique: vi.fn(),
@@ -2797,7 +2807,7 @@ describe('updateRegistrationCarClass', () => {
     expect(result.message).toBe('Success')
     expect(prisma.registration.update).toHaveBeenCalledWith({
       where: { id: 'reg-1' },
-      data: { carClassId: 'class-2', teamId: null },
+      data: { carClassId: 'class-2', teamId: null, raceTeamId: null },
     })
     expect(postRosterChangeNotifications).toHaveBeenCalledWith(
       'thread-1',
@@ -2945,6 +2955,7 @@ describe('saveRaceEdits - Discord thread validation', () => {
       data: {
         carClassId: 'class-1',
         teamId: 'team-2',
+        raceTeamId: 'rt-race-1-team-2',
       },
     })
   })
@@ -3012,6 +3023,7 @@ describe('saveRaceEdits - Discord thread validation', () => {
       data: {
         carClassId: 'class-1',
         teamId: 'team-1',
+        raceTeamId: 'rt-race-1-team-1',
       },
     })
   })
@@ -3082,6 +3094,7 @@ describe('saveRaceEdits - Discord thread validation', () => {
       data: {
         carClassId: 'class-1',
         teamId: null,
+        raceTeamId: null,
       },
     })
   })
@@ -3262,7 +3275,15 @@ describe('saveRaceEdits - registration operations', () => {
 
     expect(result.message).toBe('Success')
     expect(prisma.registration.createMany).toHaveBeenCalledWith({
-      data: [{ userId: 'user-1', raceId: 'race-1', carClassId: 'class-1', teamId: 'team-1' }],
+      data: [
+        {
+          userId: 'user-1',
+          raceId: 'race-1',
+          carClassId: 'class-1',
+          teamId: 'team-1',
+          raceTeamId: 'rt-race-1-team-1',
+        },
+      ],
     })
     expect(prisma.registration.create).not.toHaveBeenCalled()
   })
@@ -3284,8 +3305,20 @@ describe('saveRaceEdits - registration operations', () => {
     expect(prisma.registration.createMany).toHaveBeenCalledTimes(1)
     expect(prisma.registration.createMany).toHaveBeenCalledWith({
       data: [
-        { userId: 'user-1', raceId: 'race-1', carClassId: 'class-1', teamId: 'team-1' },
-        { userId: 'user-2', raceId: 'race-1', carClassId: 'class-1', teamId: 'team-1' },
+        {
+          userId: 'user-1',
+          raceId: 'race-1',
+          carClassId: 'class-1',
+          teamId: 'team-1',
+          raceTeamId: 'rt-race-1-team-1',
+        },
+        {
+          userId: 'user-2',
+          raceId: 'race-1',
+          carClassId: 'class-1',
+          teamId: 'team-1',
+          raceTeamId: 'rt-race-1-team-1',
+        },
       ],
     })
   })
@@ -3308,7 +3341,7 @@ describe('saveRaceEdits - registration operations', () => {
     expect(result.message).toBe('Success')
     expect(prisma.registration.update).toHaveBeenCalledWith({
       where: { id: 'reg-existing' },
-      data: { carClassId: 'class-2', teamId: 'team-1' },
+      data: { carClassId: 'class-2', teamId: 'team-1', raceTeamId: 'rt-race-1-team-1' },
     })
     expect(prisma.registration.createMany).not.toHaveBeenCalled()
   })
@@ -3421,6 +3454,7 @@ describe('saveRaceEdits - registration operations', () => {
           raceId: 'race-1',
           carClassId: 'class-1',
           teamId: createdTeam.id,
+          raceTeamId: `rt-race-1-${createdTeam.id}`,
         },
       ],
     })
@@ -4263,5 +4297,246 @@ describe('registerForRace overlapping registration detection', () => {
 
     expect(prisma.registration.create).toHaveBeenCalledTimes(1)
     expect(result).toEqual({ message: 'Success' })
+  })
+})
+
+describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
+  const adminSession = {
+    user: { id: 'admin-1', role: 'ADMIN' },
+    expires: '2099-12-31T23:59:59.999Z',
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(auth).mockResolvedValue(adminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
+    vi.mocked(prisma.registration.updateMany).mockResolvedValue({ count: 0 } as any)
+    vi.mocked(prisma.team.findMany).mockResolvedValue([])
+    vi.mocked(prisma.event.findUnique).mockResolvedValue(null)
+    vi.mocked(prisma.event.update).mockResolvedValue({} as any)
+  })
+
+  it('persists empty pre-allocated RaceTeam slots and enforces canonical carClass across mixed driver updates', async () => {
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: 4,
+      teamsAssigned: false,
+      discordTeamsSnapshot: null,
+      raceTeams: [],
+      event: {
+        discordTeamThreads: null,
+        carClasses: [{ id: 'class-gt3' }, { id: 'class-gtp' }],
+      },
+    } as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      { id: 'reg-1', userId: 'user-1', raceId: 'race-1', teamId: null, raceTeamId: null },
+      { id: 'reg-2', userId: 'user-2', raceId: 'race-1', teamId: null, raceTeamId: null },
+    ] as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+    fd.set('maxDriversPerTeam', '4')
+    fd.set('teamAssignmentStrategy', 'BALANCED_IRATING')
+    fd.set('applyRebalance', 'false')
+    fd.set(
+      'raceTeams',
+      JSON.stringify([
+        { teamId: 'team-alpha', carClassId: 'class-gt3' },
+        { teamId: 'team-empty', carClassId: 'class-gtp' },
+      ])
+    )
+    // Intentionally submit mismatched class-gtp for reg-2 on team-alpha; canonical class-gt3 must win
+    fd.set(
+      'registrationUpdates',
+      JSON.stringify([
+        { id: 'reg-1', carClassId: 'class-gt3', teamId: 'team-alpha' },
+        { id: 'reg-2', carClassId: 'class-gtp', teamId: 'team-alpha' },
+      ])
+    )
+    fd.set('newTeams', '[]')
+    fd.set('pendingAdditions', '[]')
+    fd.set('pendingDrops', '[]')
+    fd.set('teamNameOverrides', '{}')
+
+    const result = await saveRaceEdits(fd)
+
+    expect(result.message).toBe('Success')
+    expect(prisma.raceTeam.upsert).toHaveBeenCalledWith({
+      where: { raceId_teamId: { raceId: 'race-1', teamId: 'team-alpha' } },
+      create: { raceId: 'race-1', teamId: 'team-alpha', carClassId: 'class-gt3' },
+      update: { carClassId: 'class-gt3' },
+      select: { id: true },
+    })
+    expect(prisma.raceTeam.upsert).toHaveBeenCalledWith({
+      where: { raceId_teamId: { raceId: 'race-1', teamId: 'team-empty' } },
+      create: { raceId: 'race-1', teamId: 'team-empty', carClassId: 'class-gtp' },
+      update: { carClassId: 'class-gtp' },
+      select: { id: true },
+    })
+    expect(prisma.registration.update).toHaveBeenCalledWith({
+      where: { id: 'reg-2' },
+      data: {
+        carClassId: 'class-gt3',
+        teamId: 'team-alpha',
+        raceTeamId: 'rt-race-1-team-alpha',
+      },
+    })
+  })
+
+  it('rejects renaming a team when RaceTeam.discordThreadId exists even if legacy Event.discordTeamThreads is null', async () => {
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: 4,
+      teamsAssigned: true,
+      discordTeamsSnapshot: null,
+      raceTeams: [{ teamId: 'team-1', discordThreadId: 'canonical-thread-1' }],
+      event: {
+        discordTeamThreads: null,
+        carClasses: [{ id: 'class-gt3' }],
+      },
+    } as any)
+    vi.mocked(prisma.team.findMany).mockResolvedValue([
+      { id: 'team-1', name: 'Original Team', iracingTeamId: -100 },
+    ] as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+    fd.set('teamNameOverrides', JSON.stringify({ 'team-1': 'Renamed Team' }))
+
+    const result = await saveRaceEdits(fd)
+
+    expect(result.message).toContain('Cannot rename team: Discord thread already exists')
+    expect(prisma.team.update).not.toHaveBeenCalled()
+  })
+
+  it('rejects invalid raceTeams JSON or foreign carClassId in saveRaceEdits', async () => {
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: 4,
+      teamsAssigned: false,
+      discordTeamsSnapshot: null,
+      raceTeams: [],
+      event: {
+        discordTeamThreads: null,
+        carClasses: [{ id: 'class-gt3' }],
+      },
+    } as any)
+
+    const badJsonFd = new FormData()
+    badJsonFd.set('raceId', 'race-1')
+    badJsonFd.set('raceTeams', JSON.stringify([{ teamId: 123 }]))
+    expect(await saveRaceEdits(badJsonFd)).toEqual({ message: 'Invalid race team slots' })
+
+    const foreignClassFd = new FormData()
+    foreignClassFd.set('raceId', 'race-1')
+    foreignClassFd.set(
+      'raceTeams',
+      JSON.stringify([{ teamId: 'team-1', carClassId: 'class-foreign' }])
+    )
+    expect(await saveRaceEdits(foreignClassFd)).toEqual({
+      message: 'Invalid car class for this event',
+    })
+  })
+
+  it('does not delete pre-allocated empty RaceTeam slots when legacy/partial caller omits raceTeams FormData', async () => {
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: 4,
+      teamsAssigned: true,
+      discordTeamsSnapshot: null,
+      raceTeams: [],
+      event: {
+        discordTeamThreads: null,
+        carClasses: [{ id: 'class-gt3' }],
+      },
+    } as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      { id: 'reg-1', userId: 'user-1', raceId: 'race-1', teamId: null, raceTeamId: null },
+    ] as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+    fd.set('maxDriversPerTeam', '4')
+    fd.set('teamAssignmentStrategy', 'BALANCED_IRATING')
+    fd.set('applyRebalance', 'false')
+    fd.set(
+      'registrationUpdates',
+      JSON.stringify([{ id: 'reg-1', carClassId: 'class-gt3', teamId: 'team-alpha' }])
+    )
+    fd.set('newTeams', '[]')
+    fd.set('pendingAdditions', '[]')
+    fd.set('pendingDrops', '[]')
+    fd.set('teamNameOverrides', '{}')
+    // Intentionally omit `raceTeams` (simulating an older client tab during rolling deploy)
+
+    const result = await saveRaceEdits(fd)
+
+    expect(result.message).toBe('Success')
+    expect(prisma.raceTeam.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('preserves existing raceTeamId on non-admin registration updates', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'user-1', role: 'USER' },
+      expires: '2099-12-31T23:59:59.999Z',
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+      id: 'race-1',
+      startTime: new Date('2099-03-01T20:00:00Z'),
+      endTime: new Date('2099-03-01T22:00:00Z'),
+      eventId: 'event-1',
+      maxDriversPerTeam: 4,
+      teamsAssigned: false,
+      discordTeamsSnapshot: null,
+      raceTeams: [],
+      event: {
+        discordTeamThreads: null,
+        carClasses: [{ id: 'class-gt3' }, { id: 'class-gtp' }],
+      },
+    } as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      {
+        id: 'reg-1',
+        userId: 'user-1',
+        raceId: 'race-1',
+        teamId: 'team-alpha',
+        raceTeamId: 'rt-existing-1',
+      },
+    ] as any)
+
+    const fd = new FormData()
+    fd.set('raceId', 'race-1')
+    fd.set(
+      'registrationUpdates',
+      JSON.stringify([{ id: 'reg-1', carClassId: 'class-gtp', teamId: 'team-alpha' }])
+    )
+
+    const result = await saveRaceEdits(fd)
+
+    expect(result.message).toBe('Success')
+    expect(prisma.registration.update).toHaveBeenCalledWith({
+      where: { id: 'reg-1' },
+      data: {
+        carClassId: 'class-gtp',
+        teamId: 'team-alpha',
+        raceTeamId: 'rt-existing-1',
+      },
+    })
   })
 })

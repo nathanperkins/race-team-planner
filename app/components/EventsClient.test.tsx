@@ -84,6 +84,12 @@ type EventWithRaces = Prisma.EventGetPayload<{
     carClasses: true
     races: {
       include: {
+        raceTeams: {
+          include: {
+            team: true
+            carClass: true
+          }
+        }
         registrations: {
           include: {
             user: { include: { racerStats: true } }
@@ -108,12 +114,14 @@ function makeRegistration(fields: { userId?: string | null; id?: string } = {}) 
     raceId: 'race-1',
     carClassId: 'class-1',
     teamId: null,
+    raceTeamId: null,
     carClass: {
       id: 'class-1',
       externalId: 1,
       name: 'IMSA23',
       shortName: 'IMSA23',
       createdAt: new Date(),
+      updatedAt: new Date(),
     },
     manualDriver: null,
     team: null,
@@ -155,6 +163,7 @@ function makeRace(
     eventId: 'event-1',
     createdAt: new Date(),
     updatedAt: new Date(),
+    raceTeams: [],
     registrations: fields.registrations ?? [],
   }
 }

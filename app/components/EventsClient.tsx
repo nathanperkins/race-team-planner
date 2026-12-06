@@ -38,6 +38,12 @@ type EventWithRaces = Prisma.EventGetPayload<{
     carClasses: true
     races: {
       include: {
+        raceTeams: {
+          include: {
+            team: true
+            carClass: true
+          }
+        }
         registrations: {
           include: {
             user: {

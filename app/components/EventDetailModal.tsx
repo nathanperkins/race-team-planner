@@ -36,7 +36,7 @@ import Tooltip from '@/components/Tooltip'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import TimeZoneSelector from '@/components/TimeZoneSelector'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
-import { getRaceTeamThreads } from '@/lib/discord-thread-map'
+import { resolveRaceTeamThreads } from '@/lib/discord-thread-map'
 import type { OverlappingRaceInfo } from '@/lib/registration-utils'
 import EventRaceResults, { type EventRaceResultItem } from './EventRaceResults'
 import styles from './EventDetailModal.module.css'
@@ -46,6 +46,12 @@ type EventWithRaces = Prisma.EventGetPayload<{
     carClasses: true
     races: {
       include: {
+        raceTeams: {
+          include: {
+            team: true
+            carClass: true
+          }
+        }
         registrations: {
           include: {
             user: {
@@ -376,7 +382,11 @@ export default function EventDetailModal({
                   onDropdownToggle={(open) => handleDropdownToggle(race.id, open)}
                   discordGuildId={discordGuildId}
                   discordTeamsThreadId={event.discordTeamsThreadId}
-                  discordTeamThreads={getRaceTeamThreads(event.discordTeamThreads, race.id)}
+                  discordTeamThreads={resolveRaceTeamThreads(
+                    race.raceTeams,
+                    event.discordTeamThreads,
+                    race.id
+                  )}
                   eventId={event.id}
                   eventName={event.name}
                   eventTrack={event.track}

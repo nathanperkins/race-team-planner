@@ -608,3 +608,71 @@ describe('refreshMergedEventDiscordThreads', () => {
     expect(okErr).toBe(false)
   })
 })
+
+describe('buildEventTimeslots canonical RaceTeam behavior (#118)', () => {
+  it('uses canonical RaceTeam.carClass and discordThreadId over registration carClass and renders empty team slots', async () => {
+    const { buildEventTimeslots } = await import('./team-notification-service')
+    const startTime = new Date('2026-07-11T12:00:00Z')
+
+    const timeslots = buildEventTimeslots(
+      [
+        {
+          id: 'race-1',
+          startTime,
+          raceTeams: [
+            {
+              id: 'rt-1',
+              teamId: 'team-1',
+              carClassId: 'cc-gt3',
+              discordThreadId: 'canonical-thread-1',
+              team: { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+              carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            },
+            {
+              id: 'rt-2',
+              teamId: 'team-2',
+              carClassId: 'cc-gtp',
+              discordThreadId: null,
+              team: { id: 'team-2', name: 'Team Beta', alias: 'Beta' },
+              carClass: { id: 'cc-gtp', name: 'IMSA GTP', shortName: 'GTP' },
+            },
+          ],
+          registrations: [
+            {
+              id: 'reg-1',
+              teamId: 'team-1',
+              team: { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+              // Stale mismatched registration class should be overridden by canonical RaceTeam.carClass
+              carClass: { id: 'cc-lmp2', name: 'LMP2 Class', shortName: 'LMP2' },
+              user: {
+                name: 'Alice',
+                accounts: [{ providerAccountId: 'disc-1' }],
+                racerStats: [{ categoryId: 5, category: 'Sports Car', irating: 2400 }],
+              },
+              manualDriver: null,
+            },
+          ],
+        },
+      ],
+      { 'race-1': { 'team-1': 'stale-legacy-thread-1' } },
+      'guild-123'
+    )
+
+    expect(timeslots).toHaveLength(1)
+    expect(timeslots[0].teams).toEqual([
+      expect.objectContaining({
+        name: 'Alpha',
+        carClassName: 'GT3',
+        avgSof: 2400,
+        threadUrl: 'https://discord.com/channels/guild-123/canonical-thread-1',
+      }),
+      expect.objectContaining({
+        name: 'Beta',
+        carClassName: 'GTP',
+        avgSof: undefined,
+        members: [],
+        threadUrl: undefined,
+      }),
+    ])
+  })
+})

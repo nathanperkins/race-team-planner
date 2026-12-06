@@ -18,10 +18,12 @@ import {
   type RaceTimeslotData,
 } from '@/lib/discord-utils'
 import {
+  buildEventTeamThreadsMap,
   extractSnapshotCarClassByTeamId,
   getRaceTeamThreads,
   isPlainRecord,
   normalizeTeamsSnapshot,
+  resolveRaceTeamThreads,
   setRaceTeamThreads,
 } from '@/lib/discord-thread-map'
 import {
@@ -53,9 +55,19 @@ export interface DroppedRegistrationSnapshot {
   carClassName?: string
 }
 
+export type EventThreadRaceTeam = {
+  id: string
+  teamId: string
+  carClassId?: string
+  discordThreadId?: string | null
+  team: { id: string; name: string; alias?: string | null }
+  carClass: { id?: string; name: string; shortName?: string | null }
+}
+
 export type EventThreadRegistration = {
   id: string
   teamId?: string | null
+  raceTeamId?: string | null
   carClassId?: string
   userId?: string | null
   manualDriverId?: string | null
@@ -73,11 +85,13 @@ export type EventThreadRaceInput = {
   id: string
   startTime: Date
   registrations: EventThreadRegistration[]
+  raceTeams?: EventThreadRaceTeam[]
 }
 
 type RegistrationRow = {
   id: string
   teamId: string | null
+  raceTeamId?: string | null
   carClassId: string
   userId: string | null
   manualDriverId: string | null
@@ -95,6 +109,7 @@ type RegistrationRow = {
 type RaceAssignmentRegistration = {
   id: string
   teamId: string | null
+  raceTeamId?: string | null
   carClassId: string
   userId: string | null
   manualDriverId: string | null
@@ -114,6 +129,7 @@ export type RaceAssignmentData = {
     startTime: Date
     teamsAssigned: boolean
     discordTeamsSnapshot: Prisma.JsonValue | null
+    raceTeams?: EventThreadRaceTeam[]
     event: {
       id: string
       name: string
@@ -133,10 +149,12 @@ export type RaceAssignmentData = {
     id: string
     startTime: Date
     teamsAssigned: boolean
+    raceTeams?: EventThreadRaceTeam[]
   }>
   siblingRaceRegistrations: Array<{
     raceId: string
     registrations: RaceAssignmentRegistration[]
+    raceTeams?: EventThreadRaceTeam[]
   }>
 }
 
@@ -159,12 +177,26 @@ function getDiscordAccountId(
   return discordAccount?.providerAccountId
 }
 
-/** Build teams list and unassigned list from registrations for a single race. */
+const raceTeamThreadSelect = {
+  id: true,
+  teamId: true,
+  carClassId: true,
+  discordThreadId: true,
+  team: { select: { id: true, name: true, alias: true } },
+  carClass: { select: { id: true, name: true, shortName: true } },
+} as const
+
+/**
+ * Build teams list and unassigned list from canonical `RaceTeam` slots and registrations
+ * for a single race. `RaceTeam.carClass` is authoritative whenever a `RaceTeam` exists.
+ */
 function buildTeamsFromRegistrations(
   registrations: EventThreadRegistration[],
   teamThreads: Record<string, string>,
-  guildId: string | undefined
+  guildId: string | undefined,
+  raceTeams?: EventThreadRaceTeam[] | null
 ) {
+  const raceTeamByTeamId = new Map((raceTeams ?? []).map((rt) => [rt.teamId, rt]))
   const teamsMap = new Map<
     string,
     {
@@ -189,35 +221,54 @@ function buildTeamsFromRegistrations(
     rating: number
   }> = []
 
+  // Seed canonical RaceTeam slots first so empty team slots are represented and
+  // canonical carClass is always authoritative over individual registrations.
+  for (const raceTeam of raceTeams ?? []) {
+    const canonicalClassName = raceTeam.carClass?.shortName || raceTeam.carClass?.name || undefined
+    teamsMap.set(raceTeam.teamId, {
+      name: raceTeam.team.alias || raceTeam.team.name,
+      alias: raceTeam.team.alias ?? null,
+      officialName: raceTeam.team.name,
+      members: [],
+      ...(canonicalClassName ? { carClassName: canonicalClassName } : {}),
+    })
+  }
+
   registrations.forEach((reg) => {
     const driverName = reg.user?.name || reg.manualDriver?.name || 'Driver'
-    const carClassName = reg.carClass?.shortName || reg.carClass?.name || ''
+    const regCarClassName = reg.carClass?.shortName || reg.carClass?.name || ''
     const discordId = getDiscordAccountId(reg.user?.accounts)
     const rating = getPreferredRating(reg.user?.racerStats) ?? reg.manualDriver?.irating ?? 0
     const resolvedTeamId = reg.teamId ?? reg.team?.id ?? null
 
-    if (resolvedTeamId && reg.team) {
+    if (resolvedTeamId && (reg.team || raceTeamByTeamId.has(resolvedTeamId))) {
+      const canonicalRaceTeam = raceTeamByTeamId.get(resolvedTeamId)
+      const teamInfo = canonicalRaceTeam?.team ?? reg.team!
+      const canonicalClassName =
+        canonicalRaceTeam?.carClass?.shortName || canonicalRaceTeam?.carClass?.name || undefined
+
       const existing = teamsMap.get(resolvedTeamId) || {
-        name: reg.team.alias || reg.team.name,
-        alias: reg.team.alias ?? null,
-        officialName: reg.team.name,
+        name: teamInfo.alias || teamInfo.name,
+        alias: teamInfo.alias ?? null,
+        officialName: teamInfo.name,
         members: [],
+        ...(canonicalClassName ? { carClassName: canonicalClassName } : {}),
       }
       existing.members.push({
         name: driverName,
-        carClass: carClassName,
+        carClass: canonicalClassName ?? regCarClassName,
         discordId,
         registrationId: reg.id,
         rating,
       })
       if (!existing.carClassName) {
-        existing.carClassName = carClassName
+        existing.carClassName = canonicalClassName ?? regCarClassName
       }
       teamsMap.set(resolvedTeamId, existing)
     } else {
       unassigned.push({
         name: driverName,
-        carClass: carClassName,
+        carClass: regCarClassName,
         discordId,
         registrationId: reg.id,
         rating,
@@ -227,9 +278,9 @@ function buildTeamsFromRegistrations(
 
   const teamsList = Array.from(teamsMap.entries()).map(([teamId, team]) => {
     const total = team.members.reduce((sum, member) => sum + member.rating, 0)
-    const avgSof = team.members.length ? Math.round(total / team.members.length) : 0
+    const avgSof = team.members.length > 0 ? Math.round(total / team.members.length) : undefined
     const carClassName = team.carClassName || team.members[0]?.carClass
-    const threadId = teamThreads[teamId]
+    const threadId = raceTeamByTeamId.get(teamId)?.discordThreadId || teamThreads[teamId]
     const threadUrl = guildId && threadId ? buildDiscordWebLink({ guildId, threadId }) : undefined
     return { ...team, avgSof, carClassName, threadUrl }
   })
@@ -252,11 +303,12 @@ export function buildEventTimeslots(
   return [...races]
     .sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
     .map((race) => {
-      const raceThreads = getRaceTeamThreads(eventTeamThreads, race.id)
+      const raceThreads = resolveRaceTeamThreads(race.raceTeams, eventTeamThreads, race.id)
       const { teamsList, unassigned } = buildTeamsFromRegistrations(
         race.registrations,
         raceThreads,
-        guildId
+        guildId,
+        race.raceTeams
       )
       return {
         raceStartTime: race.startTime,
@@ -322,6 +374,9 @@ export async function refreshEventDiscussionThread(options: {
         select: {
           id: true,
           startTime: true,
+          raceTeams: {
+            select: raceTeamThreadSelect,
+          },
           registrations: {
             select: {
               id: true,
@@ -413,7 +468,7 @@ export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssign
     manualDriver: { select: { name: true, irating: true } },
   }
 
-  // Load race with event data
+  // Load race with event data and canonical RaceTeam slots
   const raceWithEvent = await prisma.race.findUnique({
     where: { id: raceId },
     select: {
@@ -421,6 +476,9 @@ export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssign
       startTime: true,
       teamsAssigned: true,
       discordTeamsSnapshot: true,
+      raceTeams: {
+        select: raceTeamThreadSelect,
+      },
       event: {
         select: {
           id: true,
@@ -443,10 +501,13 @@ export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssign
   }
 
   const existingTeamThreadIds = Object.keys(
-    getRaceTeamThreads(raceWithEvent.event.discordTeamThreads, raceId)
+    resolveRaceTeamThreads(raceWithEvent.raceTeams, raceWithEvent.event.discordTeamThreads, raceId)
   )
+  const raceTeamIds = (raceWithEvent.raceTeams ?? []).map((rt) => rt.teamId)
   const snapshotTeamIds = extractSnapshotTeamIds(raceWithEvent.discordTeamsSnapshot)
-  const referencedTeamIds = Array.from(new Set([...existingTeamThreadIds, ...snapshotTeamIds]))
+  const referencedTeamIds = Array.from(
+    new Set([...existingTeamThreadIds, ...raceTeamIds, ...snapshotTeamIds])
+  )
 
   // Load data in parallel after getting the base race information
   const [currentRegistrations, allTeams, siblingRaces] = await Promise.all([
@@ -456,7 +517,7 @@ export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssign
       include: registrationInclude,
     }),
 
-    // Load teams used in this race plus any teams previously linked via threads or snapshot
+    // Load teams used in this race plus any teams previously linked via RaceTeam, threads, or snapshot
     prisma.team.findMany({
       where:
         referencedTeamIds.length > 0
@@ -479,7 +540,14 @@ export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssign
         eventId: raceWithEvent.event.id,
         id: { not: raceId },
       },
-      select: { id: true, startTime: true, teamsAssigned: true },
+      select: {
+        id: true,
+        startTime: true,
+        teamsAssigned: true,
+        raceTeams: {
+          select: raceTeamThreadSelect,
+        },
+      },
       orderBy: { startTime: 'asc' },
     }),
   ])
@@ -501,6 +569,7 @@ export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssign
     .map((sibling) => ({
       raceId: sibling.id,
       registrations: siblingRegistrations.filter((r) => r.raceId === sibling.id),
+      raceTeams: sibling.raceTeams,
     }))
 
   return {
@@ -550,8 +619,10 @@ export async function sendTeamsAssignmentNotificationWithData(
     const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
     const raceUrl = `${baseUrl}/events/${event.id}`
 
-    const teamThreads = getRaceTeamThreads(event.discordTeamThreads, raceId)
+    const raceTeamByTeamId = new Map((race.raceTeams ?? []).map((rt) => [rt.teamId, rt]))
+    const teamThreads = resolveRaceTeamThreads(race.raceTeams, event.discordTeamThreads, raceId)
     const newlyCreatedOrReplacedTeamThreadIds = new Set<string>()
+    const clearedThreadTeamIds = new Set<string>()
     const guildId = process.env.DISCORD_GUILD_ID
 
     const existingEventThreadId = event.discordTeamsThreadId ?? null
@@ -560,20 +631,28 @@ export async function sendTeamsAssignmentNotificationWithData(
         ? buildDiscordWebLink({ guildId, threadId: existingEventThreadId })
         : undefined
 
-    const { teamsMap } = buildTeamsFromRegistrations(registrations, teamThreads, guildId)
+    const { teamsMap } = buildTeamsFromRegistrations(
+      registrations,
+      teamThreads,
+      guildId,
+      race.raceTeams
+    )
 
-    // Determine previous snapshot before updating threads so emptied team threads
-    // can preserve their last-known car class.
+    // Determine previous snapshot before updating threads so legacy emptied team threads
+    // without a RaceTeam row can still preserve their last-known car class.
     const normalizedPreviousSnapshot = normalizeTeamsSnapshot(race.discordTeamsSnapshot)
     const snapshotCarClassByTeamId = extractSnapshotCarClassByTeamId(race.discordTeamsSnapshot)
 
     const allTeamsById = new Map(allTeams.map((t) => [t.id, t]))
+    const activeTeams = Array.from(teamsMap.entries()).filter(([, team]) => team.members.length > 0)
     const emptiedTeamThreadEntries = Object.entries(teamThreads).filter(
-      ([teamId, existingThreadId]) => Boolean(existingThreadId) && !teamsMap.has(teamId)
+      ([teamId, existingThreadId]) =>
+        Boolean(existingThreadId) &&
+        (!teamsMap.has(teamId) || (teamsMap.get(teamId)?.members.length ?? 0) === 0)
     )
 
     await Promise.all([
-      ...Array.from(teamsMap.entries()).map(async ([teamId, team]) => {
+      ...activeTeams.map(async ([teamId, team]) => {
         const memberDiscordIds = team.members
           .map((member) => member.discordId)
           .filter((id): id is string => Boolean(id))
@@ -609,9 +688,13 @@ export async function sendTeamsAssignmentNotificationWithData(
         }
       }),
       ...emptiedTeamThreadEntries.map(async ([teamId, existingThreadId]) => {
-        const teamRecord = allTeamsById.get(teamId)
+        const canonicalRaceTeam = raceTeamByTeamId.get(teamId)
+        const teamRecord = canonicalRaceTeam?.team ?? allTeamsById.get(teamId)
         if (!teamRecord) return
-        const lastKnownCarClass = snapshotCarClassByTeamId[teamId]
+        const canonicalOrLastKnownCarClass =
+          canonicalRaceTeam?.carClass?.shortName ||
+          canonicalRaceTeam?.carClass?.name ||
+          snapshotCarClassByTeamId[teamId]
 
         try {
           const threadId = await createOrUpdateTeamThread({
@@ -628,7 +711,7 @@ export async function sendTeamsAssignmentNotificationWithData(
             trackConfig: event.trackConfig ?? undefined,
             tempValue: event.tempValue,
             precipChance: event.precipChance,
-            carClassName: lastKnownCarClass,
+            carClassName: canonicalOrLastKnownCarClass,
             members: [],
             actorName: user.name || 'Admin',
           })
@@ -639,6 +722,7 @@ export async function sendTeamsAssignmentNotificationWithData(
             teamThreads[teamId] = threadId
           } else if (threadId === null) {
             delete teamThreads[teamId]
+            clearedThreadTeamIds.add(teamId)
           }
         } catch (error) {
           logger.error({ err: error, teamId }, 'Failed to update emptied team thread')
@@ -647,7 +731,7 @@ export async function sendTeamsAssignmentNotificationWithData(
     ])
 
     await Promise.all(
-      Array.from(teamsMap.entries()).map(async ([teamId, team]) => {
+      activeTeams.map(async ([teamId, team]) => {
         const threadId = teamThreads[teamId]
         if (!threadId) return
         const memberDiscordIds = team.members
@@ -787,15 +871,33 @@ export async function sendTeamsAssignmentNotificationWithData(
       raceId,
       teamThreads
     )
-    const siblingRaceInputs: EventThreadRaceInput[] = siblingRaces.map((sibling) => ({
-      id: sibling.id,
-      startTime: sibling.startTime,
-      registrations: sibling.teamsAssigned
-        ? (siblingRaceRegistrations.find((sr) => sr.raceId === sibling.id)?.registrations ?? [])
-        : [],
+    const updatedCurrentRaceTeams = race.raceTeams?.map((rt) => ({
+      ...rt,
+      discordThreadId: clearedThreadTeamIds.has(rt.teamId)
+        ? null
+        : (teamThreads[rt.teamId] ?? rt.discordThreadId ?? null),
     }))
+    const siblingRaceInputs: EventThreadRaceInput[] = siblingRaces.map((sibling) => {
+      const siblingData = siblingRaceRegistrations.find((sr) => sr.raceId === sibling.id)
+      return {
+        id: sibling.id,
+        startTime: sibling.startTime,
+        registrations: sibling.teamsAssigned ? (siblingData?.registrations ?? []) : [],
+        raceTeams: sibling.teamsAssigned
+          ? (siblingData?.raceTeams ?? sibling.raceTeams)
+          : undefined,
+      }
+    })
     const timeslots = buildEventTimeslots(
-      [{ id: race.id, startTime: race.startTime, registrations }, ...siblingRaceInputs],
+      [
+        {
+          id: race.id,
+          startTime: race.startTime,
+          registrations,
+          raceTeams: updatedCurrentRaceTeams,
+        },
+        ...siblingRaceInputs,
+      ],
       updatedEventTeamThreads,
       guildId
     )
@@ -867,7 +969,8 @@ export async function sendTeamsAssignmentNotificationWithData(
       )
     }
 
-    // 3. Update database with thread info (on Event) and roster snapshot (on Race)
+    // 3. Update database with canonical RaceTeam.discordThreadId, dual-written Event.discordTeamThreads
+    //    (expand-and-contract safety), and roster snapshot on Race.
     // Lock the Event row inside a transaction so concurrent saves of different
     // timeslots on the same event cannot overwrite each other's discordTeamThreads slice.
     // Keep discordTeamsSnapshot unset when the first save left zero registrations.
@@ -884,6 +987,21 @@ export async function sendTeamsAssignmentNotificationWithData(
         raceId,
         teamThreads
       )
+
+      if (typeof tx.raceTeam?.updateMany === 'function') {
+        for (const [teamId, teamThreadId] of Object.entries(teamThreads)) {
+          await tx.raceTeam.updateMany({
+            where: { raceId, teamId },
+            data: { discordThreadId: teamThreadId },
+          })
+        }
+        for (const clearedTeamId of clearedThreadTeamIds) {
+          await tx.raceTeam.updateMany({
+            where: { raceId, teamId: clearedTeamId },
+            data: { discordThreadId: null },
+          })
+        }
+      }
 
       await tx.event.update({
         where: { id: event.id },
@@ -956,6 +1074,9 @@ export async function refreshMergedEventDiscordThreads(
           id: true,
           startTime: true,
           discordTeamsSnapshot: true,
+          raceTeams: {
+            select: raceTeamThreadSelect,
+          },
           registrations: {
             select: {
               id: true,
@@ -985,13 +1106,11 @@ export async function refreshMergedEventDiscordThreads(
   }
 
   const droppedThreads = options?.droppedThreads ?? []
+  const combinedEventTeamThreads = buildEventTeamThreadsMap(event.races, event.discordTeamThreads)
   const raceTeamThreadEntries: Array<{ raceId: string; teamThreads: Record<string, string> }> = []
-  if (isPlainRecord(event.discordTeamThreads)) {
-    for (const raceId of Object.keys(event.discordTeamThreads)) {
-      const teamThreads = getRaceTeamThreads(event.discordTeamThreads, raceId)
-      if (Object.keys(teamThreads).length > 0) {
-        raceTeamThreadEntries.push({ raceId, teamThreads })
-      }
+  for (const [raceId, teamThreads] of Object.entries(combinedEventTeamThreads)) {
+    if (Object.keys(teamThreads).length > 0) {
+      raceTeamThreadEntries.push({ raceId, teamThreads })
     }
   }
 
@@ -1019,7 +1138,7 @@ export async function refreshMergedEventDiscordThreads(
   const raceUrl = `${baseUrl}/events?eventId=${event.id}`
 
   let effectiveEventTeamThreads: Prisma.JsonValue | Record<string, Record<string, string>> =
-    event.discordTeamThreads ?? {}
+    combinedEventTeamThreads
   const effectiveTeamThreadIdByKey = new Map<string, string>()
   let effectiveEventThreadId: string | null = existingEventThreadId
 
@@ -1041,6 +1160,11 @@ export async function refreshMergedEventDiscordThreads(
       : []
   const teamRecordById = new Map(teamRecords.map((team) => [team.id, team]))
 
+  const changedThreadsByRaceId = new Map<
+    string,
+    Record<string, { prevThreadId: string; nextThreadId: string | null }>
+  >()
+
   // 1. Refresh (and rename only if reused) every race-scoped team thread FIRST so any
   //    404 replacements or emptied-thread prunings are persisted before updating the event thread.
   if (raceTeamThreadEntries.length > 0) {
@@ -1050,29 +1174,35 @@ export async function refreshMergedEventDiscordThreads(
         ? buildDiscordWebLink({ guildId, threadId: existingEventThreadId })
         : undefined
 
-    const changedThreadsByRaceId = new Map<
-      string,
-      Record<string, { prevThreadId: string; nextThreadId: string | null }>
-    >()
-
     for (const { raceId, teamThreads } of raceTeamThreadEntries) {
       const race = raceById.get(raceId)
       if (!race) continue
 
-      const { teamsMap } = buildTeamsFromRegistrations(race.registrations, teamThreads, guildId)
+      const raceTeamByTeamId = new Map((race.raceTeams ?? []).map((rt) => [rt.teamId, rt]))
+      const { teamsMap } = buildTeamsFromRegistrations(
+        race.registrations,
+        teamThreads,
+        guildId,
+        race.raceTeams
+      )
       const snapshotCarClassByTeamId = extractSnapshotCarClassByTeamId(race.discordTeamsSnapshot)
       const raceChanges: Record<string, { prevThreadId: string; nextThreadId: string | null }> = {}
 
       await Promise.all(
         Object.entries(teamThreads).map(async ([teamId, threadId]) => {
           const activeTeam = teamsMap.get(teamId)
-          const fallbackTeam = teamRecordById.get(teamId)
+          const canonicalRaceTeam = raceTeamByTeamId.get(teamId)
+          const fallbackTeam = canonicalRaceTeam?.team ?? teamRecordById.get(teamId)
           if (!activeTeam && !fallbackTeam) return
 
           const teamOfficialName = activeTeam?.officialName ?? fallbackTeam!.name
-          const teamAlias = activeTeam ? activeTeam.alias : fallbackTeam!.alias
+          const teamAlias = activeTeam ? activeTeam.alias : (fallbackTeam!.alias ?? null)
           const teamName = teamAlias || teamOfficialName
-          const carClassName = activeTeam?.carClassName || snapshotCarClassByTeamId[teamId]
+          const carClassName =
+            activeTeam?.carClassName ||
+            canonicalRaceTeam?.carClass?.shortName ||
+            canonicalRaceTeam?.carClass?.name ||
+            snapshotCarClassByTeamId[teamId]
           const memberNames = activeTeam ? activeTeam.members.map((m) => m.name) : []
           const memberDiscordIds = activeTeam
             ? activeTeam.members.map((m) => m.discordId).filter((id): id is string => Boolean(id))
@@ -1159,11 +1289,29 @@ export async function refreshMergedEventDiscordThreads(
                 if (currentRaceThreads[teamId] === change.prevThreadId) {
                   delete currentRaceThreads[teamId]
                 }
-              } else if (
-                !currentRaceThreads[teamId] ||
-                currentRaceThreads[teamId] === change.prevThreadId
-              ) {
-                currentRaceThreads[teamId] = change.nextThreadId
+                if (typeof tx.raceTeam?.updateMany === 'function') {
+                  await tx.raceTeam.updateMany({
+                    where: { raceId, teamId, discordThreadId: change.prevThreadId },
+                    data: { discordThreadId: null },
+                  })
+                }
+              } else {
+                if (
+                  !currentRaceThreads[teamId] ||
+                  currentRaceThreads[teamId] === change.prevThreadId
+                ) {
+                  currentRaceThreads[teamId] = change.nextThreadId
+                }
+                if (typeof tx.raceTeam?.updateMany === 'function') {
+                  await tx.raceTeam.updateMany({
+                    where: {
+                      raceId,
+                      teamId,
+                      OR: [{ discordThreadId: null }, { discordThreadId: change.prevThreadId }],
+                    },
+                    data: { discordThreadId: change.nextThreadId },
+                  })
+                }
               }
             }
             persistedTeamThreads = setRaceTeamThreads(
@@ -1194,6 +1342,18 @@ export async function refreshMergedEventDiscordThreads(
   //    reusing an existing thread (new 404 replacements already have the target name).
   if (event.discordTeamsThreadId) {
     try {
+      const updatedRaces = event.races.map((race) => {
+        const raceChanges = changedThreadsByRaceId.get(race.id)
+        if (!raceChanges || !race.raceTeams) return race
+        return {
+          ...race,
+          raceTeams: race.raceTeams.map((rt) => {
+            const change = raceChanges[rt.teamId]
+            if (!change) return rt
+            return { ...rt, discordThreadId: change.nextThreadId }
+          }),
+        }
+      })
       const refreshResult = await refreshEventDiscussionThread({
         eventId: event.id,
         preloaded: {
@@ -1201,7 +1361,7 @@ export async function refreshMergedEventDiscordThreads(
             ...event,
             discordTeamThreads: effectiveEventTeamThreads as Prisma.JsonValue,
           },
-          races: event.races,
+          races: updatedRaces,
         },
       })
 
