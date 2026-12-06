@@ -90,7 +90,8 @@ export default async function HallOfFamePage({ searchParams }: Props) {
               <h1 className={styles.title}>Hall of Fame</h1>
             </div>
             <p className={styles.subtitle}>
-              Participation leaderboard — 1 point for every tracked team race registered in iRacing.
+              Participation leaderboard — 1 point for every verified team race result synced from
+              iRacing (not planned signups).
             </p>
           </div>
 
@@ -114,8 +115,9 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                 : `No participations recorded for ${filter.periodLabel}`}
             </h2>
             <p className={styles.emptyDescription}>
-              Points are awarded automatically after tracked team races finish in iRacing — 1 point
-              per race subsession for every registered teammate on the entry.
+              Points come from verified iRacing race results — automatically synced after team races
+              finish or imported by admins, awarding 1 point per subsession for every registered
+              teammate on the entry.
             </p>
             <Link
               href={filter.timeframe === 'all' ? '/events' : '/hall-of-fame'}
@@ -131,7 +133,6 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                 const licenseColor = entry.primaryStats
                   ? getLicenseColor(entry.primaryStats.groupName)
                   : null
-                const stripeColor = licenseColor ?? '#475569'
                 const avatarBorderStyle = licenseColor ? { borderColor: licenseColor } : undefined
                 const positionDescription = entry.isTied
                   ? `Tied for P${entry.rank}`
@@ -169,11 +170,6 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                           >
                             {entry.spotlightBadge}
                           </span>
-                          <span
-                            className={styles.licenseStripe}
-                            style={{ backgroundColor: stripeColor }}
-                            aria-hidden="true"
-                          />
                           {entry.isTied && <span className={styles.tiedChip}>TIED</span>}
                         </div>
                         <span className={styles.periodTag}>{filter.periodLabel}</span>
@@ -233,7 +229,6 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                   <span>Driver Standings ({filter.periodLabel})</span>
                 </div>
                 <div className={styles.standingsHeaderRight}>
-                  <span className={styles.gapHeaderCol}>GAP</span>
                   <span className={styles.racesHeaderCol}>RACES</span>
                 </div>
               </div>
@@ -247,7 +242,6 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                   )
                   const stats = entry.primaryStats
                   const licenseColor = stats ? getLicenseColor(stats.groupName) : null
-                  const stripeColor = licenseColor ?? '#475569'
                   const licenseLetter = stats?.groupName.replace('Class ', '').substring(0, 1)
                   const avatarBorderStyle = licenseColor ? { borderColor: licenseColor } : undefined
                   const positionDescription = entry.isTied
@@ -261,16 +255,6 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                         : entry.rank === 3
                           ? styles.positionTileP3
                           : ''
-                  const gapLabel = isLeader
-                    ? entry.isTied
-                      ? 'TIED'
-                      : 'LEADER'
-                    : `-${entry.gapToLeader}`
-                  const gapTitle = isLeader
-                    ? entry.isTied
-                      ? 'Tied for the participation lead'
-                      : 'Participation leader'
-                    : `${entry.gapToLeader} ${entry.gapToLeader === 1 ? 'race' : 'races'} behind leader`
 
                   return (
                     <li
@@ -281,20 +265,13 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                         href={`/users/${entry.userId}/registrations?filter=completed`}
                         className={`${styles.standingsRow} ${isLeader ? styles.standingsRowLeader : ''}`}
                       >
-                        <div className={styles.towerPosCluster}>
-                          <span
-                            className={`${styles.positionTile} ${styles.towerPositionTile} ${tileTierClass}`}
-                            title={positionDescription}
-                            aria-label={positionDescription}
-                          >
-                            {entry.rankLabel}
-                          </span>
-                          <span
-                            className={styles.licenseStripe}
-                            style={{ backgroundColor: stripeColor }}
-                            aria-hidden="true"
-                          />
-                        </div>
+                        <span
+                          className={`${styles.positionTile} ${styles.towerPositionTile} ${tileTierClass}`}
+                          title={positionDescription}
+                          aria-label={positionDescription}
+                        >
+                          {entry.rankLabel}
+                        </span>
 
                         {entry.image ? (
                           <Image
@@ -342,12 +319,6 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                         </div>
 
                         <div className={styles.rowRight}>
-                          <span
-                            className={`${styles.gapCell} ${isLeader ? styles.gapCellLeader : ''}`}
-                            title={gapTitle}
-                          >
-                            {gapLabel}
-                          </span>
                           <span className={styles.pointsPill}>
                             {entry.points}
                             <span className={styles.pointsPillUnit}>
@@ -370,8 +341,9 @@ export default async function HallOfFamePage({ searchParams }: Props) {
         )}
 
         <p className={styles.footnote}>
-          Showing registered Race Team Planner members. Teammates who raced before joining are
-          automatically credited once they save their iRacing Customer ID.
+          Based on verified iRacing team race results (automatically synced after races finish or
+          imported by admins) for registered Race Team Planner members. Teammates who raced before
+          joining are retroactively credited once they save their iRacing Customer ID.
         </p>
       </div>
     </div>
