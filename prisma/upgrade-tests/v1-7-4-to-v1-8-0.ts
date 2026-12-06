@@ -1,4 +1,5 @@
 import { expect } from 'vitest'
+import { resolveRaceTeamThreads } from '@/lib/discord-thread-map'
 import { RaceResultSource, ResultsSyncStatus } from '@/lib/generated/prisma/enums'
 import type { MigrationUpgradeSpec } from './types'
 
@@ -69,7 +70,8 @@ export const v174ToV180UpgradeSpec: MigrationUpgradeSpec = {
     )
 
     // 4. Events covering synced, custom, malformed/boundary externalIds, and both
-    //    race-scoped and flat Event.discordTeamThreads JSONB formats
+    //    race-scoped and flat Event.discordTeamThreads JSONB formats (including an
+    //    orphan thread entry whose (raceId, teamId) has 0 assigned registrations)
     const daytonaThreads = JSON.stringify({
       'race-daytona-1': {
         'team-blue': 'thread-daytona-blue',
@@ -77,6 +79,8 @@ export const v174ToV180UpgradeSpec: MigrationUpgradeSpec = {
       },
       'race-daytona-2': {
         'team-blue': '',
+        // Orphan legacy thread: team-red has 0 assigned registrations on race-daytona-2
+        'team-red': 'orphan-thread-daytona2-red',
       },
     })
     const spaFlatThreads = JSON.stringify({
@@ -228,6 +232,27 @@ export const v174ToV180UpgradeSpec: MigrationUpgradeSpec = {
     expect(spa1Blue?.carClassId).toBe('cc-gt3')
     expect(spa1Blue?.discordThreadId).toBeNull() // flat JSONB safely ignored without error
     expect(spa1Blue?.iracePlanUrl).toBeNull()
+
+    // Orphan Event.discordTeamThreads entry (0 assigned registrations) must not create a bogus RaceTeam
+    expect(rtByKey.get('race-daytona-2:team-red')).toBeUndefined()
+
+    // Dual-read helper must resolve both canonical RaceTeam.discordThreadId rows and
+    // preserve orphan legacy Event.discordTeamThreads entries (while omitting empty strings)
+    const daytonaEvent = eventById.get('event-daytona')
+    const daytona1RaceTeams = raceTeams.filter((rt) => rt.raceId === 'race-daytona-1')
+    const daytona2RaceTeams = raceTeams.filter((rt) => rt.raceId === 'race-daytona-2')
+
+    expect(
+      resolveRaceTeamThreads(daytona1RaceTeams, daytonaEvent?.discordTeamThreads, 'race-daytona-1')
+    ).toEqual({
+      'team-blue': 'thread-daytona-blue',
+      'team-red': 'thread-daytona-red',
+    })
+    expect(
+      resolveRaceTeamThreads(daytona2RaceTeams, daytonaEvent?.discordTeamThreads, 'race-daytona-2')
+    ).toEqual({
+      'team-red': 'orphan-thread-daytona2-red',
+    })
 
     // 6. Registration healing: assigned rows linked to RaceTeam + aligned carClassId;
     //    unassigned rows untouched
