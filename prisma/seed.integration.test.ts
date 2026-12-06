@@ -11,7 +11,7 @@
  *    pre-allocated empty team slot, and valid `https://iraceplan.com/...` URLs.
  * 5. Verified `RaceResult` + `RaceResultDriver` history (#339–#344, #48): Trophy Room
  *    Podium + Dentistry tiers (including dual-award race & DNF/DQ exclusion) and Hall of Fame
- *    standings (multi-year/season, 0-lap driver, guest exclusion, and `1, T-2, T-2, 4` tie).
+ *    standings (multi-year/season, 0-lap driver, guest exclusion, and `1, =2, =2, 4` tie).
  *
  * Run against isolated test DB:
  *   DATABASE_URL_TEST="postgresql://postgres:password@127.0.0.1:5433/test_seed" npm run test:integration
@@ -357,7 +357,7 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
     expect(standings.some((s) => s.displayName.includes('Guest'))).toBe(false)
     expect(standings.some((s) => s.userId === SEED_IDS.users.frank && s.points === 1)).toBe(true)
 
-    // Exact top-4 tie pattern: 1 (Alice=4), T-2 (Bob=3), T-2 (Charlie=3), 4 (David=2)
+    // Exact top-4 tie pattern: 1 (Alice=4), =2 (Bob=3), =2 (Charlie=3), 4 (David=2)
     expect(
       standings.slice(0, 4).map((s) => ({
         userId: s.userId,
@@ -366,8 +366,8 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
       }))
     ).toEqual([
       { userId: SEED_IDS.users.alice, points: 4, rankLabel: '1' },
-      { userId: SEED_IDS.users.bob, points: 3, rankLabel: 'T-2' },
-      { userId: SEED_IDS.users.charlie, points: 3, rankLabel: 'T-2' },
+      { userId: SEED_IDS.users.bob, points: 3, rankLabel: '=2' },
+      { userId: SEED_IDS.users.charlie, points: 3, rankLabel: '=2' },
       { userId: SEED_IDS.users.david, points: 2, rankLabel: '4' },
     ])
   })
