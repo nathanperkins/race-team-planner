@@ -66,6 +66,12 @@ vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
 }))
 
+vi.mock('@/lib/discord', () => ({
+  sendRaceResultNotification: vi.fn(),
+}))
+
+import { sendRaceResultNotification } from '@/lib/discord'
+
 import {
   REAL_TEAM_WHERE,
   reconcileDriverLinksForUser,
@@ -176,8 +182,9 @@ describe('results-sync-service', () => {
     ] as never)
     vi.mocked(prisma.team.findUnique).mockResolvedValue(null as never)
     vi.mocked(prisma.user.findMany).mockResolvedValue([
-      { id: 'user-alice', iracingCustomerId: 1001 },
+      { id: 'user-alice', name: 'Alice Planner', iracingCustomerId: 1001 },
     ] as never)
+    vi.mocked(sendRaceResultNotification).mockResolvedValue(true)
     vi.mocked(prisma.carClass.findMany).mockResolvedValue([
       { id: 'cc-gt3', externalId: 2708 },
     ] as never)
@@ -865,6 +872,145 @@ describe('results-sync-service', () => {
 
       expect(res).toEqual({ linkedCount: 3 })
       expect(prisma.$transaction).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('post-race Discord notifications (#48)', () => {
+    const makePendingRace = () => ({
+      id: 'race-notif-1',
+      startTime: new Date('2026-06-20T12:00:00.000Z'),
+      endTime: new Date('2026-06-20T18:00:00.000Z'),
+      resultsSyncStatus: ResultsSyncStatus.PENDING,
+      event: {
+        id: 'event-glen',
+        name: 'Watkins Glen 6 Hours',
+        seriesId: 444,
+        seasonId: 5100,
+        durationMins: 360,
+        races: [{ id: 'race-notif-1', startTime: new Date('2026-06-20T12:00:00.000Z') }],
+      },
+      registrations: [{ team: { id: 'team-blue', iracingTeamId: -330963 } }],
+      raceResults: [],
+    })
+
+    it('sends Discord notification ONLY when source === AUTO_SYNC and created === true', async () => {
+      vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
+      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
+
+      const result = await runRaceResultsSync({
+        now: new Date('2026-06-20T18:30:00.000Z'),
+        source: RaceResultSource.AUTO_SYNC,
+      })
+
+      expect(result.success).toBe(true)
+      expect(sendRaceResultNotification).toHaveBeenCalledTimes(1)
+      expect(sendRaceResultNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: 'Watkins Glen 6 Hours',
+          teamName: 'APEX Blue',
+          subsessionId: 80123456,
+          finishPositionInClass: 2,
+          carsInClass: 20,
+          eventUrl: 'https://planner.example.com/events?eventId=event-glen',
+          trophyRoomUrl: 'https://planner.example.com/trophy-room',
+          drivers: [
+            expect.objectContaining({
+              custId: 1001,
+              displayName: 'Alice Driver',
+              plannerName: 'Alice Planner',
+            }),
+            expect.objectContaining({
+              custId: 1002,
+              displayName: 'Bob ZeroLap',
+              plannerName: null,
+            }),
+          ],
+        })
+      )
+      vi.unstubAllEnvs()
+    })
+
+    it('NEVER sends Discord notification when result already existed (created === false)', async () => {
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
+      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
+      vi.mocked(prisma.raceResult.findUnique).mockResolvedValueOnce({
+        id: 'rr-existing',
+        raceId: 'race-notif-1',
+        eventId: 'event-glen',
+        teamId: 'team-blue',
+        carClassId: 'cc-gt3',
+        eventName: 'Watkins Glen 6 Hours',
+        source: RaceResultSource.AUTO_SYNC,
+      } as never)
+
+      const result = await runRaceResultsSync({
+        now: new Date('2026-06-20T18:30:00.000Z'),
+        source: RaceResultSource.AUTO_SYNC,
+      })
+
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.resultsCreated).toBe(0)
+        expect(result.resultsUpdated).toBe(1)
+      }
+      expect(sendRaceResultNotification).not.toHaveBeenCalled()
+    })
+
+    it('NEVER sends Discord notification during BACKFILL or dryRun', async () => {
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
+      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
+
+      const backfillResult = await runRaceResultsSync({
+        now: new Date('2026-06-20T18:30:00.000Z'),
+        source: RaceResultSource.BACKFILL,
+        lookbackHours: null,
+      })
+      expect(backfillResult.success).toBe(true)
+      expect(sendRaceResultNotification).not.toHaveBeenCalled()
+
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
+      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
+
+      const dryRunResult = await runRaceResultsSync({
+        now: new Date('2026-06-20T18:30:00.000Z'),
+        source: RaceResultSource.AUTO_SYNC,
+        dryRun: true,
+      })
+      expect(dryRunResult.success).toBe(true)
+      expect(sendRaceResultNotification).not.toHaveBeenCalled()
+    })
+
+    it('isolates Discord notification errors without failing sync or blocking COMPLETE status', async () => {
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
+      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
+      vi.mocked(sendRaceResultNotification).mockRejectedValueOnce(new Error('Discord 503'))
+
+      const result = await runRaceResultsSync({
+        now: new Date('2026-06-20T18:30:00.000Z'),
+        source: RaceResultSource.AUTO_SYNC,
+      })
+
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.resultsCreated).toBe(1)
+        expect(result.racesCompleted).toBe(1)
+        expect(result.errorsCount).toBe(0)
+      }
+      expect(prisma.race.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'race-notif-1' },
+          data: expect.objectContaining({
+            resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+          }),
+        })
+      )
+      expect(mockLogger.warn).toHaveBeenCalled()
     })
   })
 })
