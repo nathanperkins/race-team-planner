@@ -60,6 +60,7 @@ export type EventThreadRaceTeam = {
   teamId: string
   carClassId?: string
   discordThreadId?: string | null
+  iracePlanUrl?: string | null
   team: { id: string; name: string; alias?: string | null }
   carClass: { id?: string; name: string; shortName?: string | null }
 }
@@ -182,6 +183,7 @@ const raceTeamThreadSelect = {
   teamId: true,
   carClassId: true,
   discordThreadId: true,
+  iracePlanUrl: true,
   team: { select: { id: true, name: true, alias: true } },
   carClass: { select: { id: true, name: true, shortName: true } },
 } as const
@@ -659,6 +661,7 @@ export async function sendTeamsAssignmentNotificationWithData(
 
         try {
           const existingThreadId = teamThreads[teamId]
+          const canonicalRaceTeam = raceTeamByTeamId.get(teamId)
           const threadId = await createOrUpdateTeamThread({
             teamName: team.name,
             teamAlias: team.alias,
@@ -667,6 +670,9 @@ export async function sendTeamsAssignmentNotificationWithData(
             raceStartTime: race.startTime,
             existingThreadId,
             mainEventThreadUrl,
+            ...(canonicalRaceTeam?.iracePlanUrl !== undefined
+              ? { iracePlanUrl: canonicalRaceTeam.iracePlanUrl }
+              : {}),
             memberDiscordIds,
             raceUrl,
             track: event.track ?? undefined,
@@ -705,6 +711,9 @@ export async function sendTeamsAssignmentNotificationWithData(
             raceStartTime: race.startTime,
             existingThreadId,
             mainEventThreadUrl,
+            ...(canonicalRaceTeam?.iracePlanUrl !== undefined
+              ? { iracePlanUrl: canonicalRaceTeam.iracePlanUrl }
+              : {}),
             memberDiscordIds: [],
             raceUrl,
             track: event.track ?? undefined,
@@ -1227,6 +1236,9 @@ export async function refreshMergedEventDiscordThreads(
               raceStartTime: race.startTime,
               existingThreadId: threadId,
               mainEventThreadUrl,
+              ...(canonicalRaceTeam?.iracePlanUrl !== undefined
+                ? { iracePlanUrl: canonicalRaceTeam.iracePlanUrl }
+                : {}),
               memberDiscordIds,
               raceUrl,
               track: event.track ?? undefined,

@@ -6,6 +6,7 @@ import { saveRaceEdits } from '@/app/actions'
 
 vi.mock('@/app/actions', () => ({
   saveRaceEdits: vi.fn(),
+  updateRaceTeamIRacePlanUrl: vi.fn(),
 }))
 
 vi.mock('./DropRegistrationButton', () => ({

@@ -14,6 +14,7 @@ import { createLogger } from '@/lib/logger'
 import { UserFacingError } from '@/lib/errors'
 import {
   buildDiscordWebLink,
+  createOrUpdateTeamThread,
   postRosterChangeNotifications,
   refreshAllTeamThreads,
   sendRegistrationNotification,
@@ -24,6 +25,8 @@ import {
   isPlainRecord,
   resolveRaceTeamThreads,
 } from '@/lib/discord-thread-map'
+import { validateIRacePlanUrl } from '@/lib/iraceplan-utils'
+import { isValidRouteId } from '@/lib/validation'
 import {
   loadRaceAssignmentData,
   refreshEventDiscussionThread,
@@ -932,6 +935,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                   teamId: true,
                   carClassId: true,
                   discordThreadId: true,
+                  iracePlanUrl: true,
                   team: { select: { id: true, name: true, alias: true } },
                   carClass: { select: { id: true, name: true, shortName: true } },
                 },
@@ -2335,6 +2339,7 @@ interface RaceWithTeamsRaceTeamInput {
   teamId: string
   carClassId?: string
   discordThreadId?: string | null
+  iracePlanUrl?: string | null
   team: { id: string; name: string; alias?: string | null }
   carClass: { name: string; shortName?: string | null }
 }
@@ -2360,6 +2365,7 @@ interface RaceTeamSummary {
   id: string
   name: string
   alias: string | null
+  iracePlanUrl?: string | null
   carClass: { name: string; shortName?: string | null } | null
   registrations: Array<{
     id: string
@@ -2398,6 +2404,7 @@ function racesWithTeams(races: RaceWithTeamsInput[]): RaceWithTeamsOutput[] {
         id: raceTeam.team.id,
         name: raceTeam.team.name,
         alias: raceTeam.team.alias ?? null,
+        ...(raceTeam.iracePlanUrl !== undefined ? { iracePlanUrl: raceTeam.iracePlanUrl } : {}),
         carClass: raceTeam.carClass,
         registrations: [],
       })
@@ -2441,6 +2448,168 @@ function racesWithTeams(races: RaceWithTeamsInput[]): RaceWithTeamsOutput[] {
       teams: Array.from(teamMap.values()),
     }
   })
+}
+
+export type UpdateIRacePlanUrlResult =
+  { success: true; iracePlanUrl: string | null } | { success: false; error: string }
+
+/**
+ * Sets or clears the iRacePlan strategy URL for a canonical `RaceTeam` slot.
+ * Authorized for verified admins only.
+ * Best-effort syncs the team's Discord thread starter embed and link button when present.
+ */
+export async function updateRaceTeamIRacePlanUrl(input: {
+  raceTeamId: string
+  iracePlanUrl: string | null
+}): Promise<UpdateIRacePlanUrlResult> {
+  try {
+    const session = await auth()
+    if (!session || !session.user?.id) {
+      return { success: false, error: 'Unauthorized' }
+    }
+
+    if (!(await isVerifiedAdmin(session))) {
+      return {
+        success: false,
+        error: 'Only admins can update the iRacePlan link.',
+      }
+    }
+
+    const raceTeamId = typeof input?.raceTeamId === 'string' ? input.raceTeamId.trim() : ''
+    if (!isValidRouteId(raceTeamId)) {
+      return { success: false, error: 'Invalid race team ID.' }
+    }
+
+    const validation = validateIRacePlanUrl(input?.iracePlanUrl)
+    if (!validation.valid) {
+      return { success: false, error: validation.error }
+    }
+
+    const raceTeam = await prisma.raceTeam.findUnique({
+      where: { id: raceTeamId },
+      select: {
+        id: true,
+        raceId: true,
+        teamId: true,
+        discordThreadId: true,
+        team: { select: { id: true, name: true, alias: true } },
+        carClass: { select: { id: true, name: true, shortName: true } },
+        race: {
+          select: {
+            id: true,
+            startTime: true,
+            endTime: true,
+            eventId: true,
+            event: {
+              select: {
+                id: true,
+                name: true,
+                track: true,
+                trackConfig: true,
+                tempValue: true,
+                precipChance: true,
+                discordTeamsThreadId: true,
+                discordTeamThreads: true,
+              },
+            },
+            registrations: {
+              select: {
+                id: true,
+                userId: true,
+                teamId: true,
+                raceTeamId: true,
+                user: {
+                  select: {
+                    name: true,
+                    accounts: {
+                      where: { provider: 'discord' },
+                      select: { providerAccountId: true },
+                    },
+                  },
+                },
+                manualDriver: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+    })
+
+    if (!raceTeam || !raceTeam.race?.event) {
+      return { success: false, error: 'Team slot not found.' }
+    }
+
+    if (new Date() > raceTeam.race.endTime) {
+      return { success: false, error: 'Cannot update iRacePlan link for a completed race.' }
+    }
+
+    const teamRegistrations = raceTeam.race.registrations.filter(
+      (reg) => reg.raceTeamId === raceTeam.id || reg.teamId === raceTeam.teamId
+    )
+
+    await prisma.raceTeam.update({
+      where: { id: raceTeam.id },
+      data: { iracePlanUrl: validation.url },
+    })
+
+    // Best-effort refresh of the Discord team thread starter embed & Open iRacePlan link button
+    const resolvedThreads = resolveRaceTeamThreads(
+      [{ teamId: raceTeam.teamId, discordThreadId: raceTeam.discordThreadId }],
+      raceTeam.race.event.discordTeamThreads,
+      raceTeam.raceId
+    )
+    const existingThreadId = resolvedThreads[raceTeam.teamId]
+    if (existingThreadId) {
+      try {
+        const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+        const guildId = process.env.DISCORD_GUILD_ID
+        const event = raceTeam.race.event
+        const mainEventThreadUrl =
+          guildId && event.discordTeamsThreadId
+            ? buildDiscordWebLink({ guildId, threadId: event.discordTeamsThreadId })
+            : undefined
+        const memberNames = teamRegistrations
+          .map((reg) => reg.user?.name || reg.manualDriver?.name || 'Driver')
+          .sort((a, b) => a.localeCompare(b))
+        const memberDiscordIds = teamRegistrations
+          .map((reg) => reg.user?.accounts?.[0]?.providerAccountId)
+          .filter((id): id is string => Boolean(id))
+
+        await createOrUpdateTeamThread({
+          teamName: raceTeam.team.alias || raceTeam.team.name,
+          teamAlias: raceTeam.team.alias,
+          teamOfficialName: raceTeam.team.name,
+          eventName: event.name,
+          raceStartTime: raceTeam.race.startTime,
+          existingThreadId,
+          mainEventThreadUrl,
+          iracePlanUrl: validation.url,
+          memberDiscordIds,
+          raceUrl: `${baseUrl}/events/${event.id}`,
+          track: event.track ?? undefined,
+          trackConfig: event.trackConfig ?? undefined,
+          tempValue: event.tempValue,
+          precipChance: event.precipChance,
+          carClassName: raceTeam.carClass.shortName || raceTeam.carClass.name,
+          members: memberNames,
+          actorName: session.user.name || 'Admin',
+        })
+      } catch (discordError) {
+        logger.warn(
+          { err: discordError, raceTeamId: raceTeam.id, existingThreadId },
+          'Failed to sync iRacePlan URL update to Discord team thread'
+        )
+      }
+    }
+
+    revalidatePath('/events')
+    revalidatePath(`/events/${raceTeam.race.eventId}`)
+
+    return { success: true, iracePlanUrl: validation.url }
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to update RaceTeam iRacePlan URL')
+    return { success: false, error: 'Failed to save iRacePlan URL. Please try again.' }
+  }
 }
 
 /**

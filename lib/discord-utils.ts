@@ -1068,6 +1068,11 @@ export function buildMainEventThreadButton(url: string) {
   return { type: 2, style: 5, label: 'View Main Event Thread', url }
 }
 
+/** Build an "Open iRacePlan" link button component for Discord team thread action rows. */
+export function buildIRacePlanButton(url: string) {
+  return { type: 2, style: 5, label: 'Open iRacePlan', url }
+}
+
 /**
  * Parse a failed Discord API response body.
  * Returns parsed JSON if the body is valid JSON, otherwise returns `{ raw: text }`.

@@ -608,11 +608,22 @@ export async function mergeCustomEventIntoSyncedEvent(
       // (which cascade-delete when sourceEvent is deleted in Step 7).
       const targetRaceTeamByKey = new Map<
         string,
-        { id: string; carClassId: string; discordThreadId: string | null }
+        {
+          id: string
+          carClassId: string
+          discordThreadId: string | null
+          iracePlanUrl: string | null
+        }
       >()
       const desiredTargetRaceTeams = new Map<
         string,
-        { raceId: string; teamId: string; carClassId: string; discordThreadId: string | null }
+        {
+          raceId: string
+          teamId: string
+          carClassId: string
+          discordThreadId: string | null
+          iracePlanUrl: string | null
+        }
       >()
 
       for (const targetRace of targetEvent.races) {
@@ -626,12 +637,14 @@ export async function mergeCustomEventIntoSyncedEvent(
             id: rt.id,
             carClassId: rt.carClassId,
             discordThreadId: rt.discordThreadId,
+            iracePlanUrl: rt.iracePlanUrl ?? null,
           })
           desiredTargetRaceTeams.set(key, {
             raceId: targetRace.id,
             teamId: rt.teamId,
             carClassId: rt.carClassId,
             discordThreadId: resolvedThreadId,
+            iracePlanUrl: rt.iracePlanUrl ?? null,
           })
         }
       }
@@ -640,7 +653,8 @@ export async function mergeCustomEventIntoSyncedEvent(
         const targetRaceId = orderedRaceMapping[sourceRace.id]
         for (const rt of sourceRace.raceTeams ?? []) {
           const key = `${targetRaceId}:${rt.teamId}`
-          if (!desiredTargetRaceTeams.has(key)) {
+          const existingDesired = desiredTargetRaceTeams.get(key)
+          if (!existingDesired) {
             desiredTargetRaceTeams.set(key, {
               raceId: targetRaceId,
               teamId: rt.teamId,
@@ -649,7 +663,10 @@ export async function mergeCustomEventIntoSyncedEvent(
                 threadResolution.mergedTeamThreads[targetRaceId]?.[rt.teamId] ??
                 rt.discordThreadId ??
                 null,
+              iracePlanUrl: rt.iracePlanUrl ?? null,
             })
+          } else if (!existingDesired.iracePlanUrl && rt.iracePlanUrl) {
+            existingDesired.iracePlanUrl = rt.iracePlanUrl
           }
         }
         for (const srcReg of sourceRace.registrations) {
@@ -662,6 +679,7 @@ export async function mergeCustomEventIntoSyncedEvent(
               carClassId: validatedCarClassMapping[srcReg.carClassId],
               discordThreadId:
                 threadResolution.mergedTeamThreads[targetRaceId]?.[srcReg.teamId] ?? null,
+              iracePlanUrl: null,
             })
           }
         }
@@ -670,7 +688,11 @@ export async function mergeCustomEventIntoSyncedEvent(
       if (typeof tx.raceTeam?.upsert === 'function') {
         for (const [key, desired] of desiredTargetRaceTeams.entries()) {
           const existing = targetRaceTeamByKey.get(key)
-          if (existing && existing.discordThreadId === desired.discordThreadId) {
+          if (
+            existing &&
+            existing.discordThreadId === desired.discordThreadId &&
+            existing.iracePlanUrl === desired.iracePlanUrl
+          ) {
             continue
           }
           const upserted = await tx.raceTeam.upsert({
@@ -682,11 +704,13 @@ export async function mergeCustomEventIntoSyncedEvent(
               teamId: desired.teamId,
               carClassId: desired.carClassId,
               discordThreadId: desired.discordThreadId,
+              iracePlanUrl: desired.iracePlanUrl,
             },
             update: {
               discordThreadId: desired.discordThreadId,
+              iracePlanUrl: desired.iracePlanUrl,
             },
-            select: { id: true, carClassId: true, discordThreadId: true },
+            select: { id: true, carClassId: true, discordThreadId: true, iracePlanUrl: true },
           })
           if (upserted) {
             targetRaceTeamByKey.set(key, upserted)

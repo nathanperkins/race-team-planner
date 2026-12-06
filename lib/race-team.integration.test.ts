@@ -41,7 +41,7 @@ vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
 }))
 
-import { saveRaceEdits } from '@/app/actions'
+import { saveRaceEdits, updateRaceTeamIRacePlanUrl } from '@/app/actions'
 import { deleteTeam } from '@/app/admin/teams/actions'
 import {
   loadRaceAssignmentData,
@@ -445,5 +445,121 @@ describe('RaceTeam PostgreSQL schema & backfill integration (#118)', () => {
       role: UserRole.ADMIN,
     })
     expect(notifyRes.message).toBe('Success')
+  })
+
+  it('updateRaceTeamIRacePlanUrl enforces RBAC, persists and clears RaceTeam.iracePlanUrl, and syncs Discord thread embed & button (#16)', async () => {
+    const { admin, alice, bob, gt3, teamAlpha, race1 } = await seedBaseFixtures()
+
+    const raceTeam = await testPrisma.raceTeam.create({
+      data: {
+        raceId: race1.id,
+        teamId: teamAlpha.id,
+        carClassId: gt3.id,
+        discordThreadId: 'existing-alpha-thread',
+      },
+    })
+    await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: race1.id,
+        carClassId: gt3.id,
+        teamId: teamAlpha.id,
+        raceTeamId: raceTeam.id,
+      },
+    })
+
+    // 1. Outsider Bob (not admin, not on team) is denied
+    mockAuth.mockResolvedValue({ user: { id: bob.id, name: bob.name, role: UserRole.USER } })
+    const deniedOutsider = await updateRaceTeamIRacePlanUrl({
+      raceTeamId: raceTeam.id,
+      iracePlanUrl: 'https://iraceplan.com/plan/alpha',
+    })
+    expect(deniedOutsider).toEqual({
+      success: false,
+      error: 'Only admins can update the iRacePlan link.',
+    })
+
+    // 2. Assigned non-admin team member Alice is also denied
+    mockAuth.mockResolvedValue({ user: { id: alice.id, name: alice.name, role: UserRole.USER } })
+    const deniedMember = await updateRaceTeamIRacePlanUrl({
+      raceTeamId: raceTeam.id,
+      iracePlanUrl: 'https://iraceplan.com/plan/alpha',
+    })
+    expect(deniedMember).toEqual({
+      success: false,
+      error: 'Only admins can update the iRacePlan link.',
+    })
+    const unchanged = await testPrisma.raceTeam.findUniqueOrThrow({ where: { id: raceTeam.id } })
+    expect(unchanged.iracePlanUrl).toBeNull()
+
+    // 3. Verified admin can attach a valid subdomain URL, persisted + synced to Discord thread
+    const patchPayloads: Array<Record<string, unknown>> = []
+    vi.mocked(fetch).mockImplementation(async (url, opts) => {
+      const urlStr = typeof url === 'string' ? url : url.toString()
+      const method = opts?.method ?? 'GET'
+      if (urlStr.endsWith('/users/@me')) return mockFetchSuccess({ id: 'bot-1' })
+      if (urlStr.endsWith('/channels/existing-alpha-thread') && method === 'GET') {
+        return mockFetchSuccess({ id: 'existing-alpha-thread', parent_id: 'events-forum-id' })
+      }
+      if (
+        urlStr.endsWith('/channels/existing-alpha-thread/messages/existing-alpha-thread') &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({
+          id: 'existing-alpha-thread',
+          author: { id: 'bot-1' },
+          embeds: [],
+        })
+      }
+      if (
+        urlStr.endsWith('/channels/existing-alpha-thread/messages/existing-alpha-thread') &&
+        method === 'PATCH'
+      ) {
+        if (typeof opts?.body === 'string') {
+          patchPayloads.push(JSON.parse(opts.body) as Record<string, unknown>)
+        }
+        return mockFetchSuccess({ id: 'existing-alpha-thread' })
+      }
+      return mockFetchSuccess()
+    })
+
+    mockAuth.mockResolvedValue({ user: { id: admin.id, name: admin.name, role: UserRole.ADMIN } })
+    const attachRes = await updateRaceTeamIRacePlanUrl({
+      raceTeamId: raceTeam.id,
+      iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-alpha',
+    })
+    expect(attachRes).toEqual({
+      success: true,
+      iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-alpha',
+    })
+
+    const saved = await testPrisma.raceTeam.findUniqueOrThrow({ where: { id: raceTeam.id } })
+    expect(saved.iracePlanUrl).toBe('https://app.iraceplan.com/plan/daytona-alpha')
+    expect(patchPayloads).toHaveLength(1)
+    expect(patchPayloads[0].components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 2,
+            style: 5,
+            label: 'Open iRacePlan',
+            url: 'https://app.iraceplan.com/plan/daytona-alpha',
+          },
+        ],
+      },
+    ])
+
+    // 4. Verified admin can clear the link; DB stores null and Discord button is cleared
+    const clearRes = await updateRaceTeamIRacePlanUrl({
+      raceTeamId: raceTeam.id,
+      iracePlanUrl: null,
+    })
+    expect(clearRes).toEqual({ success: true, iracePlanUrl: null })
+
+    const cleared = await testPrisma.raceTeam.findUniqueOrThrow({ where: { id: raceTeam.id } })
+    expect(cleared.iracePlanUrl).toBeNull()
+    expect(patchPayloads).toHaveLength(2)
+    expect(patchPayloads[1].components).toEqual([])
   })
 })
