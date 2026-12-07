@@ -121,9 +121,19 @@ describe('backfill-race-results CLI', () => {
         skipRevalidate: true,
       })
       expect(mockLogger.info).toHaveBeenCalledWith(
-        expect.objectContaining({ subsessionId: 80123456, dryRun: true }),
-        expect.stringContaining('[DRY RUN] Matched result: 24 Hours of Daytona')
+        expect.objectContaining({
+          dryRun: true,
+          resultsMatched: 1,
+          racesChecked: 3,
+          subsessionsFetched: 6,
+        }),
+        '[DRY RUN] Historical race results backfill complete'
       )
+      // Matched results are logged in real time inside results-sync-service, not duplicated at the end
+      const infoMessages = mockLogger.info.mock.calls.map((call) =>
+        typeof call[1] === 'string' ? call[1] : call[0]
+      )
+      expect(infoMessages.some((msg) => msg.includes('Matched result:'))).toBe(false)
     })
 
     it('returns exit code 1 when sync reports failure or partial errors', async () => {

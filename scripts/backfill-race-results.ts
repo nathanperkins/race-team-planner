@@ -138,23 +138,6 @@ export async function runBackfill(
     return 1
   }
 
-  for (const match of result.matches) {
-    logger.info(
-      {
-        dryRun: parsed.dryRun,
-        raceId: match.raceId,
-        eventName: match.eventName,
-        subsessionId: match.subsessionId,
-        iracingTeamId: match.iracingTeamId,
-        teamName: match.teamName,
-        finishPositionInClass: match.finishPositionInClass,
-        carsInClass: match.carsInClass,
-        created: match.created,
-      },
-      `${parsed.dryRun ? '[DRY RUN] ' : ''}Matched result: ${match.eventName} (${match.teamName}, P${match.finishPositionInClass}/${match.carsInClass}, subsession ${match.subsessionId})`
-    )
-  }
-
   logger.info(
     {
       dryRun: result.dryRun,
