@@ -12,6 +12,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "predev": "prisma generate",
     "dev": "next dev --turbo",
     "build": "next build",
     "start": "next start",
