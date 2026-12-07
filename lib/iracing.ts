@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import pRetry, { AbortError } from 'p-retry'
 import { createLogger } from '@/lib/logger'
 
 const logger = createLogger('iracing')
@@ -300,6 +301,27 @@ export const IRACING_FETCH_TIMEOUT_MS = 15_000
 export const IRACING_CHUNK_CONCURRENCY = 4
 export const IRACING_MAX_CHUNKS = 50
 export const IRACING_MAX_CHUNK_ROWS = 50_000
+export const IRACING_RETRY_OPTIONS = {
+  retries: 3,
+  minTimeout: 500,
+  factor: 2,
+  maxTimeout: 4_000,
+  randomize: true,
+} as const
+export const IRACING_RETRY_MAX_RETRY_AFTER_MS = 5_000
+
+const RETRYABLE_HTTP_STATUSES = new Set([429, 502, 503, 504])
+const RETRY_AFTER_HTTP_STATUSES = new Set([429, 503])
+const NETWORK_TYPE_ERROR_MESSAGES = new Set([
+  'fetch failed',
+  'terminated',
+  'network error',
+  'Failed to fetch',
+  'Network request failed',
+  'NetworkError when attempting to fetch resource.',
+  'The Internet connection appears to be offline.',
+  'Network connection lost',
+])
 
 const IRACING_RACE_EVENT_TYPE = 5
 const IRACING_RACE_SIMSESSION_TYPE = 6
@@ -320,6 +342,37 @@ export class IRacingApiError extends Error {
     this.status = status
     this.statusText = statusText
   }
+}
+
+/**
+ * Parses an HTTP `Retry-After` header (delay-seconds or HTTP-date) into
+ * milliseconds, capped at `maxMs`. Returns `null` when absent, malformed, or
+ * in the past.
+ */
+export function parseRetryAfterMs(
+  headerValue: string | null | undefined,
+  maxMs: number = IRACING_RETRY_MAX_RETRY_AFTER_MS,
+  nowMs: number = Date.now()
+): number | null {
+  if (typeof headerValue !== 'string') return null
+  const trimmed = headerValue.trim()
+  if (trimmed.length === 0) return null
+
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed)
+    if (!Number.isFinite(seconds) || seconds < 0) return null
+    return Math.min(Math.round(seconds * 1000), maxMs)
+  }
+
+  // Require letters so numeric strings like "-5" or "+9999" aren't parsed as years by Date.parse
+  if (!/[a-zA-Z]/.test(trimmed)) return null
+
+  const parsedDateMs = Date.parse(trimmed)
+  if (Number.isNaN(parsedDateMs)) return null
+
+  const deltaMs = parsedDateMs - nowMs
+  if (deltaMs <= 0) return null
+  return Math.min(Math.round(deltaMs), maxMs)
 }
 
 /**
@@ -547,44 +600,192 @@ async function getAccessToken(): Promise<string | null> {
   return tokenPromise
 }
 
+function isRedirectFetchError(error: Error): boolean {
+  const cause = (error as Error & { cause?: unknown }).cause
+  if (cause instanceof Error && /redirect/i.test(cause.message)) {
+    return true
+  }
+  return /redirect/i.test(error.message)
+}
+
+function isRetryableFetchError(error: unknown, externalSignal?: AbortSignal): boolean {
+  if (externalSignal?.aborted) return false
+  if (error instanceof AbortError) return false
+  if (error instanceof IRacingApiError) {
+    return RETRYABLE_HTTP_STATUSES.has(error.status)
+  }
+  if (error instanceof TypeError) {
+    if (isRedirectFetchError(error)) return false
+    return (
+      NETWORK_TYPE_ERROR_MESSAGES.has(error.message) ||
+      error.message.startsWith('Failed to fetch (')
+    )
+  }
+  if (error instanceof Error) {
+    return error.name === 'TimeoutError' || error.name === 'AbortError'
+  }
+  return false
+}
+
+function getIRacingRetryConfig() {
+  if (process.env.NODE_ENV === 'test') {
+    return {
+      retries: IRACING_RETRY_OPTIONS.retries,
+      minTimeout: 0,
+      factor: 1,
+      maxTimeout: 0,
+      randomize: false,
+    }
+  }
+  return IRACING_RETRY_OPTIONS
+}
+
+function sleepWithSignal(delayMs: number, signal?: AbortSignal): Promise<void> {
+  if (delayMs <= 0) return Promise.resolve()
+  signal?.throwIfAborted()
+
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, delayMs)
+
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+interface FetchIRacingJsonOptions {
+  /** Secret-free target label for retry warning logs (never tokens or presigned queries). */
+  logTarget: string
+  /** Optional request headers (omitted for S3 link/chunk fetches so no auth header is sent). */
+  headers?: HeadersInit
+  /** Prefix used in `IRacingApiError` messages on non-OK HTTP responses. */
+  errorPrefix: string
+  /** When true, HTTP 404 returns `null` without retrying or throwing. */
+  allowNotFound?: boolean
+  /** Optional external cancellation signal (e.g. sibling chunk abort). */
+  signal?: AbortSignal
+}
+
+async function fetchIRacingJsonWithRetry(
+  resolveUrl: () => string,
+  options: FetchIRacingJsonOptions
+) {
+  const retryConfig = getIRacingRetryConfig()
+  let pendingRetryAfterMs: number | null = null
+
+  return pRetry(
+    async () => {
+      pendingRetryAfterMs = null
+      try {
+        const url = resolveUrl()
+        const timeoutSignal = AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS)
+        const requestSignal = options.signal
+          ? AbortSignal.any([options.signal, timeoutSignal])
+          : timeoutSignal
+
+        const init: RequestInit = {
+          redirect: 'error',
+          signal: requestSignal,
+        }
+        if (options.headers !== undefined) {
+          init.headers = options.headers
+        }
+
+        const response = await fetch(url, init)
+
+        if (options.allowNotFound && response.status === 404) {
+          void response.body?.cancel().catch(() => {})
+          return null
+        }
+
+        if (!response.ok) {
+          if (RETRY_AFTER_HTTP_STATUSES.has(response.status)) {
+            pendingRetryAfterMs = parseRetryAfterMs(response.headers?.get('Retry-After'))
+          }
+          void response.body?.cancel().catch(() => {})
+          throw new IRacingApiError(
+            `${options.errorPrefix}: ${response.status} ${response.statusText}`,
+            response.status,
+            response.statusText
+          )
+        }
+
+        return await response.json()
+      } catch (error) {
+        if (options.signal?.aborted) {
+          throw error
+        }
+        if (isRetryableFetchError(error, options.signal)) {
+          throw error
+        }
+        if (error instanceof AbortError) {
+          throw error
+        }
+        throw new AbortError(error instanceof Error ? error : new Error(String(error)))
+      }
+    },
+    {
+      ...retryConfig,
+      signal: options.signal,
+      onFailedAttempt: async ({ error, attemptNumber, retriesLeft, retryDelay }) => {
+        const retryAfterMs = pendingRetryAfterMs
+        pendingRetryAfterMs = null
+
+        if (retriesLeft <= 0) {
+          return
+        }
+
+        const extraDelayMs = retryAfterMs !== null ? Math.max(0, retryAfterMs - retryDelay) : 0
+        const totalDelayMs = retryDelay + extraDelayMs
+
+        logger.warn(
+          {
+            target: options.logTarget,
+            attempt: attemptNumber,
+            retriesLeft,
+            delayMs: totalDelayMs,
+            ...(error instanceof IRacingApiError
+              ? { status: error.status }
+              : { errorName: error.name }),
+            ...(retryAfterMs !== null ? { retryAfterMs } : {}),
+          },
+          'Transient iRacing API error; retrying'
+        )
+
+        if (extraDelayMs > 0) {
+          await sleepWithSignal(extraDelayMs, options.signal)
+        }
+      },
+    }
+  )
+}
+
 async function fetchFromIRacing(
   endpoint: string,
   token: string,
   options?: { allowNotFound?: boolean }
 ) {
-  const response = await fetch(`https://members-ng.iracing.com${endpoint}`, {
+  const endpointPath = endpoint.split('?')[0]
+  const data = await fetchIRacingJsonWithRetry(() => `https://members-ng.iracing.com${endpoint}`, {
+    logTarget: endpointPath,
     headers: { Authorization: `Bearer ${token}` },
-    redirect: 'error',
-    signal: AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS),
+    errorPrefix: 'iRacing API Request Failed',
+    allowNotFound: options?.allowNotFound,
   })
 
-  if (options?.allowNotFound && response.status === 404) {
-    return null
-  }
-
-  if (!response.ok) {
-    throw new IRacingApiError(
-      `iRacing API Request Failed: ${response.status} ${response.statusText}`,
-      response.status,
-      response.statusText
-    )
-  }
-
-  const data = await response.json()
   if (data && typeof data === 'object' && 'link' in data && data.link) {
-    const validatedLink = validateIRacingDataLink(String(data.link))
-    const dataResponse = await fetch(validatedLink.toString(), {
-      redirect: 'error',
-      signal: AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS),
+    const rawLink = String(data.link)
+    const initialValidated = validateIRacingDataLink(rawLink)
+    return fetchIRacingJsonWithRetry(() => validateIRacingDataLink(rawLink).toString(), {
+      logTarget: `${initialValidated.origin}${initialValidated.pathname}`,
+      errorPrefix: 'iRacing Link Request Failed',
     })
-    if (!dataResponse.ok) {
-      throw new IRacingApiError(
-        `iRacing Link Request Failed: ${dataResponse.status} ${dataResponse.statusText}`,
-        dataResponse.status,
-        dataResponse.statusText
-      )
-    }
-    return dataResponse.json()
   }
   return data
 }
@@ -1168,20 +1369,16 @@ export async function fetchIRacingChunks<T = unknown>(
     chunkUrls,
     concurrency,
     async (chunkUrl, index, abortSignal) => {
-      const response = await fetch(chunkUrl.toString(), {
-        redirect: 'error',
-        signal: AbortSignal.any([abortSignal, AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS)]),
-      })
+      const rawChunkUrl = chunkUrl.toString()
+      const payload: unknown = await fetchIRacingJsonWithRetry(
+        () => validateIRacingDataLink(rawChunkUrl).toString(),
+        {
+          logTarget: `chunk ${index + 1}/${chunkUrls.length} (${chunkUrl.origin}${chunkUrl.pathname})`,
+          errorPrefix: `iRacing Chunk Request Failed (chunk ${index + 1}/${chunkUrls.length})`,
+          signal: abortSignal,
+        }
+      )
 
-      if (!response.ok) {
-        throw new IRacingApiError(
-          `iRacing Chunk Request Failed (chunk ${index + 1}/${chunkUrls.length}): ${response.status} ${response.statusText}`,
-          response.status,
-          response.statusText
-        )
-      }
-
-      const payload: unknown = await response.json()
       if (!Array.isArray(payload)) {
         throw new Error(
           `Invalid iRacing chunk payload (chunk ${index + 1}/${chunkUrls.length}): expected array`
