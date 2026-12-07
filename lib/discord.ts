@@ -9,7 +9,6 @@ import {
   buildDiscordWebLink,
   buildEventThreadName,
   buildIRacePlanButton,
-  buildJoinEventButton,
   buildMainEventThreadButton,
   buildNewEventEmbeds,
   buildOnboardingEmbed,
@@ -18,6 +17,7 @@ import {
   buildRegistrationEmbed,
   buildTeamThreadName,
   buildTeamsAssignedEmbeds,
+  buildViewEventButton,
   collectDiscordIds,
   getDiscordEmbedCharCount,
   parseDiscordErrorBody,
@@ -527,12 +527,7 @@ export async function sendRegistrationNotification(
           {
             type: 1,
             components: [
-              {
-                type: 2,
-                style: 5,
-                label: 'Join Event',
-                url: data.eventUrl,
-              },
+              buildViewEventButton(data.eventUrl),
               {
                 type: 2,
                 style: 5,
@@ -752,7 +747,7 @@ export async function sendNewEventsNotification(
         ? [
             {
               type: 1,
-              components: [buildJoinEventButton(events[0].eventUrl)],
+              components: [buildViewEventButton(events[0].eventUrl)],
             },
           ]
         : undefined
@@ -1120,8 +1115,8 @@ async function pinThreadStarterMessage(threadId: string, botToken: string): Prom
 export {
   buildDiscordAppLink,
   buildDiscordWebLink,
-  buildJoinEventButton,
   buildMainEventThreadButton,
+  buildViewEventButton,
   parseDiscordErrorBody,
 } from './discord-utils'
 
@@ -1209,7 +1204,7 @@ export async function createOrUpdateEventThread(data: {
         content,
         embeds,
         allowed_mentions: { users: allowedIds, parse: [] as string[] },
-        components: [{ type: 1, components: [buildJoinEventButton(data.raceUrl)] }],
+        components: [{ type: 1, components: [buildViewEventButton(data.raceUrl)] }],
       }
 
       return upsertThreadMessage(id, payload, botToken)
@@ -1232,7 +1227,7 @@ export async function createOrUpdateEventThread(data: {
               content: undefined,
               embeds,
               allowed_mentions: { users: [], parse: [] },
-              components: [{ type: 1, components: [buildJoinEventButton(data.raceUrl)] }],
+              components: [{ type: 1, components: [buildViewEventButton(data.raceUrl)] }],
             },
           }),
         }

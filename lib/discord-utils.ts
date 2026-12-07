@@ -644,17 +644,17 @@ function toSafeDiscordHttpUrl(rawUrl?: string): string | null {
 export function buildHowToSignUpInstructions(options?: {
   eventUrl?: string
   userGuideUrl?: string
-  includeJoinButtonHint?: boolean
+  includeViewButtonHint?: boolean
 }): string {
   const safeEventUrl = toSafeDiscordHttpUrl(options?.eventUrl)
   const safeUserGuideUrl = toSafeDiscordHttpUrl(options?.userGuideUrl)
-  const includeJoinButtonHint = options?.includeJoinButtonHint ?? true
+  const includeViewButtonHint = options?.includeViewButtonHint ?? true
 
   let stepOne: string
-  if (includeJoinButtonHint && safeEventUrl) {
-    stepOne = `1. Click **Join Event** below (or open the [event page](${safeEventUrl})) and sign in with Discord.`
-  } else if (includeJoinButtonHint) {
-    stepOne = '1. Click **Join Event** below and sign in with Discord.'
+  if (includeViewButtonHint && safeEventUrl) {
+    stepOne = `1. Click **View Event** below (or open the [event page](${safeEventUrl})) and sign in with Discord.`
+  } else if (includeViewButtonHint) {
+    stepOne = '1. Click **View Event** below and sign in with Discord.'
   } else if (safeEventUrl) {
     stepOne = `1. Open the [event page](${safeEventUrl}) and sign in with Discord.`
   } else {
@@ -679,7 +679,7 @@ export function buildRegistrationEmbed(
   appTitle: string,
   options?: {
     includeRegisteredDrivers?: boolean
-    includeJoinEventLink?: boolean
+    includeViewEventLink?: boolean
     includeDiscussionLink?: boolean
     includeHowToSignUp?: boolean
   }
@@ -733,7 +733,7 @@ export function buildRegistrationEmbed(
         buildHowToSignUpInstructions({
           eventUrl: data.eventUrl,
           userGuideUrl: data.userGuideUrl,
-          includeJoinButtonHint: true,
+          includeViewButtonHint: true,
         })
       )
     }
@@ -790,9 +790,9 @@ export function buildRegistrationEmbed(
     })
   }
 
-  if (options?.includeJoinEventLink) {
+  if (options?.includeViewEventLink) {
     fields.push({
-      name: '🔗 Join Event',
+      name: '🔗 View Event',
       value: `[Open Event Page](${data.eventUrl})`,
       inline: false,
     })
@@ -804,7 +804,7 @@ export function buildRegistrationEmbed(
       value: buildHowToSignUpInstructions({
         eventUrl: data.eventUrl,
         userGuideUrl: data.userGuideUrl,
-        includeJoinButtonHint: false,
+        includeViewButtonHint: false,
       }),
       inline: false,
     })
@@ -863,12 +863,7 @@ export function buildRegistrationComponentsV2(
   const carClassLine = `\uD83C\uDFCE\uFE0F **Car Class:** ${data.carClassName}`
   const raceTimeLine = `\uD83D\uDD52 **Race Time:** <t:${unixTimestamp}:F>`
 
-  const joinEventButton = {
-    type: 2,
-    style: 5,
-    label: 'Join Event',
-    url: data.eventUrl,
-  }
+  const viewEventButton = buildViewEventButton(data.eventUrl)
   const viewThreadButton = {
     type: 2,
     style: 5,
@@ -906,7 +901,7 @@ export function buildRegistrationComponentsV2(
           {
             type: 9,
             components: [{ type: 10, content: carClassLine }],
-            accessory: joinEventButton,
+            accessory: viewEventButton,
           },
           {
             type: 9,
@@ -937,7 +932,7 @@ export function buildRegistrationComponentsV2(
         },
         {
           type: 1,
-          components: [joinEventButton, viewThreadButton],
+          components: [viewEventButton, viewThreadButton],
         },
       ],
     },
@@ -1055,9 +1050,9 @@ export function buildRosterChangesEmbed(
   }
 }
 
-/** Build a "Join Event" link button component for Discord action rows. */
-export function buildJoinEventButton(url: string) {
-  return { type: 2, style: 5, label: 'Join Event', url }
+/** Build a "View Event" link button component for Discord action rows. */
+export function buildViewEventButton(url: string) {
+  return { type: 2 as const, style: 5 as const, label: 'View Event', url }
 }
 
 /** Build a "View Main Event Thread" link button component for Discord action rows. */
@@ -1564,12 +1559,7 @@ export function buildRaceResultButtons(
   }
 
   if (isSafeHttpUrl(data.eventUrl)) {
-    buttons.push({
-      type: 2,
-      style: 5,
-      label: 'View Event',
-      url: data.eventUrl.trim(),
-    })
+    buttons.push(buildViewEventButton(data.eventUrl.trim()))
   }
 
   if (buttons.length === 0) {

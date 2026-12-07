@@ -14,6 +14,7 @@ import {
   formatMultiTimeslotTeamLines,
   buildWeeklyScheduleEmbeds,
   buildRegistrationEmbed,
+  buildRegistrationComponentsV2,
   buildOnboardingEmbed,
   buildEventThreadName,
   resolveTeamThreadLabel,
@@ -22,7 +23,7 @@ import {
   collectDiscordIds,
   formatISODate,
   buildRosterChangesEmbed,
-  buildJoinEventButton,
+  buildViewEventButton,
   buildMainEventThreadButton,
   parseDiscordErrorBody,
   buildNewEventEmbeds,
@@ -520,7 +521,7 @@ describe('Discord Utils', () => {
 
       expect(embed.description).toContain('📝 **How to Sign Up**')
       expect(embed.description).toContain(
-        '1. Click **Join Event** below (or open the [event page](https://planner.example.com/events?eventId=evt-42)) and sign in with Discord.'
+        '1. Click **View Event** below (or open the [event page](https://planner.example.com/events?eventId=evt-42)) and sign in with Discord.'
       )
       expect(embed.description).toContain(
         '2. First time? Link your iRacing Customer ID and agree to Team Expectations.'
@@ -564,7 +565,7 @@ describe('Discord Utils', () => {
         includeRegisteredDrivers: true,
       })
       expect(emptyUrlEmbed.description).toContain(
-        '1. Click **Join Event** below and sign in with Discord.'
+        '1. Click **View Event** below and sign in with Discord.'
       )
       expect(emptyUrlEmbed.description).not.toContain('[event page](')
 
@@ -574,9 +575,26 @@ describe('Discord Utils', () => {
         { includeRegisteredDrivers: true }
       )
       expect(unsafeUrlEmbed.description).toContain(
-        '1. Click **Join Event** below and sign in with Discord.'
+        '1. Click **View Event** below and sign in with Discord.'
       )
       expect(unsafeUrlEmbed.description).not.toContain('javascript:')
+    })
+
+    it('includes a View Event link field in legacy format when includeViewEventLink is true', () => {
+      const embed = buildRegistrationEmbed(
+        {
+          ...data,
+          eventUrl: 'https://planner.example.com/events?eventId=evt-42',
+        },
+        appTitle,
+        { includeViewEventLink: true }
+      )
+
+      expect(embed.fields).toContainEqual({
+        name: '🔗 View Event',
+        value: '[Open Event Page](https://planner.example.com/events?eventId=evt-42)',
+        inline: false,
+      })
     })
 
     it('omits How to Sign Up field in legacy format by default and adds it when requested', () => {
@@ -597,7 +615,61 @@ describe('Discord Utils', () => {
       expect(signUpField?.value).toContain(
         '1. Open the [event page](https://planner.example.com/events?eventId=evt-42) and sign in with Discord.'
       )
-      expect(signUpField?.value).not.toContain('Click **Join Event** below')
+      expect(signUpField?.value).not.toContain('Click **View Event** below')
+    })
+  })
+
+  describe('buildRegistrationComponentsV2', () => {
+    const baseData = {
+      userName: 'Alice',
+      eventName: 'GT3 Challenge',
+      raceStartTime: new Date('2024-05-01T20:00:00Z'),
+      carClassName: 'GT3',
+      eventUrl: 'https://planner.example.com/events?eventId=evt-42',
+      discordUser: { id: '123', name: 'alice' },
+      threadId: 'thread-123',
+      guildId: 'guild-456',
+    }
+
+    it('uses a View Event link button in the action row when no avatar is present', () => {
+      const components = buildRegistrationComponentsV2(baseData)
+      const container = components[0] as { components: Array<Record<string, unknown>> }
+      const actionRow = container.components.find((c) => c.type === 1) as {
+        components: Array<Record<string, unknown>>
+      }
+      expect(actionRow?.components[0]).toEqual({
+        type: 2,
+        style: 5,
+        label: 'View Event',
+        url: baseData.eventUrl,
+      })
+      expect(actionRow?.components[1]).toEqual({
+        type: 2,
+        style: 5,
+        label: 'View Thread',
+        url: 'https://discord.com/channels/guild-456/thread-123',
+      })
+    })
+
+    it('uses a View Event link button as section accessory when userAvatarUrl is present', () => {
+      const components = buildRegistrationComponentsV2({
+        ...baseData,
+        userAvatarUrl: 'https://cdn.discordapp.com/avatars/123/abc.png',
+      })
+      const container = components[0] as { components: Array<Record<string, unknown>> }
+      const sections = container.components.filter((c) => c.type === 9)
+      expect(sections[1]?.accessory).toEqual({
+        type: 2,
+        style: 5,
+        label: 'View Event',
+        url: baseData.eventUrl,
+      })
+      expect(sections[2]?.accessory).toEqual({
+        type: 2,
+        style: 5,
+        label: 'View Thread',
+        url: 'https://discord.com/channels/guild-456/thread-123',
+      })
     })
   })
 
@@ -641,24 +713,24 @@ describe('Discord Utils', () => {
   })
 
   describe('buildHowToSignUpInstructions', () => {
-    it('formats numbered sign-up steps with Join Event hint and event link', () => {
+    it('formats numbered sign-up steps with View Event hint and event link', () => {
       const text = buildHowToSignUpInstructions({
         eventUrl: 'https://planner.example.com/events?eventId=abc',
-        includeJoinButtonHint: true,
+        includeViewButtonHint: true,
       })
 
       expect(text).toBe(
         [
-          '1. Click **Join Event** below (or open the [event page](https://planner.example.com/events?eventId=abc)) and sign in with Discord.',
+          '1. Click **View Event** below (or open the [event page](https://planner.example.com/events?eventId=abc)) and sign in with Discord.',
           '2. First time? Link your iRacing Customer ID and agree to Team Expectations.',
           '3. Click **Register** on a timeslot and choose your car class.',
         ].join('\n')
       )
     })
 
-    it('falls back cleanly when eventUrl is missing and join button hint is disabled', () => {
+    it('falls back cleanly when eventUrl is missing and view button hint is disabled', () => {
       const text = buildHowToSignUpInstructions({
-        includeJoinButtonHint: false,
+        includeViewButtonHint: false,
       })
 
       expect(text).toContain('1. Open the planner app and sign in with Discord.')
@@ -1428,13 +1500,13 @@ describe('Discord Utils', () => {
     })
   })
 
-  describe('buildJoinEventButton', () => {
-    it('returns a link button with Join Event label', () => {
-      const btn = buildJoinEventButton('https://example.com/events/1')
+  describe('buildViewEventButton', () => {
+    it('returns a link button with View Event label', () => {
+      const btn = buildViewEventButton('https://example.com/events/1')
       expect(btn).toEqual({
         type: 2,
         style: 5,
-        label: 'Join Event',
+        label: 'View Event',
         url: 'https://example.com/events/1',
       })
     })
