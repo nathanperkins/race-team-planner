@@ -73,6 +73,8 @@ vi.mock('@/lib/discord', () => ({
 import { sendRaceResultNotification } from '@/lib/discord'
 
 import {
+  BACKFILL_SPLIT_PROGRESS_INTERVAL,
+  BACKFILL_SPLIT_PROGRESS_TIME_MS,
   REAL_TEAM_WHERE,
   reconcileDriverLinksForUser,
   reconcileUnlinkedDriverLinks,
@@ -1013,6 +1015,426 @@ describe('results-sync-service', () => {
         })
       )
       expect(mockLogger.warn).toHaveBeenCalled()
+    })
+  })
+
+  describe('backfill real-time progress logging', () => {
+    const getInfoMessages = () =>
+      mockLogger.info.mock.calls.map((call) => (typeof call[1] === 'string' ? call[1] : call[0]))
+
+    it('logs an info-level no-op message for BACKFILL when 0 candidate races exist, but stays at debug for AUTO_SYNC', async () => {
+      const now = new Date('2026-06-20T19:00:00.000Z')
+
+      await runRaceResultsSync({
+        now,
+        source: RaceResultSource.AUTO_SYNC,
+      })
+      expect(mockLogger.info).not.toHaveBeenCalled()
+      expect(mockLogger.debug).toHaveBeenCalledWith(
+        expect.objectContaining({ source: RaceResultSource.AUTO_SYNC }),
+        'No pending races for results sync (fast no-op)'
+      )
+
+      resetMockLogger()
+
+      await runRaceResultsSync({
+        now,
+        source: RaceResultSource.BACKFILL,
+        dryRun: true,
+        skipRevalidate: true,
+      })
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: RaceResultSource.BACKFILL,
+          dryRun: true,
+          candidateRacesCount: 0,
+        }),
+        '[DRY RUN] No candidate races found to backfill'
+      )
+
+      resetMockLogger()
+
+      await runRaceResultsSync({
+        now,
+        source: RaceResultSource.BACKFILL,
+        dryRun: false,
+        skipRevalidate: true,
+      })
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: RaceResultSource.BACKFILL,
+          dryRun: false,
+          candidateRacesCount: 0,
+        }),
+        'No candidate races found to backfill'
+      )
+    })
+
+    it.each([true, false])(
+      'logs candidate counts, per-race search/splits, and immediate real-time matches during BACKFILL (dryRun=%s)',
+      async (dryRun) => {
+        const now = new Date('2026-06-21T00:00:00.000Z')
+        const race1Start = new Date('2026-06-20T08:00:00.000Z')
+        const race2Start = new Date('2026-06-20T12:00:00.000Z')
+        const race3Start = new Date('2026-06-20T16:00:00.000Z')
+
+        vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+          {
+            id: 'race-1',
+            startTime: race1Start,
+            endTime: new Date('2026-06-20T11:00:00.000Z'),
+            resultsSyncStatus: ResultsSyncStatus.PENDING,
+            event: {
+              id: 'ev-sebring',
+              name: 'Sebring 12hr',
+              seriesId: 444,
+              seasonId: 5100,
+              durationMins: 180,
+              races: [
+                { id: 'race-1', startTime: race1Start },
+                { id: 'race-2', startTime: race2Start },
+              ],
+            },
+            registrations: [{ team: { id: 'team-blue', iracingTeamId: -330963 } }],
+            raceResults: [],
+          },
+          {
+            id: 'race-2',
+            startTime: race2Start,
+            endTime: new Date('2026-06-20T15:00:00.000Z'),
+            resultsSyncStatus: ResultsSyncStatus.PENDING,
+            event: {
+              id: 'ev-sebring',
+              name: 'Sebring 12hr',
+              seriesId: 444,
+              seasonId: 5100,
+              durationMins: 180,
+              races: [
+                { id: 'race-1', startTime: race1Start },
+                { id: 'race-2', startTime: race2Start },
+              ],
+            },
+            registrations: [],
+            raceResults: [],
+          },
+          {
+            id: 'race-3',
+            startTime: race3Start,
+            endTime: new Date('2026-06-20T22:00:00.000Z'),
+            resultsSyncStatus: ResultsSyncStatus.PENDING,
+            event: {
+              id: 'ev-glen',
+              name: 'Watkins Glen 6h',
+              seriesId: 445,
+              seasonId: 5101,
+              durationMins: 360,
+              races: [{ id: 'race-3', startTime: race3Start }],
+            },
+            registrations: [{ team: { id: 'team-red', iracingTeamId: -330964 } }],
+            raceResults: [],
+          },
+        ] as never)
+
+        vi.mocked(searchSeriesResults)
+          .mockResolvedValueOnce([
+            makeSummary({
+              subsessionId: 80001001,
+              seriesId: 444,
+              seasonId: 5100,
+              startTime: race1Start.toISOString(),
+            }),
+          ])
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            makeSummary({
+              subsessionId: 80003001,
+              seriesId: 445,
+              seasonId: 5101,
+              startTime: race3Start.toISOString(),
+            }),
+          ])
+
+        vi.mocked(fetchSubsessionResult).mockImplementation(async (subsessionId) => {
+          if (subsessionId === 80001001) {
+            return makeSubsession({
+              subsessionId: 80001001,
+              startTime: race1Start.toISOString(),
+              teamEntries: [
+                makeTeamEntry({
+                  iracingTeamId: -330963,
+                  teamName: 'APEX Blue',
+                  finishPositionInClass: 2,
+                  carsInClass: 20,
+                }),
+              ],
+            })
+          }
+          return makeSubsession({
+            subsessionId: 80003001,
+            startTime: race3Start.toISOString(),
+            teamEntries: [
+              makeTeamEntry({
+                iracingTeamId: -330964,
+                teamName: 'APEX Red',
+                finishPositionInClass: 1,
+                carsInClass: 15,
+              }),
+            ],
+          })
+        })
+
+        const result = await runRaceResultsSync({
+          now,
+          source: RaceResultSource.BACKFILL,
+          lookbackHours: null,
+          dryRun,
+          skipRevalidate: true,
+        })
+
+        expect(result.success).toBe(true)
+
+        const prefix = dryRun ? '[DRY RUN] ' : ''
+        const messages = getInfoMessages()
+
+        expect(mockLogger.info).toHaveBeenCalledWith(
+          expect.objectContaining({
+            candidateRacesCount: 3,
+            distinctEventsCount: 2,
+            dryRun,
+          }),
+          `${prefix}Found 3 candidate race(s) across 2 event(s) to backfill`
+        )
+
+        expect(messages).toContain(
+          `[1/3] Searching iRacing results: Sebring 12hr (${race1Start.toISOString()}, seriesId 444)`
+        )
+        expect(messages).toContain('[1/3] Fetching 1 candidate split(s) for Sebring 12hr')
+        expect(messages).toContain('[1/3] Sebring 12hr: scanned 1/1 splits (100%) — 1 match found')
+        expect(messages).toContain(
+          `${prefix}Matched result: Sebring 12hr (APEX Blue, P2/20, subsession 80001001)`
+        )
+        expect(messages).toContain(
+          `[2/3] Searching iRacing results: Sebring 12hr (${race2Start.toISOString()}, seriesId 444)`
+        )
+        expect(messages).toContain('[2/3] No candidate splits found for Sebring 12hr')
+        expect(messages).toContain(
+          `${prefix}Matched result: Watkins Glen 6h (APEX Red, P1/15, subsession 80003001)`
+        )
+
+        // Verify race 1 match is logged in real time BEFORE race 2 search starts
+        const race1MatchIdx = messages.indexOf(
+          `${prefix}Matched result: Sebring 12hr (APEX Blue, P2/20, subsession 80001001)`
+        )
+        const race2SearchIdx = messages.indexOf(
+          `[2/3] Searching iRacing results: Sebring 12hr (${race2Start.toISOString()}, seriesId 444)`
+        )
+        expect(race1MatchIdx).toBeGreaterThan(-1)
+        expect(race2SearchIdx).toBeGreaterThan(race1MatchIdx)
+
+        // Race 2 had 0 candidate splits -> should not emit a split-scan progress log
+        expect(messages.some((m) => m.includes('[2/3] Sebring 12hr: scanned'))).toBe(false)
+      }
+    )
+
+    it('emits periodic split-scan progress during a multi-split BACKFILL scan even with 0 matches', async () => {
+      const now = new Date('2026-06-21T00:00:00.000Z')
+      const raceStart = new Date('2026-06-20T12:00:00.000Z')
+      const totalSplits = BACKFILL_SPLIT_PROGRESS_INTERVAL * 2 + 2 // 12 splits
+
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+        {
+          id: 'race-big',
+          startTime: raceStart,
+          endTime: new Date('2026-06-20T18:00:00.000Z'),
+          resultsSyncStatus: ResultsSyncStatus.PENDING,
+          event: {
+            id: 'ev-sebring',
+            name: 'Sebring 12hr',
+            seriesId: 444,
+            seasonId: 5100,
+            durationMins: 720,
+            races: [{ id: 'race-big', startTime: raceStart }],
+          },
+          registrations: [],
+          raceResults: [],
+        },
+      ] as never)
+
+      const summaries = Array.from({ length: totalSplits }, (_, idx) =>
+        makeSummary({
+          subsessionId: 80005000 + idx,
+          startTime: raceStart.toISOString(),
+        })
+      )
+      vi.mocked(searchSeriesResults).mockResolvedValueOnce(summaries)
+      vi.mocked(fetchSubsessionResult).mockImplementation(async (subsessionId) =>
+        makeSubsession({
+          subsessionId,
+          startTime: raceStart.toISOString(),
+          teamEntries: [makeTeamEntry({ iracingTeamId: -999999, teamName: 'Rival Racing' })],
+        })
+      )
+
+      const result = await runRaceResultsSync({
+        now,
+        source: RaceResultSource.BACKFILL,
+        lookbackHours: null,
+        dryRun: true,
+        skipRevalidate: true,
+      })
+
+      expect(result).toMatchObject({
+        success: true,
+        subsessionsFetched: totalSplits,
+        resultsMatched: 0,
+      })
+
+      const messages = getInfoMessages()
+      expect(messages).toContain(
+        `[1/1] Fetching ${totalSplits} candidate split(s) for Sebring 12hr`
+      )
+      expect(messages).toContain(
+        `[1/1] Sebring 12hr: scanned 5/${totalSplits} splits (42%) — 0 matches so far`
+      )
+      expect(messages).toContain(
+        `[1/1] Sebring 12hr: scanned 10/${totalSplits} splits (83%) — 0 matches so far`
+      )
+      expect(messages).toContain(
+        `[1/1] Sebring 12hr: scanned ${totalSplits}/${totalSplits} splits (100%) — 0 matches found`
+      )
+    })
+
+    it('emits time-based split-scan progress when elapsed time exceeds BACKFILL_SPLIT_PROGRESS_TIME_MS and does not duplicate on exact interval completion', async () => {
+      const now = new Date('2026-06-21T00:00:00.000Z')
+      const raceStart = new Date('2026-06-20T12:00:00.000Z')
+      const totalSplits = BACKFILL_SPLIT_PROGRESS_INTERVAL // 5 splits (exact interval multiple)
+
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+        {
+          id: 'race-slow',
+          startTime: raceStart,
+          endTime: new Date('2026-06-20T18:00:00.000Z'),
+          resultsSyncStatus: ResultsSyncStatus.PENDING,
+          event: {
+            id: 'ev-daytona',
+            name: 'Daytona 24h',
+            seriesId: 444,
+            seasonId: 5100,
+            durationMins: 1440,
+            races: [{ id: 'race-slow', startTime: raceStart }],
+          },
+          registrations: [],
+          raceResults: [],
+        },
+      ] as never)
+
+      const summaries = Array.from({ length: totalSplits }, (_, idx) =>
+        makeSummary({
+          subsessionId: 80006000 + idx,
+          startTime: raceStart.toISOString(),
+        })
+      )
+      vi.mocked(searchSeriesResults).mockResolvedValueOnce(summaries)
+
+      let fakePerfNow = 1000
+      const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakePerfNow)
+
+      vi.mocked(fetchSubsessionResult).mockImplementation(async (subsessionId) => {
+        if (subsessionId === 80006000) {
+          return makeSubsession({
+            subsessionId,
+            startTime: raceStart.toISOString(),
+            teamEntries: [makeTeamEntry({ iracingTeamId: -999999, teamName: 'Rival Racing' })],
+          })
+        }
+        // Allow split 0 to complete first so splitsScanned === 2 when the elapsed-time threshold fires
+        await Promise.resolve()
+        if (subsessionId === 80006001) {
+          fakePerfNow += BACKFILL_SPLIT_PROGRESS_TIME_MS + 500
+        }
+        return makeSubsession({
+          subsessionId,
+          startTime: raceStart.toISOString(),
+          teamEntries: [makeTeamEntry({ iracingTeamId: -999999, teamName: 'Rival Racing' })],
+        })
+      })
+
+      try {
+        const result = await runRaceResultsSync({
+          now,
+          source: RaceResultSource.BACKFILL,
+          lookbackHours: null,
+          dryRun: true,
+          skipRevalidate: true,
+        })
+        expect(result.success).toBe(true)
+      } finally {
+        perfSpy.mockRestore()
+      }
+
+      const scanMessages = getInfoMessages().filter((m) => m.includes('Daytona 24h: scanned'))
+      expect(scanMessages).toEqual([
+        `[1/1] Daytona 24h: scanned 2/${totalSplits} splits (40%) — 0 matches so far`,
+        `[1/1] Daytona 24h: scanned ${totalSplits}/${totalSplits} splits (100%) — 0 matches found`,
+      ])
+    })
+
+    it('keeps AUTO_SYNC logs concise without per-race, per-split, or per-match info spam', async () => {
+      const now = new Date('2026-06-20T18:30:00.000Z')
+      const raceStart = new Date('2026-06-20T12:00:00.000Z')
+      const totalSplits = BACKFILL_SPLIT_PROGRESS_INTERVAL * 2 + 2
+
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+        {
+          id: 'race-cron',
+          startTime: raceStart,
+          endTime: new Date('2026-06-20T18:00:00.000Z'),
+          resultsSyncStatus: ResultsSyncStatus.PENDING,
+          event: {
+            id: 'ev-cron',
+            name: 'Sebring 12hr',
+            seriesId: 444,
+            seasonId: 5100,
+            durationMins: 360,
+            races: [{ id: 'race-cron', startTime: raceStart }],
+          },
+          registrations: [{ team: { id: 'team-blue', iracingTeamId: -330963 } }],
+          raceResults: [],
+        },
+      ] as never)
+
+      const summaries = Array.from({ length: totalSplits }, (_, idx) =>
+        makeSummary({
+          subsessionId: 80007000 + idx,
+          startTime: raceStart.toISOString(),
+        })
+      )
+      vi.mocked(searchSeriesResults).mockResolvedValueOnce(summaries)
+      vi.mocked(fetchSubsessionResult).mockImplementation(async (subsessionId) =>
+        makeSubsession({
+          subsessionId,
+          startTime: raceStart.toISOString(),
+          teamEntries:
+            subsessionId === 80007000
+              ? [makeTeamEntry({ iracingTeamId: -330963, teamName: 'APEX Blue' })]
+              : [makeTeamEntry({ iracingTeamId: -999999, teamName: 'Rival Racing' })],
+        })
+      )
+
+      const result = await runRaceResultsSync({
+        now,
+        source: RaceResultSource.AUTO_SYNC,
+      })
+
+      expect(result).toMatchObject({
+        success: true,
+        subsessionsFetched: totalSplits,
+        resultsMatched: 1,
+      })
+
+      const messages = getInfoMessages()
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toMatch(/^\[AUTO_SYNC\] Completed iRacing race results sync in \d+ms$/)
     })
   })
 })

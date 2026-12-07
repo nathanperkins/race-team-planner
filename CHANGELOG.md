@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.8.1 {#version-1.8.1}
+
+**Released on <time datetime="2026-12-06">December 6, 2026</time>**
+
+[1 change completed][Milestone 17] by **[Nathan]**.
+
+### Highlights
+
+Version 1.8.1 adds real-time progress logging to the historical iRacing race results backfill CLI so operators can track candidate races, periodic multi-split scan progress, and live team result matches as they happen while keeping automated 30-minute cron logs concise.
+
+### Performance, Operations & Sync
+
+- **Real-time progress logging for race results backfill** - Added real-time `info`-level progress logging for `BACKFILL` runs (`scripts/backfill-race-results.ts` and `lib/services/results-sync-service.ts`), reporting candidate race and event counts (including zero-race no-ops), per-race iRacing search and candidate split counts, periodic split-scanning progress (every 5 splits or 10 seconds, plus race scan completion), and immediate per-match result logging without duplicating matches at the end — keeping automated `AUTO_SYNC` cron log volume unchanged (by [Nathan])
+
 ## Version 1.8 {#version-1.8}
 
 **Released on <time datetime="2026-12-06">December 6, 2026</time>**
@@ -538,5 +552,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 13]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.3%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 14]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.4%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 16]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.5%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 17]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.8.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

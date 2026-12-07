@@ -36,6 +36,12 @@ export const RESULTS_WINDOW_AFTER_MINS = 60
 /** Bounded concurrency for fetching candidate subsessions from iRacing Data API. */
 export const RESULTS_SYNC_FETCH_CONCURRENCY = 4
 
+/** Emit split-scan progress logs every N splits during BACKFILL runs. */
+export const BACKFILL_SPLIT_PROGRESS_INTERVAL = 5
+
+/** Emit split-scan progress logs if at least this much time elapsed since the last log during BACKFILL runs. */
+export const BACKFILL_SPLIT_PROGRESS_TIME_MS = 10_000
+
 /**
  * Prisma filter matching real registered iRacing teams (handling negative iRacing
  * team IDs while excluding unlinked manual placeholder teams with zero synced members).
@@ -212,6 +218,61 @@ function isClosestRaceInEvent(
     }
   }
   return true
+}
+
+interface RegisteredTeamRef {
+  id: string
+  iracingTeamId: number
+  name: string
+}
+
+interface MatchedSubsessionTeamEntry {
+  teamEntry: IRacingTeamResultEntry
+  matchedTeam: RegisteredTeamRef
+}
+
+function getMatchingTeamEntries(
+  subsession: IRacingSubsessionResult | null,
+  race: CandidateRace,
+  eventRaces: readonly EventTimeslotRef[],
+  registeredTeamsByIracingId: ReadonlyMap<number, RegisteredTeamRef>
+): MatchedSubsessionTeamEntry[] {
+  // Team events only; skip solo special events (e.g., Roar)
+  if (!subsession || !subsession.isTeamEvent || subsession.teamEntries.length === 0) {
+    return []
+  }
+
+  const subStartMs = new Date(subsession.startTime).getTime()
+  if (!Number.isNaN(subStartMs) && !isClosestRaceInEvent(race, subStartMs, eventRaces)) {
+    return []
+  }
+
+  const matched: MatchedSubsessionTeamEntry[] = []
+  for (const teamEntry of subsession.teamEntries) {
+    const matchedTeam = registeredTeamsByIracingId.get(teamEntry.iracingTeamId)
+    if (matchedTeam) {
+      matched.push({ teamEntry, matchedTeam })
+    }
+  }
+  return matched
+}
+
+function logBackfillMatchedResult(match: MatchedRaceResultSummary, dryRun: boolean): void {
+  logger.info(
+    {
+      dryRun,
+      raceId: match.raceId,
+      eventId: match.eventId,
+      eventName: match.eventName,
+      subsessionId: match.subsessionId,
+      iracingTeamId: match.iracingTeamId,
+      teamName: match.teamName,
+      finishPositionInClass: match.finishPositionInClass,
+      carsInClass: match.carsInClass,
+      ...(match.created !== undefined ? { created: match.created } : {}),
+    },
+    `${dryRun ? '[DRY RUN] ' : ''}Matched result: ${match.eventName} (${match.teamName}, P${match.finishPositionInClass}/${match.carsInClass}, subsession ${match.subsessionId})`
+  )
 }
 
 function safeRevalidateResultsPages(): void {
@@ -605,14 +666,16 @@ async function executeRaceResultsSync(
   const syncStart = performance.now()
   const now = options?.now ?? new Date()
   const source = options?.source ?? RaceResultSource.AUTO_SYNC
+  const isBackfill = source === RaceResultSource.BACKFILL
   const dryRun = options?.dryRun ?? false
+  const dryRunPrefix = dryRun ? '[DRY RUN] ' : ''
   const paceDelayMs = options?.paceDelayMs ?? 0
   const db = options?.db ?? prisma
   const includeStatuses = options?.includeStatuses ?? [ResultsSyncStatus.PENDING]
   const lookbackHours =
     options?.lookbackHours !== undefined
       ? options.lookbackHours
-      : source === RaceResultSource.BACKFILL
+      : isBackfill
         ? null
         : RESULTS_SYNC_LOOKBACK_HOURS
 
@@ -686,7 +749,14 @@ async function executeRaceResultsSync(
 
     if (candidateRaces.length === 0) {
       const durationMs = Math.round(performance.now() - syncStart)
-      logger.debug({ source, durationMs }, 'No pending races for results sync (fast no-op)')
+      if (isBackfill) {
+        logger.info(
+          { source, dryRun, candidateRacesCount: 0, durationMs },
+          `${dryRunPrefix}No candidate races found to backfill`
+        )
+      } else {
+        logger.debug({ source, durationMs }, 'No pending races for results sync (fast no-op)')
+      }
       return {
         success: true,
         skipped: true,
@@ -770,6 +840,18 @@ async function executeRaceResultsSync(
         durationMs,
         matches: [],
       }
+    }
+
+    if (isBackfill) {
+      const distinctEventsCount = new Set(activeRaces.map((r) => r.event.id)).size
+      logger.info(
+        {
+          candidateRacesCount: activeRaces.length,
+          distinctEventsCount,
+          dryRun,
+        },
+        `${dryRunPrefix}Found ${activeRaces.length} candidate race(s) across ${distinctEventsCount} event(s) to backfill`
+      )
     }
 
     // 3. Preload registered real teams, enrolled users, and car classes once
@@ -894,9 +976,30 @@ async function executeRaceResultsSync(
     const exhaustCutoffMs = RESULTS_SYNC_LOOKBACK_HOURS * MS_PER_HOUR
 
     // 4. Process each active race with per-race error isolation
-    for (const race of activeRaces) {
+    for (let raceIndex = 0; raceIndex < activeRaces.length; raceIndex += 1) {
+      const race = activeRaces[raceIndex]
       const seriesId = race.event.seriesId
       if (seriesId === null) continue
+
+      const raceNumber = raceIndex + 1
+      const totalRaces = activeRaces.length
+      const raceProgress = `[${raceNumber}/${totalRaces}]`
+
+      if (isBackfill) {
+        logger.info(
+          {
+            raceIndex: raceNumber,
+            totalRaces,
+            raceId: race.id,
+            eventId: race.event.id,
+            eventName: race.event.name,
+            startTime: race.startTime.toISOString(),
+            seriesId,
+            dryRun,
+          },
+          `${raceProgress} Searching iRacing results: ${race.event.name} (${race.startTime.toISOString()}, seriesId ${seriesId})`
+        )
+      }
 
       const windowStart = new Date(race.startTime.getTime() - windowBeforeMs)
       const windowEnd = new Date(race.startTime.getTime() + windowAfterMs)
@@ -944,13 +1047,51 @@ async function executeRaceResultsSync(
         candidateSubsessionIds.push(summary.subsessionId)
       }
 
+      const totalSplits = candidateSubsessionIds.length
+      if (isBackfill) {
+        if (totalSplits > 0) {
+          logger.info(
+            {
+              raceIndex: raceNumber,
+              totalRaces,
+              raceId: race.id,
+              eventId: race.event.id,
+              eventName: race.event.name,
+              seriesId,
+              candidateSplitsCount: totalSplits,
+              dryRun,
+            },
+            `${raceProgress} Fetching ${totalSplits} candidate split(s) for ${race.event.name}`
+          )
+        } else {
+          logger.info(
+            {
+              raceIndex: raceNumber,
+              totalRaces,
+              raceId: race.id,
+              eventId: race.event.id,
+              eventName: race.event.name,
+              seriesId,
+              candidateSplitsCount: 0,
+              dryRun,
+            },
+            `${raceProgress} No candidate splits found for ${race.event.name}`
+          )
+        }
+      }
+
       let hadFetchError = false
+      let splitsScanned = 0
+      let matchesFoundInScan = 0
+      let lastProgressLogMs = performance.now()
+
       const fetchedSubsessions = await runWithConcurrency(
         candidateSubsessionIds,
         RESULTS_SYNC_FETCH_CONCURRENCY,
-        async (subsessionId): Promise<IRacingSubsessionResult | null> => {
+        async (subsessionId) => {
+          let subsession: IRacingSubsessionResult | null = null
           try {
-            return await getSubsessionCached(subsessionId)
+            subsession = await getSubsessionCached(subsessionId)
           } catch (subsessionError) {
             hadFetchError = true
             errorsCount += 1
@@ -958,31 +1099,60 @@ async function executeRaceResultsSync(
               { err: subsessionError, raceId: race.id, subsessionId, source },
               'Failed to fetch iRacing subsession result'
             )
-            return null
           }
+
+          const matchedEntries = getMatchingTeamEntries(
+            subsession,
+            race,
+            eventRaces,
+            registeredTeamsByIracingId
+          )
+
+          if (isBackfill) {
+            splitsScanned += 1
+            matchesFoundInScan += matchedEntries.length
+            const nowMs = performance.now()
+            const isComplete = splitsScanned === totalSplits
+            const hitCountInterval = splitsScanned % BACKFILL_SPLIT_PROGRESS_INTERVAL === 0
+            const hitTimeInterval = nowMs - lastProgressLogMs >= BACKFILL_SPLIT_PROGRESS_TIME_MS
+
+            if (isComplete || hitCountInterval || hitTimeInterval) {
+              lastProgressLogMs = nowMs
+              const percent = Math.round((splitsScanned / totalSplits) * 100)
+              const matchLabel =
+                matchesFoundInScan === 1 ? '1 match' : `${matchesFoundInScan} matches`
+              logger.info(
+                {
+                  raceIndex: raceNumber,
+                  totalRaces,
+                  raceId: race.id,
+                  eventId: race.event.id,
+                  eventName: race.event.name,
+                  splitsScanned,
+                  totalSplits,
+                  percent,
+                  matchesFound: matchesFoundInScan,
+                  dryRun,
+                },
+                `${raceProgress} ${race.event.name}: scanned ${splitsScanned}/${totalSplits} splits (${percent}%) — ${matchLabel} ${isComplete ? 'found' : 'so far'}`
+              )
+            }
+          }
+
+          return { subsession, matchedEntries }
         }
       )
 
       const matchedTeamIdsThisRun = new Set<number>()
 
-      for (const subsession of fetchedSubsessions) {
-        if (!subsession) continue
-        // Team events only; skip solo special events (e.g., Roar)
-        if (!subsession.isTeamEvent || subsession.teamEntries.length === 0) continue
+      for (const { subsession, matchedEntries } of fetchedSubsessions) {
+        if (!subsession || matchedEntries.length === 0) continue
 
-        const subStartMs = new Date(subsession.startTime).getTime()
-        if (!Number.isNaN(subStartMs) && !isClosestRaceInEvent(race, subStartMs, eventRaces)) {
-          continue
-        }
-
-        for (const teamEntry of subsession.teamEntries) {
-          const matchedTeam = registeredTeamsByIracingId.get(teamEntry.iracingTeamId)
-          if (!matchedTeam) continue
-
+        for (const { teamEntry, matchedTeam } of matchedEntries) {
           if (dryRun) {
             resultsMatched += 1
             matchedTeamIdsThisRun.add(teamEntry.iracingTeamId)
-            matches.push({
+            const matchSummary: MatchedRaceResultSummary = {
               raceId: race.id,
               eventId: race.event.id,
               eventName: race.event.name,
@@ -991,7 +1161,11 @@ async function executeRaceResultsSync(
               teamName: teamEntry.teamName,
               finishPositionInClass: teamEntry.finishPositionInClass,
               carsInClass: teamEntry.carsInClass,
-            })
+            }
+            matches.push(matchSummary)
+            if (isBackfill) {
+              logBackfillMatchedResult(matchSummary, true)
+            }
             continue
           }
 
@@ -1070,7 +1244,7 @@ async function executeRaceResultsSync(
               }
             }
 
-            matches.push({
+            const matchSummary: MatchedRaceResultSummary = {
               raceId: race.id,
               eventId: race.event.id,
               eventName: race.event.name,
@@ -1080,7 +1254,11 @@ async function executeRaceResultsSync(
               finishPositionInClass: teamEntry.finishPositionInClass,
               carsInClass: teamEntry.carsInClass,
               created: upsertRes.created,
-            })
+            }
+            matches.push(matchSummary)
+            if (isBackfill) {
+              logBackfillMatchedResult(matchSummary, false)
+            }
           } catch (upsertError) {
             hadFetchError = true
             errorsCount += 1
