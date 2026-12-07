@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server'
 const mockEventFindMany = vi.fn()
 const mockSendWeeklyNotification = vi.fn()
 const mockFlushTelemetry = vi.fn().mockResolvedValue(undefined)
+const mockGetMaintenanceState = vi.fn()
 
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -11,6 +12,10 @@ vi.mock('@/lib/prisma', () => ({
       findMany: (...args: unknown[]) => mockEventFindMany(...args),
     },
   },
+}))
+
+vi.mock('@/lib/maintenance', () => ({
+  getMaintenanceState: (...args: unknown[]) => mockGetMaintenanceState(...args),
 }))
 
 vi.mock('@/lib/discord', () => ({
@@ -34,6 +39,7 @@ import { GET } from './route'
 describe('GET /api/cron/weekly-notification', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockGetMaintenanceState.mockResolvedValue({ enabled: false })
     vi.stubEnv('CRON_OIDC_SERVICE_ACCOUNT_EMAIL', '')
     vi.stubEnv('CRON_OIDC_AUDIENCE', '')
     vi.stubEnv('CRON_SECRET', 'weekly-secret')
@@ -78,6 +84,25 @@ describe('GET /api/cron/weekly-notification', () => {
 
     expect(res.status).toBe(200)
     expect(mockEventFindMany).toHaveBeenCalledTimes(1)
+    expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips cleanly when maintenance mode is active', async () => {
+    mockGetMaintenanceState.mockResolvedValueOnce({
+      enabled: true,
+      activatedByName: 'Nathan',
+    })
+    const req = new NextRequest('http://localhost/api/cron/weekly-notification', {
+      headers: { authorization: 'Bearer weekly-secret' },
+    })
+
+    const res = await GET(req)
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({ skipped: true, reason: 'maintenance_mode' })
+    expect(mockEventFindMany).not.toHaveBeenCalled()
+    expect(mockSendWeeklyNotification).not.toHaveBeenCalled()
     expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
   })
 })

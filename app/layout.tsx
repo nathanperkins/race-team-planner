@@ -7,6 +7,8 @@ import LayoutWrapper from './components/LayoutWrapper'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
 import { TIMEZONE_COOKIE_NAME, parseTimeZoneCookie } from '@/lib/timezone-utils'
 import { appTitle, feedbackUrl, userGuideUrl } from '@/lib/config'
+import { getMaintenanceState, getServerNowMs } from '@/lib/maintenance'
+import { isMaintenanceBlockingUser } from '@/lib/maintenance-utils'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -28,7 +30,11 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const [session, cookieStore] = await Promise.all([auth(), cookies()])
+  const [session, cookieStore, maintenance] = await Promise.all([
+    auth(),
+    cookies(),
+    getMaintenanceState(),
+  ])
   const initialTimeZone = parseTimeZoneCookie(cookieStore.get(TIMEZONE_COOKIE_NAME)?.value)
   const hasStaleSessionCookie =
     !session &&
@@ -39,6 +45,14 @@ export default async function RootLayout({
       cookieStore.get('__Secure-authjs.session-token.0')
     )
 
+  const isBlockedByMaintenance = isMaintenanceBlockingUser(
+    maintenance,
+    session?.user?.id,
+    session?.user?.role
+  )
+
+  const serverNowMs = getServerNowMs()
+
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
@@ -46,6 +60,11 @@ export default async function RootLayout({
           <LayoutWrapper
             session={session}
             needsCookieSync={Boolean(session?.needsCookieRefresh || hasStaleSessionCookie)}
+            maintenance={
+              isBlockedByMaintenance ? { ...maintenance, activatedByUserId: null } : maintenance
+            }
+            isBlockedByMaintenance={isBlockedByMaintenance}
+            initialNowMs={serverNowMs}
             appTitle={appTitle}
             feedbackUrl={feedbackUrl}
             userGuideUrl={userGuideUrl}

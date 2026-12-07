@@ -4,6 +4,7 @@ import { SyncSource } from '@/lib/generated/prisma/enums'
 import { createLogger } from '@/lib/logger'
 import { flushTelemetry } from '@/lib/telemetry'
 import { verifyCronAuthorization } from '@/lib/cron-auth'
+import { getMaintenanceState } from '@/lib/maintenance'
 
 const logger = createLogger('api-cron-sync')
 
@@ -20,6 +21,19 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const maintenance = await getMaintenanceState({ bypassCache: true })
+    if (maintenance.enabled) {
+      logger.info(
+        { activatedByName: maintenance.activatedByName },
+        'Skipping automated iRacing synchronization while maintenance mode is active'
+      )
+      return NextResponse.json({
+        skipped: true,
+        reason: 'maintenance_mode',
+        message: 'Skipped synchronization during maintenance mode',
+      })
+    }
+
     logger.info('Starting automated iRacing synchronization...')
     const result = await runIRacingSync(SyncSource.CRON)
 
