@@ -23,7 +23,8 @@ model User {
   accounts            Account[]
   racerStats          RacerStats[]
   registrations       Registration[]
-  teams               Team[]         @relation("UserTeams")
+  teams                  Team[]            @relation("UserTeams")
+  maintenanceActivations MaintenanceMode[]
 }
 
 model RacerStats {
@@ -202,6 +203,20 @@ model TeamMemberRole {
 
   @@unique([teamMemberId, teamId])
   @@index([teamId])
+}
+
+model MaintenanceMode {
+  id                      String    @id @default("singleton")
+  enabled                 Boolean   @default(false)
+  activatedByUserId       String?
+  activatedByName         String?
+  activatedAt             DateTime?
+  expectedDurationMinutes Int?
+  message                 String?
+  updatedAt               DateTime  @updatedAt
+  activatedBy             User?     @relation(fields: [activatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([activatedByUserId])
 }
 
 enum UserRole {

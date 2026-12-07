@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.7.5 {#version-1.7.5}
+
+**Released on <time datetime="2026-12-06">December 6, 2026</time>**
+
+[1 issue completed][Milestone 16] by **[Nathan]**.
+
+### Highlights
+
+Version 1.7.5 backports admin-activated **Maintenance Mode** to the `v1.7` release line so production can enter Maintenance Mode (locking out all non-activating users and pausing scheduled cron jobs) prior to taking a backup, running database migrations, deploying `v1.8.0`, and verifying live changes.
+
+### Performance, Operations & Sync
+
+- **Admin-activated Maintenance Mode** - Backported database-backed Maintenance Mode in `/admin#maintenance` allowing an admin to lock out all other users (including other admins), pause scheduled cron jobs, and display a dedicated `/maintenance` screen and persistent activating-admin banner showing who activated maintenance, start time, live elapsed duration, expected duration/ETA, and optional status note — with emergency SQL and `MAINTENANCE_BYPASS=true` escape hatches ([#393](https://github.com/nathanperkins/race-team-planner/issues/393), backport of [#376](https://github.com/nathanperkins/race-team-planner/issues/376) by [Nathan])
+
 ## Version 1.7.4 {#version-1.7.4}
 
 **Released on <time datetime="2026-12-04">December 4, 2026</time>**
@@ -483,5 +497,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 12]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 13]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.3%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 14]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.4%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 16]: https://github.com/nathanperkins/race-team-planner/milestone/16
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

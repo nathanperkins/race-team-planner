@@ -3,9 +3,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Sidebar from './Sidebar'
+import MaintenanceBanner from './MaintenanceBanner'
 import { Session } from 'next-auth'
 import { Menu, X } from 'lucide-react'
 import { SessionProvider } from 'next-auth/react'
+import { INACTIVE_MAINTENANCE_STATE, type MaintenanceState } from '@/lib/maintenance-utils'
 import styles from './sidebar.module.css'
 
 /**
@@ -56,6 +58,9 @@ interface LayoutWrapperProps {
   children: React.ReactNode
   session: Session | null
   needsCookieSync?: boolean
+  maintenance?: MaintenanceState
+  isBlockedByMaintenance?: boolean
+  initialNowMs?: number
   appTitle: string
   feedbackUrl?: string
   userGuideUrl?: string
@@ -65,11 +70,17 @@ export default function LayoutWrapper({
   children,
   session,
   needsCookieSync,
+  maintenance = INACTIVE_MAINTENANCE_STATE,
+  isBlockedByMaintenance = false,
+  initialNowMs,
   appTitle,
   feedbackUrl,
   userGuideUrl,
 }: LayoutWrapperProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+
+  const showAppChrome = Boolean(session) && !isBlockedByMaintenance
+  const showMaintenanceBanner = maintenance.enabled && !isBlockedByMaintenance
 
   const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen)
 
@@ -92,7 +103,7 @@ export default function LayoutWrapper({
         hadSession={Boolean(session)}
       />
       <div className={styles.layoutContainer}>
-        {session && (
+        {showAppChrome && session && (
           <>
             <aside className={`${styles.sidebar} ${isSidebarOpen ? styles.sidebarOpen : ''}`}>
               <div className={styles.sidebarHeader}>
@@ -134,9 +145,12 @@ export default function LayoutWrapper({
         )}
 
         <main
-          className={`${styles.mainContent} ${session ? styles.withSidebar : ''} ${isSidebarOpen ? styles.bgBlocked : ''}`}
+          className={`${styles.mainContent} ${showAppChrome ? styles.withSidebar : ''} ${isSidebarOpen ? styles.bgBlocked : ''}`}
           aria-hidden={isSidebarOpen}
         >
+          {showMaintenanceBanner && (
+            <MaintenanceBanner maintenance={maintenance} initialNowMs={initialNowMs} />
+          )}
           {children}
         </main>
       </div>
