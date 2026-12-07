@@ -176,7 +176,7 @@ describe('ImportRaceResultModal & Button', () => {
     expect(previewSubsessionResultAction).not.toHaveBeenCalled()
   })
 
-  it('displays preview summary, Podium badge (hiding Dentistry by default), linked/unlinked drivers, and imports selected teams', async () => {
+  it('displays preview summary, Podium + default (Preview) Dentistry badges, linked/unlinked drivers, and imports selected teams', async () => {
     const user = userEvent.setup()
     vi.mocked(previewSubsessionResultAction).mockResolvedValueOnce({
       success: true,
@@ -212,8 +212,9 @@ describe('ImportRaceResultModal & Button', () => {
     expect(screen.getByText('Official')).toBeInTheDocument()
     expect(screen.getByText('2,450 SOF')).toBeInTheDocument()
     expect(screen.getByText(/Silver Podium · 2nd of 22 in GT3 Class/i)).toBeInTheDocument()
-    // Dentistry preview toggle is OFF by default -> Dentistry badges hidden
-    expect(screen.queryByText(/Dentistry/i)).not.toBeInTheDocument()
+    // Dentistry preview toggle is ON by default for admins -> (Preview) badges show under 1/3/5 defaults
+    expect(screen.getByText(/Silver Dentistry · 1\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
+    expect(screen.getByText(/Bronze Dentistry · 3\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
     expect(screen.getByText(/Already imported · will update/i)).toBeInTheDocument()
     expect(screen.getByText('Alex (Planner)')).toBeInTheDocument()
     expect(screen.getByText('Jamie Stint')).toBeInTheDocument()
@@ -255,22 +256,14 @@ describe('ImportRaceResultModal & Button', () => {
     )
   })
 
-  it('shows (Preview) Dentistry badges using custom admin thresholds when Dentistry preview is enabled and recalculates on duration change', async () => {
-    window.localStorage.setItem(
-      'rtp_admin_feature_previews_v1',
-      JSON.stringify({
-        showHallOfFameAndTrophyRoom: false,
-        showDentistryAwards: true,
-        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
-      })
-    )
+  it('recalculates (Preview) Dentistry badges on duration change and hides them when Dentistry preview is turned off', async () => {
     const user = userEvent.setup()
     vi.mocked(previewSubsessionResultAction).mockResolvedValueOnce({
       success: true,
       preview: SAMPLE_PREVIEW,
     })
 
-    render(<ImportRaceResultModal onClose={vi.fn()} />)
+    const { unmount } = render(<ImportRaceResultModal onClose={vi.fn()} />)
 
     await user.type(screen.getByLabelText(/iracing subsession id/i), '74123456')
     await user.click(screen.getByRole('button', { name: /^preview$/i }))
@@ -285,6 +278,32 @@ describe('ImportRaceResultModal & Button', () => {
     // Switch to the 3h event: 18x / 3h = 6.0x/hr (not < 5.0, so no Dentistry award)
     await user.selectOptions(screen.getByLabelText(/attach to planner event/i), 'evt-short')
     expect(screen.queryByText(/Dentistry ·/i)).not.toBeInTheDocument()
+
+    unmount()
+
+    // When admin explicitly disables Dentistry preview, Dentistry badges stay hidden
+    window.localStorage.setItem(
+      'rtp_admin_feature_previews_v1',
+      JSON.stringify({
+        showHallOfFameAndTrophyRoom: true,
+        showDentistryAwards: false,
+        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+      })
+    )
+    vi.mocked(previewSubsessionResultAction).mockResolvedValueOnce({
+      success: true,
+      preview: SAMPLE_PREVIEW,
+    })
+
+    render(<ImportRaceResultModal onClose={vi.fn()} />)
+    await user.type(screen.getByLabelText(/iracing subsession id/i), '74123456')
+    await user.click(screen.getByRole('button', { name: /^preview$/i }))
+
+    expect(await screen.findByText(/Silver Podium · 2nd of 22 in GT3 Class/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Dentistry/i)).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/No Podium Trophy \(result is still saved to race history\)/i)
+    ).toBeInTheDocument()
   })
 
   it('displays server errors from preview action', async () => {

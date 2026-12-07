@@ -10,7 +10,7 @@ interface AdminPreviewHallOfFameLinkProps {
 
 /**
  * Renders the Hall of Fame back-link on Completed Registrations ONLY for admins
- * who have enabled the local Hall of Fame & Trophy Room preview toggle.
+ * while the local Hall of Fame & Trophy Room preview toggle is enabled (on by default for admins).
  */
 export default function AdminPreviewHallOfFameLink({
   isAdmin,

@@ -164,7 +164,8 @@ describe('TrophyRoomPage', () => {
     expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
   })
 
-  it('shows playful Admin Preview Banner, shared timeframe filters (default Rolling 1y), and Podium-only cards by default until Dentistry Preview is toggled on', async () => {
+  it('shows Admin Preview Banner, shared timeframe filters (default Rolling 1y), Podium + Dentistry cards by default under 1/3/5 cutoffs, and live-updates cards when editing cutoffs', async () => {
+    const user = userEvent.setup()
     const { verifyAdminSession } = await import('@/lib/auth-guards')
     const prisma = (await import('@/lib/prisma')).default
 
@@ -202,57 +203,24 @@ describe('TrophyRoomPage', () => {
     )
     expect(screen.getByRole('heading', { level: 1, name: 'Trophy Room' })).toBeInTheDocument()
     expect(
-      screen.getByText("Celebrating our community's podium finishes together — newest first.")
+      screen.getByText(
+        "Celebrating our community's podium finishes and clean-driving Dentistry Awards together — newest first."
+      )
     ).toBeInTheDocument()
 
     // Default timeframe is Rolling (Last 1 Year)
     expect(screen.getByRole('button', { name: 'Rolling' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByLabelText('Select rolling time period')).toHaveValue('1y')
 
-    // Dentistry Preview is OFF by default -> only the 2 Podium cards render
-    const cards = screen.getAllByRole('article')
-    expect(cards).toHaveLength(2)
-    expect(cards[0]).toHaveAttribute('data-trophy-kind', 'podium')
-    expect(cards[0]).toHaveAttribute('data-trophy-tier', 'gold')
-    expect(within(cards[0]).getByText('1st of 18 in GT3')).toBeInTheDocument()
-    expect(within(cards[0]).getByText('Nathan Perkins')).toBeInTheDocument()
-    expect(within(cards[0]).queryByText('Nathan P.')).not.toBeInTheDocument()
-    expect(within(cards[0]).getByText('Marcus Bell')).toBeInTheDocument()
-
-    expect(cards[1]).toHaveAttribute('data-trophy-kind', 'podium')
-    expect(within(cards[1]).getByText('1st of 1 in LMP2')).toBeInTheDocument()
-    expect(within(cards[1]).queryByText(/SOF/)).not.toBeInTheDocument()
-
-    // Non-competitive guardrails (no search, tables, leaderboards, or trophy counters outside preview controls)
-    expect(container.querySelectorAll('table')).toHaveLength(0)
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
-    expect(screen.queryByText(/leaderboard/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/total trophies/i)).not.toBeInTheDocument()
-  })
-
-  it('toggles Dentistry Awards Preview on, evaluates 1/3/5 defaults, and live-updates cards when editing cutoffs', async () => {
-    const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
-    const prisma = (await import('@/lib/prisma')).default
-
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
-
-    const jsx = await TrophyRoomPage({})
-    const { container } = render(jsx)
-
-    const toggle = screen.getByRole('switch', { name: /dentistry awards preview/i })
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
-
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByText('Showing 2 Dentistry Awards · 2 Podium Trophies')).toBeInTheDocument()
-
-    // 4 cards total with default 1 / 3 / 5 cutoffs:
+    // Dentistry Preview is ON by default for admins -> all 4 cards render under 1/3/5 cutoffs:
     // 1. race-glen-gtp Bronze Dentistry (3.17x/hr < 5)
     // 2. race-glen Gold Podium
     // 3. race-glen Silver Dentistry (1.33x/hr < 3)
     // 4. race-hosted-solo Gold Podium
+    const toggle = screen.getByRole('switch', { name: /dentistry awards preview/i })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('Showing 2 Dentistry Awards · 2 Podium Trophies')).toBeInTheDocument()
+
     let cards = screen.getAllByRole('article')
     expect(cards).toHaveLength(4)
     expect(cards[0]).toHaveAttribute('data-trophy-kind', 'dentistry')
@@ -260,9 +228,25 @@ describe('TrophyRoomPage', () => {
     expect(within(cards[0]).getByText('Bronze Dentistry · 3.17x/hr')).toBeInTheDocument()
 
     expect(cards[1]).toHaveAttribute('data-trophy-kind', 'podium')
+    expect(cards[1]).toHaveAttribute('data-trophy-tier', 'gold')
+    expect(within(cards[1]).getByText('1st of 18 in GT3')).toBeInTheDocument()
+    expect(within(cards[1]).getByText('Nathan Perkins')).toBeInTheDocument()
+    expect(within(cards[1]).queryByText('Nathan P.')).not.toBeInTheDocument()
+    expect(within(cards[1]).getByText('Marcus Bell')).toBeInTheDocument()
+
     expect(cards[2]).toHaveAttribute('data-trophy-kind', 'dentistry')
     expect(cards[2]).toHaveAttribute('data-trophy-tier', 'silver')
     expect(within(cards[2]).getByText('Silver Dentistry · 1.33x/hr')).toBeInTheDocument()
+
+    expect(cards[3]).toHaveAttribute('data-trophy-kind', 'podium')
+    expect(within(cards[3]).getByText('1st of 1 in LMP2')).toBeInTheDocument()
+    expect(within(cards[3]).queryByText(/SOF/)).not.toBeInTheDocument()
+
+    // Non-competitive guardrails (no search, tables, leaderboards, or trophy counters outside preview controls)
+    expect(container.querySelectorAll('table')).toHaveLength(0)
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    expect(screen.queryByText(/leaderboard/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/total trophies/i)).not.toBeInTheDocument()
 
     // Ensure every SVG linearGradient ID is unique
     const gradientIds = Array.from(container.querySelectorAll('linearGradient')).map((el) => el.id)
@@ -290,6 +274,37 @@ describe('TrophyRoomPage', () => {
     expect(
       within(screen.getAllByRole('article')[2]).getByText('Silver Dentistry · 1.33x/hr')
     ).toBeInTheDocument()
+  })
+
+  it('allows admins to toggle Dentistry Awards Preview off to view Podium-only cards', async () => {
+    const user = userEvent.setup()
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    const jsx = await TrophyRoomPage({})
+    render(jsx)
+
+    const toggle = screen.getByRole('switch', { name: /dentistry awards preview/i })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getAllByRole('article')).toHaveLength(4)
+
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(
+      screen.getByText("Celebrating our community's podium finishes together — newest first.")
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText(/gold dentistry cutoff/i)).not.toBeInTheDocument()
+
+    const cards = screen.getAllByRole('article')
+    expect(cards).toHaveLength(2)
+    expect(cards[0]).toHaveAttribute('data-trophy-kind', 'podium')
+    expect(cards[1]).toHaveAttribute('data-trophy-kind', 'podium')
+
+    const saved = JSON.parse(window.localStorage.getItem(ADMIN_PREVIEW_STORAGE_KEY) || '{}')
+    expect(saved.showDentistryAwards).toBe(false)
   })
 
   it('filters trophies by Rolling (default 1y), All-Time, Year, and iRacing Season, deriving options strictly from currently visible eligible trophies', async () => {
@@ -376,20 +391,22 @@ describe('TrophyRoomPage', () => {
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(screen.getByText('Petit Le Mans 2026')).toBeInTheDocument()
     expect(screen.queryByText('Daytona 24h 2025')).not.toBeInTheDocument()
+    expect(screen.queryByText('Clean Spa 2024')).not.toBeInTheDocument()
     defaultView.unmount()
 
-    // 2. All-Time includes both eligible podium trophies when Dentistry is OFF
+    // 2. All-Time includes all 3 eligible trophies with Dentistry ON by default (2026, 2025, 2024)
     const allView = render(
       await TrophyRoomPage({ searchParams: Promise.resolve({ timeframe: 'all' }) })
     )
     expect(screen.getByRole('button', { name: 'All-Time' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getAllByRole('article')).toHaveLength(3)
     expect(screen.getByText('Petit Le Mans 2026')).toBeInTheDocument()
     expect(screen.getByText('Daytona 24h 2025')).toBeInTheDocument()
+    expect(screen.getByText('Clean Spa 2024')).toBeInTheDocument()
     allView.unmount()
 
-    // 3. Year filter shows only years with currently visible eligible trophies (2026, 2025 when Dentistry OFF;
-    //    adds 2024 live when Dentistry is toggled ON — never 2023)
+    // 3. Year filter shows only years with currently visible eligible trophies (2026, 2025, 2024 when Dentistry ON;
+    //    drops 2024 live when Dentistry is toggled OFF — never 2023)
     const yearView = render(
       await TrophyRoomPage({
         searchParams: Promise.resolve({ timeframe: 'year', year: '2025' }),
@@ -399,18 +416,18 @@ describe('TrophyRoomPage', () => {
     expect(Array.from(yearSelect.querySelectorAll('option')).map((o) => o.value)).toEqual([
       '2026',
       '2025',
+      '2024',
     ])
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(screen.getByText('Daytona 24h 2025')).toBeInTheDocument()
+    // Live match summary reflects the active 2025 timeframe (0 Dentistry · 1 Podium)
+    expect(screen.getByText('Showing 0 Dentistry Awards · 1 Podium Trophy')).toBeInTheDocument()
 
     await user.click(screen.getByRole('switch', { name: /dentistry awards preview/i }))
     expect(Array.from(yearSelect.querySelectorAll('option')).map((o) => o.value)).toEqual([
       '2026',
       '2025',
-      '2024',
     ])
-    // Live match summary reflects the active 2025 timeframe (0 Dentistry · 1 Podium)
-    expect(screen.getByText('Showing 0 Dentistry Awards · 1 Podium Trophy')).toBeInTheDocument()
     yearView.unmount()
 
     // 4. Season filter
@@ -497,7 +514,7 @@ describe('TrophyRoomPage', () => {
     expect(screen.getByText('Nov 22, 2026')).toBeInTheDocument()
   })
 
-  it('adapts empty state cleanly for Podium-only vs Dentistry-enabled mode', async () => {
+  it('adapts empty state cleanly for default Dentistry-enabled vs Podium-only mode', async () => {
     const { verifyAdminSession } = await import('@/lib/auth-guards')
     const prisma = (await import('@/lib/prisma')).default
 
@@ -511,15 +528,17 @@ describe('TrophyRoomPage', () => {
       screen.getByRole('heading', { level: 2, name: 'No trophies on the shelf yet' })
     ).toBeInTheDocument()
     expect(screen.getByText('Podium: 1st–3rd in class')).toBeInTheDocument()
-    expect(screen.queryByText(/Dentistry: Gold/i)).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Dentistry: Gold < 1x/hr · Silver < 3x/hr · Bronze < 5x/hr')
+    ).toBeInTheDocument()
 
     unmount()
 
     window.localStorage.setItem(
       ADMIN_PREVIEW_STORAGE_KEY,
       JSON.stringify({
-        showHallOfFameAndTrophyRoom: false,
-        showDentistryAwards: true,
+        showHallOfFameAndTrophyRoom: true,
+        showDentistryAwards: false,
         dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
       })
     )
@@ -527,8 +546,7 @@ describe('TrophyRoomPage', () => {
     const jsx2 = await TrophyRoomPage({})
     render(jsx2)
 
-    expect(
-      screen.getByText('Dentistry: Gold < 1x/hr · Silver < 3x/hr · Bronze < 5x/hr')
-    ).toBeInTheDocument()
+    expect(screen.getByText('Podium: 1st–3rd in class')).toBeInTheDocument()
+    expect(screen.queryByText(/Dentistry: Gold/i)).not.toBeInTheDocument()
   })
 })

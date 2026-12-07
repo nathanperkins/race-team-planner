@@ -9,7 +9,7 @@ describe('AdminFeaturePreviewsControl', () => {
     window.localStorage.clear()
   })
 
-  it('defaults both preview toggles to OFF and hides quick links and cutoff inputs', () => {
+  it('defaults both preview toggles to ON and reveals quick links and cutoff inputs', () => {
     render(<AdminFeaturePreviewsControl />)
 
     const hofSwitch = screen.getByRole('switch', {
@@ -19,26 +19,8 @@ describe('AdminFeaturePreviewsControl', () => {
       name: /show dentistry awards preview/i,
     })
 
-    expect(hofSwitch).toHaveAttribute('aria-checked', 'false')
-    expect(dentistrySwitch).toHaveAttribute('aria-checked', 'false')
-    expect(screen.queryByRole('link', { name: /open hall of fame/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /open trophy room/i })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText(/gold dentistry cutoff/i)).not.toBeInTheDocument()
-    expect(
-      screen.getByText(/Active cutoffs: Gold < 1x\/hr · Silver < 3x\/hr · Bronze < 5x\/hr/i)
-    ).toBeInTheDocument()
-  })
-
-  it('toggles Hall of Fame & Trophy Room on and reveals quick links', async () => {
-    const user = userEvent.setup()
-    render(<AdminFeaturePreviewsControl />)
-
-    const hofSwitch = screen.getByRole('switch', {
-      name: /show hall of fame and trophy room in sidebar/i,
-    })
-    await user.click(hofSwitch)
-
     expect(hofSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(dentistrySwitch).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByRole('link', { name: /open hall of fame/i })).toHaveAttribute(
       'href',
       '/hall-of-fame'
@@ -47,19 +29,43 @@ describe('AdminFeaturePreviewsControl', () => {
       'href',
       '/trophy-room'
     )
+    expect(screen.getByLabelText(/gold dentistry cutoff/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Active cutoffs: Gold < 1x\/hr · Silver < 3x\/hr · Bronze < 5x\/hr/i)
+    ).toBeInTheDocument()
+  })
 
-    const saved = JSON.parse(window.localStorage.getItem(ADMIN_PREVIEW_STORAGE_KEY) || '{}')
+  it('toggles Hall of Fame & Trophy Room off and back on while persisting to localStorage', async () => {
+    const user = userEvent.setup()
+    render(<AdminFeaturePreviewsControl />)
+
+    const hofSwitch = screen.getByRole('switch', {
+      name: /show hall of fame and trophy room in sidebar/i,
+    })
+    await user.click(hofSwitch)
+
+    expect(hofSwitch).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByRole('link', { name: /open hall of fame/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /open trophy room/i })).not.toBeInTheDocument()
+
+    let saved = JSON.parse(window.localStorage.getItem(ADMIN_PREVIEW_STORAGE_KEY) || '{}')
+    expect(saved.showHallOfFameAndTrophyRoom).toBe(false)
+    expect(saved.showDentistryAwards).toBe(true)
+
+    await user.click(hofSwitch)
+    expect(hofSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('link', { name: /open hall of fame/i })).toBeInTheDocument()
+    saved = JSON.parse(window.localStorage.getItem(ADMIN_PREVIEW_STORAGE_KEY) || '{}')
     expect(saved.showHallOfFameAndTrophyRoom).toBe(true)
   })
 
-  it('toggles Dentistry Awards Preview on, edits cutoffs with validation, and resets to 1/3/5', async () => {
+  it('edits Dentistry cutoffs with validation, resets to 1/3/5, and allows toggling Dentistry Preview off', async () => {
     const user = userEvent.setup()
     render(<AdminFeaturePreviewsControl />)
 
     const dentistrySwitch = screen.getByRole('switch', {
       name: /show dentistry awards preview/i,
     })
-    await user.click(dentistrySwitch)
     expect(dentistrySwitch).toHaveAttribute('aria-checked', 'true')
 
     const goldInput = screen.getByLabelText(/gold dentistry cutoff/i)
@@ -80,5 +86,13 @@ describe('AdminFeaturePreviewsControl', () => {
     expect(
       screen.getByText(/Active cutoffs: Gold < 1x\/hr · Silver < 3x\/hr · Bronze < 5x\/hr/i)
     ).toBeInTheDocument()
+
+    // Toggle Dentistry Awards Preview OFF
+    await user.click(dentistrySwitch)
+    expect(dentistrySwitch).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByLabelText(/gold dentistry cutoff/i)).not.toBeInTheDocument()
+
+    const saved = JSON.parse(window.localStorage.getItem(ADMIN_PREVIEW_STORAGE_KEY) || '{}')
+    expect(saved.showDentistryAwards).toBe(false)
   })
 })

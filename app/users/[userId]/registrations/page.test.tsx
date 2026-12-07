@@ -664,4 +664,50 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
 
     expect(prisma.raceResultDriver.findMany).not.toHaveBeenCalled()
   })
+
+  it('shows Hall of Fame back-link by default for admins on filter=completed and hides it when toggled off', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.clearAllMocks()
+    window.localStorage.clear()
+    vi.setSystemTime(now)
+    vi.mocked(auth as any).mockResolvedValue({
+      user: { id: 'admin-1', name: 'Admin Viewer', role: 'ADMIN' },
+      expires: '2026-12-31T23:59:59.999Z',
+    })
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(targetUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'driver-1' }),
+      searchParams: Promise.resolve({ filter: 'completed' }),
+    })
+    const { unmount } = render(jsx)
+
+    expect(screen.getByRole('link', { name: 'Hall of Fame' })).toHaveAttribute(
+      'href',
+      '/hall-of-fame'
+    )
+    unmount()
+
+    window.localStorage.setItem(
+      'rtp_admin_feature_previews_v1',
+      JSON.stringify({
+        showHallOfFameAndTrophyRoom: false,
+        showDentistryAwards: true,
+        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+      })
+    )
+    const jsxOff = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'driver-1' }),
+      searchParams: Promise.resolve({ filter: 'completed' }),
+    })
+    render(jsxOff)
+
+    expect(screen.queryByRole('link', { name: 'Hall of Fame' })).not.toBeInTheDocument()
+    window.localStorage.clear()
+  })
 })
