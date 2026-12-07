@@ -6,40 +6,54 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-06">December 6, 2026</time>**
 
-[20 issues completed][Milestone 10] by **[Nathan]**.
+[23 issues completed][Milestone 10] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8 launches automated post-race iRacing results syncing with verified race results and team **Podium Trophies** published automatically in Event Details, completed registrations, and the main Discord notifications channel plus an Admin **Import Race Result** tool for hosted/league/historical subsessions, introduces a canonical per-race **`RaceTeam`** model (with SQL backfill, persisted empty team slots, and admin-managed **`iraceplan.com`** strategy links synced to team Discord threads), adds admin-activated **Maintenance Mode** (locking out all non-activating users and pausing crons for safe backups, deploys, and live verification), introduces self-serve iRacing team membership syncing with required-team onboarding guidance, restores sorting on the Upcoming Events list, adds non-blocking overlapping race registration warnings, adds concise "How to Sign Up" instructions to new race registration Discord notifications, and significantly speeds up automated iRacing syncs with bounded concurrency, skip-unchanged diffing, and per-phase timing telemetry.
+Version 1.8 launches automated post-race iRacing results syncing — publishing verified team finishes and **Podium Trophies** directly in Event Details, completed registrations, and the main Discord notifications channel alongside an Admin **Import Race Result** tool for hosted, league, and historical subsessions — introduces **`iraceplan.com`** strategy link integration synced to team Discord threads on top of a new per-race **`RaceTeam`** model, adds self-serve iRacing team membership syncing with required-team onboarding guidance, restores **Upcoming Events** sorting, adds non-blocking **overlapping race registration warnings**, adds concise **"How to Sign Up"** instructions to new registration Discord notifications, and significantly speeds up automated iRacing syncs. We've also quietly laid the groundwork for a few **secret upcoming features** currently in early admin preview — stay tuned, because they'll be unveiled to everyone in a future release!
 
 ### Onboarding & Team Management
 
-- **iRacePlan strategy link integration** - Added an admin-only `iraceplan.com` strategy URL field on `RaceTeam` (`iracePlanUrl`) with strict `https://iraceplan.com` / `https://*.iraceplan.com` validation, inline add/edit/remove controls on upcoming team cards for admins, read-only `iRacePlan ↗` links for all members, and automatic syncing of a `📋 Strategy Plan` embed field and `Open iRacePlan` link button to the team's Discord thread ([#16](https://github.com/nathanperkins/race-team-planner/issues/16) by [Nathan])
-- **Canonical per-race `RaceTeam` model** - Introduced the `RaceTeam` table linking each race's team slots directly to `Race`, `Team`, and `CarClass` with an idempotent SQL backfill migration, persisted empty team slots in Team Picker, `Registration.raceTeamId` linkage, and safe team deletion checks ([#118](https://github.com/nathanperkins/race-team-planner/issues/118) by [Nathan])
-- **Self-serve iRacing team sync & required-team onboarding guidance** - Added a per-team `requiredForOnboarding` toggle in Admin Team Management, an inline post-Customer-ID onboarding step encouraging new drivers to request/accept iRacing team invites, a persistent top warning banner linking to `/profile` until all required teams are joined, and a cooldown-protected **Sync Teams** action with an unmistakable inline status card on `/profile` ([#349](https://github.com/nathanperkins/race-team-planner/issues/349) by [Nathan])
+- **iRacePlan strategy link integration** - Added an admin-only `iraceplan.com` strategy link on each race's team cards with read-only `iRacePlan ↗` links for all members, plus automatic syncing of a `📋 Strategy Plan` field and `Open iRacePlan` button to each team's Discord thread ([#16](https://github.com/nathanperkins/race-team-planner/issues/16) by [Nathan])
+- **Per-race team slots (`RaceTeam`)** - Upgraded team assignments to a canonical per-race team slot model supporting persisted empty team slots in Team Picker and cleaner car-class tracking per team ([#118](https://github.com/nathanperkins/race-team-planner/issues/118) by [Nathan])
+- **Self-serve iRacing team sync & required-team onboarding** - Added a required-for-onboarding team setting in Admin Team Management, an inline post-Customer-ID onboarding step guiding new drivers to check pending invites on iRacing **My Teams** or copy a ready-to-paste Discord invite request, a persistent top banner until required teams are joined, and a one-click **Sync Teams** button on `/profile` ([#349](https://github.com/nathanperkins/race-team-planner/issues/349) by [Nathan])
 
 ### Events
 
-- **Upcoming events sorting** - Restored and rebuilt sorting on the Upcoming Events page with **Date (Soonest)** (grouped by week), **Most Registrations**, **Name (A–Z)**, and **Duration (Longest)** (cross-week sorted view with season/week badges), preserving active filters and URL parameters ([#19](https://github.com/nathanperkins/race-team-planner/issues/19) by [Nathan])
-- **Overlapping race registration warnings** - Added non-blocking schedule overlap detection and accessible amber warnings (banner + confirmation dialog) when registering for or viewing upcoming race timeslots that overlap an existing registration, listing conflicting event names and timezone-adjusted times while still allowing intentional registration ([#224](https://github.com/nathanperkins/race-team-planner/issues/224) by [Nathan])
+- **Upcoming events sorting** - Restored and rebuilt sorting on the Upcoming Events page with **Date (Soonest)** (grouped by week), **Most Registrations**, **Name (A–Z)**, and **Duration (Longest)** (cross-week view with season/week badges), preserving active filters and URL parameters ([#19](https://github.com/nathanperkins/race-team-planner/issues/19) by [Nathan])
+- **Overlapping race registration warnings** - Added non-blocking schedule overlap detection and warning banners/confirmations when registering for or viewing upcoming race timeslots that overlap an existing registration, listing conflicting events in your local timezone while still allowing intentional signups ([#224](https://github.com/nathanperkins/race-team-planner/issues/224) by [Nathan])
 
 ### Race Results
 
-- **Race Results database foundation** - Added `RaceResult` and `RaceResultDriver` models, race results sync tracking on `Race`, and `seriesId`/`seasonId` persistence and SQL backfill on `Event` to power automated results ingestion ([#339](https://github.com/nathanperkins/race-team-planner/issues/339) by [Nathan])
-- **iRacing race results Data API client** - Extended the iRacing Data API client with SSRF-validated chunked S3 series search (`searchSeriesResults`) and subsession result parsing (`fetchSubsessionResult`) supporting negative team IDs, 1-based class/overall finish normalization, class field sizes, race duration derivation, 0-lap registered drivers, and deterministic local development mocks ([#340](https://github.com/nathanperkins/race-team-planner/issues/340) by [Nathan])
-- **Automated post-race iRacing results sync & historical backfill** - Added a 30-minute Cloud Scheduler cron job (`GET /api/cron/sync-results`) with a fast no-op path, 24-hour lookback and grace window, multi-split/swapped-team/swapped-timeslot matching, retroactive `RaceResultDriver` auto-linking when users update their iRacing Customer ID or during sync, and a historical CLI backfill script (`scripts/backfill-race-results.ts`) ([#341](https://github.com/nathanperkins/race-team-planner/issues/341) by [Nathan])
-- **Verified Completed Races** - Added verified iRacing race results with official result links merged alongside registration history on `/users/[userId]/registrations?filter=completed` and included verified-only results in Team Roster completed counts ([#343](https://github.com/nathanperkins/race-team-planner/issues/343), [#375](https://github.com/nathanperkins/race-team-planner/issues/375) by [Nathan])
-- **Admin tool — Import iRacing race results by Subsession ID** - Added an Admin Panel **Import Race Result** tool allowing admins to preview and import any iRacing team race by Subsession ID (with Podium Trophy eligibility previews, driver linking status, optional Planner Event attachment, and custom event name overrides) for hosted, league, and historical races ([#342](https://github.com/nathanperkins/race-team-planner/issues/342) by [Nathan])
-- **Automatic post-race results publishing in Event Details & Discord** - Automatically publish verified post-race results in Event Details (with Podium Trophy badges, Split SOF, class/overall finish, driver roster, and official iRacing result links) and celebrate newly synced team results and Podium Trophies in the main Discord notifications channel ([#48](https://github.com/nathanperkins/race-team-planner/issues/48) by [Nathan])
+- **Automated post-race iRacing results & Podium publishing** - Automatically syncs finished iRacing team race results every 30 minutes, publishes verified results (Split SOF, class/overall finish, Podium Trophy badges, driver roster, and official iRacing result links) in Event Details, celebrates new finishes and podiums in the main Discord notifications channel, and retroactively links teammates once they save their iRacing Customer ID ([#48](https://github.com/nathanperkins/race-team-planner/issues/48), [#339](https://github.com/nathanperkins/race-team-planner/issues/339), [#340](https://github.com/nathanperkins/race-team-planner/issues/340), [#341](https://github.com/nathanperkins/race-team-planner/issues/341) by [Nathan])
+- **Verified Completed Races** - Merged verified iRacing team race results (with official result links and team-swap badges) alongside registration history on `/users/[userId]/registrations?filter=completed` and reflected verified finishes in Team Roster completed counts ([#343](https://github.com/nathanperkins/race-team-planner/issues/343) by [Nathan])
+- **Admin tool — Import iRacing race results by Subsession ID** - Added an Admin Panel **Import Race Result** tool allowing admins to preview and import any iRacing team race by Subsession ID for hosted, league, or historical races not covered by automated sync ([#342](https://github.com/nathanperkins/race-team-planner/issues/342) by [Nathan])
 
 ### Discord Notifications
 
-- **"How to Sign Up" in new registration notifications** - Added a concise "How to Sign Up" section to new race registration notifications in the main Discord notifications channel with step-by-step instructions, a direct link to the event page, and an optional User Guide link when `USER_GUIDE_URL` is configured ([#47](https://github.com/nathanperkins/race-team-planner/issues/47) by [Nathan])
+- **"How to Sign Up" in new registration notifications** - Added concise step-by-step signup instructions, a direct event link, and an optional User Guide link to new race registration notifications in the main Discord channel ([#47](https://github.com/nathanperkins/race-team-planner/issues/47) by [Nathan])
+
+### Performance & Sync
+
+- **Faster automated iRacing syncs** - Sped up global iRacing syncs with bounded concurrency, batched database lookups, skip-unchanged diffing across events, races, car classes, driver stats, and team rosters, and per-phase timing telemetry ([#228](https://github.com/nathanperkins/race-team-planner/issues/228) by [Nathan])
+
+### Coming Soon
+
+- **Secret upcoming features in early preview** - Shhh... we've tucked away a few brand-new community features behind an internal admin preview while we test and fine-tune them. Expect an exciting reveal in a future release!
+
+## Version 1.7.5 {#version-1.7.5}
+
+**Released on <time datetime="2026-12-06">December 6, 2026</time>**
+
+[1 issue completed][Milestone 16] by **[Nathan]**.
+
+### Highlights
+
+Version 1.7.5 backports admin-activated **Maintenance Mode** to the `v1.7` release line so production can enter Maintenance Mode (locking out all non-activating users and pausing scheduled cron jobs) prior to taking a backup, running database migrations, deploying `v1.8.0`, and verifying live changes.
 
 ### Performance, Operations & Sync
 
-- **Admin-activated Maintenance Mode** - Added database-backed Maintenance Mode in `/admin#maintenance` allowing an admin to lock out all other users (including other admins), pause scheduled cron jobs, and display a dedicated `/maintenance` screen and persistent activating-admin banner showing who activated maintenance, start time, live elapsed duration, expected duration/ETA, and optional status note — with emergency SQL and `MAINTENANCE_BYPASS=true` escape hatches ([#376](https://github.com/nathanperkins/race-team-planner/issues/376) by [Nathan])
-- **Automated iRacing sync performance & timing telemetry** - Optimized global iRacing sync with bounded concurrency, batched lookups, skip-unchanged diffing across car classes, events/races, driver stats, and team memberships, OAuth token request coalescing, and structured per-phase duration logging (`phaseDurationsMs`) with coarse OpenTelemetry phase spans ([#228](https://github.com/nathanperkins/race-team-planner/issues/228) by [Nathan])
+- **Admin-activated Maintenance Mode** - Backported database-backed Maintenance Mode in `/admin#maintenance` allowing an admin to lock out all other users (including other admins), pause scheduled cron jobs, and display a dedicated `/maintenance` screen and persistent activating-admin banner showing who activated maintenance, start time, live elapsed duration, expected duration/ETA, and optional status note — with emergency SQL and `MAINTENANCE_BYPASS=true` escape hatches ([#393](https://github.com/nathanperkins/race-team-planner/issues/393), backport of [#376](https://github.com/nathanperkins/race-team-planner/issues/376) by [Nathan])
 
 ## Version 1.7.4 {#version-1.7.4}
 
@@ -523,5 +537,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 12]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 13]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.3%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 14]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.4%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 16]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.5%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
