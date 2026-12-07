@@ -4,16 +4,21 @@ The most notable changes to this project are documented here.
 
 ## Version 1.8.1 {#version-1.8.1}
 
-**Released on <time datetime="2026-12-06">December 6, 2026</time>**
+**Released on <time datetime="2026-12-07">December 7, 2026</time>**
 
-[1 change completed][Milestone 17] by **[Nathan]**.
+[2 issues completed][Milestone 17] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8.1 adds real-time progress logging to the historical iRacing race results backfill CLI so operators can track candidate races, periodic multi-split scan progress, and live team result matches as they happen while keeping automated 30-minute cron logs concise.
+Version 1.8.1 renames remaining Discord notification **Join Event** buttons, embed links, and **"How to Sign Up"** instructions to **View Event** so drivers aren't misled into expecting one-click registration, adds bounded exponential backoff retries for transient iRacing API errors (`429`, `502`, `503`, `504`, and network/timeout failures), and adds real-time progress logging to the historical race results backfill CLI.
+
+### Discord Notifications
+
+- **Rename "Join Event" notification buttons to "View Event"** - Renamed remaining Discord notification **Join Event** link buttons, fallback embed links (`🔗 View Event`), and **"How to Sign Up"** step 1 instructions to **View Event** across registration notifications, event discussion threads, and new event discovery alerts for clarity and consistency with race results notifications ([#403](https://github.com/nathanperkins/race-team-planner/issues/403) by [Nathan])
 
 ### Performance, Operations & Sync
 
+- **Retry transient iRacing API errors with exponential backoff** - Added bounded `p-retry` exponential backoff with safely capped `Retry-After` handling for transient `429`, `502`, `503`, `504`, and network/timeout errors across iRacing Data API and S3 link/chunk fetches in `lib/iracing.ts`, while failing fast on non-retryable client errors (`400`, `401`, `403`, `404`) ([#397](https://github.com/nathanperkins/race-team-planner/issues/397) by [Nathan])
 - **Real-time progress logging for race results backfill** - Added real-time `info`-level progress logging for `BACKFILL` runs (`scripts/backfill-race-results.ts` and `lib/services/results-sync-service.ts`), reporting candidate race and event counts (including zero-race no-ops), per-race iRacing search and candidate split counts, periodic split-scanning progress (every 5 splits or 10 seconds, plus race scan completion), and immediate per-match result logging without duplicating matches at the end — keeping automated `AUTO_SYNC` cron log volume unchanged (by [Nathan])
 
 ## Version 1.8 {#version-1.8}

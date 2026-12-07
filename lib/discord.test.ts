@@ -707,16 +707,26 @@ describe('sendRegistrationNotification', () => {
     expect(firstPayload.flags).toBe(4096)
     expect(firstPayload.embeds).toBeDefined()
     expect(firstPayload.components?.[0]?.type).toBe(1)
-    const buttonUrls = (firstPayload.components?.[0]?.components ?? [])
-      .map((button: { url?: string }) => button.url)
-      .filter((value: string | undefined): value is string => Boolean(value))
-    expect(buttonUrls).toHaveLength(2)
-    expect(buttonUrls).toContain('http://example.com')
-    expect(buttonUrls).toContain('https://discord.com/channels/fake-guild-id/event-thread-123')
+    expect(firstPayload.components?.[0]?.components).toEqual([
+      {
+        type: 2,
+        style: 5,
+        label: 'View Event',
+        url: 'http://example.com',
+      },
+      {
+        type: 2,
+        style: 5,
+        label: 'View Thread',
+        url: 'https://discord.com/channels/fake-guild-id/event-thread-123',
+      },
+    ])
     // Notification channel uses simplified format - racers and How to Sign Up in description, not fields
     const firstDescription = firstPayload.embeds?.[0]?.description ?? ''
     expect(firstDescription).toContain('🧑‍🚀 Racers in Class')
     expect(firstDescription).toContain('📝 **How to Sign Up**')
+    expect(firstDescription).toContain('Click **View Event** below')
+    expect(firstDescription).not.toContain('Join Event')
     expect(firstDescription).toContain('[event page](http://example.com)')
     expect(firstDescription).not.toContain('User Guide')
     expect(firstPayload.embeds?.[0]?.fields).toEqual([])
@@ -2859,7 +2869,7 @@ describe('createOrUpdateEventThread', () => {
     expect(addUsersCalls).toHaveLength(0)
   })
 
-  it('should include a Join Event button in new event threads', async () => {
+  it('should include a View Event button in new event threads', async () => {
     const mockThreadId = 'new-thread-123'
     const raceUrl = 'https://example.com/race'
 
@@ -2882,7 +2892,7 @@ describe('createOrUpdateEventThread', () => {
       ],
     })
 
-    // Verify the thread creation call included a Join Event button
+    // Verify the thread creation call included a View Event button
     const threadCreationCall = vi
       .mocked(fetch)
       .mock.calls.find((call) => call[0]?.toString().includes('/threads'))
@@ -2896,12 +2906,12 @@ describe('createOrUpdateEventThread', () => {
     expect(body.message.components[0].components[0]).toMatchObject({
       type: 2, // Button
       style: 5, // Link button
-      label: 'Join Event',
+      label: 'View Event',
       url: raceUrl,
     })
   })
 
-  it('should include a Join Event button when updating event threads', async () => {
+  it('should include a View Event button when updating event threads', async () => {
     const existingThreadId = 'existing-thread-123'
     const mockBotUserId = 'bot-user-id'
     const raceUrl = 'https://example.com/race'
@@ -2944,7 +2954,7 @@ describe('createOrUpdateEventThread', () => {
       ],
     })
 
-    // Verify the message edit call included a Join Event button
+    // Verify the message edit call included a View Event button
     const editCall = vi
       .mocked(fetch)
       .mock.calls.find(
@@ -2960,7 +2970,7 @@ describe('createOrUpdateEventThread', () => {
     expect(body.components[0].components[0]).toMatchObject({
       type: 2, // Button
       style: 5, // Link button
-      label: 'Join Event',
+      label: 'View Event',
       url: raceUrl,
     })
   })
@@ -3402,7 +3412,7 @@ describe('sendNewEventsNotification', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('sends silent notification with singular header and Join Event button for a single new event', async () => {
+  it('sends silent notification with singular header and View Event button for a single new event', async () => {
     vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200 } as Response)
 
     const result = await sendNewEventsNotification([sampleEvent(1)])
@@ -3422,7 +3432,7 @@ describe('sendNewEventsNotification', () => {
           {
             type: 2,
             style: 5,
-            label: 'Join Event',
+            label: 'View Event',
             url: 'https://planner.example.com/events?eventId=ev-1',
           },
         ],
