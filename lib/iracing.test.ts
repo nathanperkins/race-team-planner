@@ -8,7 +8,10 @@ vi.mock('@/lib/logger', () => ({
 
 import {
   fetchIRacingChunks,
+  IRACING_RETRY_MAX_RETRY_AFTER_MS,
+  IRACING_RETRY_OPTIONS,
   IRacingApiError,
+  parseRetryAfterMs,
   parseSubsessionResult,
   transformSeasonsToEvents,
   validateIRacingChunkUrl,
@@ -1574,5 +1577,485 @@ describe('searchSeriesResults and fetchSubsessionResult (network, auth, and dev 
       })
     ).rejects.toThrow('Authentication failed')
     await expect(fetchSubsessionResult(70123456)).rejects.toThrow('Authentication failed')
+  })
+})
+
+describe('parseRetryAfterMs', () => {
+  it('parses delay-seconds values and caps them at maxMs', () => {
+    expect(parseRetryAfterMs('0')).toBe(0)
+    expect(parseRetryAfterMs('2')).toBe(2_000)
+    expect(parseRetryAfterMs('1.5')).toBe(1_500)
+    expect(parseRetryAfterMs(' 3 ')).toBe(3_000)
+    expect(parseRetryAfterMs('120')).toBe(IRACING_RETRY_MAX_RETRY_AFTER_MS)
+    expect(parseRetryAfterMs('10', 4_000)).toBe(4_000)
+  })
+
+  it('parses future HTTP-date values, caps distant dates, and ignores past or invalid headers', () => {
+    const nowMs = Date.parse('2026-05-01T12:00:00.000Z')
+    expect(parseRetryAfterMs('Fri, 01 May 2026 12:00:03 GMT', 5_000, nowMs)).toBe(3_000)
+    expect(parseRetryAfterMs('Fri, 01 May 2026 12:05:00 GMT', 5_000, nowMs)).toBe(5_000)
+    expect(parseRetryAfterMs('Fri, 01 May 2026 11:59:55 GMT', 5_000, nowMs)).toBeNull()
+
+    for (const invalid of [null, undefined, '', '   ', '-5', '+9999', 'NaN', 'Infinity', 'bogus']) {
+      expect(parseRetryAfterMs(invalid, 5_000, nowMs)).toBeNull()
+    }
+  })
+})
+
+describe('transient iRacing API retry behavior', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    resetMockLogger()
+    vi.stubEnv('NODE_ENV', 'test')
+    vi.stubEnv('IRACING_CLIENT_ID', 'test-client-id')
+    vi.stubEnv('IRACING_CLIENT_SECRET', 'test-client-secret')
+    vi.stubEnv('IRACING_USERNAME', 'driver@example.com')
+    vi.stubEnv('IRACING_PASSWORD', 'secret-pass')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it.each([
+    [502, 'Bad Gateway'],
+    [503, 'Service Unavailable'],
+    [504, 'Gateway Timeout'],
+    [429, 'Too Many Requests'],
+  ])(
+    'recovers after transient HTTP %i responses on the main iRacing API endpoint without leaking tokens',
+    async (status, statusText) => {
+      let apiCalls = 0
+      const secretToken = 'super-secret-bearer-token'
+
+      const fetchMock = vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        if (url === 'https://oauth.iracing.com/oauth2/token') {
+          return jsonResponse({ access_token: secretToken, expires_in: 3600 })
+        }
+        if (url === 'https://members-ng.iracing.com/data/carclass/get') {
+          apiCalls += 1
+          if (apiCalls <= 2) {
+            return jsonResponse({ error: statusText }, status, statusText)
+          }
+          return jsonResponse([{ car_class_id: 42, name: 'GT3 Class', short_name: 'GT3' }])
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`)
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { fetchCarClasses } = await import('./iracing')
+      const classes = await fetchCarClasses()
+
+      expect(apiCalls).toBe(3)
+      expect(classes).toEqual([{ carClassId: 42, name: 'GT3 Class', shortName: 'GT3' }])
+      expect(mockLogger.warn).toHaveBeenCalledTimes(2)
+      expect(mockLogger.warn).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          target: '/data/carclass/get',
+          attempt: 1,
+          retriesLeft: IRACING_RETRY_OPTIONS.retries,
+          status,
+        }),
+        'Transient iRacing API error; retrying'
+      )
+      expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain(secretToken)
+    }
+  )
+
+  it('recovers after transient 502/503/504/429 failures on S3 signed data links without re-fetching primary API or logging presigned queries', async () => {
+    let primaryCalls = 0
+    let linkCalls = 0
+    const secretSig = 'super-secret-s3-signature'
+    const signedLink = `https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/subsession_70123456.json?X-Amz-Signature=${secretSig}`
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-link-retry', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=70123456') {
+        primaryCalls += 1
+        return jsonResponse({ link: signedLink })
+      }
+      if (url === signedLink) {
+        expect(init?.headers).toBeUndefined()
+        expect(init?.redirect).toBe('error')
+        linkCalls += 1
+        if (linkCalls === 1) return jsonResponse({ error: 'Bad Gateway' }, 502, 'Bad Gateway')
+        if (linkCalls === 2)
+          return jsonResponse({ error: 'Rate Limited' }, 429, 'Too Many Requests')
+        if (linkCalls === 3) {
+          return jsonResponse({ error: 'Gateway Timeout' }, 504, 'Gateway Timeout')
+        }
+        return jsonResponse(makeRawSubsessionPayload())
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { fetchSubsessionResult } = await import('./iracing')
+    const result = await fetchSubsessionResult(70123456)
+
+    expect(primaryCalls).toBe(1)
+    expect(linkCalls).toBe(4)
+    expect(result?.subsessionId).toBe(70123456)
+    expect(mockLogger.warn).toHaveBeenCalledTimes(3)
+
+    const serializedWarnings = JSON.stringify(mockLogger.warn.mock.calls)
+    expect(serializedWarnings).toContain(
+      'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/subsession_70123456.json'
+    )
+    expect(serializedWarnings).not.toContain(secretSig)
+    expect(serializedWarnings).not.toContain('tok-link-retry')
+  })
+
+  it('recovers after transient HTTP and timeout errors on S3 chunk fetches while preserving row order and counts', async () => {
+    const chunkAttempts = new Map<string, number>()
+    const secretSig = 'chunk-secret-sig'
+
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input)
+      expect(init?.headers).toBeUndefined()
+      expect(init?.redirect).toBe('error')
+
+      const count = (chunkAttempts.get(url) ?? 0) + 1
+      chunkAttempts.set(url, count)
+
+      if (url.includes('/c0.json')) {
+        if (count === 1) return jsonResponse({ error: 'Bad Gateway' }, 502, 'Bad Gateway')
+        if (count === 2)
+          return jsonResponse({ error: 'Too Many Requests' }, 429, 'Too Many Requests')
+        return jsonResponse([{ id: 1 }, { id: 2 }])
+      }
+      if (url.includes('/c1.json')) {
+        if (count === 1) throw new DOMException('The operation timed out.', 'TimeoutError')
+        if (count === 2)
+          return jsonResponse({ error: 'Service Unavailable' }, 503, 'Service Unavailable')
+        return jsonResponse([{ id: 3 }])
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const rows = await fetchIRacingChunks<{ id: number }>(
+      {
+        base_download_url: 'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/results/',
+        chunk_file_names: [`c0.json?X-Amz-Signature=${secretSig}`, 'c1.json'],
+        num_chunks: 2,
+        rows: 3,
+      },
+      { concurrency: 2, maxRows: 3 }
+    )
+
+    expect(rows).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }])
+    expect(fetchMock).toHaveBeenCalledTimes(6)
+    expect(mockLogger.warn).toHaveBeenCalledTimes(4)
+    expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain(secretSig)
+  })
+
+  it('recovers after transient network TypeError, TimeoutError, and AbortError, but fails fast on redirect errors', async () => {
+    let transientCalls = 0
+    let redirectCalls = 0
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-net', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/carclass/get') {
+        transientCalls += 1
+        if (transientCalls === 1) throw new TypeError('fetch failed')
+        if (transientCalls === 2) throw new DOMException('The operation timed out.', 'TimeoutError')
+        if (transientCalls === 3) throw new DOMException('This operation was aborted', 'AbortError')
+        return jsonResponse([{ car_class_id: 1, name: 'GTP', short_name: 'GTP' }])
+      }
+      if (url.includes('/data/results/get?subsession_id=12345')) {
+        redirectCalls += 1
+        throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') })
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { fetchCarClasses, fetchSubsessionResult } = await import('./iracing')
+
+    const classes = await fetchCarClasses()
+    expect(transientCalls).toBe(4)
+    expect(classes).toEqual([{ carClassId: 1, name: 'GTP', shortName: 'GTP' }])
+    expect(mockLogger.warn).toHaveBeenCalledTimes(3)
+
+    resetMockLogger()
+    await expect(fetchSubsessionResult(12345)).rejects.toThrow('fetch failed')
+    expect(redirectCalls).toBe(1)
+    expect(mockLogger.warn).not.toHaveBeenCalled()
+  })
+
+  it('honors Retry-After header on 429 and caps runaway Retry-After headers on 503', async () => {
+    vi.useFakeTimers()
+
+    let rateLimitedCalls = 0
+    let overloadedCalls = 0
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-retry-after', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/carclass/get') {
+        rateLimitedCalls += 1
+        if (rateLimitedCalls === 1) {
+          return new Response(JSON.stringify({ error: 'rate_limited' }), {
+            status: 429,
+            statusText: 'Too Many Requests',
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '2' },
+          })
+        }
+        return jsonResponse([{ car_class_id: 7, name: 'LMP2', short_name: 'LMP2' }])
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=70123456') {
+        overloadedCalls += 1
+        if (overloadedCalls === 1) {
+          return new Response(JSON.stringify({ error: 'overloaded' }), {
+            status: 503,
+            statusText: 'Service Unavailable',
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '120' },
+          })
+        }
+        return jsonResponse(makeRawSubsessionPayload())
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { fetchCarClasses, fetchSubsessionResult } = await import('./iracing')
+
+    // 429 with Retry-After: 2 -> waits 2,000ms
+    const classesPromise = fetchCarClasses()
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(rateLimitedCalls).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await classesPromise).toEqual([{ carClassId: 7, name: 'LMP2', shortName: 'LMP2' }])
+    expect(rateLimitedCalls).toBe(2)
+
+    // 503 with Retry-After: 120 -> capped at IRACING_RETRY_MAX_RETRY_AFTER_MS (5,000ms)
+    const subsessionPromise = fetchSubsessionResult(70123456)
+    await vi.advanceTimersByTimeAsync(IRACING_RETRY_MAX_RETRY_AFTER_MS - 1)
+    expect(overloadedCalls).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    const subsession = await subsessionPromise
+    expect(subsession?.subsessionId).toBe(70123456)
+    expect(overloadedCalls).toBe(2)
+  })
+
+  it('aborts an in-progress Retry-After sleep when a sibling chunk fails', async () => {
+    vi.useFakeTimers()
+    let c0Calls = 0
+    let c1Calls = 0
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url.endsWith('c0.json')) {
+        c0Calls += 1
+        return new Response(JSON.stringify({ error: 'rate_limited' }), {
+          status: 429,
+          statusText: 'Too Many Requests',
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '5' },
+        })
+      }
+      if (url.endsWith('c1.json')) {
+        c1Calls += 1
+        return jsonResponse({ error: 'forbidden' }, 403, 'Forbidden')
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const error = await fetchIRacingChunks(
+      {
+        base_download_url: 'https://scorpio-assets.s3.amazonaws.com/cache/',
+        chunk_file_names: ['c0.json', 'c1.json'],
+      },
+      { concurrency: 2 }
+    ).catch((err: unknown) => err)
+
+    expect(error).toBeInstanceOf(IRacingApiError)
+    expect((error as IRacingApiError).status).toBe(403)
+    expect(c0Calls).toBe(1)
+    expect(c1Calls).toBe(1)
+  })
+
+  it.each([
+    [400, 'Bad Request'],
+    [401, 'Unauthorized'],
+    [403, 'Forbidden'],
+    [404, 'Not Found'],
+  ])(
+    'fails fast with 1 attempt (no retries) on non-retryable HTTP %i',
+    async (status, statusText) => {
+      let apiCalls = 0
+      const fetchMock = vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        if (url === 'https://oauth.iracing.com/oauth2/token') {
+          return jsonResponse({ access_token: 'tok-failfast', expires_in: 3600 })
+        }
+        if (url === 'https://members-ng.iracing.com/data/carclass/get') {
+          apiCalls += 1
+          return jsonResponse({ error: statusText }, status, statusText)
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`)
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { fetchCarClasses, IRacingApiError: FreshIRacingApiError } = await import('./iracing')
+      const err = await fetchCarClasses().catch((e: unknown) => e)
+
+      expect(apiCalls).toBe(1)
+      expect(mockLogger.warn).not.toHaveBeenCalled()
+      expect(err).toBeInstanceOf(FreshIRacingApiError)
+      expect((err as IRacingApiError).status).toBe(status)
+      expect((err as IRacingApiError).statusText).toBe(statusText)
+    }
+  )
+
+  it('fails fast with 1 attempt on SSRF-blocked signed link URLs without retrying or fetching the blocked host', async () => {
+    let primaryCalls = 0
+    let blockedCalls = 0
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-ssrf', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=88888888') {
+        primaryCalls += 1
+        return jsonResponse({ link: 'https://169.254.169.254/latest/meta-data/' })
+      }
+      blockedCalls += 1
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { fetchSubsessionResult } = await import('./iracing')
+    await expect(fetchSubsessionResult(88888888)).rejects.toThrow(
+      'Disallowed iRacing data link host'
+    )
+
+    expect(primaryCalls).toBe(1)
+    expect(blockedCalls).toBe(0)
+    expect(mockLogger.warn).not.toHaveBeenCalled()
+  })
+
+  it('rethrows IRacingApiError with exact status and statusText after exhausting max retries', async () => {
+    let apiCalls = 0
+    let linkCalls = 0
+    const signedLink = 'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/subsession_502.json'
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-exhaust', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/carclass/get') {
+        apiCalls += 1
+        return jsonResponse({ error: 'Bad Gateway' }, 502, 'Bad Gateway')
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=502502') {
+        return jsonResponse({ link: signedLink })
+      }
+      if (url === signedLink) {
+        linkCalls += 1
+        return jsonResponse({ error: 'Bad Gateway' }, 502, 'Bad Gateway')
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const {
+      fetchCarClasses,
+      fetchSubsessionResult,
+      IRacingApiError: FreshIRacingApiError,
+    } = await import('./iracing')
+
+    const apiError = await fetchCarClasses().catch((e: unknown) => e)
+    expect(apiCalls).toBe(IRACING_RETRY_OPTIONS.retries + 1)
+    expect(mockLogger.warn).toHaveBeenCalledTimes(IRACING_RETRY_OPTIONS.retries)
+    expect(apiError).toBeInstanceOf(FreshIRacingApiError)
+    expect((apiError as IRacingApiError).status).toBe(502)
+    expect((apiError as IRacingApiError).statusText).toBe('Bad Gateway')
+
+    resetMockLogger()
+    const linkError = await fetchSubsessionResult(502502).catch((e: unknown) => e)
+    expect(linkCalls).toBe(IRACING_RETRY_OPTIONS.retries + 1)
+    expect(mockLogger.warn).toHaveBeenCalledTimes(IRACING_RETRY_OPTIONS.retries)
+    expect(linkError).toBeInstanceOf(FreshIRacingApiError)
+    expect((linkError as IRacingApiError).status).toBe(502)
+    expect((linkError as IRacingApiError).statusText).toBe('Bad Gateway')
+  })
+
+  it('applies bounded exponential backoff in production mode and fails fast on S3 link 404', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.useFakeTimers()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+
+    let apiCalls = 0
+    let link404Calls = 0
+    const missingLink = 'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/missing.json'
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-prod-backoff', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/carclass/get') {
+        apiCalls += 1
+        if (apiCalls <= 2) {
+          return jsonResponse({ error: 'Bad Gateway' }, 502, 'Bad Gateway')
+        }
+        return jsonResponse([{ car_class_id: 99, name: 'GT4', short_name: 'GT4' }])
+      }
+      if (url === 'https://members-ng.iracing.com/data/results/get?subsession_id=404404') {
+        return jsonResponse({ link: missingLink })
+      }
+      if (url === missingLink) {
+        link404Calls += 1
+        return jsonResponse({ error: 'Not Found' }, 404, 'Not Found')
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      const {
+        fetchCarClasses,
+        fetchSubsessionResult,
+        IRacingApiError: FreshIRacingApiError,
+      } = await import('./iracing')
+
+      // With Math.random() === 0, retry delays are 500ms then 1,000ms
+      const classesPromise = fetchCarClasses()
+      await vi.advanceTimersByTimeAsync(499)
+      expect(apiCalls).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(apiCalls).toBe(2)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(apiCalls).toBe(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await classesPromise).toEqual([{ carClassId: 99, name: 'GT4', shortName: 'GT4' }])
+      expect(apiCalls).toBe(3)
+
+      // 404 on signed S3 link fails fast in 1 attempt
+      resetMockLogger()
+      const linkErr = await fetchSubsessionResult(404404).catch((e: unknown) => e)
+      expect(link404Calls).toBe(1)
+      expect(mockLogger.warn).not.toHaveBeenCalled()
+      expect(linkErr).toBeInstanceOf(FreshIRacingApiError)
+      expect((linkErr as IRacingApiError).status).toBe(404)
+    } finally {
+      randomSpy.mockRestore()
+    }
   })
 })
