@@ -2,16 +2,16 @@ name: CI
 
 on:
   push:
-    branches: ['main']
+    branches: ['main', 'v*.*']
   pull_request:
-    branches: ['main']
+    branches: ['main', 'v*.*']
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/v') }}
 
 # NOTE: If you add, rename, or remove a job (or docker-build matrix entry) below,
 # update the `main branch` repository ruleset's required status checks to match.
