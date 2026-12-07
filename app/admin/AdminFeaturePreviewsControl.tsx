@@ -22,7 +22,8 @@ export default function AdminFeaturePreviewsControl() {
       <div className={styles.scopeNotice}>
         <Eye size={15} className={styles.scopeIcon} aria-hidden="true" />
         <span>
-          Stored locally in this browser only — other users and other browsers are unaffected.
+          Enabled by default for admins and stored locally in this browser — toggle off anytime to
+          preview the regular member experience without affecting anyone else.
         </span>
       </div>
 

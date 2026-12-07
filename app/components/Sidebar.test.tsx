@@ -156,7 +156,14 @@ describe('Sidebar Hall of Fame & Trophy Room admin preview links', () => {
     window.localStorage.clear()
   })
 
-  it('never renders Hall of Fame or Trophy Room for non-admin users even when localStorage flags are set', () => {
+  it('never renders Hall of Fame or Trophy Room for non-admin users (empty or populated localStorage)', () => {
+    setup()
+    const { unmount } = render(<Sidebar session={completeSession as any} />)
+
+    expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
+    unmount()
+
     window.localStorage.setItem(
       'rtp_admin_feature_previews_v1',
       JSON.stringify({
@@ -165,30 +172,13 @@ describe('Sidebar Hall of Fame & Trophy Room admin preview links', () => {
         dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
       })
     )
-    setup()
     render(<Sidebar session={completeSession as any} />)
 
     expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
   })
 
-  it('hides Hall of Fame and Trophy Room for admins by default when preview toggle is off', () => {
-    setup()
-    render(<Sidebar session={adminSession as any} />)
-
-    expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
-  })
-
-  it('renders Hall of Fame and Trophy Room directly below Roster and before Team Expectations for admins when preview toggle is enabled', () => {
-    window.localStorage.setItem(
-      'rtp_admin_feature_previews_v1',
-      JSON.stringify({
-        showHallOfFameAndTrophyRoom: true,
-        showDentistryAwards: false,
-        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
-      })
-    )
+  it('renders Hall of Fame and Trophy Room by default for admins directly below Roster and before Team Expectations', () => {
     setup()
     render(<Sidebar session={adminSession as any} />)
 
@@ -213,15 +203,23 @@ describe('Sidebar Hall of Fame & Trophy Room admin preview links', () => {
     expect(expectationsIdx).toBeGreaterThan(trophyIdx)
   })
 
-  it('hides Hall of Fame and Trophy Room links during incomplete onboarding even for admins with preview enabled', () => {
+  it('hides Hall of Fame and Trophy Room for admins when preview toggle is explicitly turned off', () => {
     window.localStorage.setItem(
       'rtp_admin_feature_previews_v1',
       JSON.stringify({
-        showHallOfFameAndTrophyRoom: true,
-        showDentistryAwards: false,
+        showHallOfFameAndTrophyRoom: false,
+        showDentistryAwards: true,
         dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
       })
     )
+    setup()
+    render(<Sidebar session={adminSession as any} />)
+
+    expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
+  })
+
+  it('hides Hall of Fame and Trophy Room links during incomplete onboarding even for admins with default-on preview', () => {
     setup()
     render(
       <Sidebar

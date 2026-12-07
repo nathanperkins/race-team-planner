@@ -76,7 +76,16 @@ describe('EventRaceResults', () => {
     expect(screen.queryByTestId('event-race-results')).not.toBeInTheDocument()
   })
 
-  it('renders Podium Trophy only for non-admins and NEVER displays Dentistry Awards even if localStorage has preview flags', () => {
+  it('renders Podium Trophy only for non-admins and NEVER displays Dentistry Awards (empty or populated localStorage)', () => {
+    const { unmount } = render(
+      <TimeZoneProvider initialTimeZone="UTC">
+        <EventRaceResults raceResults={[makeResult({ incidents: 2 })]} isAdmin={false} />
+      </TimeZoneProvider>
+    )
+    expect(screen.queryByTestId('event-dentistry-preview-bar')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Dentistry/)).not.toBeInTheDocument()
+    unmount()
+
     window.localStorage.setItem(
       ADMIN_PREVIEW_STORAGE_KEY,
       JSON.stringify({
@@ -120,7 +129,7 @@ describe('EventRaceResults', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
-  it('shows Local Admin Preview bar for admins, hides Dentistry until enabled, and updates badge tier live on cutoff change', async () => {
+  it('shows Local Admin Preview bar and Dentistry badge by default for admins, updates live on cutoff change, and allows toggling off', async () => {
     const user = userEvent.setup()
 
     render(
@@ -131,12 +140,8 @@ describe('EventRaceResults', () => {
 
     expect(screen.getByTestId('event-dentistry-preview-bar')).toBeInTheDocument()
     const toggle = screen.getByRole('switch', { name: /enable dentistry awards preview/i })
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
-    expect(screen.queryByText(/Dentistry ·/)).not.toBeInTheDocument()
-
-    await user.click(toggle)
     expect(toggle).toHaveAttribute('aria-checked', 'true')
-    // 8x in 6h = 1.33x/hr -> Silver Dentistry under default 1/3/5
+    // 8x in 6h = 1.33x/hr -> Silver Dentistry under default 1/3/5 immediately
     expect(screen.getByText(/Silver Dentistry · 1\.33x\/hr \(8x in 6h\)/)).toBeInTheDocument()
 
     // Raise Gold cutoff to 2 -> promotes live to Gold Dentistry!
@@ -147,6 +152,12 @@ describe('EventRaceResults', () => {
     // Reset restores 1/3/5 -> back to Silver Dentistry
     await user.click(screen.getByRole('button', { name: /reset \(1x \/ 3x \/ 5x\)/i }))
     expect(screen.getByText(/Silver Dentistry · 1\.33x\/hr \(8x in 6h\)/)).toBeInTheDocument()
+
+    // Admin can still toggle Dentistry preview OFF locally
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByText(/Dentistry ·/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/gold dentistry cutoff/i)).not.toBeInTheDocument()
   })
 
   it('renders regular non-award finish and DNF/DQ without award badges', () => {

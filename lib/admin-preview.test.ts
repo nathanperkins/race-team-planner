@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+import { createElement } from 'react'
 import { act, renderHook } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ADMIN_PREVIEW_STORAGE_KEY,
   DEFAULT_ADMIN_PREVIEW_SETTINGS,
   DEFAULT_DENTISTRY_THRESHOLDS,
+  DISABLED_ADMIN_PREVIEW_SETTINGS,
   parseAdminPreviewSettings,
   readAdminPreviewSettings,
   useAdminPreviewSettings,
@@ -12,42 +15,90 @@ import {
   writeAdminPreviewSettings,
 } from './admin-preview'
 
+function PreviewProbe({ isAdmin }: { isAdmin: boolean }) {
+  const { settings } = useAdminPreviewSettings(isAdmin)
+  return createElement('div', {
+    'data-hof': String(settings.showHallOfFameAndTrophyRoom),
+    'data-dentistry': String(settings.showDentistryAwards),
+    'data-gold': String(settings.dentistryThresholds.gold),
+  })
+}
+
 describe('lib/admin-preview', () => {
   beforeEach(() => {
     window.localStorage.clear()
     vi.restoreAllMocks()
   })
 
+  describe('default constants', () => {
+    it('enables both previews by default for admins and disables both for non-admins', () => {
+      expect(DEFAULT_ADMIN_PREVIEW_SETTINGS).toEqual({
+        showHallOfFameAndTrophyRoom: true,
+        showDentistryAwards: true,
+        dentistryThresholds: DEFAULT_DENTISTRY_THRESHOLDS,
+      })
+      expect(DISABLED_ADMIN_PREVIEW_SETTINGS).toEqual({
+        showHallOfFameAndTrophyRoom: false,
+        showDentistryAwards: false,
+        dentistryThresholds: DEFAULT_DENTISTRY_THRESHOLDS,
+      })
+    })
+  })
+
   describe('parseAdminPreviewSettings', () => {
-    it('returns defaults for null, empty, malformed JSON, or non-object values', () => {
-      expect(parseAdminPreviewSettings(null)).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
-      expect(parseAdminPreviewSettings('')).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
-      expect(parseAdminPreviewSettings('{not-json')).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
-      expect(parseAdminPreviewSettings('[]')).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
-      expect(parseAdminPreviewSettings('"hello"')).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
+    it('returns admin defaults (both true) for null, empty, malformed JSON, or non-object values', () => {
+      expect(parseAdminPreviewSettings(null)).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
+      expect(parseAdminPreviewSettings('')).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
+      expect(parseAdminPreviewSettings('{not-json')).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
+      expect(parseAdminPreviewSettings('[]')).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
+      expect(parseAdminPreviewSettings('"hello"')).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
     })
 
-    it('parses valid booleans and thresholds, ignoring non-boolean flags and invalid thresholds', () => {
+    it('faithfully preserves explicit false booleans and custom thresholds', () => {
       expect(
         parseAdminPreviewSettings(
           JSON.stringify({
-            showHallOfFameAndTrophyRoom: true,
+            showHallOfFameAndTrophyRoom: false,
+            showDentistryAwards: false,
+            dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+          })
+        )
+      ).toBe(DISABLED_ADMIN_PREVIEW_SETTINGS)
+
+      expect(
+        parseAdminPreviewSettings(
+          JSON.stringify({
+            showHallOfFameAndTrophyRoom: false,
             showDentistryAwards: true,
             dentistryThresholds: { gold: 0.75, silver: 2.5, bronze: 4.5 },
           })
         )
       ).toEqual({
-        showHallOfFameAndTrophyRoom: true,
+        showHallOfFameAndTrophyRoom: false,
         showDentistryAwards: true,
         dentistryThresholds: { gold: 0.75, silver: 2.5, bronze: 4.5 },
       })
+    })
 
+    it('falls back to true for missing or non-boolean flags and to default cutoffs for invalid thresholds', () => {
+      // Partial payload with only thresholds saved -> both booleans default to true
       expect(
         parseAdminPreviewSettings(
           JSON.stringify({
-            showHallOfFameAndTrophyRoom: 'true', // not boolean -> false
-            showDentistryAwards: true,
-            dentistryThresholds: { gold: 5, silver: 3, bronze: 1 }, // invalid -> defaults
+            dentistryThresholds: { gold: 1.5, silver: 3.5, bronze: 6 },
+          })
+        )
+      ).toEqual({
+        showHallOfFameAndTrophyRoom: true,
+        showDentistryAwards: true,
+        dentistryThresholds: { gold: 1.5, silver: 3.5, bronze: 6 },
+      })
+
+      // Partial payload with one explicit false -> other flag still defaults to true
+      expect(
+        parseAdminPreviewSettings(
+          JSON.stringify({
+            showHallOfFameAndTrophyRoom: false,
           })
         )
       ).toEqual({
@@ -55,6 +106,17 @@ describe('lib/admin-preview', () => {
         showDentistryAwards: true,
         dentistryThresholds: DEFAULT_DENTISTRY_THRESHOLDS,
       })
+
+      // Corrupt non-boolean flag & invalid thresholds -> fallback to true + default thresholds
+      expect(
+        parseAdminPreviewSettings(
+          JSON.stringify({
+            showHallOfFameAndTrophyRoom: 'false', // not boolean -> defaults to true
+            showDentistryAwards: null, // not boolean -> defaults to true
+            dentistryThresholds: { gold: 5, silver: 3, bronze: 1 }, // invalid -> defaults
+          })
+        )
+      ).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
     })
   })
 
@@ -68,7 +130,17 @@ describe('lib/admin-preview', () => {
   })
 
   describe('useAdminPreviewSettings', () => {
-    it('returns defaults and never reads or writes localStorage when isAdmin is false', () => {
+    it('always returns disabled settings and never reads or writes localStorage when isAdmin is false (empty or populated storage)', () => {
+      // First verify with completely empty localStorage
+      const getItemSpy = vi.spyOn(Storage.prototype, 'getItem')
+      const setItemSpy = vi.spyOn(Storage.prototype, 'setItem')
+
+      const emptyHook = renderHook(() => useAdminPreviewSettings(false))
+      expect(emptyHook.result.current.settings).toEqual(DISABLED_ADMIN_PREVIEW_SETTINGS)
+      expect(getItemSpy).not.toHaveBeenCalled()
+      emptyHook.unmount()
+
+      // Now populate localStorage with true flags and verify non-admin STILL gets all false
       window.localStorage.setItem(
         ADMIN_PREVIEW_STORAGE_KEY,
         JSON.stringify({
@@ -77,13 +149,12 @@ describe('lib/admin-preview', () => {
           dentistryThresholds: { gold: 2, silver: 4, bronze: 6 },
         })
       )
-
-      const getItemSpy = vi.spyOn(Storage.prototype, 'getItem')
-      const setItemSpy = vi.spyOn(Storage.prototype, 'setItem')
+      getItemSpy.mockClear()
+      setItemSpy.mockClear()
 
       const { result } = renderHook(() => useAdminPreviewSettings(false))
 
-      expect(result.current.settings).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
+      expect(result.current.settings).toEqual(DISABLED_ADMIN_PREVIEW_SETTINGS)
       expect(getItemSpy).not.toHaveBeenCalled()
 
       act(() => {
@@ -95,32 +166,46 @@ describe('lib/admin-preview', () => {
       })
 
       expect(setItemSpy).not.toHaveBeenCalled()
-      expect(result.current.settings).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
+      expect(result.current.settings).toEqual(DISABLED_ADMIN_PREVIEW_SETTINGS)
     })
 
-    it('reads, persists, validates, resets, and syncs across mounted admin hooks', () => {
+    it('defaults to both previews enabled for admins, supports toggling off/on with persistence, validates/resets thresholds, and syncs across hooks', () => {
       const hookA = renderHook(() => useAdminPreviewSettings(true))
       const hookB = renderHook(() => useAdminPreviewSettings(true))
 
       expect(hookA.result.current.settings).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
       expect(hookB.result.current.settings).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
-
-      act(() => {
-        hookA.result.current.setShowHallOfFameAndTrophyRoom(true)
-      })
       expect(hookA.result.current.settings.showHallOfFameAndTrophyRoom).toBe(true)
-      expect(hookB.result.current.settings.showHallOfFameAndTrophyRoom).toBe(true)
-
-      act(() => {
-        hookB.result.current.setShowDentistryAwards(true)
-      })
       expect(hookA.result.current.settings.showDentistryAwards).toBe(true)
 
+      // Toggle Hall of Fame & Trophy Room OFF and verify sync + persistence
+      act(() => {
+        hookA.result.current.setShowHallOfFameAndTrophyRoom(false)
+      })
+      expect(hookA.result.current.settings.showHallOfFameAndTrophyRoom).toBe(false)
+      expect(hookB.result.current.settings.showHallOfFameAndTrophyRoom).toBe(false)
+      expect(hookA.result.current.settings.showDentistryAwards).toBe(true)
+      expect(readAdminPreviewSettings().showHallOfFameAndTrophyRoom).toBe(false)
+
+      // Toggle Dentistry Awards OFF and verify sync + persistence
+      act(() => {
+        hookB.result.current.setShowDentistryAwards(false)
+      })
+      expect(hookA.result.current.settings).toEqual(DISABLED_ADMIN_PREVIEW_SETTINGS)
+      expect(readAdminPreviewSettings()).toEqual(DISABLED_ADMIN_PREVIEW_SETTINGS)
+
+      // Toggle back ON
+      act(() => {
+        hookA.result.current.setShowHallOfFameAndTrophyRoom(true)
+        hookB.result.current.setShowDentistryAwards(true)
+      })
+      expect(hookA.result.current.settings).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
+
+      // Threshold validation rejects invalid ordering and preserves last valid
       act(() => {
         const bad = hookA.result.current.setDentistryThresholds({ gold: 4, silver: 3, bronze: 5 })
         expect(bad.valid).toBe(false)
       })
-      // Last valid thresholds remain unchanged
       expect(hookA.result.current.settings.dentistryThresholds).toEqual({
         gold: 1,
         silver: 3,
@@ -151,23 +236,36 @@ describe('lib/admin-preview', () => {
       })
     })
 
+    it('returns matching SSR server snapshots (true/true for admins, false/false for non-admins)', () => {
+      const adminHtml = renderToString(createElement(PreviewProbe, { isAdmin: true }))
+      expect(adminHtml).toContain('data-hof="true"')
+      expect(adminHtml).toContain('data-dentistry="true"')
+      expect(adminHtml).toContain('data-gold="1"')
+
+      const nonAdminHtml = renderToString(createElement(PreviewProbe, { isAdmin: false }))
+      expect(nonAdminHtml).toContain('data-hof="false"')
+      expect(nonAdminHtml).toContain('data-dentistry="false"')
+      expect(nonAdminHtml).toContain('data-gold="1"')
+    })
+
     it('syncs across tabs via window storage events', () => {
       const { result } = renderHook(() => useAdminPreviewSettings(true))
-      expect(result.current.settings.showDentistryAwards).toBe(false)
+      expect(result.current.settings.showDentistryAwards).toBe(true)
 
       act(() => {
         window.localStorage.setItem(
           ADMIN_PREVIEW_STORAGE_KEY,
           JSON.stringify({
             showHallOfFameAndTrophyRoom: false,
-            showDentistryAwards: true,
+            showDentistryAwards: false,
             dentistryThresholds: { gold: 2, silver: 4, bronze: 6 },
           })
         )
         window.dispatchEvent(new StorageEvent('storage', { key: ADMIN_PREVIEW_STORAGE_KEY }))
       })
 
-      expect(result.current.settings.showDentistryAwards).toBe(true)
+      expect(result.current.settings.showHallOfFameAndTrophyRoom).toBe(false)
+      expect(result.current.settings.showDentistryAwards).toBe(false)
       expect(result.current.settings.dentistryThresholds).toEqual({ gold: 2, silver: 4, bronze: 6 })
     })
 
@@ -182,8 +280,8 @@ describe('lib/admin-preview', () => {
       expect(readAdminPreviewSettings()).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
       expect(() =>
         writeAdminPreviewSettings({
-          showHallOfFameAndTrophyRoom: true,
-          showDentistryAwards: true,
+          showHallOfFameAndTrophyRoom: false,
+          showDentistryAwards: false,
           dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
         })
       ).not.toThrow()
