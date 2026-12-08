@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowRight, Eye, Medal, Sparkles, Trophy } from 'lucide-react'
+import { ArrowRight, Eye, Sparkles, Trophy } from 'lucide-react'
 import DentistryThresholdControls from '@/app/components/DentistryThresholdControls'
 import { useAdminPreviewSettings } from '@/lib/admin-preview'
 import styles from './AdminFeaturePreviewsControl.module.css'
@@ -9,7 +9,7 @@ import styles from './AdminFeaturePreviewsControl.module.css'
 export default function AdminFeaturePreviewsControl() {
   const {
     settings,
-    setShowHallOfFameAndTrophyRoom,
+    setShowTrophyRoom,
     setShowDentistryAwards,
     setDentistryThresholds,
     resetDentistryThresholds,
@@ -32,46 +32,39 @@ export default function AdminFeaturePreviewsControl() {
           <div className={styles.cardTop}>
             <div className={styles.cardInfo}>
               <div className={styles.cardTitleRow}>
-                <h3 className={styles.cardTitle}>Show Hall of Fame &amp; Trophy Room in Sidebar</h3>
+                <h3 className={styles.cardTitle}>Show Trophy Room in Sidebar</h3>
                 <span
                   className={`${styles.stateBadge} ${
-                    settings.showHallOfFameAndTrophyRoom ? styles.stateOn : styles.stateOff
+                    settings.showTrophyRoom ? styles.stateOn : styles.stateOff
                   }`}
                 >
-                  {settings.showHallOfFameAndTrophyRoom ? 'Enabled' : 'Hidden'}
+                  {settings.showTrophyRoom ? 'Enabled' : 'Hidden'}
                 </span>
               </div>
               <p className={styles.cardDescription}>
-                Reveals <strong>Hall of Fame</strong> and <strong>Trophy Room</strong> preview links
-                in your Sidebar. Regular members can never see these links or open these pages.
+                Reveals the <strong>Trophy Room</strong> preview link in your Sidebar. Regular
+                members can never see this link or open Trophy Room.
               </p>
             </div>
 
             <button
               type="button"
               role="switch"
-              aria-checked={settings.showHallOfFameAndTrophyRoom}
-              aria-label="Show Hall of Fame and Trophy Room in Sidebar"
-              className={`${styles.switchTrack} ${
-                settings.showHallOfFameAndTrophyRoom ? styles.switchTrackOn : ''
-              }`}
-              onClick={() => setShowHallOfFameAndTrophyRoom(!settings.showHallOfFameAndTrophyRoom)}
+              aria-checked={settings.showTrophyRoom}
+              aria-label="Show Trophy Room in Sidebar"
+              className={`${styles.switchTrack} ${settings.showTrophyRoom ? styles.switchTrackOn : ''}`}
+              onClick={() => setShowTrophyRoom(!settings.showTrophyRoom)}
             >
               <span
                 className={`${styles.switchThumb} ${
-                  settings.showHallOfFameAndTrophyRoom ? styles.switchThumbOn : ''
+                  settings.showTrophyRoom ? styles.switchThumbOn : ''
                 }`}
               />
             </button>
           </div>
 
-          {settings.showHallOfFameAndTrophyRoom && (
+          {settings.showTrophyRoom && (
             <div className={styles.quickLinks}>
-              <Link href="/hall-of-fame" className={styles.quickLink}>
-                <Medal size={14} aria-hidden="true" />
-                <span>Open Hall of Fame</span>
-                <ArrowRight size={13} aria-hidden="true" />
-              </Link>
               <Link href="/trophy-room" className={styles.quickLink}>
                 <Trophy size={14} aria-hidden="true" />
                 <span>Open Trophy Room</span>

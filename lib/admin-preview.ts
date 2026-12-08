@@ -19,19 +19,19 @@ export const ADMIN_PREVIEW_STORAGE_KEY = 'rtp_admin_feature_previews_v1'
 export const ADMIN_PREVIEW_CHANGE_EVENT = 'rtp-admin-preview-change'
 
 export interface AdminPreviewSettings {
-  showHallOfFameAndTrophyRoom: boolean
+  showTrophyRoom: boolean
   showDentistryAwards: boolean
   dentistryThresholds: DentistryThresholds
 }
 
 export const DISABLED_ADMIN_PREVIEW_SETTINGS: AdminPreviewSettings = Object.freeze({
-  showHallOfFameAndTrophyRoom: false,
+  showTrophyRoom: false,
   showDentistryAwards: false,
   dentistryThresholds: DEFAULT_DENTISTRY_THRESHOLDS,
 })
 
 export const DEFAULT_ADMIN_PREVIEW_SETTINGS: AdminPreviewSettings = Object.freeze({
-  showHallOfFameAndTrophyRoom: true,
+  showTrophyRoom: true,
   showDentistryAwards: true,
   dentistryThresholds: DEFAULT_DENTISTRY_THRESHOLDS,
 })
@@ -43,6 +43,7 @@ let cachedSnapshot: AdminPreviewSettings = DEFAULT_ADMIN_PREVIEW_SETTINGS
  * Parses a raw `localStorage` JSON string into validated `AdminPreviewSettings`,
  * falling back to admin defaults (`true` for preview toggles, `1/3/5` for Dentistry cutoffs)
  * for missing, malformed, or out-of-range fields while faithfully honoring explicit `false` values.
+ * Migrates the legacy v1.8 `showHallOfFameAndTrophyRoom` flag when `showTrophyRoom` is absent.
  */
 export function parseAdminPreviewSettings(raw: string | null | undefined): AdminPreviewSettings {
   if (!raw || typeof raw !== 'string') {
@@ -61,10 +62,12 @@ export function parseAdminPreviewSettings(raw: string | null | undefined): Admin
   }
 
   const record = parsed as Record<string, unknown>
-  const showHallOfFameAndTrophyRoom =
-    typeof record.showHallOfFameAndTrophyRoom === 'boolean'
-      ? record.showHallOfFameAndTrophyRoom
-      : DEFAULT_ADMIN_PREVIEW_SETTINGS.showHallOfFameAndTrophyRoom
+  const showTrophyRoom =
+    typeof record.showTrophyRoom === 'boolean'
+      ? record.showTrophyRoom
+      : typeof record.showHallOfFameAndTrophyRoom === 'boolean'
+        ? record.showHallOfFameAndTrophyRoom
+        : DEFAULT_ADMIN_PREVIEW_SETTINGS.showTrophyRoom
   const showDentistryAwards =
     typeof record.showDentistryAwards === 'boolean'
       ? record.showDentistryAwards
@@ -88,19 +91,19 @@ export function parseAdminPreviewSettings(raw: string | null | undefined): Admin
     dentistryThresholds.bronze === DEFAULT_DENTISTRY_THRESHOLDS.bronze
 
   if (
-    showHallOfFameAndTrophyRoom === DEFAULT_ADMIN_PREVIEW_SETTINGS.showHallOfFameAndTrophyRoom &&
+    showTrophyRoom === DEFAULT_ADMIN_PREVIEW_SETTINGS.showTrophyRoom &&
     showDentistryAwards === DEFAULT_ADMIN_PREVIEW_SETTINGS.showDentistryAwards &&
     hasDefaultThresholds
   ) {
     return DEFAULT_ADMIN_PREVIEW_SETTINGS
   }
 
-  if (!showHallOfFameAndTrophyRoom && !showDentistryAwards && hasDefaultThresholds) {
+  if (!showTrophyRoom && !showDentistryAwards && hasDefaultThresholds) {
     return DISABLED_ADMIN_PREVIEW_SETTINGS
   }
 
   return Object.freeze({
-    showHallOfFameAndTrophyRoom,
+    showTrophyRoom,
     showDentistryAwards,
     dentistryThresholds: Object.freeze({ ...dentistryThresholds }),
   })
@@ -140,7 +143,7 @@ export function writeAdminPreviewSettings(next: AdminPreviewSettings): void {
 
   const validated = validateDentistryThresholds(next.dentistryThresholds)
   const normalized: AdminPreviewSettings = {
-    showHallOfFameAndTrophyRoom: Boolean(next.showHallOfFameAndTrophyRoom),
+    showTrophyRoom: Boolean(next.showTrophyRoom),
     showDentistryAwards: Boolean(next.showDentistryAwards),
     dentistryThresholds: validated.valid ? validated.thresholds : DEFAULT_DENTISTRY_THRESHOLDS,
   }
@@ -195,14 +198,14 @@ function subscribeAdminPreview(callback: () => void): () => void {
 
 export interface UseAdminPreviewSettingsResult {
   settings: AdminPreviewSettings
-  setShowHallOfFameAndTrophyRoom: (enabled: boolean) => void
+  setShowTrophyRoom: (enabled: boolean) => void
   setShowDentistryAwards: (enabled: boolean) => void
   setDentistryThresholds: (thresholds: DentistryThresholds) => ValidateDentistryThresholdsResult
   resetDentistryThresholds: () => void
 }
 
 /**
- * React hook for browser-local v1.8 admin feature preview toggles.
+ * React hook for browser-local admin feature preview toggles.
  *
  * - When `isAdmin` is `false`, ALWAYS returns `DISABLED_ADMIN_PREVIEW_SETTINGS` (all disabled)
  *   for both client and SSR snapshots and never reads or writes `localStorage`.
@@ -216,13 +219,13 @@ export function useAdminPreviewSettings(isAdmin: boolean): UseAdminPreviewSettin
     isAdmin ? getDefaultAdminSnapshot : getDisabledSnapshot
   )
 
-  const setShowHallOfFameAndTrophyRoom = useCallback(
+  const setShowTrophyRoom = useCallback(
     (enabled: boolean) => {
       if (!isAdmin) return
       const current = readAdminPreviewSettings()
       writeAdminPreviewSettings({
         ...current,
-        showHallOfFameAndTrophyRoom: enabled,
+        showTrophyRoom: enabled,
       })
     },
     [isAdmin]
@@ -270,7 +273,7 @@ export function useAdminPreviewSettings(isAdmin: boolean): UseAdminPreviewSettin
 
   return {
     settings,
-    setShowHallOfFameAndTrophyRoom,
+    setShowTrophyRoom,
     setShowDentistryAwards,
     setDentistryThresholds,
     resetDentistryThresholds,

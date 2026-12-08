@@ -538,7 +538,7 @@ describe('TrophyRoomPage', () => {
     window.localStorage.setItem(
       ADMIN_PREVIEW_STORAGE_KEY,
       JSON.stringify({
-        showHallOfFameAndTrophyRoom: true,
+        showTrophyRoom: true,
         showDentistryAwards: false,
         dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
       })

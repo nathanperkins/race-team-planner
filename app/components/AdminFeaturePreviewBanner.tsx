@@ -5,20 +5,15 @@ import { Eye, Settings2, Sparkles } from 'lucide-react'
 import styles from './AdminFeaturePreviewBanner.module.css'
 
 interface AdminFeaturePreviewBannerProps {
-  feature: 'hall-of-fame' | 'trophy-room'
+  feature: 'trophy-room'
   children?: React.ReactNode
 }
 
 const COPY_BY_FEATURE = {
-  'hall-of-fame': {
-    title: "Secret Upcoming Feature — Admin Preview (Shhh, don't tell anybody yet!)",
-    description:
-      'Hall of Fame is hidden from regular members in v1.8 while we gather feedback before general release. Preview toggles are stored locally in this browser only and will be removed once launched.',
-  },
   'trophy-room': {
     title: "Secret Upcoming Feature — Admin Preview (Shhh, don't tell anybody yet!)",
     description:
-      'Trophy Room (and Dentistry Awards) are hidden from regular members and Discord notifications in v1.8 while we gather feedback and tune Dentistry Award cutoffs before launch. All preview toggles and cutoff tweaks are local to this browser only.',
+      'Trophy Room (and Dentistry Awards) are hidden from regular members and Discord notifications while we gather feedback and tune Dentistry Award cutoffs before launch. All preview toggles and cutoff tweaks are local to this browser only.',
   },
 } as const
 
@@ -43,7 +38,7 @@ export default function AdminFeaturePreviewBanner({
             </span>
             <span className={styles.localPill}>
               <Eye size={12} aria-hidden="true" />
-              Local to this browser · Temporary for v1.8
+              Local to this browser · Admin-only preview
             </span>
           </div>
           <h2 className={styles.title}>{copy.title}</h2>
