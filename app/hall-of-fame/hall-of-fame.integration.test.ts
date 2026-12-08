@@ -108,7 +108,7 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
     expect(screen.queryByText(/dentistry/i)).not.toBeInTheDocument()
     expect(container.innerHTML).not.toContain('alice@example.com')
 
-    // Top-3 spotlight shows P1 (Alice=5) and =P2 (Bob=4, Emma=4) with TIED badges
+    // Top-3 spotlight shows P1 (Alice=5) and =P2 (Bob=4 with You, Emma=4) with TIED badges
     const spotlight = screen.getByLabelText('Top participation leaders')
     const spotlightLinks = within(spotlight).getAllByRole('link')
     expect(spotlightLinks).toHaveLength(3)
@@ -116,8 +116,15 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
     expect(within(spotlightLinks[0]).getByText('Mock Alice (AI)')).toBeInTheDocument()
     expect(within(spotlightLinks[1]).getByText('=P2')).toBeInTheDocument()
     expect(within(spotlightLinks[1]).getByText('TIED')).toBeInTheDocument()
+    expect(within(spotlightLinks[1]).getByText('You')).toBeInTheDocument()
     expect(within(spotlightLinks[2]).getByText('=P2')).toBeInTheDocument()
     expect(within(spotlightLinks[2]).getByText('TIED')).toBeInTheDocument()
+
+    const yourStanding = screen.getByLabelText('Your standing')
+    expect(yourStanding).toHaveTextContent(/Tied for P2 · 4 races/)
+    expect(
+      within(yourStanding).queryByRole('button', { name: /show in list/i })
+    ).not.toBeInTheDocument()
 
     // Full standings strictly enforce countsForParticipation: true (Alice has 5, NOT 7 from SOLO_EVENT / INSUFFICIENT_SRG_DRIVERS)
     const standings = screen.getByLabelText('Driver standings')
@@ -125,7 +132,7 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
     expect(rows).toHaveLength(8)
 
     expect(rows[0]).toHaveTextContent(/1.*Mock Alice \(AI\).*5races/)
-    expect(rows[1]).toHaveTextContent(/=2.*Mock Bob \(Builder\).*4races/)
+    expect(rows[1]).toHaveTextContent(/=2.*Mock Bob \(Builder\).*You.*4races/)
     expect(rows[2]).toHaveTextContent(/=2.*Mock Emma \(Steady\).*4races/)
     expect(rows[3]).toHaveTextContent(/4.*Mock Charlie \(Tester\).*3races/)
     expect(rows[4]).toHaveTextContent(/=5.*Mock David \(Expert\).*2races/)
@@ -339,10 +346,19 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
       })
     }
 
+    mockAuth.mockResolvedValueOnce({
+      user: { id: 'hof_tie_tail_10', name: 'Tail Driver 10', role: UserRole.USER },
+      expires: '2027-01-01T00:00:00.000Z',
+    })
+
     const jsx = await HallOfFamePage({
       searchParams: Promise.resolve({ timeframe: 'all' }),
     })
     render(jsx)
+
+    const yourStanding = screen.getByLabelText('Your standing')
+    expect(yourStanding).toHaveTextContent(/Tied for P1 · 1 race/)
+    const revealBtn = within(yourStanding).getByRole('button', { name: /show in list/i })
 
     const standings = screen.getByLabelText('Driver standings')
     const initialRows = within(standings).getAllByRole('listitem')
@@ -353,11 +369,14 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
     expect(initialRows[3]).toHaveTextContent(/Aaron B Max/)
     expect(within(standings).getByText('Showing 12 of 14 drivers')).toBeInTheDocument()
 
-    fireEvent.click(within(standings).getByRole('button', { name: /show more/i }))
+    fireEvent.click(revealBtn)
     const expandedRows = within(standings).getAllByRole('listitem')
     expect(expandedRows).toHaveLength(14)
     expect(expandedRows[12]).toHaveTextContent(/Tail Driver 09/)
-    expect(expandedRows[13]).toHaveTextContent(/Tail Driver 10/)
+    expect(expandedRows[13]).toHaveTextContent(/Tail Driver 10.*You/)
+    expect(
+      within(yourStanding).queryByRole('button', { name: /show in list/i })
+    ).not.toBeInTheDocument()
     expect(within(standings).queryByRole('button', { name: /show more/i })).not.toBeInTheDocument()
   })
 })

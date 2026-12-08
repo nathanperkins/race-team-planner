@@ -92,6 +92,7 @@ export default async function HallOfFamePage({ searchParams }: Props) {
     lastRaceDate: entry.lastRaceDate.toISOString(),
   }))
   const standingsResetKey = `${filter.timeframe}:${filter.selectedRollingWindow}:${filter.selectedYear ?? ''}:${filter.selectedSeason?.key ?? ''}`
+  const currentUserId = session.user.id
   const topThree = standings.slice(0, 3)
   const hasAnyParticipations = filter.availableYears.length > 0
   const isPeriodEmpty = hasAnyParticipations && filter.timeframe !== 'all'
@@ -106,8 +107,8 @@ export default async function HallOfFamePage({ searchParams }: Props) {
               <h1 className={styles.title}>Hall of Fame</h1>
             </div>
             <p className={styles.subtitle}>
-              Participation leaderboard — 1 point per eligible team race synced from iRacing (not
-              planned signups).
+              Participation leaderboard — 1 point per eligible team race synced from iRacing (see
+              footnote for details).
             </p>
           </div>
 
@@ -153,6 +154,7 @@ export default async function HallOfFamePage({ searchParams }: Props) {
           <>
             <section className={styles.spotlightGrid} aria-label="Top participation leaders">
               {topThree.map((entry) => {
+                const isCurrentUser = entry.userId === currentUserId
                 const licenseColor = entry.primaryStats
                   ? getLicenseColor(entry.primaryStats.groupName)
                   : null
@@ -181,7 +183,7 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                   <Link
                     key={entry.userId}
                     href={`/users/${entry.userId}/registrations?filter=completed`}
-                    className={`${styles.spotlightCard} ${cardTierClass}`}
+                    className={`${styles.spotlightCard} ${cardTierClass} ${isCurrentUser ? styles.spotlightCardCurrentUser : ''}`}
                   >
                     <div>
                       <div className={styles.spotlightTopRow}>
@@ -218,7 +220,10 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                           </span>
                         )}
                         <div className={styles.identityMeta}>
-                          <div className={styles.spotlightName}>{entry.displayName}</div>
+                          <div className={styles.spotlightNameRow}>
+                            <span className={styles.spotlightName}>{entry.displayName}</span>
+                            {isCurrentUser && <span className={styles.youChip}>You</span>}
+                          </div>
                           <div className={styles.lastRaced}>
                             Last raced{' '}
                             <FormattedDate
@@ -249,6 +254,7 @@ export default async function HallOfFamePage({ searchParams }: Props) {
               key={standingsResetKey}
               standings={serializedStandings}
               periodLabel={filter.periodLabel}
+              currentUserId={currentUserId}
             />
           </>
         )}
