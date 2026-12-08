@@ -110,7 +110,7 @@ describe('HallOfFamePage', () => {
     expect(screen.getByRole('heading', { name: 'Hall of Fame' })).toBeInTheDocument()
     expect(
       screen.getByText(
-        /1 point per eligible team race synced from iRacing \(not planned signups\)/i
+        /1 point per eligible team race synced from iRacing \(see footnote for details\)/i
       )
     ).toBeInTheDocument()
     expect(screen.getByText('No race participations recorded yet')).toBeInTheDocument()
@@ -318,10 +318,13 @@ describe('HallOfFamePage', () => {
     // Eligible iRacing results explanation copy is visible in subtitle and footnote
     expect(
       screen.getByText(
-        /1 point per eligible team race synced from iRacing \(not planned signups\)/i
+        /1 point per eligible team race synced from iRacing \(see footnote for details\)/i
       )
     ).toBeInTheDocument()
-    expect(screen.getByText(/Based on eligible race results/i)).toBeInTheDocument()
+    const footnote = screen.getByText(/Based on eligible race results/i)
+    expect(footnote).toBeInTheDocument()
+    expect(footnote).not.toHaveTextContent(/safety rating/i)
+    expect(footnote).not.toHaveTextContent(/ties are ordered/i)
     expect(
       screen.getByText(/An eligible team race is any team race on an SRG team/i)
     ).toBeInTheDocument()
@@ -336,13 +339,27 @@ describe('HallOfFamePage', () => {
     expect(spotlightLinks).toHaveLength(3)
     expect(spotlightLinks[0]).toHaveAttribute('href', '/users/u1/registrations?filter=completed')
     expect(within(spotlightLinks[0]).getByText('P1')).toHaveAttribute('title', 'P1')
+    expect(within(spotlightLinks[0]).getByText('You')).toBeInTheDocument()
     expect(within(spotlightLinks[0]).queryByText('TIED')).not.toBeInTheDocument()
     expect(within(spotlightLinks[1]).getByText('=P2')).toHaveAttribute('title', 'Tied for P2')
     expect(within(spotlightLinks[1]).getByText('TIED')).toBeInTheDocument()
+    expect(within(spotlightLinks[1]).queryByText('You')).not.toBeInTheDocument()
     expect(within(spotlightLinks[2]).getByText('=P2')).toHaveAttribute('title', 'Tied for P2')
     expect(within(spotlightLinks[2]).getByText('TIED')).toBeInTheDocument()
 
-    // Full standings timing tower shows 1, =2, =2, 4 and RACES without a GAP column
+    // Compact "Your standing" callout reflects signed-in driver (u1: P1, 3 races) without Show in list button
+    const yourStanding = screen.getByLabelText('Your standing')
+    expect(yourStanding).toHaveTextContent(/Your standing/)
+    expect(yourStanding).toHaveTextContent(/P1 · 3 races/)
+    expect(within(yourStanding).getByRole('link', { name: /my races/i })).toHaveAttribute(
+      'href',
+      '/users/u1/registrations?filter=completed'
+    )
+    expect(
+      within(yourStanding).queryByRole('button', { name: /show in list/i })
+    ).not.toBeInTheDocument()
+
+    // Full standings timing tower shows 1, =2, =2, 4 and RACES without a GAP column, with "You" on u1's row
     const standingsSection = screen.getByLabelText('Driver standings')
     expect(within(standingsSection).queryByText('GAP')).not.toBeInTheDocument()
     expect(within(standingsSection).queryByText('LEADER')).not.toBeInTheDocument()
@@ -351,8 +368,9 @@ describe('HallOfFamePage', () => {
 
     const listItems = within(standingsSection).getAllByRole('listitem')
     expect(listItems).toHaveLength(4)
-    expect(listItems[0]).toHaveTextContent(/1.*Nathan Perkins.*3races/)
+    expect(listItems[0]).toHaveTextContent(/1.*Nathan Perkins.*You.*3races/)
     expect(listItems[1]).toHaveTextContent(/=2.*Maya Lin.*2races/)
+    expect(within(listItems[1]).queryByText('You')).not.toBeInTheDocument()
     expect(listItems[2]).toHaveTextContent(/=2.*Steven Case.*2races/)
     expect(listItems[3]).toHaveTextContent(/4.*Devon Brooks.*1race/)
     expect(within(listItems[1]).getByText('=2')).toHaveAttribute('title', 'Tied for P2')
@@ -562,5 +580,88 @@ describe('HallOfFamePage', () => {
       within(standingsSection).queryByRole('button', { name: /show more/i })
     ).not.toBeInTheDocument()
     expect(within(standingsSection).queryByText(/Showing .* drivers/i)).not.toBeInTheDocument()
+  })
+
+  it('reveals signed-in driver below row 12 via Your standing Show in list button', async () => {
+    mockAuth.mockResolvedValue({
+      user: { id: 'u-driver-15', name: 'Driver 15', role: 'USER' },
+      expires: '2027-01-01T00:00:00.000Z',
+    })
+
+    const rows = Array.from({ length: 20 }, (_, idx) => {
+      const num = String(idx + 1).padStart(2, '0')
+      const user = {
+        id: `u-driver-${num}`,
+        name: `Driver ${num}`,
+        image: null,
+        iracingName: null,
+        racerStats: [
+          {
+            categoryId: 5,
+            groupName: 'Class A',
+            licenseGroup: 5,
+            safetyRating: Math.max(1, 4.9 - idx * 0.1),
+            irating: 2000,
+          },
+        ],
+      }
+      return {
+        userId: user.id,
+        raceResultId: 'rr-shared',
+        raceResult: { subsessionId: 96001, startTime: new Date('2026-11-20T12:00:00Z') },
+        user,
+      }
+    })
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValueOnce(rows as never)
+
+    const jsx = await HallOfFamePage({})
+    render(jsx)
+
+    const yourStanding = screen.getByLabelText('Your standing')
+    expect(yourStanding).toHaveTextContent(/Tied for P1 · 1 race/)
+    const revealBtn = within(yourStanding).getByRole('button', { name: /show in list/i })
+
+    const standingsSection = screen.getByLabelText('Driver standings')
+    expect(within(standingsSection).getAllByRole('listitem')).toHaveLength(12)
+    expect(within(standingsSection).queryByText('Driver 15')).not.toBeInTheDocument()
+
+    fireEvent.click(revealBtn)
+
+    const expandedItems = within(standingsSection).getAllByRole('listitem')
+    expect(expandedItems).toHaveLength(20)
+    expect(expandedItems[14]).toHaveTextContent(/Driver 15.*You/)
+    expect(
+      within(yourStanding).queryByRole('button', { name: /show in list/i })
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows unranked Your standing state linking to /events when signed-in user has 0 eligible races', async () => {
+    mockAuth.mockResolvedValue({
+      user: { id: 'u-unranked', name: 'New Member', role: 'USER' },
+      expires: '2027-01-01T00:00:00.000Z',
+    })
+    const u1 = { id: 'u1', name: 'Nathan Perkins', image: null, iracingName: null, racerStats: [] }
+
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValueOnce([
+      {
+        userId: 'u1',
+        raceResultId: 'rr1',
+        raceResult: { subsessionId: 81001, startTime: new Date('2026-11-22T12:00:00Z') },
+        user: u1,
+      },
+    ] as never)
+
+    const jsx = await HallOfFamePage({})
+    render(jsx)
+
+    const yourStanding = screen.getByLabelText('Your standing')
+    expect(yourStanding).toHaveTextContent(/Not yet ranked in Last 1 Year · 0 eligible team races/)
+    expect(within(yourStanding).getByRole('link', { name: /browse events/i })).toHaveAttribute(
+      'href',
+      '/events'
+    )
+    expect(
+      within(yourStanding).queryByRole('button', { name: /show in list/i })
+    ).not.toBeInTheDocument()
   })
 })

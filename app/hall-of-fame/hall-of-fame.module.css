@@ -160,6 +160,30 @@
   background: linear-gradient(90deg, rgba(245, 158, 11, 0.75) 0%, transparent 75%);
 }
 
+.spotlightCardCurrentUser {
+  border-color: rgba(96, 165, 250, 0.72);
+  box-shadow:
+    inset 0 0 0 1px rgba(59, 130, 246, 0.3),
+    0 8px 20px -10px rgba(37, 99, 235, 0.35);
+}
+
+.youChip {
+  display: inline-flex;
+  align-items: center;
+  height: 1.3rem;
+  padding: 0 0.45rem;
+  border-radius: 9999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: rgba(59, 130, 246, 0.22);
+  border: 1px solid rgba(96, 165, 250, 0.58);
+  color: #bfdbfe;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .spotlightTopRow {
   display: flex;
   align-items: center;
@@ -301,7 +325,15 @@
   flex: 1;
 }
 
+.spotlightNameRow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
 .spotlightName {
+  min-width: 0;
   font-size: 0.975rem;
   font-weight: 600;
   color: #f8fafc;
@@ -351,6 +383,125 @@
   font-weight: 500;
   color: #94a3b8;
   margin-left: 0.25rem;
+}
+
+.yourStandingCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.875rem;
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.14) 0%, rgba(30, 41, 59, 0.95) 60%);
+  border: 1px solid rgba(96, 165, 250, 0.42);
+}
+
+.yourStandingLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.unrankedTile {
+  background-color: #0b1120;
+  border-color: #334155;
+  color: #64748b;
+}
+
+.yourStandingMeta {
+  min-width: 0;
+}
+
+.yourStandingTitle {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #93c5fd;
+}
+
+.yourStandingSummary {
+  margin-top: 0.12rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.yourStandingActions {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.revealSelfButton,
+.yourStandingLink {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.42rem 0.8rem;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.revealSelfButton {
+  background-color: rgba(59, 130, 246, 0.18);
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  color: #dbeafe;
+}
+
+.revealSelfButton:hover {
+  background-color: rgba(59, 130, 246, 0.28);
+  border-color: #93c5fd;
+  color: #ffffff;
+}
+
+.yourStandingLink {
+  background-color: #0b1120;
+  border: 1px solid #475569;
+  color: #e2e8f0;
+}
+
+.yourStandingLink:hover {
+  background-color: rgba(59, 130, 246, 0.14);
+  border-color: rgba(96, 165, 250, 0.65);
+  color: #f8fafc;
+}
+
+.revealSelfButton:focus-visible,
+.yourStandingLink:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+@media (min-width: 640px) {
+  .yourStandingCard {
+    flex-direction: row;
+    align-items: center;
+    padding: 0.85rem 1.25rem;
+  }
+
+  .yourStandingActions {
+    width: auto;
+    justify-content: flex-end;
+  }
+
+  .revealSelfButton,
+  .yourStandingLink {
+    flex: 0 0 auto;
+  }
 }
 
 .standingsCard {
@@ -465,8 +616,17 @@
   background: linear-gradient(90deg, rgba(59, 130, 246, 0.1) 0%, transparent 45%);
 }
 
+.standingsRowCurrentUser {
+  background-color: rgba(59, 130, 246, 0.12);
+  box-shadow: inset 3px 0 0 #3b82f6;
+}
+
 .standingsRow:hover {
   background-color: rgba(59, 130, 246, 0.12);
+}
+
+.standingsRowCurrentUser:hover {
+  background-color: rgba(59, 130, 246, 0.18);
 }
 
 .standingsRow:focus-visible {
