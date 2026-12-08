@@ -3,7 +3,7 @@ import prisma from '@/lib/prisma'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
-import { ChevronRight, Medal } from 'lucide-react'
+import { Medal } from 'lucide-react'
 import FormattedDate from '@/components/FormattedDate'
 import { getLicenseColor } from '@/lib/utils'
 import {
@@ -13,6 +13,7 @@ import {
   type HallOfFameParticipationInput,
 } from '@/lib/hall-of-fame-utils'
 import ResultsTimeframeFilters from '@/components/ResultsTimeframeFilters'
+import HallOfFameStandings, { type SerializedHallOfFameStanding } from './HallOfFameStandings'
 import styles from './hall-of-fame.module.css'
 
 interface Props {
@@ -66,6 +67,7 @@ export default async function HallOfFamePage({ searchParams }: Props) {
             select: {
               categoryId: true,
               groupName: true,
+              licenseGroup: true,
               safetyRating: true,
               irating: true,
             },
@@ -85,6 +87,11 @@ export default async function HallOfFamePage({ searchParams }: Props) {
 
   const filter = resolveHallOfFameFilter(participations, rawSearchParams)
   const standings = computeHallOfFameStandings(participations, filter)
+  const serializedStandings: SerializedHallOfFameStanding[] = standings.map((entry) => ({
+    ...entry,
+    lastRaceDate: entry.lastRaceDate.toISOString(),
+  }))
+  const standingsResetKey = `${filter.timeframe}:${filter.selectedRollingWindow}:${filter.selectedYear ?? ''}:${filter.selectedSeason?.key ?? ''}`
   const topThree = standings.slice(0, 3)
   const hasAnyParticipations = filter.availableYears.length > 0
   const isPeriodEmpty = hasAnyParticipations && filter.timeframe !== 'all'
@@ -238,121 +245,11 @@ export default async function HallOfFamePage({ searchParams }: Props) {
               })}
             </section>
 
-            <section className={styles.standingsCard} aria-label="Driver standings">
-              <div className={styles.standingsHeader}>
-                <div className={styles.standingsHeaderLeft}>
-                  <span className={styles.posHeaderCol}>POS</span>
-                  <span>Driver Standings ({filter.periodLabel})</span>
-                </div>
-                <div className={styles.standingsHeaderRight}>
-                  <span className={styles.racesHeaderCol}>RACES</span>
-                </div>
-              </div>
-
-              <ol className={styles.standingsList}>
-                {standings.map((entry, idx) => {
-                  const isLeader = entry.rank === 1
-                  const prevEntry = idx > 0 ? standings[idx - 1] : null
-                  const isTieContinuation = Boolean(
-                    entry.isTied && prevEntry && prevEntry.rank === entry.rank
-                  )
-                  const stats = entry.primaryStats
-                  const licenseColor = stats ? getLicenseColor(stats.groupName) : null
-                  const licenseLetter = stats?.groupName.replace('Class ', '').substring(0, 1)
-                  const avatarBorderStyle = licenseColor ? { borderColor: licenseColor } : undefined
-                  const positionDescription = entry.isTied
-                    ? `Tied for P${entry.rank}`
-                    : `P${entry.rank}`
-                  const tileTierClass =
-                    entry.rank === 1
-                      ? styles.positionTileP1
-                      : entry.rank === 2
-                        ? styles.positionTileP2
-                        : entry.rank === 3
-                          ? styles.positionTileP3
-                          : ''
-
-                  return (
-                    <li
-                      key={entry.userId}
-                      className={`${styles.standingsItem} ${isTieContinuation ? styles.standingsItemTieContinuation : ''}`}
-                    >
-                      <Link
-                        href={`/users/${entry.userId}/registrations?filter=completed`}
-                        className={`${styles.standingsRow} ${isLeader ? styles.standingsRowLeader : ''}`}
-                      >
-                        <span
-                          className={`${styles.positionTile} ${styles.towerPositionTile} ${tileTierClass}`}
-                          title={positionDescription}
-                          aria-label={positionDescription}
-                        >
-                          {entry.rankLabel}
-                        </span>
-
-                        {entry.image ? (
-                          <Image
-                            src={entry.image}
-                            alt={entry.displayName}
-                            width={36}
-                            height={36}
-                            className={`${styles.avatarImage} ${styles.avatarMedium}`}
-                            style={avatarBorderStyle}
-                          />
-                        ) : (
-                          <span
-                            className={`${styles.avatarFallback} ${styles.avatarMedium}`}
-                            style={avatarBorderStyle}
-                            aria-hidden="true"
-                          >
-                            {entry.initials}
-                          </span>
-                        )}
-
-                        <div className={styles.rowIdentity}>
-                          <div className={styles.rowNameLine}>
-                            <span className={styles.rowName}>{entry.displayName}</span>
-                            {stats && licenseColor && (
-                              <span
-                                className={styles.licenseBadge}
-                                style={{
-                                  borderColor: licenseColor,
-                                  color: licenseColor === '#3b82f6' ? '#93c5fd' : licenseColor,
-                                  backgroundColor: `${licenseColor}26`,
-                                }}
-                              >
-                                {licenseLetter} {stats.safetyRating.toFixed(2)} · {stats.irating}
-                              </span>
-                            )}
-                          </div>
-                          <div className={styles.lastRaced}>
-                            Last raced{' '}
-                            <FormattedDate
-                              date={entry.lastRaceDate}
-                              format={DATE_ONLY_FORMAT}
-                              hideTimezone
-                            />
-                          </div>
-                        </div>
-
-                        <div className={styles.rowRight}>
-                          <span className={styles.pointsPill}>
-                            {entry.points}
-                            <span className={styles.pointsPillUnit}>
-                              {entry.points === 1 ? 'race' : 'races'}
-                            </span>
-                          </span>
-                          <ChevronRight
-                            size={16}
-                            className={styles.rowChevron}
-                            aria-hidden="true"
-                          />
-                        </div>
-                      </Link>
-                    </li>
-                  )
-                })}
-              </ol>
-            </section>
+            <HallOfFameStandings
+              key={standingsResetKey}
+              standings={serializedStandings}
+              periodLabel={filter.periodLabel}
+            />
           </>
         )}
 

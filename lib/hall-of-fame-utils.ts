@@ -1,4 +1,5 @@
 import { RegistrationOutcome, type RaceResultSource } from '@/lib/generated/prisma/enums'
+import { getLicenseLevelFromName } from '@/lib/utils'
 import {
   DEFAULT_ROLLING_WINDOW,
   ROLLING_WINDOW_OPTIONS,
@@ -43,6 +44,7 @@ export type HallOfFameSeasonOption = ResultsSeasonOption
 export interface HallOfFameRacerStat {
   categoryId: number
   groupName: string
+  licenseGroup?: number
   safetyRating: number
   irating: number
 }
@@ -81,6 +83,8 @@ export type ResolvedHallOfFameFilter = ResolvedResultsTimeframeFilter
 
 export type HallOfFameRawSearchParams = ResultsTimeframeRawSearchParams
 
+export const HALL_OF_FAME_PAGE_SIZE = 12
+
 const IRACING_RESULT_BASE_URL = 'https://members-ng.iracing.com/web/racing/results-stats/results'
 
 export function buildIRacingResultUrl(subsessionId: number): string {
@@ -115,6 +119,35 @@ export function resolveHallOfFameFilter(
 ): ResolvedHallOfFameFilter {
   const registeredParticipations = participations.filter((entry) => entry.userId && entry.user)
   return resolveResultsTimeframeFilter(registeredParticipations, rawParams, now)
+}
+
+function getSafetyRatingLicenseRank(stats: HallOfFameRacerStat): number {
+  if (
+    typeof stats.licenseGroup === 'number' &&
+    Number.isInteger(stats.licenseGroup) &&
+    stats.licenseGroup > 0
+  ) {
+    return stats.licenseGroup
+  }
+  return getLicenseLevelFromName(stats.groupName) ?? 0
+}
+
+function compareSafetyRatingDesc(
+  a: HallOfFameRacerStat | null,
+  b: HallOfFameRacerStat | null
+): number {
+  if (a === null && b === null) return 0
+  if (a === null) return 1
+  if (b === null) return -1
+
+  const licenseDiff = getSafetyRatingLicenseRank(b) - getSafetyRatingLicenseRank(a)
+  if (licenseDiff !== 0) return licenseDiff
+
+  const srA = Number.isFinite(a.safetyRating) ? a.safetyRating : -1
+  const srB = Number.isFinite(b.safetyRating) ? b.safetyRating : -1
+  if (srB !== srA) return srB - srA
+
+  return 0
 }
 
 /**
@@ -187,6 +220,10 @@ export function computeHallOfFameStandings(
     })
     .sort((a, b) => {
       if (b.points !== a.points) return b.points - a.points
+      const lastRaceDiff = b.lastRaceDate.getTime() - a.lastRaceDate.getTime()
+      if (lastRaceDiff !== 0) return lastRaceDiff
+      const safetyRatingDiff = compareSafetyRatingDesc(a.primaryStats, b.primaryStats)
+      if (safetyRatingDiff !== 0) return safetyRatingDiff
       const nameCmp = a.displayName.localeCompare(b.displayName, undefined, {
         sensitivity: 'base',
       })
