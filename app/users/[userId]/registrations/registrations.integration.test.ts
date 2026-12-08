@@ -646,7 +646,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(table.getByText('Solo Race')).toBeInTheDocument()
     expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
     expect(table.getByText('No Team Formed')).toBeInTheDocument()
-    expect(table.getByText('DNS')).toBeInTheDocument()
+    expect(table.getByText('Did Not Race')).toBeInTheDocument()
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
 
     // Non-qualifying rows expose iRacing Result links + non-counted clarification
@@ -676,13 +676,125 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     render(jsx)
 
     // Alice: 3 qualifying SRG team finishes (Bathurst, Watkins Glen swap, Standalone Import)
-    //        and 1 upcoming (Sebring). Excludes backup slot, Solo, No SRG Teammate, DNS, No Team Formed, Pending Sync.
-    // Bob:   1 qualifying SRG team finish (Bathurst), 0 upcoming (excludes Silverstone DNS).
+    //        and 1 upcoming (Sebring). Excludes backup slot, Solo, No SRG Teammate, Did Not Race, No Team Formed, Pending Sync.
+    // Bob:   1 qualifying SRG team finish (Bathurst), 0 upcoming (excludes Silverstone Did Not Race).
     const upcomingLinks = screen.getAllByRole('link', { name: /upcoming/i })
     const completedLinks = screen.getAllByRole('link', { name: /completed/i })
 
     expect(upcomingLinks.map((el) => el.textContent)).toEqual(['1Upcoming', '0Upcoming'])
     expect(completedLinks.map((el) => el.textContent)).toEqual(['3Completed', '1Completed'])
+  })
+
+  it('collapses unused backup timeslots against SOLO_EVENT and INSUFFICIENT_SRG_DRIVERS races in real PostgreSQL', async () => {
+    const now = new Date()
+    const hour = 60 * 60 * 1000
+    const day = 24 * hour
+
+    const gt3 = await testPrisma.carClass.create({
+      data: { externalId: 2708, name: 'GT3 Class', shortName: 'GT3' },
+    })
+    const alice = await testPrisma.user.create({
+      data: {
+        email: 'alice-solo-backup@example.com',
+        name: 'Alice Solo Backup',
+        iracingCustomerId: 100201,
+        role: UserRole.USER,
+      },
+    })
+
+    const soloMultiEvent = await testPrisma.event.create({
+      data: {
+        name: 'Fuji 4hr Multi-Slot Solo',
+        track: 'Fuji International Speedway',
+        startTime: new Date(now.getTime() - 4 * day),
+        endTime: new Date(now.getTime() - 3 * day),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: gt3.id }] },
+      },
+    })
+    const [slot1, slot2] = await Promise.all([
+      testPrisma.race.create({
+        data: {
+          eventId: soloMultiEvent.id,
+          startTime: new Date(now.getTime() - 4 * day),
+          endTime: new Date(now.getTime() - 4 * day + 4 * hour),
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        },
+      }),
+      testPrisma.race.create({
+        data: {
+          eventId: soloMultiEvent.id,
+          startTime: new Date(now.getTime() - 3 * day),
+          endTime: new Date(now.getTime() - 3 * day + 4 * hour),
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        },
+      }),
+    ])
+    await testPrisma.registration.createMany({
+      data: [
+        {
+          userId: alice.id,
+          raceId: slot1.id,
+          carClassId: gt3.id,
+          resultOutcome: RegistrationOutcome.SOLO_RACE,
+        },
+        {
+          userId: alice.id,
+          raceId: slot2.id,
+          carClassId: gt3.id,
+          resultOutcome: RegistrationOutcome.SOLO_RACE, // propagated backup slot
+        },
+      ],
+    })
+    const rrSolo = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 889001,
+        iracingTeamId: 100201,
+        raceId: slot1.id,
+        eventId: soloMultiEvent.id,
+        carClassId: gt3.id,
+        eventName: 'Fuji 4hr Multi-Slot Solo',
+        seriesName: 'Special Events',
+        trackName: 'Fuji International Speedway',
+        carClassName: 'GT3',
+        teamName: 'Alice Solo Backup',
+        startTime: new Date(now.getTime() - 4 * day),
+        finishPosition: 4,
+        finishPositionInClass: 4,
+        carsInClass: 15,
+        carsOverall: 30,
+        strengthOfField: 2200,
+        lapsComplete: 95,
+        incidents: 3,
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.SOLO_EVENT,
+        source: RaceResultSource.AUTO_SYNC,
+      },
+    })
+    await testPrisma.raceResultDriver.create({
+      data: {
+        raceResultId: rrSolo.id,
+        custId: 100201,
+        userId: alice.id,
+        displayName: 'Alice Solo Backup',
+        lapsComplete: 95,
+        incidents: 3,
+      },
+    })
+
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: alice.id }),
+      searchParams: Promise.resolve({ filter: 'completed' }),
+    })
+    render(jsx)
+
+    const table = within(screen.getByRole('table'))
+    expect(screen.getByText('Showing 1 of 1')).toBeInTheDocument()
+    expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
+    expect(screen.getByText('+1 backup timeslot collapsed')).toBeInTheDocument()
+    expect(table.getAllByText('Fuji 4hr Multi-Slot Solo')).toHaveLength(1)
+    expect(table.getByText('Solo Race')).toBeInTheDocument()
+    expect(table.queryByText('Did Not Race')).not.toBeInTheDocument()
   })
 
   it('renders Milestone 1.9 dev seed My Registrations outcomes/filters and /roster counts seamlessly against real PostgreSQL (#407, #419)', async () => {
@@ -717,7 +829,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(table.getByText('Solo Race')).toBeInTheDocument()
     expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
     expect(table.getByText('No Team Formed')).toBeInTheDocument()
-    expect(table.getByText('DNS')).toBeInTheDocument()
+    expect(table.getByText('Did Not Race')).toBeInTheDocument()
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
     expect(table.getAllByText('Not counted toward SRG team participation')).toHaveLength(2)
     expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(7)

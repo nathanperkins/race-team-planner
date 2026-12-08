@@ -61,7 +61,7 @@ const OUTCOME_OPTIONS: ReadonlyArray<{ value: RegistrationsOutcomeFilter; label:
   { value: 'all', label: 'All Outcomes' },
   { value: 'verified', label: 'Verified SRG Team' },
   { value: 'non-qualifying', label: 'Non-Qualifying (Solo / No SRG Teammate)' },
-  { value: 'did-not-race', label: 'Did Not Race (DNS / No Team Formed)' },
+  { value: 'did-not-race', label: 'Did Not Race / No Team Formed' },
   { value: 'pending', label: 'Pending Sync' },
 ]
 
@@ -519,7 +519,7 @@ export default function RegistrationsClient({
             </span>
             {collapsedBackupCount > 0 && (
               <Tooltip
-                content="Unused backup availability timeslots on events with a verified qualifying finish are collapsed so they are not double-counted."
+                content="Unused backup availability timeslots on events where you raced are collapsed so they are not double-counted."
                 multiline
               >
                 <span className={styles.backupSummaryChip} tabIndex={0}>
