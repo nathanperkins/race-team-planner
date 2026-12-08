@@ -15,6 +15,7 @@ import {
   UserRole,
 } from '@/lib/generated/prisma/enums'
 import { createTestPrisma, truncateAll } from '@/lib/test-db'
+import { SEED_IDS, seedDatabase } from '@/prisma/seed'
 
 const prismaHolder = vi.hoisted(() => ({
   client: null as PrismaClient | null,
@@ -26,11 +27,15 @@ const mockFeatures = vi.hoisted(() => ({
   iracingSync: true,
 }))
 
-vi.mock('@/lib/config', () => ({
-  get features() {
-    return mockFeatures
-  },
-}))
+vi.mock('@/lib/config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/config')>()
+  return {
+    ...actual,
+    get features() {
+      return mockFeatures
+    },
+  }
+})
 
 vi.mock('@/lib/prisma', () => ({
   get default() {
@@ -1124,5 +1129,27 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
     expect(legacyResult.success).toBe(true)
     if (!legacyResult.success) return
     expect(legacyResult.targets).toHaveLength(58)
+  })
+
+  it('filters Milestone 1.9 seeded manual merge event to ±3 day synced candidate by default and exposes out-of-window candidate via showAll (#410, #419)', async () => {
+    await seedDatabase(testPrisma)
+
+    const defaultResult = await getMergeTargetEvents(SEED_IDS.events.manualMergeSource)
+    expect(defaultResult.success).toBe(true)
+    if (!defaultResult.success) return
+
+    expect(defaultResult.sourceEvent.races[0].registrations.map((r) => r.userId).sort()).toEqual(
+      [SEED_IDS.users.bob, SEED_IDS.users.emma].sort()
+    )
+    expect(defaultResult.targets.map((t) => t.id)).toEqual([SEED_IDS.events.syncedMergeInWindow])
+
+    const showAllResult = await getMergeTargetEvents(SEED_IDS.events.manualMergeSource, {
+      showAll: true,
+    })
+    expect(showAllResult.success).toBe(true)
+    if (!showAllResult.success) return
+
+    expect(showAllResult.targets[0].id).toBe(SEED_IDS.events.syncedMergeInWindow)
+    expect(showAllResult.targets.map((t) => t.id)).toContain(SEED_IDS.events.syncedMergeOutOfWindow)
   })
 })

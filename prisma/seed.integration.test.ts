@@ -1,27 +1,40 @@
 /**
- * Real PostgreSQL integration tests for Milestone 1.8 dev seed data (#364).
+ * Real PostgreSQL integration tests for Milestone 1.8 & 1.9 dev seed data (#364, #419).
  *
  * Verifies:
  * 1. Strict double-run idempotency of `seedDatabase(prisma)` across all core tables.
- * 2. Required onboarding teams (#349) with negative iRacing team IDs, placeholder team,
- *    compliant users, and non-compliant users via `getMissingRequiredTeamsForUser`.
+ * 2. Required onboarding teams (#349), empty official SRG team vs manual placeholder team (#406),
+ *    and `getTeams()` admin payload on real PostgreSQL.
  * 3. Upcoming events sorting & overlap warnings (#19, #224): distinct sort orders,
  *    missing `durationMins` sorted last, strict overlap detection, and exact boundary ignore.
- * 4. Canonical `RaceTeam` slots & `iracePlanUrl` (#118, #16): synced `Registration` fields,
+ * 4. Merge Event window fixtures (#410): `getMergeTargetEvents` default `±3 days` overlap
+ *    filtering vs `showAll: true` fallback against seeded events.
+ * 5. Canonical `RaceTeam` slots & `iracePlanUrl` (#118, #16): synced `Registration` fields,
  *    pre-allocated empty team slot, and valid `https://iraceplan.com/...` URLs.
- * 5. Verified `RaceResult` + `RaceResultDriver` history (#339–#344, #48): Trophy Room
- *    Podium + Dentistry tiers (including dual-award race & DNF/DQ exclusion) and Hall of Fame
- *    standings (multi-year/season, 0-lap driver, guest exclusion, and `1, =2, =2, 4` tie).
+ * 6. Milestone 1.9 outcomes & `countsForParticipation` isolation (#406, #407, #414, #384):
+ *    - All 5 `RegistrationOutcome` states + `null` (`Pending Sync`)
+ *    - Backup timeslot collapse on `bathurstCompleted`
+ *    - Non-qualifying `SOLO_EVENT` & `INSUFFICIENT_SRG_DRIVERS` exclusion from Trophy Room,
+ *      Hall of Fame, and Event Verified Results (`getEvent`)
+ *    - Multi-class / multi-tier Trophy Room (`GT3`/`GTP`/`LMP2`, `GOLD`/`SILVER`/`BRONZE`,
+ *      with & without Alice) and Hall of Fame ties (`1, =2, =2, 4`)
  *
  * Run against isolated test DB:
  *   DATABASE_URL_TEST="postgresql://postgres:password@127.0.0.1:5433/test_seed" npm run test:integration
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/lib/generated/prisma/client'
-import { RaceResultSource, ResultsSyncStatus } from '@/lib/generated/prisma/enums'
+import {
+  ParticipationQualification,
+  RaceResultSource,
+  RegistrationOutcome,
+  ResultsSyncStatus,
+  UserRole,
+} from '@/lib/generated/prisma/enums'
 import { sortEvents } from '@/lib/event-sort'
 import { computeHallOfFameStandings, resolveHallOfFameFilter } from '@/lib/hall-of-fame-utils'
 import { isSafeIRacePlanUrl } from '@/lib/iraceplan-utils'
+import { mergeAndCollapseRegistrations } from '@/lib/registration-filters'
 import { findOverlappingRegistrations } from '@/lib/registration-utils'
 import { createTestPrisma, truncateAll } from '@/lib/test-db'
 import { expandTrophyCards } from '@/lib/trophy-utils'
@@ -40,6 +53,29 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
+vi.mock('@/lib/auth-guards', () => ({
+  verifyAdminSession: vi.fn(async () => ({
+    authorized: true,
+    userId: SEED_IDS.users.alice,
+    session: {
+      user: {
+        id: SEED_IDS.users.alice,
+        name: 'Mock Alice (AI)',
+        role: UserRole.ADMIN,
+        iracingCustomerId: SEED_IDS.iracingCustIds.alice,
+      },
+      expires: '2027-01-01T00:00:00.000Z',
+    },
+  })),
+}))
+
+vi.mock('next/cache', () => ({
+  revalidatePath: vi.fn(),
+}))
+
+import { getMergeTargetEvents } from '@/app/admin/mergeEventActions'
+import { getTeams } from '@/app/admin/teams/actions'
+import { getEvent } from '@/lib/queries'
 import {
   getMissingRequiredTeamsForUser,
   getUserTeamMembershipOverview,
@@ -99,7 +135,7 @@ async function getCoreTableCounts(prisma: PrismaClient) {
   }
 }
 
-describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
+describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)', () => {
   it('is strictly idempotent when run twice in a row with zero duplicate rows', async () => {
     await seedDatabase(testPrisma)
     const firstCounts = await getCoreTableCounts(testPrisma)
@@ -109,18 +145,18 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
 
     expect(secondCounts).toEqual(firstCounts)
     expect(firstCounts.users).toBe(8)
-    expect(firstCounts.teams).toBe(5)
+    expect(firstCounts.teams).toBe(6)
     expect(firstCounts.teamMembers).toBe(8)
-    expect(firstCounts.teamMemberRoles).toBeGreaterThan(0)
-    expect(firstCounts.events).toBe(8)
-    expect(firstCounts.races).toBe(10)
-    expect(firstCounts.raceTeams).toBe(7)
-    expect(firstCounts.registrations).toBeGreaterThanOrEqual(20)
-    expect(firstCounts.raceResults).toBe(5)
-    expect(firstCounts.raceResultDrivers).toBe(16)
+    expect(firstCounts.teamMemberRoles).toBe(21)
+    expect(firstCounts.events).toBe(20)
+    expect(firstCounts.races).toBe(23)
+    expect(firstCounts.raceTeams).toBe(12)
+    expect(firstCounts.registrations).toBe(48)
+    expect(firstCounts.raceResults).toBe(11)
+    expect(firstCounts.raceResultDrivers).toBe(27)
   })
 
-  it('seeds required onboarding teams (#349) with negative IDs, placeholder team, and compliant vs. non-compliant users', async () => {
+  it('seeds required onboarding teams (#349), empty official SRG team vs manual placeholder team (#406), and compliant vs. non-compliant users', async () => {
     await seedDatabase(testPrisma)
 
     const teams = await testPrisma.team.findMany({
@@ -145,9 +181,31 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
     expect(placeholder?.isManualPlaceholder).toBe(true)
     expect(placeholder?.teamMembers).toHaveLength(0)
 
+    const emptyOfficial = teams.find((t) => t.id === SEED_IDS.teams.emptyOfficial)
+    expect(emptyOfficial).toBeDefined()
+    expect(emptyOfficial?.iracingTeamId).toBe(SEED_IDS.iracingTeamIds.emptyOfficial)
+    expect(emptyOfficial?.requiredForOnboarding).toBe(false)
+    expect(emptyOfficial?.isManualPlaceholder).toBe(false)
+    expect(emptyOfficial?.teamMembers).toHaveLength(0)
+
     for (const realTeam of teams.filter((t) => t.id !== SEED_IDS.teams.manualPlaceholder)) {
       expect(realTeam.isManualPlaceholder).toBe(false)
     }
+
+    // Admin getTeams() cleanly distinguishes empty official team from manual placeholder team
+    const adminTeams = await getTeams()
+    const adminEmptyOfficial = adminTeams.find((t) => t.id === SEED_IDS.teams.emptyOfficial)
+    const adminPlaceholder = adminTeams.find((t) => t.id === SEED_IDS.teams.manualPlaceholder)
+    expect(adminEmptyOfficial).toMatchObject({
+      isManualPlaceholder: false,
+      memberCount: 0,
+      iracingTeamId: SEED_IDS.iracingTeamIds.emptyOfficial,
+    })
+    expect(adminPlaceholder).toMatchObject({
+      isManualPlaceholder: true,
+      memberCount: 0,
+      iracingTeamId: -1,
+    })
 
     // Compliant users: Alice & Bob belong to all required teams
     expect(await getMissingRequiredTeamsForUser(SEED_IDS.users.alice)).toEqual([])
@@ -168,7 +226,7 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
     expect(charlieOverview.otherJoinedTeams.length).toBeGreaterThanOrEqual(1)
   })
 
-  it('seeds upcoming events for sorting (#19) and overlap vs. exact-boundary checks (#224)', async () => {
+  it('seeds upcoming events for sorting (#19), overlap vs. exact-boundary checks (#224), and ±3 day merge window candidates (#410)', async () => {
     await seedDatabase(testPrisma)
 
     const now = new Date()
@@ -181,9 +239,9 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
       },
     })
 
-    expect(upcomingEvents).toHaveLength(4)
+    expect(upcomingEvents).toHaveLength(7)
 
-    // Duration sort places the durationMins: null event last
+    // Duration sort places the durationMins: null event last and 24h Monza first
     const byDuration = sortEvents(upcomingEvents, 'durationDesc')
     expect(byDuration[0].id).toBe(SEED_IDS.events.monzaUpcoming)
     expect(byDuration[byDuration.length - 1].id).toBe(SEED_IDS.events.watkinsSprintUpcoming)
@@ -232,6 +290,26 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
 
     const watkinsOverlaps = findOverlappingRegistrations(watkinsWindow!, windows)
     expect(watkinsOverlaps).toEqual([])
+
+    // Merge Event window fixtures (#410): default ±3 days returns only in-window candidate; showAll returns out-of-window too
+    const defaultMergeTargets = await getMergeTargetEvents(SEED_IDS.events.manualMergeSource)
+    expect(defaultMergeTargets.success).toBe(true)
+    if (defaultMergeTargets.success) {
+      expect(defaultMergeTargets.targets.map((t) => t.id)).toEqual([
+        SEED_IDS.events.syncedMergeInWindow,
+      ])
+    }
+
+    const allMergeTargets = await getMergeTargetEvents(SEED_IDS.events.manualMergeSource, {
+      showAll: true,
+    })
+    expect(allMergeTargets.success).toBe(true)
+    if (allMergeTargets.success) {
+      expect(allMergeTargets.targets[0].id).toBe(SEED_IDS.events.syncedMergeInWindow)
+      expect(allMergeTargets.targets.map((t) => t.id)).toContain(
+        SEED_IDS.events.syncedMergeOutOfWindow
+      )
+    }
   })
 
   it('seeds canonical RaceTeam slots, pre-allocated empty slot, and valid iRacePlan URLs (#118, #16)', async () => {
@@ -277,14 +355,115 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
     expect(raceTeamsWithPlan.some((rt) => rt.race.endTime.getTime() < now)).toBe(true)
   })
 
-  it('seeds verified RaceResults driving Trophy Room tiers, dual-award cards, and Hall of Fame ties (#339–#344, #48)', async () => {
+  it('seeds all 5 RegistrationOutcome states + Pending Sync, backup timeslot collapse, and non-qualifying countsForParticipation isolation (#406, #407)', async () => {
+    await seedDatabase(testPrisma)
+
+    const now = new Date()
+    const aliceCompletedRegs = await testPrisma.registration.findMany({
+      where: {
+        userId: SEED_IDS.users.alice,
+        race: { endTime: { lte: now } },
+      },
+      include: {
+        carClass: { select: { id: true, name: true, shortName: true } },
+        team: { select: { id: true, name: true, alias: true } },
+        race: {
+          include: {
+            event: {
+              include: {
+                carClasses: { select: { id: true, name: true, shortName: true } },
+                races: { select: { id: true, startTime: true }, orderBy: { startTime: 'asc' } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { race: { startTime: 'desc' } },
+    })
+
+    // Alice has all 5 finalized outcome states plus null (Pending Sync) on completed races
+    const outcomeValues = new Set(aliceCompletedRegs.map((r) => r.resultOutcome))
+    expect(outcomeValues).toEqual(
+      new Set([
+        RegistrationOutcome.VERIFIED,
+        RegistrationOutcome.SOLO_RACE,
+        RegistrationOutcome.NO_SRG_TEAMMATE,
+        RegistrationOutcome.NO_TEAM_FORMED,
+        RegistrationOutcome.DNS,
+        null,
+      ])
+    )
+
+    // Non-qualifying RaceResult rows exist with expected keys & countsForParticipation: false
+    const nonQualifyingResults = await testPrisma.raceResult.findMany({
+      where: { countsForParticipation: false },
+      include: { drivers: true },
+      orderBy: { subsessionId: 'asc' },
+    })
+    expect(nonQualifyingResults).toHaveLength(2)
+
+    const soloResult = nonQualifyingResults.find(
+      (rr) => rr.qualificationReason === ParticipationQualification.SOLO_EVENT
+    )
+    const insufficientResult = nonQualifyingResults.find(
+      (rr) => rr.qualificationReason === ParticipationQualification.INSUFFICIENT_SRG_DRIVERS
+    )
+    expect(soloResult).toBeDefined()
+    expect(soloResult!.iracingTeamId).toBe(SEED_IDS.iracingCustIds.alice)
+    expect(soloResult!.iracingTeamId).toBeGreaterThan(0)
+    expect(soloResult!.teamId).toBeNull()
+    expect(soloResult!.drivers).toHaveLength(1)
+
+    expect(insufficientResult).toBeDefined()
+    expect(insufficientResult!.teamId).toBe(SEED_IDS.teams.green)
+    expect(insufficientResult!.drivers).toHaveLength(2)
+    expect(insufficientResult!.drivers.filter((d) => d.userId !== null)).toHaveLength(1)
+    expect(insufficientResult!.drivers.filter((d) => d.userId === null)).toHaveLength(1)
+
+    // Event Verified Results (getEvent) strictly excludes non-qualifying RaceResults
+    const nurbEvent = await getEvent(SEED_IDS.events.nurbSoloCompleted)
+    const zolderEvent = await getEvent(SEED_IDS.events.zolderInsufficientCompleted)
+    const petitEvent = await getEvent(SEED_IDS.events.petitCompleted)
+    expect(nurbEvent?.raceResults).toEqual([])
+    expect(zolderEvent?.raceResults).toEqual([])
+    expect(petitEvent?.raceResults).toHaveLength(1)
+
+    // Backup timeslot collapse (#407): Alice's Bathurst Slot 2 collapses cleanly
+    const aliceParticipations = await testPrisma.raceResultDriver.findMany({
+      where: { userId: SEED_IDS.users.alice },
+      include: {
+        raceResult: {
+          include: {
+            team: { select: { name: true, alias: true } },
+            carClass: { select: { shortName: true, name: true } },
+          },
+        },
+      },
+    })
+
+    const collapsed = mergeAndCollapseRegistrations(
+      aliceCompletedRegs,
+      aliceParticipations,
+      'desc',
+      now
+    )
+    expect(collapsed.collapsedBackupCount).toBe(1)
+    const bathurstItems = collapsed.items.filter(
+      (item) => item.eventId === SEED_IDS.events.bathurstCompleted
+    )
+    expect(bathurstItems).toHaveLength(1)
+    expect(bathurstItems[0].outcome).toBe('VERIFIED')
+    expect(bathurstItems[0].collapsedBackupCount).toBe(1)
+  })
+
+  it('drives multi-class / multi-tier Trophy Room (with & without Alice) and Hall of Fame ties while excluding non-qualifying results (#339–#344, #384, #414)', async () => {
     await seedDatabase(testPrisma)
 
     // Verify completed races are marked COMPLETE with resultsSyncedAt
     const completedSyncedRaces = await testPrisma.race.findMany({
       where: { resultsSyncStatus: ResultsSyncStatus.COMPLETE },
     })
-    expect(completedSyncedRaces).toHaveLength(4)
+    expect(completedSyncedRaces).toHaveLength(12)
     for (const race of completedSyncedRaces) {
       expect(race.resultsSyncedAt).not.toBeNull()
     }
@@ -297,8 +476,9 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
     expect(adminImportResult!.eventId).toBeNull()
     expect(adminImportResult!.raceId).toBeNull()
 
-    // Load all RaceResults with drivers & users for Trophy Room and Hall of Fame verification
-    const raceResults = await testPrisma.raceResult.findMany({
+    // Query strictly with countsForParticipation: true (matching Trophy Room & Hall of Fame queries)
+    const qualifyingResults = await testPrisma.raceResult.findMany({
+      where: { countsForParticipation: true },
       include: {
         drivers: {
           include: {
@@ -309,20 +489,43 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
         },
       },
     })
+    expect(qualifyingResults).toHaveLength(9)
 
     // 1. Trophy Room expansion
-    const cards = expandTrophyCards(raceResults)
+    const cards = expandTrophyCards(qualifyingResults, {
+      viewerUserId: SEED_IDS.users.alice,
+      viewerCustomerId: SEED_IDS.iracingCustIds.alice,
+    })
+
+    // Non-qualifying races must never appear in Trophy Room
+    expect(
+      cards.some(
+        (c) =>
+          c.subsessionId === SEED_IDS.subsessions.nurbSoloNonQualifying ||
+          c.subsessionId === SEED_IDS.subsessions.zolderInsufficientNonQualifying
+      )
+    ).toBe(false)
 
     // Dual-award Petit Le Mans emits TWO separate Gold cards (PODIUM + DENTISTRY)
     const petitCards = cards.filter((c) => c.subsessionId === SEED_IDS.subsessions.petitDualGold)
     expect(petitCards).toHaveLength(2)
     expect(petitCards.map((c) => `${c.kind}:${c.tier}`)).toEqual(['PODIUM:GOLD', 'DENTISTRY:GOLD'])
 
-    // All three tiers present for both Podium and Dentistry
+    // All three classes and all three tiers present for both Podium and Dentistry
+    const carClasses = new Set(cards.map((c) => c.carClassName))
     const podiumTiers = new Set(cards.filter((c) => c.kind === 'PODIUM').map((c) => c.tier))
     const dentistryTiers = new Set(cards.filter((c) => c.kind === 'DENTISTRY').map((c) => c.tier))
+    expect(carClasses).toEqual(new Set(['GT3', 'GTP', 'LMP2']))
     expect(podiumTiers).toEqual(new Set(['GOLD', 'SILVER', 'BRONZE']))
     expect(dentistryTiers).toEqual(new Set(['GOLD', 'SILVER', 'BRONZE']))
+
+    // Both WITH Alice and WITHOUT Alice trophy cards exist across all 3 classes
+    const aliceCards = cards.filter((c) => c.viewerDrove)
+    const otherCards = cards.filter((c) => !c.viewerDrove)
+    expect(aliceCards).toHaveLength(7)
+    expect(otherCards).toHaveLength(6)
+    expect(new Set(aliceCards.map((c) => c.carClassName))).toEqual(new Set(['GT3', 'GTP', 'LMP2']))
+    expect(new Set(otherCards.map((c) => c.carClassName))).toEqual(new Set(['GT3', 'GTP', 'LMP2']))
 
     // Non-podium clean Fuji ADMIN_IMPORT emits Dentistry-only card
     const fujiCards = cards.filter(
@@ -336,8 +539,8 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
     const dqCards = cards.filter((c) => c.subsessionId === SEED_IDS.subsessions.pastSebringDnfDq)
     expect(dqCards).toHaveLength(0)
 
-    // 2. Hall of Fame standings
-    const participations = raceResults.flatMap((rr) =>
+    // 2. Hall of Fame standings (strictly from countsForParticipation: true results)
+    const participations = qualifyingResults.flatMap((rr) =>
       rr.drivers.map((driver) => ({
         userId: driver.userId,
         raceResultId: rr.id,
@@ -351,6 +554,7 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
     expect(filter.availableYears).toEqual([2026, 2025])
     expect(filter.availableSeasons.map((s) => s.key)).toEqual([
       '2026-S4',
+      '2026-S3',
       '2026-S2',
       '2026-S1',
       '2025-S4',
@@ -362,7 +566,7 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
     expect(standings.some((s) => s.displayName.includes('Guest'))).toBe(false)
     expect(standings.some((s) => s.userId === SEED_IDS.users.frank && s.points === 1)).toBe(true)
 
-    // Exact top-4 tie pattern: 1 (Alice=4), =2 (Bob=3), =2 (Charlie=3), 4 (David=2)
+    // Exact top-4 tie pattern: 1 (Alice=5), =2 (Bob=4), =2 (Emma=4), 4 (Charlie=3)
     expect(
       standings.slice(0, 4).map((s) => ({
         userId: s.userId,
@@ -370,10 +574,10 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
         rankLabel: s.rankLabel,
       }))
     ).toEqual([
-      { userId: SEED_IDS.users.alice, points: 4, rankLabel: '1' },
-      { userId: SEED_IDS.users.bob, points: 3, rankLabel: '=2' },
-      { userId: SEED_IDS.users.charlie, points: 3, rankLabel: '=2' },
-      { userId: SEED_IDS.users.david, points: 2, rankLabel: '4' },
+      { userId: SEED_IDS.users.alice, points: 5, rankLabel: '1' },
+      { userId: SEED_IDS.users.bob, points: 4, rankLabel: '=2' },
+      { userId: SEED_IDS.users.emma, points: 4, rankLabel: '=2' },
+      { userId: SEED_IDS.users.charlie, points: 3, rankLabel: '4' },
     ])
   })
 })

@@ -9,8 +9,8 @@
  */
 import React from 'react'
 import '@testing-library/jest-dom/vitest'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import type { PrismaClient } from '@/lib/generated/prisma/client'
 import {
   ParticipationQualification,
@@ -20,6 +20,7 @@ import {
   UserRole,
 } from '@/lib/generated/prisma/enums'
 import { createTestPrisma, truncateAll } from '@/lib/test-db'
+import { SEED_IDS, seedDatabase } from '@/prisma/seed'
 
 const prismaHolder = vi.hoisted(() => ({
   client: null as PrismaClient | null,
@@ -95,6 +96,10 @@ beforeAll(async () => {
 beforeEach(async () => {
   vi.clearAllMocks()
   await truncateAll(testPrisma)
+})
+
+afterEach(() => {
+  cleanup()
 })
 
 afterAll(async () => {
@@ -678,5 +683,84 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
 
     expect(upcomingLinks.map((el) => el.textContent)).toEqual(['1Upcoming', '0Upcoming'])
     expect(completedLinks.map((el) => el.textContent)).toEqual(['3Completed', '1Completed'])
+  })
+
+  it('renders Milestone 1.9 dev seed My Registrations outcomes/filters and /roster counts seamlessly against real PostgreSQL (#407, #419)', async () => {
+    await seedDatabase(testPrisma)
+
+    // 1. Default Upcoming & Recent view shows 3 upcoming + 5 recent completed states
+    const recentJsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: SEED_IDS.users.alice }),
+      searchParams: Promise.resolve({}),
+    })
+    const recentView = render(recentJsx)
+    expect(screen.getByText('Showing 8 of 8')).toBeInTheDocument()
+    expect(screen.getByText('[MOCK] Suzuka 4hr')).toBeInTheDocument()
+    expect(screen.getByText('[MOCK] Brands Hatch 2hr')).toBeInTheDocument()
+    expect(screen.getByText('[MOCK] Silverstone 3hr')).toBeInTheDocument()
+    expect(screen.getByText('[MOCK] Zolder 4hr Cup')).toBeInTheDocument()
+    expect(screen.getByText('[MOCK] Nürburgring 4hr Solo')).toBeInTheDocument()
+    recentView.unmount()
+
+    // 2. Completed view renders all 10 items, backup collapse, and all 5 outcome states + Pending Sync
+    const completedJsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: SEED_IDS.users.alice }),
+      searchParams: Promise.resolve({ filter: 'completed' }),
+    })
+    const completedView = render(completedJsx)
+    const table = within(screen.getByRole('table'))
+
+    expect(screen.getByText('Showing 10 of 10')).toBeInTheDocument()
+    expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
+    expect(table.getAllByText('[MOCK] Bathurst 12hr')).toHaveLength(1)
+    expect(table.getAllByText('Verified Result')).toHaveLength(5)
+    expect(table.getByText('Solo Race')).toBeInTheDocument()
+    expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
+    expect(table.getByText('No Team Formed')).toBeInTheDocument()
+    expect(table.getByText('DNS')).toBeInTheDocument()
+    expect(table.getByText('Pending Sync')).toBeInTheDocument()
+    expect(table.getAllByText('Not counted toward SRG team participation')).toHaveLength(2)
+    expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(7)
+    completedView.unmount()
+
+    // 3. Outcome filter: non-qualifying
+    const nonQualJsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: SEED_IDS.users.alice }),
+      searchParams: Promise.resolve({ filter: 'completed', outcome: 'non-qualifying' }),
+    })
+    const nonQualView = render(nonQualJsx)
+    expect(screen.getByText('Showing 2 of 10')).toBeInTheDocument()
+    expect(screen.getByText('[MOCK] Nürburgring 4hr Solo')).toBeInTheDocument()
+    expect(screen.getByText('[MOCK] Zolder 4hr Cup')).toBeInTheDocument()
+    nonQualView.unmount()
+
+    // 4. Roster Completed counts match qualifying SRG team finishes across all 8 seeded drivers
+    const rosterJsx = await RosterPage({
+      searchParams: Promise.resolve({ sort: 'completed' }),
+    })
+    render(rosterJsx)
+
+    const upcomingLinks = screen.getAllByRole('link', { name: /upcoming/i })
+    const completedLinks = screen.getAllByRole('link', { name: /completed/i })
+    expect(upcomingLinks.map((el) => el.textContent)).toEqual([
+      '3Upcoming',
+      '3Upcoming',
+      '3Upcoming',
+      '1Upcoming',
+      '2Upcoming',
+      '2Upcoming',
+      '1Upcoming',
+      '2Upcoming',
+    ])
+    expect(completedLinks.map((el) => el.textContent)).toEqual([
+      '5Completed',
+      '4Completed',
+      '4Completed',
+      '3Completed',
+      '2Completed',
+      '2Completed',
+      '2Completed',
+      '1Completed',
+    ])
   })
 })
