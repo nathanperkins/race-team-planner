@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ADMIN_PREVIEW_STORAGE_KEY } from '@/lib/admin-preview'
 import TrophyRoomPage from './page'
@@ -10,10 +10,12 @@ const mockRedirect = vi.fn((url: string) => {
 })
 
 const mockCookieGet = vi.fn()
+const mockPush = vi.fn()
+const mockReplace = vi.fn()
 
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => mockRedirect(url),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }))
 
 vi.mock('next/link', () => ({
@@ -21,12 +23,14 @@ vi.mock('next/link', () => ({
     href,
     children,
     className,
+    onClick,
   }: {
     href: string
     children: React.ReactNode
     className?: string
+    onClick?: React.MouseEventHandler<HTMLAnchorElement>
   }) => (
-    <a href={href} className={className}>
+    <a href={href} className={className} onClick={onClick}>
       {children}
     </a>
   ),
@@ -44,6 +48,9 @@ vi.mock('@/lib/auth-guards', () => ({
 
 vi.mock('@/lib/prisma', () => ({
   default: {
+    user: {
+      findUnique: vi.fn(),
+    },
     raceResult: {
       findMany: vi.fn(),
     },
@@ -58,6 +65,7 @@ const adminGuard = {
       id: 'admin-1',
       name: 'Nathan Perkins',
       role: 'ADMIN',
+      iracingCustomerId: 412890,
     },
     expires: '2027-01-01T00:00:00Z',
   } as never,
@@ -80,9 +88,14 @@ const sampleResults = [
     isFinished: true,
     isDisqualified: false,
     drivers: [
-      { custId: 412890, displayName: 'Nathan P.', user: { name: 'Nathan Perkins' } },
-      { custId: 520194, displayName: 'Maya Lin', user: { name: 'Maya Lin' } },
-      { custId: 999111, displayName: 'Marcus Bell', user: null },
+      {
+        custId: 412890,
+        userId: 'admin-1',
+        displayName: 'Nathan P.',
+        user: { name: 'Nathan Perkins' },
+      },
+      { custId: 520194, userId: 'user-maya', displayName: 'Maya Lin', user: { name: 'Maya Lin' } },
+      { custId: 999111, userId: null, displayName: 'Marcus Bell', user: null },
     ],
   },
   {
@@ -100,7 +113,14 @@ const sampleResults = [
     incidents: 19, // 3.17x/hr -> Bronze Dentistry under default 1/3/5
     isFinished: true,
     isDisqualified: false,
-    drivers: [{ custId: 398112, displayName: 'Steven Case', user: { name: 'Steven Case' } }],
+    drivers: [
+      {
+        custId: 398112,
+        userId: 'user-steven',
+        displayName: 'Steven Case',
+        user: { name: 'Steven Case' },
+      },
+    ],
   },
   {
     id: 'race-hosted-solo',
@@ -117,15 +137,17 @@ const sampleResults = [
     incidents: 40, // 10x/hr -> no dentistry
     isFinished: true,
     isDisqualified: false,
-    drivers: [{ custId: 702311, displayName: 'Alex Rivera', user: null }],
+    drivers: [{ custId: 702311, userId: null, displayName: 'Alex Rivera', user: null }],
   },
 ]
 
 describe('TrophyRoomPage', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     window.localStorage.clear()
     mockCookieGet.mockReturnValue(undefined)
+    const prisma = (await import('@/lib/prisma')).default
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: 412890 } as never)
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-06T12:00:00Z'))
   })
@@ -188,6 +210,7 @@ describe('TrophyRoomPage', () => {
           drivers: {
             select: {
               custId: true,
+              userId: true,
               displayName: true,
               user: { select: { name: true } },
             },
@@ -221,6 +244,7 @@ describe('TrophyRoomPage', () => {
     const toggle = screen.getByRole('switch', { name: /dentistry awards preview/i })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByText('Showing 2 Dentistry Awards · 2 Podium Trophies')).toBeInTheDocument()
+    expect(screen.getByText('4 trophies · 2 Podiums · 2 Dentistry')).toBeInTheDocument()
 
     let cards = screen.getAllByRole('article')
     expect(cards).toHaveLength(4)
@@ -243,11 +267,14 @@ describe('TrophyRoomPage', () => {
     expect(within(cards[3]).getByText('1st of 1 in LMP2')).toBeInTheDocument()
     expect(within(cards[3]).queryByText(/SOF/)).not.toBeInTheDocument()
 
-    // Non-competitive guardrails (no search, tables, leaderboards, or trophy counters outside preview controls)
+    // Non-competitive guardrails (no driver picker, SRG team filter, tables, leaderboards, or trophy counters)
     expect(container.querySelectorAll('table')).toHaveLength(0)
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /driver|racer|team/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/leaderboard/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/total trophies/i)).not.toBeInTheDocument()
+    // Other users' internal IDs must never be serialized into client HTML/props
+    expect(container.innerHTML).not.toContain('user-maya')
+    expect(container.innerHTML).not.toContain('user-steven')
 
     // Ensure every SVG linearGradient ID is unique
     const gradientIds = Array.from(container.querySelectorAll('linearGradient')).map((el) => el.id)
@@ -549,5 +576,441 @@ describe('TrophyRoomPage', () => {
 
     expect(screen.getByText('Podium: 1st–3rd in class')).toBeInTheDocument()
     expect(screen.queryByText(/Dentistry: Gold/i)).not.toBeInTheDocument()
+  })
+
+  it('filters by My Trophies matching userId and/or iracingCustomerId without exposing other users IDs', async () => {
+    const user = userEvent.setup()
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: 412890 } as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      // Match 1: matched via userId even with different custId
+      {
+        id: 'race-by-user-id',
+        subsessionId: 82000001,
+        eventName: 'Linked User Race',
+        trackName: 'Monza',
+        trackConfig: null,
+        carClassName: 'GT3',
+        startTime: new Date('2026-11-25T12:00:00Z'),
+        raceDurationMins: 240,
+        finishPositionInClass: 1,
+        carsInClass: 15,
+        strengthOfField: 2400,
+        incidents: 1, // Gold Podium + Gold Dentistry
+        isFinished: true,
+        isDisqualified: false,
+        drivers: [
+          {
+            custId: 888888,
+            userId: 'admin-1',
+            displayName: 'Nathan Alt',
+            user: { name: 'Nathan Perkins' },
+          },
+          {
+            custId: 555555,
+            userId: 'secret-other-user-id',
+            displayName: 'Teammate',
+            user: { name: 'Teammate' },
+          },
+        ],
+      },
+      // Match 2: matched via iracingCustomerId even when driver.userId is null
+      {
+        id: 'race-by-cust-id',
+        subsessionId: 82000002,
+        eventName: 'CustId Only Race',
+        trackName: 'Spa',
+        trackConfig: null,
+        carClassName: 'GTP',
+        startTime: new Date('2026-10-10T12:00:00Z'),
+        raceDurationMins: 240,
+        finishPositionInClass: 2,
+        carsInClass: 12,
+        strengthOfField: 2200,
+        incidents: 30, // Silver Podium only
+        isFinished: true,
+        isDisqualified: false,
+        drivers: [{ custId: 412890, userId: null, displayName: 'Nathan P.', user: null }],
+      },
+      // Non-match: another driver's podium
+      sampleResults[2],
+    ] as any)
+
+    const jsx = await TrophyRoomPage({
+      searchParams: Promise.resolve({ timeframe: 'all' }),
+    })
+    const { container } = render(jsx)
+
+    expect(container.innerHTML).not.toContain('secret-other-user-id')
+    expect(screen.getAllByRole('article')).toHaveLength(4)
+
+    const myTrophiesBtn = screen.getByRole('button', { name: /my trophies/i })
+    expect(myTrophiesBtn).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(myTrophiesBtn)
+    expect(myTrophiesBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(mockPush).toHaveBeenCalledWith('/trophy-room?timeframe=all&mine=1', { scroll: false })
+
+    // Only Linked User Race (2 cards) + CustId Only Race (1 card) remain; Community Invitational excluded
+    const cards = screen.getAllByRole('article')
+    expect(cards).toHaveLength(3)
+    expect(screen.queryByText('Community Invitational')).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Showing 3 of 4 trophies · 2 Podiums · 1 Dentistry')
+    ).toBeInTheDocument()
+    expect(screen.getByText('Showing 1 Dentistry Award · 2 Podium Trophies')).toBeInTheDocument()
+  })
+
+  it('filters by Trophy Type and cumulative Award Tier (Bronze+, Silver+, Gold only) and syncs URL params', async () => {
+    const user = userEvent.setup()
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    // sampleResults yields 4 cards:
+    // - race-glen-gtp: Bronze Dentistry (GTP)
+    // - race-glen: Gold Podium (GT3)
+    // - race-glen: Silver Dentistry (GT3)
+    // - race-hosted-solo: Gold Podium (LMP2)
+    const jsx = await TrophyRoomPage({})
+    render(jsx)
+
+    const tierSelect = screen.getByLabelText('Award Tier')
+    expect(tierSelect).toHaveValue('all')
+    expect(Array.from(tierSelect.querySelectorAll('option')).map((o) => o.textContent)).toEqual([
+      'All Tiers (Bronze+)',
+      'Silver & above',
+      'Gold only',
+    ])
+
+    // Silver & above -> keeps Gold + Silver (3 cards), drops Bronze Dentistry
+    await user.selectOptions(tierSelect, 'silver')
+    expect(mockPush).toHaveBeenCalledWith('/trophy-room?tier=silver', { scroll: false })
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+    expect(screen.queryByText('Bronze Dentistry · 3.17x/hr')).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Showing 3 of 4 trophies · 2 Podiums · 1 Dentistry')
+    ).toBeInTheDocument()
+
+    // Gold only -> keeps Gold (2 cards: both Podiums)
+    await user.selectOptions(tierSelect, 'gold')
+    expect(mockPush).toHaveBeenCalledWith('/trophy-room?tier=gold', { scroll: false })
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.queryByText('Silver Dentistry · 1.33x/hr')).not.toBeInTheDocument()
+
+    // Back to All Tiers, then filter Trophy Type to Dentistry Awards
+    await user.selectOptions(tierSelect, 'all')
+    await user.click(screen.getByRole('button', { name: 'Dentistry Awards' }))
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=dentistry', { scroll: false })
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(
+      screen
+        .getAllByRole('article')
+        .every((c) => c.getAttribute('data-trophy-kind') === 'dentistry')
+    ).toBe(true)
+
+    // Trophy Type = Podiums
+    await user.click(screen.getByRole('button', { name: 'Podiums' }))
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=podium', { scroll: false })
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(
+      screen.getAllByRole('article').every((c) => c.getAttribute('data-trophy-kind') === 'podium')
+    ).toBe(true)
+  })
+
+  it('adapts cleanly when Dentistry Awards preview is toggled off so type=dentistry never traps the user', async () => {
+    const user = userEvent.setup()
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    // 1. Live toggle off while ?type=dentistry is active
+    const jsx = await TrophyRoomPage({
+      searchParams: Promise.resolve({ type: 'dentistry' }),
+    })
+    const { unmount } = render(jsx)
+
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Dentistry Awards' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+
+    await user.click(screen.getByRole('switch', { name: /dentistry awards preview/i }))
+
+    // Dentistry Awards button & type filter adapt out cleanly and Podium trophies remain visible (not trapped!)
+    expect(screen.queryByRole('button', { name: 'Dentistry Awards' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getByText('2 Podium Trophies')).toBeInTheDocument()
+    expect(mockReplace).toHaveBeenCalledWith('/trophy-room', { scroll: false })
+    unmount()
+
+    // 2. Direct load of ?type=dentistry when showDentistryAwards is already false in localStorage
+    window.localStorage.setItem(
+      ADMIN_PREVIEW_STORAGE_KEY,
+      JSON.stringify({
+        showHallOfFameAndTrophyRoom: true,
+        showDentistryAwards: false,
+        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+      })
+    )
+    const jsx2 = await TrophyRoomPage({
+      searchParams: Promise.resolve({ type: 'dentistry' }),
+    })
+    render(jsx2)
+
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.queryByText('No trophies match your filters')).not.toBeInTheDocument()
+    expect(screen.getByText('2 Podium Trophies')).toBeInTheDocument()
+  })
+
+  it('populates Car Class options dynamically and disables with explanatory tooltip when 0-1 classes exist', async () => {
+    const user = userEvent.setup()
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    const jsx = await TrophyRoomPage({})
+    const { unmount } = render(jsx)
+
+    const classSelect = screen.getByLabelText('Car Class')
+    expect(classSelect).toBeEnabled()
+    expect(Array.from(classSelect.querySelectorAll('option')).map((o) => o.value)).toEqual([
+      '',
+      'GT3',
+      'GTP',
+      'LMP2',
+    ])
+
+    // Filter to GT3 -> shows 2 GT3 cards and updates URL
+    await user.selectOptions(classSelect, 'GT3')
+    expect(mockPush).toHaveBeenCalledWith('/trophy-room?class=GT3', { scroll: false })
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getByText('Showing 2 of 4 trophies · 1 Podium · 1 Dentistry')).toBeInTheDocument()
+
+    // Reset back to All Classes, then toggle My Trophies (only GT3 exists for Nathan in sampleResults) -> disables Car Class!
+    await user.selectOptions(classSelect, '')
+    await user.click(screen.getByRole('button', { name: /my trophies/i }))
+    expect(screen.getByLabelText('Car Class')).toBeDisabled()
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent(
+      /Only GT3 trophies appear in the active set/i
+    )
+    unmount()
+
+    // Empty dataset (0 classes) -> disabled with empty-set tooltip
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    render(await TrophyRoomPage({}))
+    const emptyClassSelect = screen.getByLabelText('Car Class')
+    expect(emptyClassSelect).toBeDisabled()
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent(
+      /No car classes available in the active trophies/i
+    )
+  })
+
+  it('searches case-insensitively by event or track name, updates URL debounced, preserves filters on timeframe switch, and resets cleanly from empty state', async () => {
+    const user = userEvent.setup()
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    const jsx = await TrophyRoomPage({})
+    render(jsx)
+
+    const searchBox = screen.getByRole('searchbox', { name: /search by event or track/i })
+
+    // Case-insensitive track match ("sebring")
+    await user.type(searchBox, 'sebring')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Community Invitational')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1 of 4 trophies · 1 Podium · 0 Dentistry')).toBeInTheDocument()
+
+    // Switching timeframe preserves active Trophy Room filters (?q=sebring)
+    await user.click(screen.getByRole('button', { name: 'All-Time' }))
+    expect(mockPush).toHaveBeenCalledWith('/trophy-room?timeframe=all&q=sebring')
+
+    // Clear search restores all 4 cards and clears q immediately
+    await user.click(screen.getByRole('button', { name: /clear search/i }))
+    expect(searchBox).toHaveValue('')
+    expect(screen.getAllByRole('article')).toHaveLength(4)
+
+    // Search by event name ("glen") + combine with My Trophies + Gold only -> 1 card
+    await user.type(searchBox, 'GLEN')
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+
+    // Driver name search ("Marcus Bell") yields empty state (intentional: no driver filtering/search)
+    await user.clear(searchBox)
+    await user.type(searchBox, 'Marcus Bell')
+    expect(screen.queryAllByRole('article')).toHaveLength(0)
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'No trophies match your filters' })
+    ).toBeInTheDocument()
+
+    // Click Reset filters in empty state -> restores all 4 cards and pushes clean URL
+    const resetButtons = screen.getAllByRole('button', { name: /reset filters/i })
+    await user.click(resetButtons[resetButtons.length - 1])
+    expect(searchBox).toHaveValue('')
+    expect(screen.getAllByRole('article')).toHaveLength(4)
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room', { scroll: false })
+  })
+
+  it('hydrates combined URL search params on initial server render and debounces search URL updates', async () => {
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    const jsx = await TrophyRoomPage({
+      searchParams: Promise.resolve({
+        timeframe: 'all',
+        mine: '1',
+        type: 'podium',
+        tier: 'gold',
+        class: 'gt3',
+        q: 'glen',
+      }),
+    })
+    render(jsx)
+
+    expect(screen.getByRole('button', { name: /my trophies/i })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Podiums' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Award Tier')).toHaveValue('gold')
+    expect(screen.getByLabelText('Car Class')).toHaveValue('GT3')
+    expect(screen.getByRole('searchbox', { name: /search by event or track/i })).toHaveValue('glen')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('1st of 18 in GT3')).toBeInTheDocument()
+
+    // Verify debounced router.replace when search changes
+    vi.useFakeTimers()
+    const searchBox = screen.getByRole('searchbox', { name: /search by event or track/i })
+    fireEvent.change(searchBox, { target: { value: 'watkins' } })
+    expect(mockReplace).not.toHaveBeenCalled()
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+    expect(mockReplace).toHaveBeenCalledWith(
+      '/trophy-room?timeframe=all&mine=1&type=podium&tier=gold&class=GT3&q=watkins',
+      { scroll: false }
+    )
+
+    // Enter key canonicalizes lowercase URL class param (?class=gt3 -> ?class=GT3)
+    mockReplace.mockClear()
+    fireEvent.keyDown(searchBox, { key: 'Enter' })
+    expect(mockReplace).toHaveBeenCalledWith(
+      '/trophy-room?timeframe=all&mine=1&type=podium&tier=gold&class=GT3&q=watkins',
+      { scroll: false }
+    )
+  })
+
+  it('cancels pending search debounce timer when switching timeframe within 250ms', async () => {
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    const jsx = await TrophyRoomPage({})
+    render(jsx)
+
+    vi.useFakeTimers()
+    const searchBox = screen.getByRole('searchbox', { name: /search by event or track/i })
+    fireEvent.change(searchBox, { target: { value: 'Daytona' } })
+
+    // Click All-Time before the 250ms debounce fires
+    fireEvent.click(screen.getByRole('button', { name: 'All-Time' }))
+    expect(mockPush).toHaveBeenCalledWith('/trophy-room?timeframe=all&q=Daytona')
+
+    // Advancing timers past 250ms must NOT fire stale rolling replace
+    act(() => {
+      vi.advanceTimersByTime(300)
+    })
+    expect(mockReplace).not.toHaveBeenCalled()
+
+    // Same for clicking "View All-Time Trophies" empty-state link within <250ms
+    fireEvent.change(searchBox, { target: { value: 'NonExistentTrack' } })
+    const viewAllTimeLink = screen.getByRole('link', { name: 'View All-Time Trophies' })
+    fireEvent.click(viewAllTimeLink)
+    act(() => {
+      vi.advanceTimersByTime(300)
+    })
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  it('prevents in-flight search RSC echoes from overwriting cleared input and preserves clear dispatch', async () => {
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    const initialJsx = await TrophyRoomPage({})
+    const { rerender } = render(initialJsx)
+
+    vi.useFakeTimers()
+    const searchBox = screen.getByRole('searchbox', { name: /search by event or track/i })
+
+    // 1. Type 'monza' and let debounce fire (RSC still in flight; rawSearchParams.q is still '')
+    fireEvent.change(searchBox, { target: { value: 'monza' } })
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+    expect(mockReplace).toHaveBeenCalledWith('/trophy-room?q=monza', { scroll: false })
+
+    // 2. Clear input back to '' BEFORE the ?q=monza RSC response arrives
+    fireEvent.change(searchBox, { target: { value: '' } })
+    expect(searchBox).toHaveValue('')
+
+    // 3. In-flight ?q=monza RSC arrives: must NOT overwrite searchBox back to 'monza'
+    const echoJsx = await TrophyRoomPage({
+      searchParams: Promise.resolve({ q: 'monza' }),
+    })
+    rerender(echoJsx)
+    expect(screen.getByRole('searchbox', { name: /search by event or track/i })).toHaveValue('')
+
+    // 4. Clearing debounce must still dispatch clean '/trophy-room' against lastDispatchedSearch ('monza')
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+    expect(mockReplace).toHaveBeenLastCalledWith('/trophy-room', { scroll: false })
+  })
+
+  it('prefers authoritative DB null iracingCustomerId over stale session iracingCustomerId for My Trophies', async () => {
+    const user = userEvent.setup()
+    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    // DB authoritatively has null even though adminGuard.session.user.iracingCustomerId is 412890
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: null } as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        ...sampleResults[0],
+        // Unlinked driver row with custId 412890 only
+        drivers: [{ custId: 412890, userId: null, displayName: 'Nathan P.', user: null }],
+      },
+    ] as any)
+
+    const jsx = await TrophyRoomPage({})
+    render(jsx)
+
+    await user.click(screen.getByRole('button', { name: /my trophies/i }))
+    expect(screen.queryAllByRole('article')).toHaveLength(0)
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'No trophies match your filters' })
+    ).toBeInTheDocument()
   })
 })

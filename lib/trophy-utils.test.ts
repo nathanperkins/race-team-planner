@@ -619,4 +619,36 @@ describe('expandTrophyCards', () => {
     expect(cards[0].kind).toBe('PODIUM')
     expect(cards[0].tier).toBe('SILVER')
   })
+
+  it('sets viewerDrove from precomputed flag, viewerUserId, or viewerCustomerId', () => {
+    const cards = expandTrophyCards(
+      [
+        makeResult({ id: 'by-flag', viewerDrove: true, drivers: [] }),
+        makeResult({
+          id: 'by-user-id',
+          drivers: [
+            { custId: 901, displayName: 'Driver', user: { id: 'viewer-1', name: 'Viewer' } },
+          ],
+        }),
+        makeResult({
+          id: 'by-cust-id',
+          drivers: [{ custId: 412890, displayName: 'Viewer Unlinked', user: null }],
+        }),
+        makeResult({
+          id: 'other-driver',
+          drivers: [
+            { custId: 999, displayName: 'Someone Else', user: { id: 'other-1', name: 'Other' } },
+          ],
+        }),
+      ],
+      { includeDentistry: false, viewerUserId: 'viewer-1', viewerCustomerId: 412890 }
+    )
+
+    expect(cards.map((c) => [c.raceResultId, c.viewerDrove])).toEqual([
+      ['by-cust-id', true],
+      ['by-flag', true],
+      ['by-user-id', true],
+      ['other-driver', false],
+    ])
+  })
 })

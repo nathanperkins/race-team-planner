@@ -173,4 +173,39 @@ describe('ResultsTimeframeFilters', () => {
     expect(screen.getByRole('button', { name: 'Year' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'iRacing Season' })).toBeDisabled()
   })
+
+  it('preserves extraQueryParams and invokes onBeforeNavigate when switching timeframes or dropdown values', async () => {
+    const user = userEvent.setup()
+    const onBeforeNavigate = vi.fn()
+
+    render(
+      <ResultsTimeframeFilters
+        basePath="/trophy-room"
+        timeframe="rolling"
+        selectedRollingWindow="1y"
+        selectedYear={null}
+        selectedSeasonKey={null}
+        availableYears={availableYears}
+        availableSeasons={availableSeasons}
+        extraQueryParams={{ mine: '1', tier: 'silver', q: 'glen' }}
+        onBeforeNavigate={onBeforeNavigate}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: 'All-Time' }))
+    expect(onBeforeNavigate).toHaveBeenCalledTimes(1)
+    expect(mockPush).toHaveBeenCalledWith('/trophy-room?timeframe=all&mine=1&tier=silver&q=glen')
+
+    await user.selectOptions(screen.getByLabelText('Select rolling time period'), '3m')
+    expect(onBeforeNavigate).toHaveBeenCalledTimes(2)
+    expect(mockPush).toHaveBeenCalledWith(
+      '/trophy-room?timeframe=rolling&rolling=3m&mine=1&tier=silver&q=glen'
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Year' }))
+    expect(onBeforeNavigate).toHaveBeenCalledTimes(3)
+    expect(mockPush).toHaveBeenCalledWith(
+      '/trophy-room?timeframe=year&year=2026&mine=1&tier=silver&q=glen'
+    )
+  })
 })
