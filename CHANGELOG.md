@@ -6,11 +6,15 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-08">December 8, 2026</time>**
 
-[1 issue completed][Milestone 15] by **[Nathan]**.
+[2 issues completed][Milestone 15] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.9 refines the Merge Manual Event workflow so the target synced event dropdown defaults to a ±3-day window around the manual event (working cleanly for both upcoming and historical events) and replaces the 50-event **Include past events** cutoff with an unrestricted **Show all events** toggle sorted closest by date.
+Version 1.9 moves **Verified Race Results** front-and-center in Event Details by collapsing pre-race registrations into a one-click expandable summary on completed events with results, and refines the Merge Manual Event workflow so the target synced event dropdown defaults to a ±3-day window around the manual event with an unrestricted **Show all events** toggle sorted closest by date.
+
+### Events
+
+- **Results-first Event Details layout** - Updated `EventDetailModal` so completed events with **Verified Race Results** (every race ended and at least one result) keep the results showcase prominently at the top and collapse pre-race registrations and team timeslots behind an accessible one-click **Pre-Race Registrations & Teams** summary toggle showing deduplicated registered driver and timeslot counts, while upcoming, in-progress, and no-results events continue showing registrations expanded ([#408](https://github.com/nathanperkins/race-team-planner/issues/408) by [Nathan])
 
 ### Admin & Event Management
 

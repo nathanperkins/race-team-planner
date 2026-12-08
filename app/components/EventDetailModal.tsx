@@ -12,8 +12,10 @@ import {
   MapPin,
   Calendar,
   Car,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createLogger } from '@/lib/logger'
 
 const logger = createLogger('EventDetailModal')
@@ -117,6 +119,7 @@ export default function EventDetailModal({
   userRegisteredRaces = [],
 }: EventDetailModalProps) {
   const modalRef = useRef<HTMLDivElement>(null)
+  const registrationsPanelId = useId()
   const { timeZone } = useTimeZone()
   const [allDrivers, setAllDrivers] = useState<Driver[]>([])
   const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({})
@@ -124,15 +127,55 @@ export default function EventDetailModal({
   const licenseBadge = getLicenseBadgeInfo(event.licenseGroup)
   const isEligible = isLicenseEligible(userLicenseLevel, licenseBadge.license)
 
-  const isAnyDropdownOpen = Object.values(openDropdowns).some(Boolean)
+  const currentTime = new Date().getTime()
+  const hasVerifiedResults = Boolean(event.raceResults && event.raceResults.length > 0)
+  const allRacesEnded =
+    event.races.length > 0 &&
+    event.races.every((r) => {
+      const ms = new Date(r.endTime).getTime()
+      return !Number.isNaN(ms) && ms < currentTime
+    })
+  const shouldCollapseByDefault = hasVerifiedResults && allRacesEnded
+
+  const [prevEventId, setPrevEventId] = useState(event.id)
+  const [prevShouldCollapse, setPrevShouldCollapse] = useState(shouldCollapseByDefault)
+  const [registrationsExpanded, setRegistrationsExpanded] = useState(!shouldCollapseByDefault)
+  if (event.id !== prevEventId || shouldCollapseByDefault !== prevShouldCollapse) {
+    setPrevEventId(event.id)
+    setPrevShouldCollapse(shouldCollapseByDefault)
+    setRegistrationsExpanded(!shouldCollapseByDefault)
+    setOpenDropdowns({})
+  }
+
+  const distinctDriverCount = useMemo(
+    () =>
+      new Set(
+        event.races.flatMap((r) =>
+          r.registrations.map((reg) => {
+            const userKey = reg.userId ?? reg.user?.id
+            if (userKey) return `user:${userKey}`
+            const manualKey = reg.manualDriverId ?? reg.manualDriver?.id
+            if (manualKey) return `manual:${manualKey}`
+            return `reg:${reg.id}`
+          })
+        )
+      ).size,
+    [event.races]
+  )
+  const timeslotCount = event.races.length
+  const driverCountLabel = `${distinctDriverCount} ${distinctDriverCount === 1 ? 'driver' : 'drivers'}`
+  const timeslotCountLabel = `${timeslotCount} ${timeslotCount === 1 ? 'timeslot' : 'timeslots'}`
+
+  const showRegistrations = !shouldCollapseByDefault || registrationsExpanded
+  const isAnyDropdownOpen = showRegistrations && Object.values(openDropdowns).some(Boolean)
   const displayRaces = useMemo(() => {
-    const currentTime = new Date().getTime()
+    const nowMs = new Date().getTime()
     const activeOrUpcoming: EventWithRaces['races'] = []
     const completed: EventWithRaces['races'] = []
 
     event.races.forEach((race) => {
       const endTimeMs = new Date(race.endTime).getTime()
-      if (Number.isNaN(endTimeMs) || endTimeMs >= currentTime) {
+      if (Number.isNaN(endTimeMs) || endTimeMs >= nowMs) {
         activeOrUpcoming.push(race)
       } else {
         completed.push(race)
@@ -360,48 +403,106 @@ export default function EventDetailModal({
             </div>
 
             {/* Verified Race Results */}
-            {event.raceResults && event.raceResults.length > 0 && (
+            {hasVerifiedResults && event.raceResults && (
               <EventRaceResults raceResults={event.raceResults} isAdmin={isAdmin} />
             )}
 
             {/* Race Sessions */}
-            <div className={styles.racesSection}>
-              {displayRaces.map((race) => (
-                <RaceDetails
-                  key={race.id}
-                  race={race}
-                  userId={userId}
-                  isAdmin={isAdmin}
-                  allDrivers={allDrivers}
-                  teams={teams}
-                  carClasses={event.carClasses.map((cc) => ({
-                    id: cc.id,
-                    name: cc.name,
-                    shortName: cc.shortName,
-                  }))}
-                  onDropdownToggle={(open) => handleDropdownToggle(race.id, open)}
-                  discordGuildId={discordGuildId}
-                  discordTeamsThreadId={event.discordTeamsThreadId}
-                  discordTeamThreads={resolveRaceTeamThreads(
-                    race.raceTeams,
-                    event.discordTeamThreads,
-                    race.id
+            {(() => {
+              const renderRaceCards = () =>
+                displayRaces.map((race) => (
+                  <RaceDetails
+                    key={race.id}
+                    race={race}
+                    userId={userId}
+                    isAdmin={isAdmin}
+                    allDrivers={allDrivers}
+                    teams={teams}
+                    carClasses={event.carClasses.map((cc) => ({
+                      id: cc.id,
+                      name: cc.name,
+                      shortName: cc.shortName,
+                    }))}
+                    onDropdownToggle={(open) => handleDropdownToggle(race.id, open)}
+                    discordGuildId={discordGuildId}
+                    discordTeamsThreadId={event.discordTeamsThreadId}
+                    discordTeamThreads={resolveRaceTeamThreads(
+                      race.raceTeams,
+                      event.discordTeamThreads,
+                      race.id
+                    )}
+                    eventId={event.id}
+                    eventName={event.name}
+                    eventTrack={event.track}
+                    eventTrackConfig={event.trackConfig}
+                    eventDurationMins={event.durationMins}
+                    eventTempValue={event.tempValue}
+                    eventTempUnits={event.tempUnits}
+                    eventRelHumidity={event.relHumidity}
+                    eventLicenseGroup={event.licenseGroup}
+                    userLicenseLevel={userLicenseLevel}
+                    isOnIracingTeam={isOnIracingTeam}
+                    userRegisteredRaces={userRegisteredRaces}
+                  />
+                ))
+
+              if (!shouldCollapseByDefault) {
+                return <div className={styles.racesSection}>{renderRaceCards()}</div>
+              }
+
+              return (
+                <section
+                  className={styles.preRaceSection}
+                  aria-label="Pre-Race Registrations & Teams"
+                >
+                  <button
+                    type="button"
+                    className={styles.preRaceToggle}
+                    aria-expanded={registrationsExpanded}
+                    aria-controls={registrationsPanelId}
+                    onClick={() => {
+                      if (registrationsExpanded) {
+                        setOpenDropdowns({})
+                      }
+                      setRegistrationsExpanded((prev) => !prev)
+                    }}
+                  >
+                    <span className={styles.preRaceToggleLeft}>
+                      {registrationsExpanded ? (
+                        <ChevronDown
+                          size={18}
+                          className={styles.preRaceChevron}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ChevronRight
+                          size={18}
+                          className={styles.preRaceChevron}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className={styles.preRaceTitleGroup}>
+                        <span className={styles.preRaceTitle}>
+                          Pre-Race Registrations &amp; Teams
+                        </span>{' '}
+                        <span className={styles.preRaceMeta}>
+                          {driverCountLabel} · {timeslotCountLabel}
+                        </span>
+                      </span>
+                    </span>{' '}
+                    <span className={styles.preRaceActionCue}>
+                      {registrationsExpanded ? 'Hide' : 'Show'}
+                    </span>
+                  </button>
+
+                  {registrationsExpanded && (
+                    <div id={registrationsPanelId} className={styles.racesSection}>
+                      {renderRaceCards()}
+                    </div>
                   )}
-                  eventId={event.id}
-                  eventName={event.name}
-                  eventTrack={event.track}
-                  eventTrackConfig={event.trackConfig}
-                  eventDurationMins={event.durationMins}
-                  eventTempValue={event.tempValue}
-                  eventTempUnits={event.tempUnits}
-                  eventRelHumidity={event.relHumidity}
-                  eventLicenseGroup={event.licenseGroup}
-                  userLicenseLevel={userLicenseLevel}
-                  isOnIracingTeam={isOnIracingTeam}
-                  userRegisteredRaces={userRegisteredRaces}
-                />
-              ))}
-            </div>
+                </section>
+              )
+            })()}
           </div>
         </div>
       </div>
