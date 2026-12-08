@@ -6,14 +6,15 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-08">December 8, 2026</time>**
 
-[4 issues completed][Milestone 15] by **[Nathan]**.
+[5 issues completed][Milestone 15] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.9 graduates **Hall of Fame** from admin preview to all team members (keeping Trophy Room and Dentistry Awards admin-only for 1.10), expands race results ingestion to store all official SRG team runs and registered-user races (including solo and non-qualifying runs) with automatic SRG participation qualification, finalized registration outcomes, and zero-API retroactive qualification, moves **Verified Race Results** front-and-center in Event Details, and refines the Merge Manual Event dropdown to default to a ±3-day window with an unrestricted **Show all events** toggle.
+Version 1.9 graduates **Hall of Fame** from admin preview to all team members (keeping Trophy Room and Dentistry Awards admin-only for 1.10) while adding URL-synced filters (My Trophies, type, cumulative tier, car class, and event/track search) to the **Trophy Room** preview, expands race results ingestion to store all official SRG team runs and registered-user races (including solo and non-qualifying runs) with automatic SRG participation qualification, finalized registration outcomes, and zero-API retroactive qualification, moves **Verified Race Results** front-and-center in Event Details, and refines the Merge Manual Event dropdown to default to a ±3-day window with an unrestricted **Show all events** toggle.
 
 ### Hall of Fame & Trophy Room
 
+- **Add Trophy Room filters (Admin Preview)** - Added URL-synced filtering controls alongside timeframe filters on `/trophy-room` covering a **My Trophies** toggle (server-verified without exposing other drivers' IDs), **Trophy Type** (`All`, `Podiums`, `Dentistry Awards`), cumulative **Award Tier** (`All Tiers (Bronze+)`, `Silver & above`, `Gold only`), dynamic **Car Class** dropdown, and **Event / Track** search with **Reset filters** empty states — intentionally excluding arbitrary driver pickers and SRG team filters ([#414](https://github.com/nathanperkins/race-team-planner/issues/414) by [Nathan])
 - **Graduate Hall of Fame to all members** - Opened `/hall-of-fame` and its Sidebar entry (without a `Preview` badge) to all authenticated onboarded members and restored the direct **Hall of Fame** link on completed My Registrations views, while keeping **Trophy Room** and **Dentistry Awards** strictly behind admin-only preview (`showTrophyRoom` with backward-compatible `localStorage` fallback) ([#384](https://github.com/nathanperkins/race-team-planner/issues/384) by [Nathan])
 
 ### Race Results & Sync

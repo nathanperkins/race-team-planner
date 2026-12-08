@@ -3,7 +3,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { verifyAdminSession } from '@/lib/auth-guards'
 import prisma from '@/lib/prisma'
-import type { ResultsTimeframeRawSearchParams } from '@/lib/results-timeframe-utils'
+import type { TrophyRoomRawSearchParams } from '@/lib/trophy-room-filters'
 import { DEFAULT_TIMEZONE, TIMEZONE_COOKIE_NAME, parseTimeZoneCookie } from '@/lib/timezone-utils'
 import TrophyRoomClient, { type SerializedTrophyRaceResult } from './TrophyRoomClient'
 
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 }
 
 interface Props {
-  searchParams?: Promise<ResultsTimeframeRawSearchParams>
+  searchParams?: Promise<TrophyRoomRawSearchParams>
 }
 
 export default async function TrophyRoomPage({ searchParams }: Props) {
@@ -23,11 +23,16 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
   }
 
   const resolvedSearchParams = (await searchParams) || {}
-  const timeframeParams: ResultsTimeframeRawSearchParams = {
+  const filterParams: TrophyRoomRawSearchParams = {
     timeframe: resolvedSearchParams.timeframe,
     rolling: resolvedSearchParams.rolling,
     year: resolvedSearchParams.year,
     season: resolvedSearchParams.season,
+    mine: resolvedSearchParams.mine,
+    type: resolvedSearchParams.type,
+    tier: resolvedSearchParams.tier,
+    class: resolvedSearchParams.class,
+    q: resolvedSearchParams.q,
   }
   const serverNowIso = new Date().toISOString()
 
@@ -35,45 +40,71 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
   const viewerTimeZone =
     parseTimeZoneCookie(cookieStore.get(TIMEZONE_COOKIE_NAME)?.value) ?? DEFAULT_TIMEZONE
 
-  const results = await prisma.raceResult.findMany({
-    where: {
-      countsForParticipation: true,
-      isDisqualified: false,
-      isFinished: true,
-      OR: [{ finishPositionInClass: { in: [1, 2, 3] } }, { raceDurationMins: { gt: 0 } }],
-    },
-    select: {
-      id: true,
-      subsessionId: true,
-      eventName: true,
-      trackName: true,
-      trackConfig: true,
-      carClassName: true,
-      startTime: true,
-      raceDurationMins: true,
-      finishPositionInClass: true,
-      carsInClass: true,
-      strengthOfField: true,
-      incidents: true,
-      isFinished: true,
-      isDisqualified: true,
-      drivers: {
-        select: {
-          custId: true,
-          displayName: true,
-          user: {
-            select: {
-              name: true,
+  const [currentUser, results] = await Promise.all([
+    prisma.user?.findUnique
+      ? prisma.user.findUnique({
+          where: { id: guard.userId },
+          select: { iracingCustomerId: true },
+        })
+      : Promise.resolve(null),
+    prisma.raceResult.findMany({
+      where: {
+        countsForParticipation: true,
+        isDisqualified: false,
+        isFinished: true,
+        OR: [{ finishPositionInClass: { in: [1, 2, 3] } }, { raceDurationMins: { gt: 0 } }],
+      },
+      select: {
+        id: true,
+        subsessionId: true,
+        eventName: true,
+        trackName: true,
+        trackConfig: true,
+        carClassName: true,
+        startTime: true,
+        raceDurationMins: true,
+        finishPositionInClass: true,
+        carsInClass: true,
+        strengthOfField: true,
+        incidents: true,
+        isFinished: true,
+        isDisqualified: true,
+        drivers: {
+          select: {
+            custId: true,
+            userId: true,
+            displayName: true,
+            user: {
+              select: {
+                name: true,
+              },
             },
           },
         },
       },
-    },
-    orderBy: [{ startTime: 'desc' }, { subsessionId: 'desc' }, { id: 'asc' }],
-  })
+      orderBy: [{ startTime: 'desc' }, { subsessionId: 'desc' }, { id: 'asc' }],
+    }),
+  ])
 
+  const viewerCustomerId =
+    currentUser !== null && currentUser !== undefined
+      ? currentUser.iracingCustomerId
+      : (guard.session.user.iracingCustomerId ?? null)
+
+  // Evaluate whether the signed-in viewer drove on the server and strip driver.userId
+  // so other users' internal account IDs are never serialized into Client Component props.
   const serializedResults: SerializedTrophyRaceResult[] = results.map((result) => ({
     ...result,
+    viewerDrove: result.drivers.some(
+      (driver) =>
+        driver.userId === guard.userId ||
+        (viewerCustomerId !== null && driver.custId === viewerCustomerId)
+    ),
+    drivers: result.drivers.map((driver) => ({
+      custId: driver.custId,
+      displayName: driver.displayName,
+      user: driver.user ? { name: driver.user.name } : null,
+    })),
     startTime: result.startTime.toISOString(),
   }))
 
@@ -81,7 +112,8 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     <TrophyRoomClient
       results={serializedResults}
       viewerTimeZone={viewerTimeZone}
-      rawSearchParams={timeframeParams}
+      viewerCustomerId={viewerCustomerId}
+      rawSearchParams={filterParams}
       serverNowIso={serverNowIso}
     />
   )

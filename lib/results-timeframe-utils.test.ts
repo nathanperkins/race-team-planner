@@ -264,5 +264,19 @@ describe('buildResultsTimeframeHref', () => {
     expect(
       buildResultsTimeframeHref('/trophy-room', { timeframe: 'season', seasonKey: '2026-S4' })
     ).toBe('/trophy-room?timeframe=season&season=2026-S4')
+    expect(
+      buildResultsTimeframeHref(
+        '/trophy-room',
+        { timeframe: 'rolling', rollingWindow: '1y' },
+        { mine: '1', tier: 'gold', empty: '' }
+      )
+    ).toBe('/trophy-room?mine=1&tier=gold')
+    expect(
+      buildResultsTimeframeHref(
+        '/trophy-room',
+        { timeframe: 'all' },
+        { type: 'podium', q: 'glen', timeframe: 'year', rolling: '3m' }
+      )
+    ).toBe('/trophy-room?timeframe=all&type=podium&q=glen')
   })
 })

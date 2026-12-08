@@ -21,6 +21,8 @@ export interface ResultsTimeframeFiltersProps {
   selectedSeasonKey: string | null
   availableYears: number[]
   availableSeasons: ResultsSeasonOption[]
+  extraQueryParams?: Record<string, string | undefined>
+  onBeforeNavigate?: () => void
 }
 
 export default function ResultsTimeframeFilters({
@@ -31,69 +33,99 @@ export default function ResultsTimeframeFilters({
   selectedSeasonKey,
   availableYears,
   availableSeasons,
+  extraQueryParams,
+  onBeforeNavigate,
 }: ResultsTimeframeFiltersProps) {
   const router = useRouter()
 
   const handleTimeframeSelect = (nextTimeframe: ResultsTimeframe) => {
+    onBeforeNavigate?.()
     if (nextTimeframe === 'rolling') {
       router.push(
-        buildResultsTimeframeHref(basePath, {
-          timeframe: 'rolling',
-          rollingWindow: selectedRollingWindow,
-        })
+        buildResultsTimeframeHref(
+          basePath,
+          {
+            timeframe: 'rolling',
+            rollingWindow: selectedRollingWindow,
+          },
+          extraQueryParams
+        )
       )
       return
     }
 
     if (nextTimeframe === 'all') {
-      router.push(buildResultsTimeframeHref(basePath, { timeframe: 'all' }))
+      router.push(buildResultsTimeframeHref(basePath, { timeframe: 'all' }, extraQueryParams))
       return
     }
 
     if (nextTimeframe === 'year') {
       router.push(
-        buildResultsTimeframeHref(basePath, {
-          timeframe: 'year',
-          year: selectedYear ?? availableYears[0] ?? null,
-        })
+        buildResultsTimeframeHref(
+          basePath,
+          {
+            timeframe: 'year',
+            year: selectedYear ?? availableYears[0] ?? null,
+          },
+          extraQueryParams
+        )
       )
       return
     }
 
     router.push(
-      buildResultsTimeframeHref(basePath, {
-        timeframe: 'season',
-        seasonKey: selectedSeasonKey ?? availableSeasons[0]?.key ?? null,
-      })
+      buildResultsTimeframeHref(
+        basePath,
+        {
+          timeframe: 'season',
+          seasonKey: selectedSeasonKey ?? availableSeasons[0]?.key ?? null,
+        },
+        extraQueryParams
+      )
     )
   }
 
   const handleRollingChange = (e: ChangeEvent<HTMLSelectElement>) => {
+    onBeforeNavigate?.()
     const nextWindow = normalizeRollingWindowParam(e.target.value) ?? DEFAULT_ROLLING_WINDOW
     router.push(
-      buildResultsTimeframeHref(basePath, {
-        timeframe: 'rolling',
-        rollingWindow: nextWindow,
-      })
+      buildResultsTimeframeHref(
+        basePath,
+        {
+          timeframe: 'rolling',
+          rollingWindow: nextWindow,
+        },
+        extraQueryParams
+      )
     )
   }
 
   const handleYearChange = (e: ChangeEvent<HTMLSelectElement>) => {
+    onBeforeNavigate?.()
     const parsedYear = Number(e.target.value)
     router.push(
-      buildResultsTimeframeHref(basePath, {
-        timeframe: 'year',
-        year: Number.isFinite(parsedYear) ? parsedYear : null,
-      })
+      buildResultsTimeframeHref(
+        basePath,
+        {
+          timeframe: 'year',
+          year: Number.isFinite(parsedYear) ? parsedYear : null,
+        },
+        extraQueryParams
+      )
     )
   }
 
   const handleSeasonChange = (e: ChangeEvent<HTMLSelectElement>) => {
+    onBeforeNavigate?.()
     router.push(
-      buildResultsTimeframeHref(basePath, {
-        timeframe: 'season',
-        seasonKey: e.target.value,
-      })
+      buildResultsTimeframeHref(
+        basePath,
+        {
+          timeframe: 'season',
+          seasonKey: e.target.value,
+        },
+        extraQueryParams
+      )
     )
   }
 

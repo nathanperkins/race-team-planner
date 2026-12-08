@@ -310,10 +310,25 @@ export function matchesResultsTimeframe(
   return false
 }
 
+const RESERVED_TIMEFRAME_KEYS = new Set(['timeframe', 'rolling', 'year', 'season'])
+
+function appendExtraParams(
+  params: URLSearchParams,
+  extraParams?: Record<string, string | undefined>
+): void {
+  if (!extraParams) return
+  for (const [key, value] of Object.entries(extraParams)) {
+    if (!RESERVED_TIMEFRAME_KEYS.has(key) && value !== undefined && value !== '') {
+      params.set(key, value)
+    }
+  }
+}
+
 /**
  * Builds the canonical URL for a results timeframe selection.
- * Default (`rolling` + `1y`) resolves to the bare `basePath`, while `all` always
- * includes `?timeframe=all` so it does not fall back to the default rolling view.
+ * Default (`rolling` + `1y`) resolves to the bare `basePath` (unless `extraParams`
+ * are non-empty), while `all` always includes `?timeframe=all` so it does not fall
+ * back to the default rolling view.
  */
 export function buildResultsTimeframeHref(
   basePath: '/hall-of-fame' | '/trophy-room',
@@ -321,30 +336,30 @@ export function buildResultsTimeframeHref(
     | { timeframe: 'rolling'; rollingWindow?: RollingWindowKey }
     | { timeframe: 'all' }
     | { timeframe: 'year'; year?: number | null }
-    | { timeframe: 'season'; seasonKey?: string | null }
+    | { timeframe: 'season'; seasonKey?: string | null },
+  extraParams?: Record<string, string | undefined>
 ): string {
+  const params = new URLSearchParams()
+
   if (selection.timeframe === 'rolling') {
     const windowKey = selection.rollingWindow ?? DEFAULT_ROLLING_WINDOW
-    if (windowKey === DEFAULT_ROLLING_WINDOW) {
-      return basePath
+    if (windowKey !== DEFAULT_ROLLING_WINDOW) {
+      params.set('timeframe', 'rolling')
+      params.set('rolling', windowKey)
     }
-    const params = new URLSearchParams({
-      timeframe: 'rolling',
-      rolling: windowKey,
-    })
-    return `${basePath}?${params.toString()}`
+  } else if (selection.timeframe === 'all') {
+    params.set('timeframe', 'all')
+  } else {
+    params.set('timeframe', selection.timeframe)
+    if (selection.timeframe === 'year' && selection.year != null) {
+      params.set('year', String(selection.year))
+    } else if (selection.timeframe === 'season' && selection.seasonKey) {
+      params.set('season', selection.seasonKey)
+    }
   }
 
-  if (selection.timeframe === 'all') {
-    return `${basePath}?timeframe=all`
-  }
+  appendExtraParams(params, extraParams)
 
-  const params = new URLSearchParams({ timeframe: selection.timeframe })
-  if (selection.timeframe === 'year' && selection.year != null) {
-    params.set('year', String(selection.year))
-  } else if (selection.timeframe === 'season' && selection.seasonKey) {
-    params.set('season', selection.seasonKey)
-  }
-
-  return `${basePath}?${params.toString()}`
+  const query = params.toString()
+  return query ? `${basePath}?${query}` : basePath
 }

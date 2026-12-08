@@ -128,6 +128,8 @@ export interface TrophyRaceResultInput {
   isFinished: boolean
   isDisqualified: boolean
   drivers: readonly TrophyDriverInput[]
+  /** Server-evaluated flag indicating whether the currently signed-in viewer drove in this race. */
+  viewerDrove?: boolean
 }
 
 export interface TrophyDriverDisplay {
@@ -150,6 +152,7 @@ interface TrophyCardBase {
   seasonLabel: string
   strengthOfField: number
   drivers: TrophyDriverDisplay[]
+  viewerDrove: boolean
   iracingResultUrl: string
 }
 
@@ -170,6 +173,8 @@ export type TrophyCard = PodiumTrophyCard | DentistryTrophyCard
 export interface ExpandTrophyCardsOptions {
   includeDentistry?: boolean
   dentistryThresholds?: DentistryThresholds
+  viewerUserId?: string | null
+  viewerCustomerId?: number | null
 }
 
 const TIER_LABELS: Record<TrophyTier, string> = {
@@ -408,6 +413,14 @@ export function expandTrophyCards(
 ): TrophyCard[] {
   const includeDentistry = options?.includeDentistry ?? true
   const dentistryThresholds = options?.dentistryThresholds
+  const viewerUserId =
+    typeof options?.viewerUserId === 'string' && options.viewerUserId.length > 0
+      ? options.viewerUserId
+      : null
+  const viewerCustomerId =
+    typeof options?.viewerCustomerId === 'number' && Number.isFinite(options.viewerCustomerId)
+      ? options.viewerCustomerId
+      : null
 
   const sortedResults = [...results].sort((a, b) => {
     const timeDiff = toTimestamp(b.startTime) - toTimestamp(a.startTime)
@@ -429,6 +442,14 @@ export function expandTrophyCards(
       continue
     }
 
+    const viewerDrove =
+      Boolean(result.viewerDrove) ||
+      result.drivers.some(
+        (driver) =>
+          (viewerUserId !== null && driver.user?.id === viewerUserId) ||
+          (viewerCustomerId !== null && driver.custId === viewerCustomerId)
+      )
+
     const startTime =
       result.startTime instanceof Date ? result.startTime : new Date(result.startTime)
     const sharedBase = {
@@ -442,6 +463,7 @@ export function expandTrophyCards(
       seasonLabel: getIracingSeasonLabel(startTime),
       strengthOfField: result.strengthOfField,
       drivers: resolveDrivers(result.drivers),
+      viewerDrove,
       iracingResultUrl: getIracingResultUrl(result.subsessionId),
     }
 
