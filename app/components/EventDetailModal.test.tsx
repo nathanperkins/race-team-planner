@@ -21,7 +21,11 @@ vi.mock('lucide-react', () => ({
   Mail: () => <div data-testid="icon-mail" />,
   Download: () => <div data-testid="icon-download" />,
   Car: () => <div data-testid="icon-car" />,
+  ChevronDown: () => <div data-testid="icon-chevron-down" />,
+  ChevronRight: () => <div data-testid="icon-chevron-right" />,
   ExternalLink: () => <div data-testid="icon-external-link" />,
+  RotateCcw: () => <div data-testid="icon-rotate-ccw" />,
+  Sparkles: () => <div data-testid="icon-sparkles" />,
   Trophy: () => <div data-testid="icon-trophy" />,
 }))
 
@@ -35,12 +39,21 @@ vi.mock('@/components/AddToCalendarButton', () => ({
 
 // Mock RaceDetails to render children so we can test driver/team lists
 vi.mock('@/components/RaceDetails', () => ({
-  default: ({ race, discordTeamsThreadId, discordTeamThreads }: any) => (
+  default: ({ race, discordTeamsThreadId, discordTeamThreads, onDropdownToggle }: any) => (
     <div
       data-testid={`race-details-${race.id}`}
       data-event-thread-id={discordTeamsThreadId ?? ''}
       data-team-threads={JSON.stringify(discordTeamThreads ?? {})}
     >
+      {onDropdownToggle && (
+        <button
+          type="button"
+          data-testid={`mock-dropdown-open-${race.id}`}
+          onClick={() => onDropdownToggle(true)}
+        >
+          Open mock dropdown
+        </button>
+      )}
       {race.registrations?.map((reg: any) => (
         <div key={reg.id}>
           {reg.user?.name}
@@ -483,5 +496,483 @@ describe('EventDetailModal', () => {
     expect(screen.queryByText(/Dentistry/)).not.toBeInTheDocument()
     expect(screen.queryByTestId('event-dentistry-preview-bar')).not.toBeInTheDocument()
     expect(screen.getByText('Planner One')).toBeInTheDocument()
+  })
+
+  describe('results-first collapsible pre-race registrations', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const sampleResult = {
+      id: 'rr-1',
+      subsessionId: 91000001,
+      iracingTeamId: -330961,
+      eventName: 'Petit Le Mans 6hr',
+      trackName: 'Road Atlanta',
+      trackConfig: 'Full Course',
+      carClassName: 'GT3',
+      teamName: 'Team Red Racing',
+      startTime: new Date('2026-10-24T14:00:00Z'),
+      raceDurationMins: 360,
+      finishPosition: 1,
+      finishPositionInClass: 1,
+      carsInClass: 18,
+      carsOverall: 48,
+      strengthOfField: 3120,
+      lapsComplete: 415,
+      incidents: 4,
+      reasonOut: 'Running',
+      isDisqualified: false,
+      isFinished: true,
+      drivers: [
+        {
+          id: 'rrd-1',
+          custId: 100001,
+          displayName: 'Alice Anderson',
+          lapsComplete: 142,
+          incidents: 2,
+          user: { id: 'u-1', name: 'Alice' },
+        },
+      ],
+    }
+
+    it('collapses pre-race registrations by default for completed events with verified results and deduplicates drivers across timeslots', () => {
+      vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+
+      const multiSlotCompletedEvent = {
+        ...mockEvent,
+        id: 'evt-completed-multi',
+        races: [
+          {
+            id: 'race-slot-1',
+            startTime: new Date('2026-10-24T14:00:00Z'),
+            endTime: new Date('2026-10-24T20:00:00Z'),
+            registrations: [
+              {
+                id: 'reg-a1',
+                userId: 'u-alice',
+                manualDriverId: null,
+                user: { id: 'u-alice', name: 'Alice' },
+                team: { name: 'Team Red' },
+              },
+              {
+                id: 'reg-b1',
+                userId: 'u-bob',
+                manualDriverId: null,
+                user: { id: 'u-bob', name: 'Bob' },
+                team: { name: 'Team Red' },
+              },
+              {
+                id: 'reg-m1',
+                userId: null,
+                manualDriverId: 'md-1',
+                manualDriver: { id: 'md-1', name: 'Manual One' },
+                team: null,
+              },
+            ],
+          },
+          {
+            id: 'race-slot-2',
+            startTime: new Date('2026-10-25T00:00:00Z'),
+            endTime: new Date('2026-10-25T06:00:00Z'),
+            registrations: [
+              // Same user and manual driver registered in second timeslot -> must deduplicate to 3 drivers
+              {
+                id: 'reg-a2',
+                userId: 'u-alice',
+                manualDriverId: null,
+                user: { id: 'u-alice', name: 'Alice' },
+                team: null,
+              },
+              {
+                id: 'reg-m2',
+                userId: null,
+                manualDriverId: 'md-1',
+                manualDriver: { id: 'md-1', name: 'Manual One' },
+                team: null,
+              },
+            ],
+          },
+        ],
+        raceResults: [sampleResult],
+      }
+
+      render(<EventDetailModal {...defaultProps} event={multiSlotCompletedEvent as any} />)
+
+      expect(screen.getByTestId('event-race-results')).toBeInTheDocument()
+
+      const toggle = screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(toggle).toHaveAttribute('aria-controls')
+      expect(toggle).toHaveTextContent('3 drivers · 2 timeslots')
+      expect(toggle).toHaveTextContent('Show')
+      expect(screen.getByTestId('icon-chevron-right')).toBeInTheDocument()
+
+      expect(screen.queryByTestId('race-details-race-slot-1')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('race-details-race-slot-2')).not.toBeInTheDocument()
+    })
+
+    it('expands registrations on click and collapses them again on second click', async () => {
+      vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+      const user = userEvent.setup()
+
+      const completedEvent = {
+        ...mockEvent,
+        id: 'evt-completed-toggle',
+        races: [
+          {
+            id: 'race-past-1',
+            startTime: new Date('2026-10-24T14:00:00Z'),
+            endTime: new Date('2026-10-24T20:00:00Z'),
+            registrations: [
+              {
+                id: 'reg-1',
+                userId: 'u-alice',
+                user: { id: 'u-alice', name: 'Alice' },
+                team: { name: 'Team Red' },
+              },
+              {
+                id: 'reg-2',
+                userId: 'u-bob',
+                user: { id: 'u-bob', name: 'Bob' },
+                team: { name: 'Team Red' },
+              },
+            ],
+          },
+        ],
+        raceResults: [sampleResult],
+      }
+
+      render(<EventDetailModal {...defaultProps} event={completedEvent as any} />)
+
+      const toggle = screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      const panelId = toggle.getAttribute('aria-controls')
+      expect(panelId).toBeTruthy()
+      expect(document.getElementById(panelId!)).toBeNull()
+
+      await user.click(toggle)
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      expect(toggle).toHaveTextContent('Hide')
+      expect(screen.getByTestId('icon-chevron-down')).toBeInTheDocument()
+      const panel = document.getElementById(panelId!)
+      expect(panel).not.toBeNull()
+      expect(panel).toContainElement(screen.getByTestId('race-details-race-past-1'))
+
+      await user.click(toggle)
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(toggle).toHaveTextContent('Show')
+      expect(document.getElementById(panelId!)).toBeNull()
+      expect(screen.queryByTestId('race-details-race-past-1')).not.toBeInTheDocument()
+    })
+
+    it('formats singular and zero driver/timeslot counts cleanly', () => {
+      vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+
+      const singleDriverEvent = {
+        ...mockEvent,
+        id: 'evt-singular',
+        races: [
+          {
+            id: 'race-single',
+            startTime: new Date('2026-10-24T14:00:00Z'),
+            endTime: new Date('2026-10-24T20:00:00Z'),
+            registrations: [
+              {
+                id: 'reg-1',
+                userId: 'u-alice',
+                user: { id: 'u-alice', name: 'Alice' },
+                team: null,
+              },
+            ],
+          },
+        ],
+        raceResults: [sampleResult],
+      }
+
+      const { rerender } = render(
+        <EventDetailModal {...defaultProps} event={singleDriverEvent as any} />
+      )
+      const toggle = screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      expect(toggle).toHaveTextContent('1 driver · 1 timeslot')
+      expect(toggle).not.toHaveTextContent('1 drivers')
+      expect(toggle).not.toHaveTextContent('1 timeslots')
+
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          event={
+            {
+              ...singleDriverEvent,
+              id: 'evt-zero-drivers',
+              races: [{ ...singleDriverEvent.races[0], registrations: [] }],
+            } as any
+          }
+        />
+      )
+      expect(
+        screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).toHaveTextContent('0 drivers · 1 timeslot')
+    })
+
+    it('keeps registrations expanded without a collapse toggle for upcoming, boundary, in-progress, no-results, empty-races, and invalid-endTime events', () => {
+      vi.setSystemTime(new Date('2026-10-24T20:00:00Z'))
+
+      // 1. Exact boundary (endTime === currentTime -> not strictly < currentTime)
+      const exactBoundaryEvent = {
+        ...mockEvent,
+        id: 'evt-boundary',
+        races: [
+          {
+            id: 'race-boundary',
+            startTime: new Date('2026-10-24T14:00:00Z'),
+            endTime: new Date('2026-10-24T20:00:00Z'),
+            registrations: [{ id: 'r1', userId: 'u1', user: { name: 'Alice' }, team: null }],
+          },
+        ],
+        raceResults: [sampleResult],
+      }
+      const { rerender } = render(
+        <EventDetailModal {...defaultProps} event={exactBoundaryEvent as any} />
+      )
+      expect(
+        screen.queryByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId('race-details-race-boundary')).toBeInTheDocument()
+
+      // 2. Upcoming event even with raceResults
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          event={
+            {
+              ...exactBoundaryEvent,
+              id: 'evt-upcoming',
+              races: [
+                {
+                  id: 'race-upcoming',
+                  startTime: new Date('2026-10-25T14:00:00Z'),
+                  endTime: new Date('2026-10-25T20:00:00Z'),
+                  registrations: [{ id: 'r2', userId: 'u1', user: { name: 'Alice' }, team: null }],
+                },
+              ],
+            } as any
+          }
+        />
+      )
+      expect(
+        screen.queryByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId('race-details-race-upcoming')).toBeInTheDocument()
+
+      // 3. In-progress event (1 race ended, 1 race upcoming) with raceResults
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          event={
+            {
+              ...exactBoundaryEvent,
+              id: 'evt-in-progress',
+              races: [
+                {
+                  id: 'race-ended',
+                  startTime: new Date('2026-10-24T10:00:00Z'),
+                  endTime: new Date('2026-10-24T16:00:00Z'),
+                  registrations: [],
+                },
+                {
+                  id: 'race-later',
+                  startTime: new Date('2026-10-25T10:00:00Z'),
+                  endTime: new Date('2026-10-25T16:00:00Z'),
+                  registrations: [],
+                },
+              ],
+            } as any
+          }
+        />
+      )
+      expect(
+        screen.queryByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId('race-details-race-ended')).toBeInTheDocument()
+      expect(screen.getByTestId('race-details-race-later')).toBeInTheDocument()
+
+      // 4. Completed event with 0 verified results
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          event={
+            {
+              ...exactBoundaryEvent,
+              id: 'evt-no-results',
+              races: [
+                {
+                  id: 'race-past-no-res',
+                  startTime: new Date('2026-10-24T10:00:00Z'),
+                  endTime: new Date('2026-10-24T16:00:00Z'),
+                  registrations: [],
+                },
+              ],
+              raceResults: [],
+            } as any
+          }
+        />
+      )
+      expect(
+        screen.queryByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId('race-details-race-past-no-res')).toBeInTheDocument()
+
+      // 5. Completed event with invalid endTime (NaN) -> does not collapse
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          event={
+            {
+              ...exactBoundaryEvent,
+              id: 'evt-invalid-end',
+              races: [
+                {
+                  id: 'race-invalid-end',
+                  startTime: new Date('2026-10-24T10:00:00Z'),
+                  endTime: new Date('invalid-date'),
+                  registrations: [],
+                },
+              ],
+            } as any
+          }
+        />
+      )
+      expect(
+        screen.queryByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId('race-details-race-invalid-end')).toBeInTheDocument()
+
+      // 6. Event with 0 races and raceResults -> does not render collapse toggle
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          event={
+            {
+              ...exactBoundaryEvent,
+              id: 'evt-no-races',
+              races: [],
+            } as any
+          }
+        />
+      )
+      expect(
+        screen.queryByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).not.toBeInTheDocument()
+    })
+
+    it('resets expanded state when switching event.id or transitioning into collapsible state, while preserving user state on benign prop updates', async () => {
+      vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+      const user = userEvent.setup()
+
+      const makeCompletedEvent = (id: string, raceId: string, hasResults = true) => ({
+        ...mockEvent,
+        id,
+        races: [
+          {
+            id: raceId,
+            startTime: new Date('2026-10-24T14:00:00Z'),
+            endTime: new Date('2026-10-24T20:00:00Z'),
+            registrations: [{ id: `reg-${id}`, userId: 'u1', user: { name: 'Alice' }, team: null }],
+          },
+        ],
+        raceResults: hasResults ? [sampleResult] : [],
+      })
+
+      const eventOne = makeCompletedEvent('evt-switch-1', 'race-switch-1', true)
+      const eventTwo = makeCompletedEvent('evt-switch-2', 'race-switch-2', true)
+
+      const { rerender } = render(<EventDetailModal {...defaultProps} event={eventOne as any} />)
+
+      // Expand event 1
+      await user.click(screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i }))
+      expect(screen.getByTestId('race-details-race-switch-1')).toBeInTheDocument()
+
+      // Benign prop update on same event.id keeps it expanded
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          teams={[{ id: 'team-x', name: 'Team X', iracingTeamId: -1 }]}
+          event={eventOne as any}
+        />
+      )
+      expect(screen.getByTestId('race-details-race-switch-1')).toBeInTheDocument()
+
+      // Switch to event 2 -> resets to collapsed
+      rerender(<EventDetailModal {...defaultProps} event={eventTwo as any} />)
+      expect(
+        screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByTestId('race-details-race-switch-2')).not.toBeInTheDocument()
+
+      // Switch back to event 1 -> resets to collapsed
+      rerender(<EventDetailModal {...defaultProps} event={eventOne as any} />)
+      expect(
+        screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByTestId('race-details-race-switch-1')).not.toBeInTheDocument()
+
+      // Same event.id transitioning from no results -> verified results collapses by default
+      const eventThreeNoResults = makeCompletedEvent('evt-switch-3', 'race-switch-3', false)
+      const eventThreeWithResults = makeCompletedEvent('evt-switch-3', 'race-switch-3', true)
+      rerender(<EventDetailModal {...defaultProps} event={eventThreeNoResults as any} />)
+      expect(screen.getByTestId('race-details-race-switch-3')).toBeInTheDocument()
+      rerender(<EventDetailModal {...defaultProps} event={eventThreeWithResults as any} />)
+      expect(
+        screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      ).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByTestId('race-details-race-switch-3')).not.toBeInTheDocument()
+    })
+
+    it('clears active dropdown dim overlay when collapsing registrations or switching events', async () => {
+      vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+      const user = userEvent.setup()
+
+      const makeCompleted = (id: string, raceId: string) => ({
+        ...mockEvent,
+        id,
+        races: [
+          {
+            id: raceId,
+            startTime: new Date('2026-10-24T14:00:00Z'),
+            endTime: new Date('2026-10-24T20:00:00Z'),
+            registrations: [
+              { id: `reg-${id}`, userId: 'u-1', user: { id: 'u-1', name: 'Alice' }, team: null },
+            ],
+          },
+        ],
+        raceResults: [sampleResult],
+      })
+
+      const firstEvent = makeCompleted('evt-dim-1', 'race-dim-1')
+      const secondEvent = makeCompleted('evt-dim-2', 'race-dim-2')
+
+      const { container, rerender } = render(
+        <EventDetailModal {...defaultProps} event={firstEvent as any} />
+      )
+
+      const toggle = screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
+      await user.click(toggle)
+      await user.click(screen.getByTestId('mock-dropdown-open-race-dim-1'))
+      expect(container.querySelector('[class*="modalDim"]')).not.toBeNull()
+
+      // Collapsing clears modalDim and stays clear upon re-expanding
+      await user.click(toggle)
+      expect(container.querySelector('[class*="modalDim"]')).toBeNull()
+      await user.click(toggle)
+      expect(container.querySelector('[class*="modalDim"]')).toBeNull()
+
+      // Open dropdown again, then switch event -> modalDim clears
+      await user.click(screen.getByTestId('mock-dropdown-open-race-dim-1'))
+      expect(container.querySelector('[class*="modalDim"]')).not.toBeNull()
+      rerender(<EventDetailModal {...defaultProps} event={secondEvent as any} />)
+      expect(container.querySelector('[class*="modalDim"]')).toBeNull()
+    })
   })
 })
