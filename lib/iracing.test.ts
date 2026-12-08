@@ -18,7 +18,7 @@ import {
   validateIRacingDataLink,
 } from './iracing'
 
-// Helper to build a minimal season that matches the "team endurance" criteria
+// Helper to build a minimal team-enabled season
 function makeSeason(overrides: Record<string, unknown> = {}) {
   return {
     series_id: 1,
@@ -221,6 +221,131 @@ describe('transformSeasonsToEvents', () => {
         expect(event.seriesId).toBeUndefined()
         expect(event.seasonId).toBeUndefined()
       }
+    })
+  })
+
+  describe('team season filtering', () => {
+    it('matches all team-enabled special events and series regardless of naming format', () => {
+      const seasonNames = [
+        '2026 12 Hours of Sebring',
+        '2026 Nurburgring 24 Hours',
+        '2027 24 Hours of Daytona',
+        '2026 24 Hours of Spa',
+        '2026 6 Hours of the Glen',
+        '2026 6 Hours of Road America',
+        'GT3 Club Cup',
+      ]
+
+      const seasons = seasonNames.map((season_name, index) =>
+        makeSeason({
+          series_id: 500 + index,
+          season_id: 6000 + index,
+          season_name,
+          driver_changes: true,
+          max_team_drivers: 16,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        })
+      )
+
+      const events = transformSeasonsToEvents(seasons, NOW)
+
+      expect(events).toHaveLength(seasonNames.length)
+      expect(events.map((e) => e.name)).toEqual(seasonNames)
+    })
+
+    it('matches seasons enabled via either driver_changes or max_team_drivers > 1', () => {
+      const seasons = [
+        makeSeason({
+          series_id: 601,
+          season_id: 7001,
+          season_name: 'Driver Changes Only (Explicit 1)',
+          driver_changes: true,
+          max_team_drivers: 1,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        }),
+        makeSeason({
+          series_id: 602,
+          season_id: 7002,
+          season_name: 'Driver Changes Only (Omitted Max)',
+          driver_changes: true,
+          max_team_drivers: undefined,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        }),
+        makeSeason({
+          series_id: 603,
+          season_id: 7003,
+          season_name: 'Max Team Drivers Boundary (2)',
+          driver_changes: false,
+          max_team_drivers: 2,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        }),
+        makeSeason({
+          series_id: 604,
+          season_id: 7004,
+          season_name: 'Max Team Drivers Without Flag',
+          driver_changes: undefined,
+          max_team_drivers: 4,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        }),
+      ]
+
+      const events = transformSeasonsToEvents(seasons, NOW)
+
+      expect(events.map((e) => e.name)).toEqual([
+        'Driver Changes Only (Explicit 1)',
+        'Driver Changes Only (Omitted Max)',
+        'Max Team Drivers Boundary (2)',
+        'Max Team Drivers Without Flag',
+      ])
+    })
+
+    it('excludes solo-only seasons even when named like a special event', () => {
+      const soloSeasons = [
+        makeSeason({
+          series_id: 701,
+          season_id: 8001,
+          season_name: '2026 Roar Before the 24',
+          driver_changes: false,
+          max_team_drivers: 1,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        }),
+        makeSeason({
+          series_id: 702,
+          season_id: 8002,
+          season_name: 'iRacing Special Event - Solo Challenge',
+          driver_changes: false,
+          max_team_drivers: undefined,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        }),
+        makeSeason({
+          series_id: 703,
+          season_id: 8003,
+          season_name: '2026 24 Hours of Daytona Solo',
+          driver_changes: false,
+          max_team_drivers: null,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        }),
+        makeSeason({
+          series_id: 704,
+          season_id: 8004,
+          season_name: 'Solo Endurance Series',
+          driver_changes: false,
+          max_team_drivers: 0,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        }),
+        makeSeason({
+          series_id: 705,
+          season_id: 8005,
+          season_name: 'Standard Solo Cup',
+          driver_changes: undefined,
+          max_team_drivers: 1,
+          schedules: [makeWeek({ race_week_num: 0 })],
+        }),
+      ]
+
+      const events = transformSeasonsToEvents(soloSeasons, NOW)
+
+      expect(events).toEqual([])
     })
   })
 })
