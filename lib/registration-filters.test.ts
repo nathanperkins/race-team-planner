@@ -1147,6 +1147,7 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
       collapsedBackupCount: 2,
     })
     expect(verifiedMeta.label).toBe('Verified Result')
+    expect(verifiedMeta.tooltip).toContain('Eligible team race result')
     expect(verifiedMeta.tooltip).toContain('Blue')
     expect(verifiedMeta.tooltip).toContain('Red')
     expect(verifiedMeta.tooltip).toContain('different timeslot')

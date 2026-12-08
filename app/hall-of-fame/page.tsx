@@ -99,8 +99,8 @@ export default async function HallOfFamePage({ searchParams }: Props) {
               <h1 className={styles.title}>Hall of Fame</h1>
             </div>
             <p className={styles.subtitle}>
-              Participation leaderboard — 1 point for every verified team race result synced from
-              iRacing (not planned signups).
+              Participation leaderboard — 1 point per eligible team race synced from iRacing (not
+              planned signups).
             </p>
           </div>
 
@@ -126,9 +126,10 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                 : 'No race participations recorded yet'}
             </h2>
             <p className={styles.emptyDescription}>
-              Points come from verified iRacing race results — automatically synced after team races
-              finish or imported by admins, awarding 1 point per subsession for every registered
-              teammate on the entry.
+              Points come from eligible race results synced automatically from iRacing or imported
+              by admins — awarding 1 point per subsession to each member listed on an eligible team
+              entry (a team race with at least 2 SRG drivers). Solo races and entries with fewer
+              than 2 SRG drivers do not count.
             </p>
             <Link
               href={
@@ -356,9 +357,13 @@ export default async function HallOfFamePage({ searchParams }: Props) {
         )}
 
         <p className={styles.footnote}>
-          Based on verified iRacing team race results (automatically synced after races finish or
-          imported by admins) for registered Race Team Planner members. Teammates who raced before
-          joining are retroactively credited once they save their iRacing Customer ID.
+          Based on eligible race results synced automatically from iRacing or imported by admins for
+          Race Team Planner members. An eligible team race is any team race on an SRG team (or
+          registered planner event) with at least 2 SRG drivers listed in the iRacing result —
+          including spontaneous SRG team races without a planner signup, regardless of finish
+          position, laps completed, or DNF. Solo races and entries with fewer than 2 SRG drivers do
+          not count. Teammates who raced before joining are retroactively credited once they save
+          their iRacing Customer ID.
         </p>
       </div>
     </div>

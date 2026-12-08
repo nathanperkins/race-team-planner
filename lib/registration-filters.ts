@@ -844,7 +844,7 @@ export function getRegistrationOutcomeMeta(
 ): RegistrationOutcomeMeta {
   switch (outcome) {
     case 'VERIFIED': {
-      const parts = ['Verified official SRG team result — counted toward SRG team participation.']
+      const parts = ['Eligible team race result — counted toward SRG team participation.']
       if (context?.teamSwapped && context.registeredTeamName && context.verifiedTeamName) {
         parts.push(
           `Team switched from ${context.registeredTeamName} to ${context.verifiedTeamName} in official results.`
