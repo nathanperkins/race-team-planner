@@ -233,7 +233,7 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     ])
   })
 
-  it('computes All-Time standings with motorsport timing-tower ranking (1, =2, =2, 4) and alphabetical tie-breaker', () => {
+  it('computes All-Time standings with motorsport timing-tower ranking (1, =2, =2, 4) and last race time / safety rating tie-breakers', () => {
     const filter = resolveHallOfFameFilter(sampleParticipations, { timeframe: 'all' })
     expect(filter.timeframe).toBe('all')
     expect(filter.periodLabel).toBe('All-Time')
@@ -257,7 +257,7 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
     expect(standings[0].primaryStats?.categoryId).toBe(5)
     expect(standings[0].lastRaceDate.toISOString()).toBe('2026-11-22T18:00:00.000Z')
 
-    // Bob & Charlie: 2 pts each (=2, alphabetical: Bob before Charlie)
+    // Bob & Charlie: 2 pts each (=2, Bob before Charlie by more recent lastRaceDate)
     expect(standings[1]).toMatchObject({
       userId: 'u-bob',
       points: 2,
@@ -438,6 +438,108 @@ describe('resolveHallOfFameFilter and computeHallOfFameStandings', () => {
       expect(filter.availableSeasons).toEqual([])
       expect(computeHallOfFameStandings([], filter)).toEqual([])
     }
+  })
+
+  it('breaks ties by last race time (most recent first), then iRacing Safety Rating (license class then SR), before name fallback', () => {
+    const zetaLatestLowSr = makeUser('u-zeta', 'Zeta Recent', {
+      racerStats: [
+        { categoryId: 5, groupName: 'Class D', licenseGroup: 2, safetyRating: 1.5, irating: 1100 },
+      ],
+    })
+    const alphaOldHighSr = makeUser('u-alpha', 'Alpha Older', {
+      racerStats: [
+        { categoryId: 5, groupName: 'Class A', licenseGroup: 5, safetyRating: 4.99, irating: 4000 },
+      ],
+    })
+    const sameDateProLowSr = makeUser('u-pro', 'Zed Pro', {
+      racerStats: [
+        { categoryId: 5, groupName: 'Pro', licenseGroup: 6, safetyRating: 2.05, irating: 5000 },
+      ],
+    })
+    const sameDateClassAHighSr = makeUser('u-a-high', 'Yara A High', {
+      racerStats: [
+        { categoryId: 5, groupName: 'Class A', licenseGroup: 5, safetyRating: 4.5, irating: 2400 },
+      ],
+    })
+    const sameDateClassALowSr = makeUser('u-a-low', 'Beth A Low', {
+      racerStats: [{ categoryId: 5, groupName: 'Class A', safetyRating: 3.1, irating: 3200 }],
+    })
+    const sameDateClassBMaxSr = makeUser('u-b-max', 'Aaron B Max', {
+      racerStats: [
+        { categoryId: 5, groupName: 'Class B', licenseGroup: 4, safetyRating: 4.99, irating: 2900 },
+      ],
+    })
+    const sameDateClassDHighSr = makeUser('u-d-high', 'Carl D High', {
+      racerStats: [{ categoryId: 5, groupName: 'Class D', safetyRating: 4.8, irating: 1400 }],
+    })
+    const sameDateNoStatsA = makeUser('u-none-a', 'Adam NoStats')
+    const sameDateNoStatsB = makeUser('u-none-b', 'Brad NoStats')
+
+    const rows: HallOfFameParticipationInput[] = [
+      // Tied at 2 points, latest lastRaceDate wins regardless of alphabetical order or SR
+      {
+        userId: zetaLatestLowSr.id,
+        raceResultId: 'r-z1',
+        subsessionId: 9101,
+        startTime: '2026-11-10T12:00:00Z',
+        user: zetaLatestLowSr,
+      },
+      {
+        userId: zetaLatestLowSr.id,
+        raceResultId: 'r-z2',
+        subsessionId: 9102,
+        startTime: '2026-11-25T18:00:00Z',
+        user: zetaLatestLowSr,
+      },
+      {
+        userId: alphaOldHighSr.id,
+        raceResultId: 'r-a1',
+        subsessionId: 9103,
+        startTime: '2026-10-01T12:00:00Z',
+        user: alphaOldHighSr,
+      },
+      {
+        userId: alphaOldHighSr.id,
+        raceResultId: 'r-a2',
+        subsessionId: 9104,
+        startTime: '2026-11-25T12:00:00Z',
+        user: alphaOldHighSr,
+      },
+      // Tied at 1 point on the exact same startTime -> license class desc, then numeric SR desc, then no stats (alphabetical)
+      ...[
+        sameDateNoStatsB,
+        sameDateClassBMaxSr,
+        sameDateClassDHighSr,
+        sameDateClassALowSr,
+        sameDateNoStatsA,
+        sameDateProLowSr,
+        sameDateClassAHighSr,
+      ].map((driver, idx) => ({
+        userId: driver.id,
+        raceResultId: `r-same-${idx}`,
+        subsessionId: 9200 + idx,
+        startTime: '2026-11-01T12:00:00Z',
+        user: driver,
+      })),
+    ]
+
+    const standings = computeHallOfFameStandings(rows, {
+      timeframe: 'all',
+      selectedYear: null,
+      selectedSeason: null,
+    })
+
+    expect(standings.map((s) => [s.userId, s.points, s.rankLabel])).toEqual([
+      ['u-zeta', 2, '=1'],
+      ['u-alpha', 2, '=1'],
+      ['u-pro', 1, '=3'],
+      ['u-a-high', 1, '=3'],
+      ['u-a-low', 1, '=3'],
+      ['u-b-max', 1, '=3'],
+      ['u-d-high', 1, '=3'],
+      ['u-none-a', 1, '=3'],
+      ['u-none-b', 1, '=3'],
+    ])
   })
 })
 

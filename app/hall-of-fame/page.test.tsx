@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 const mockRedirect = vi.fn((path: string) => {
   throw new Error(`NEXT_REDIRECT:${path}`)
@@ -256,7 +256,7 @@ describe('HallOfFamePage', () => {
         raceResult: { subsessionId: 79001, startTime: new Date('2026-07-19T12:00:00Z') },
         user: u1,
       },
-      // Maya & Steven: tied at 2 points -> =2 (Maya before Steven alphabetically)
+      // Maya & Steven: tied at 2 points -> =2 (Maya before Steven by higher Safety Rating on same lastRaceDate)
       {
         userId: 'u2',
         raceResultId: 'rr1',
@@ -298,7 +298,13 @@ describe('HallOfFamePage', () => {
     // Verify Prisma query filters to registered users and excludes PII (email)
     const queryArg = vi.mocked(prisma.raceResultDriver.findMany).mock.calls[0][0] as {
       where: unknown
-      select: { user: { select: Record<string, unknown> } }
+      select: {
+        user: {
+          select: Record<string, unknown> & {
+            racerStats: { select: Record<string, unknown> }
+          }
+        }
+      }
     }
     expect(queryArg.where).toEqual({
       userId: { not: null },
@@ -307,6 +313,7 @@ describe('HallOfFamePage', () => {
       },
     })
     expect(queryArg.select.user.select).not.toHaveProperty('email')
+    expect(queryArg.select.user.select.racerStats.select).toHaveProperty('licenseGroup', true)
 
     // Eligible iRacing results explanation copy is visible in subtitle and footnote
     expect(
@@ -423,5 +430,137 @@ describe('HallOfFamePage', () => {
     expect(listItems[0]).toHaveTextContent(/=1.*Alice Driver.*1race/)
     expect(listItems[1]).toHaveTextContent(/=1.*Bob Racer.*1race/)
     expect(within(standingsSection).queryByText('TIED')).not.toBeInTheDocument()
+  })
+
+  it('orders ties by last race time then safety rating across spotlight and standings', async () => {
+    mockAuth.mockResolvedValue(mockMemberSession)
+    const uRecentLow = {
+      id: 'u-z',
+      name: 'Zara Recent',
+      image: null,
+      iracingName: null,
+      racerStats: [
+        { categoryId: 5, groupName: 'Class C', licenseGroup: 3, safetyRating: 2.1, irating: 1400 },
+      ],
+    }
+    const uOlderHighA = {
+      id: 'u-a',
+      name: 'Aaron Older A',
+      image: null,
+      iracingName: null,
+      racerStats: [
+        { categoryId: 5, groupName: 'Class A', licenseGroup: 5, safetyRating: 4.6, irating: 3200 },
+      ],
+    }
+    const uOlderMaxB = {
+      id: 'u-b',
+      name: 'Bella Older B',
+      image: null,
+      iracingName: null,
+      racerStats: [
+        { categoryId: 5, groupName: 'Class B', licenseGroup: 4, safetyRating: 4.99, irating: 3500 },
+      ],
+    }
+
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
+      {
+        userId: 'u-b',
+        raceResultId: 'rr1',
+        raceResult: { subsessionId: 91001, startTime: new Date('2026-10-10T12:00:00Z') },
+        user: uOlderMaxB,
+      },
+      {
+        userId: 'u-a',
+        raceResultId: 'rr1',
+        raceResult: { subsessionId: 91001, startTime: new Date('2026-10-10T12:00:00Z') },
+        user: uOlderHighA,
+      },
+      {
+        userId: 'u-z',
+        raceResultId: 'rr2',
+        raceResult: { subsessionId: 91002, startTime: new Date('2026-11-15T12:00:00Z') },
+        user: uRecentLow,
+      },
+    ] as never)
+
+    const jsx = await HallOfFamePage({})
+    render(jsx)
+
+    const spotlightLinks = within(screen.getByLabelText('Top participation leaders')).getAllByRole(
+      'link'
+    )
+    expect(spotlightLinks[0]).toHaveTextContent(/Zara Recent/)
+    expect(spotlightLinks[1]).toHaveTextContent(/Aaron Older A/)
+    expect(spotlightLinks[2]).toHaveTextContent(/Bella Older B/)
+
+    const rows = within(screen.getByLabelText('Driver standings')).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent(/=1.*Zara Recent/)
+    expect(rows[1]).toHaveTextContent(/=1.*Aaron Older A/)
+    expect(rows[2]).toHaveTextContent(/=1.*Bella Older B/)
+  })
+
+  it('caps standings at 12 entries with Show more incremental reveal and omits footer at 12 or fewer', async () => {
+    mockAuth.mockResolvedValue(mockMemberSession)
+
+    const buildDrivers = (count: number) =>
+      Array.from({ length: count }, (_, idx) => {
+        const num = String(idx + 1).padStart(2, '0')
+        const user = {
+          id: `u-driver-${num}`,
+          name: `Driver ${num}`,
+          image: null,
+          iracingName: null,
+          racerStats: [
+            {
+              categoryId: 5,
+              groupName: 'Class A',
+              licenseGroup: 5,
+              safetyRating: Math.max(1, 4.9 - idx * 0.1),
+              irating: 2000,
+            },
+          ],
+        }
+        return {
+          userId: user.id,
+          raceResultId: 'rr-shared',
+          raceResult: { subsessionId: 95001, startTime: new Date('2026-11-20T12:00:00Z') },
+          user,
+        }
+      })
+
+    // 1. Exactly 12 drivers -> all 12 shown, no Show more button
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValueOnce(buildDrivers(12) as never)
+    const exact12Jsx = await HallOfFamePage({})
+    const exact12View = render(exact12Jsx)
+    expect(within(screen.getByLabelText('Driver standings')).getAllByRole('listitem')).toHaveLength(
+      12
+    )
+    expect(screen.queryByRole('button', { name: /show more/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Showing .* drivers/i)).not.toBeInTheDocument()
+    exact12View.unmount()
+
+    // 2. 26 drivers -> 12 -> Show more -> 24 -> Show more -> 26 (footer hides when complete)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValueOnce(buildDrivers(26) as never)
+    const pagedJsx = await HallOfFamePage({})
+    render(pagedJsx)
+
+    expect(
+      within(screen.getByLabelText('Top participation leaders')).getAllByRole('link')
+    ).toHaveLength(3)
+
+    const standingsSection = screen.getByLabelText('Driver standings')
+    expect(within(standingsSection).getAllByRole('listitem')).toHaveLength(12)
+    expect(within(standingsSection).getByText('Showing 12 of 26 drivers')).toBeInTheDocument()
+
+    fireEvent.click(within(standingsSection).getByRole('button', { name: /show more/i }))
+    expect(within(standingsSection).getAllByRole('listitem')).toHaveLength(24)
+    expect(within(standingsSection).getByText('Showing 24 of 26 drivers')).toBeInTheDocument()
+
+    fireEvent.click(within(standingsSection).getByRole('button', { name: /show more/i }))
+    expect(within(standingsSection).getAllByRole('listitem')).toHaveLength(26)
+    expect(
+      within(standingsSection).queryByRole('button', { name: /show more/i })
+    ).not.toBeInTheDocument()
+    expect(within(standingsSection).queryByText(/Showing .* drivers/i)).not.toBeInTheDocument()
   })
 })

@@ -10,7 +10,7 @@
 import React from 'react'
 import '@testing-library/jest-dom/vitest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { PrismaClient } from '@/lib/generated/prisma/client'
 import { UserRole } from '@/lib/generated/prisma/enums'
 import { createTestPrisma, truncateAll } from '@/lib/test-db'
@@ -173,5 +173,191 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
     const seasonRows = within(screen.getByLabelText('Driver standings')).getAllByRole('listitem')
     expect(seasonRows).toHaveLength(5)
     expect(seasonRows[0]).toHaveTextContent(/1.*Mock Emma \(Steady\).*2races/)
+  })
+
+  it('sorts real PostgreSQL ties by last race time then Safety Rating and paginates at 12 rows with Show more', async () => {
+    const specs = [
+      // Later last race beats everyone on 1 point regardless of lower license/SR/alphabetical order
+      {
+        id: 'hof_tie_recent_c',
+        name: 'Zed Recent LowSR',
+        email: 'hof_recent@example.com',
+        custId: 991001,
+        startTime: new Date('2026-11-28T14:00:00Z'),
+        subsessionId: 990001,
+        licenseGroup: 3,
+        groupName: 'Class C',
+        safetyRating: 2.15,
+      },
+      // Shared earlier race sorted by licenseGroup desc, then safetyRating desc
+      {
+        id: 'hof_tie_a_high',
+        name: 'Yara A High',
+        email: 'hof_a_high@example.com',
+        custId: 991002,
+        startTime: new Date('2026-11-10T14:00:00Z'),
+        subsessionId: 990002,
+        licenseGroup: 5,
+        groupName: 'Class A',
+        safetyRating: 4.5,
+      },
+      {
+        id: 'hof_tie_a_low',
+        name: 'Xander A Low',
+        email: 'hof_a_low@example.com',
+        custId: 991003,
+        startTime: new Date('2026-11-10T14:00:00Z'),
+        subsessionId: 990002,
+        licenseGroup: 5,
+        groupName: 'Class A',
+        safetyRating: 3.2,
+      },
+      {
+        id: 'hof_tie_b_max',
+        name: 'Aaron B Max',
+        email: 'hof_b_max@example.com',
+        custId: 991004,
+        startTime: new Date('2026-11-10T14:00:00Z'),
+        subsessionId: 990002,
+        licenseGroup: 4,
+        groupName: 'Class B',
+        safetyRating: 4.95,
+      },
+      ...Array.from({ length: 10 }, (_, idx) => {
+        const n = idx + 1
+        return {
+          id: `hof_tie_tail_${n}`,
+          name: `Tail Driver ${String(n).padStart(2, '0')}`,
+          email: `hof_tail_${n}@example.com`,
+          custId: 991010 + n,
+          startTime: new Date('2026-11-01T12:00:00Z'),
+          subsessionId: 990003,
+          licenseGroup: 2,
+          groupName: 'Class D',
+          safetyRating: Number((4.0 - idx * 0.1).toFixed(2)),
+        }
+      }),
+    ]
+
+    for (const s of specs) {
+      await testPrisma.user.create({
+        data: {
+          id: s.id,
+          name: s.name,
+          email: s.email,
+          iracingCustomerId: s.custId,
+          racerStats: {
+            create: {
+              categoryId: 5,
+              category: 'Sports Car',
+              irating: 2000,
+              licenseLevel: s.licenseGroup * 4,
+              licenseGroup: s.licenseGroup,
+              safetyRating: s.safetyRating,
+              cpi: 50,
+              ttRating: 1350,
+              mprNumRaces: 5,
+              color: '3b82f6',
+              groupName: s.groupName,
+            },
+          },
+        },
+      })
+    }
+
+    const rrRecent = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 990001,
+        iracingTeamId: -990001,
+        eventName: 'Recent Sprint',
+        seriesName: 'Special Events',
+        trackName: 'Spa',
+        carClassName: 'GT3',
+        teamName: 'SRG Blue',
+        startTime: new Date('2026-11-28T14:00:00Z'),
+        finishPosition: 4,
+        finishPositionInClass: 4,
+        carsInClass: 20,
+        carsOverall: 40,
+        strengthOfField: 2400,
+        lapsComplete: 150,
+        incidents: 12,
+        countsForParticipation: true,
+      },
+    })
+    const rrMid = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 990002,
+        iracingTeamId: -990002,
+        eventName: 'Mid Endurance',
+        seriesName: 'Special Events',
+        trackName: 'Monza',
+        carClassName: 'GT3',
+        teamName: 'SRG Red',
+        startTime: new Date('2026-11-10T14:00:00Z'),
+        finishPosition: 5,
+        finishPositionInClass: 5,
+        carsInClass: 20,
+        carsOverall: 40,
+        strengthOfField: 2400,
+        lapsComplete: 150,
+        incidents: 14,
+        countsForParticipation: true,
+      },
+    })
+    const rrEarly = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 990003,
+        iracingTeamId: -990003,
+        eventName: 'Early Endurance',
+        seriesName: 'Special Events',
+        trackName: 'Sebring',
+        carClassName: 'GT3',
+        teamName: 'SRG Green',
+        startTime: new Date('2026-11-01T12:00:00Z'),
+        finishPosition: 6,
+        finishPositionInClass: 6,
+        carsInClass: 20,
+        carsOverall: 40,
+        strengthOfField: 2400,
+        lapsComplete: 150,
+        incidents: 16,
+        countsForParticipation: true,
+      },
+    })
+
+    for (const s of specs) {
+      const rrId =
+        s.subsessionId === 990001 ? rrRecent.id : s.subsessionId === 990002 ? rrMid.id : rrEarly.id
+      await testPrisma.raceResultDriver.create({
+        data: {
+          raceResultId: rrId,
+          custId: s.custId,
+          userId: s.id,
+          displayName: s.name,
+        },
+      })
+    }
+
+    const jsx = await HallOfFamePage({
+      searchParams: Promise.resolve({ timeframe: 'all' }),
+    })
+    render(jsx)
+
+    const standings = screen.getByLabelText('Driver standings')
+    const initialRows = within(standings).getAllByRole('listitem')
+    expect(initialRows).toHaveLength(12)
+    expect(initialRows[0]).toHaveTextContent(/Zed Recent LowSR/)
+    expect(initialRows[1]).toHaveTextContent(/Yara A High/)
+    expect(initialRows[2]).toHaveTextContent(/Xander A Low/)
+    expect(initialRows[3]).toHaveTextContent(/Aaron B Max/)
+    expect(within(standings).getByText('Showing 12 of 14 drivers')).toBeInTheDocument()
+
+    fireEvent.click(within(standings).getByRole('button', { name: /show more/i }))
+    const expandedRows = within(standings).getAllByRole('listitem')
+    expect(expandedRows).toHaveLength(14)
+    expect(expandedRows[12]).toHaveTextContent(/Tail Driver 09/)
+    expect(expandedRows[13]).toHaveTextContent(/Tail Driver 10/)
+    expect(within(standings).queryByRole('button', { name: /show more/i })).not.toBeInTheDocument()
   })
 })
