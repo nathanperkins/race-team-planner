@@ -98,7 +98,7 @@ export default function MergeEventModal({
   const modalRef = useRef<HTMLDivElement>(null)
   const mergingRef = useRef(false)
 
-  const [includePast, setIncludePast] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [submitError, setSubmitError] = useState('')
@@ -123,7 +123,7 @@ export default function MergeEventModal({
   useEffect(() => {
     let cancelled = false
 
-    void getMergeTargetEvents(sourceEventId, { includePast })
+    void getMergeTargetEvents(sourceEventId, { showAll })
       .then((res) => {
         if (cancelled) return
         if (!res.success) {
@@ -196,7 +196,7 @@ export default function MergeEventModal({
     return () => {
       cancelled = true
     }
-  }, [sourceEventId, includePast])
+  }, [sourceEventId, showAll])
 
   // Escape key closes WarningDialog first, then modal (when not actively merging)
   useEffect(() => {
@@ -222,8 +222,8 @@ export default function MergeEventModal({
     [targets, selectedTargetId]
   )
 
-  const handleToggleIncludePast = (checked: boolean) => {
-    setIncludePast(checked)
+  const handleToggleShowAll = (checked: boolean) => {
+    setShowAll(checked)
     setLoading(true)
     setLoadError('')
     setSubmitError('')
@@ -499,20 +499,40 @@ export default function MergeEventModal({
                     <label className={styles.checkboxLabel}>
                       <input
                         type="checkbox"
-                        checked={includePast}
-                        onChange={(e) => handleToggleIncludePast(e.target.checked)}
+                        checked={showAll}
+                        onChange={(e) => handleToggleShowAll(e.target.checked)}
                         disabled={isMerging}
                       />
-                      Include past events
+                      Show all events
                     </label>
                   </div>
 
                   {targets.length === 0 ? (
-                    <p className={styles.sectionHint}>
-                      {isReloadingTargets
-                        ? 'Loading synced iRacing events...'
-                        : 'No synced iRacing events found. Try running a sync or enabling “Include past events”.'}
-                    </p>
+                    isReloadingTargets ? (
+                      <p className={styles.sectionHint}>Loading synced iRacing events...</p>
+                    ) : !showAll ? (
+                      <div className={styles.emptyWindowBox}>
+                        <div className={styles.emptyWindowMessage}>
+                          <Info size={16} aria-hidden="true" className={styles.emptyWindowIcon} />
+                          <p className={styles.emptyWindowText}>
+                            No synced iRacing events were found within ±3 days of this manual event.
+                            Check <strong>Show all events</strong> to search across all dates.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className={styles.inlineActionButton}
+                          onClick={() => handleToggleShowAll(true)}
+                          disabled={isMerging}
+                        >
+                          Show all synced events
+                        </button>
+                      </div>
+                    ) : (
+                      <p className={styles.sectionHint}>
+                        No synced iRacing events found. Try running a sync.
+                      </p>
+                    )
                   ) : (
                     <>
                       <select
@@ -540,6 +560,12 @@ export default function MergeEventModal({
                           )
                         })}
                       </select>
+
+                      <p className={styles.sectionHint}>
+                        {showAll
+                          ? `Showing all ${targets.length} synced ${targets.length === 1 ? 'event' : 'events'}, ordered closest by date.`
+                          : 'Showing synced events within ±3 days of this manual event.'}
+                      </p>
 
                       {targetHasMissingStructure && (
                         <div className={styles.error} role="alert">

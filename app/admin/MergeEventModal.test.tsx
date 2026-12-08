@@ -293,20 +293,86 @@ describe('MergeEventModal', () => {
     })
   })
 
-  it('re-queries targets when Include past events toggle is changed', async () => {
+  it('re-queries targets when Show all events toggle is changed and updates hint text', async () => {
     const user = userEvent.setup()
     renderModal()
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/Include past events/i)).toBeInTheDocument()
+      expect(screen.getByLabelText(/Show all events/i)).toBeInTheDocument()
     })
-    expect(mockGetMergeTargetEvents).toHaveBeenCalledWith('src_evt_1', { includePast: false })
+    expect(mockGetMergeTargetEvents).toHaveBeenCalledWith('src_evt_1', { showAll: false })
+    expect(
+      screen.getByText(/Showing synced events within ±3 days of this manual event/i)
+    ).toBeInTheDocument()
 
-    await user.click(screen.getByLabelText(/Include past events/i))
+    await user.click(screen.getByLabelText(/Show all events/i))
 
     await waitFor(() => {
-      expect(mockGetMergeTargetEvents).toHaveBeenCalledWith('src_evt_1', { includePast: true })
+      expect(mockGetMergeTargetEvents).toHaveBeenCalledWith('src_evt_1', { showAll: true })
     })
+    expect(
+      await screen.findByText(/Showing all 1 synced event, ordered closest by date/i)
+    ).toBeInTheDocument()
+  })
+
+  it('shows a helpful ±3 days empty state with a Show all synced events quick-action button', async () => {
+    const user = userEvent.setup()
+    mockGetMergeTargetEvents
+      .mockResolvedValueOnce({
+        success: true,
+        sourceEvent: mockSourceEvent,
+        targets: [],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        sourceEvent: mockSourceEvent,
+        targets: [mockTargetEvent],
+      })
+
+    renderModal()
+
+    expect(
+      await screen.findByText(
+        /No synced iRacing events were found within ±3 days of this manual event/i
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText(/Show all events/i)).not.toBeChecked()
+
+    const showAllButton = screen.getByRole('button', { name: /Show all synced events/i })
+    await user.click(showAllButton)
+
+    await waitFor(() => {
+      expect(mockGetMergeTargetEvents).toHaveBeenCalledWith('src_evt_1', { showAll: true })
+    })
+    expect(screen.getByLabelText(/Show all events/i)).toBeChecked()
+    expect(await screen.findByLabelText('Target synced event')).toBeInTheDocument()
+  })
+
+  it('shows a sync hint without the Show all synced events button when showAll is enabled and targets remain empty', async () => {
+    const user = userEvent.setup()
+    mockGetMergeTargetEvents
+      .mockResolvedValueOnce({
+        success: true,
+        sourceEvent: mockSourceEvent,
+        targets: [],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        sourceEvent: mockSourceEvent,
+        targets: [],
+      })
+
+    renderModal()
+
+    const checkbox = await screen.findByLabelText(/Show all events/i)
+    await user.click(checkbox)
+
+    expect(
+      await screen.findByText(/No synced iRacing events found\. Try running a sync\./i)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Show all synced events/i })
+    ).not.toBeInTheDocument()
   })
 
   it('closes modal on Escape when confirmation dialog is not open', async () => {
@@ -414,16 +480,16 @@ describe('MergeEventModal', () => {
     expect(submitAlert).toHaveTextContent('Merge rejected by server.')
   })
 
-  it('ignores stale includePast responses and keeps the Include past events checkbox mounted during reload', async () => {
+  it('ignores stale showAll responses and keeps the Show all events checkbox mounted during reload', async () => {
     const user = userEvent.setup()
 
     let resolveInitial: ((value: unknown) => void) | null = null
-    let resolvePast: ((value: unknown) => void) | null = null
+    let resolveAll: ((value: unknown) => void) | null = null
 
-    const pastTarget: MergeEventCandidate = {
+    const distantTarget: MergeEventCandidate = {
       ...mockTargetEvent,
-      id: 'tgt_past_1',
-      name: 'Past Synced Daytona',
+      id: 'tgt_distant_1',
+      name: 'Distant Synced Daytona',
     }
 
     // Initial load resolves immediately so checkbox is visible
@@ -433,14 +499,14 @@ describe('MergeEventModal', () => {
         sourceEvent: mockSourceEvent,
         targets: [mockTargetEvent],
       })
-      // Second call (includePast: true) stays pending while user toggles back to false
+      // Second call (showAll: true) stays pending while user toggles back to false
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
-            resolvePast = resolve
+            resolveAll = resolve
           })
       )
-      // Third call (includePast: false) resolves quickly
+      // Third call (showAll: false) resolves quickly
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -450,18 +516,18 @@ describe('MergeEventModal', () => {
 
     renderModal()
 
-    const checkbox = await screen.findByLabelText(/Include past events/i)
+    const checkbox = await screen.findByLabelText(/Show all events/i)
 
-    // Toggle includePast -> true (slow response pending)
+    // Toggle showAll -> true (slow response pending)
     await user.click(checkbox)
     // Checkbox remains mounted and in the document during reload
-    expect(screen.getByLabelText(/Include past events/i)).toBe(checkbox)
+    expect(screen.getByLabelText(/Show all events/i)).toBe(checkbox)
     expect(screen.getByRole('status')).toHaveTextContent(/Updating list/i)
 
-    // Toggle includePast -> false (newer response)
+    // Toggle showAll -> false (newer response)
     await user.click(checkbox)
 
-    // Newer response (includePast: false) resolves first
+    // Newer response (showAll: false) resolves first
     resolveInitial!({
       success: true,
       sourceEvent: mockSourceEvent,
@@ -472,16 +538,16 @@ describe('MergeEventModal', () => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
     })
 
-    // Now the stale includePast: true response resolves late -> MUST be ignored
-    resolvePast!({
+    // Now the stale showAll: true response resolves late -> MUST be ignored
+    resolveAll!({
       success: true,
       sourceEvent: mockSourceEvent,
-      targets: [pastTarget],
+      targets: [distantTarget],
     })
 
     await waitFor(() => {
       expect(screen.getByLabelText('Target synced event')).toHaveValue('tgt_evt_1')
     })
-    expect(screen.queryByText(/Past Synced Daytona/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Distant Synced Daytona/i)).not.toBeInTheDocument()
   })
 })

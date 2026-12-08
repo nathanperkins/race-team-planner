@@ -1021,4 +1021,108 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
     expect(mockRevalidatePath).toHaveBeenCalledWith('/hall-of-fame')
     expect(mockRevalidatePath).toHaveBeenCalledWith('/trophy-room')
   })
+
+  it('filters getMergeTargetEvents to ±3 days overlap around source event by default and returns >50 targets sorted by proximity when showAll is true (#410)', async () => {
+    const sourceEvent = await testPrisma.event.create({
+      data: {
+        name: 'Historical Manual Event',
+        track: 'Daytona',
+        startTime: new Date('2025-07-11T12:00:00.000Z'),
+        endTime: new Date('2025-07-12T12:00:00.000Z'),
+        customCarClasses: [],
+      },
+    })
+
+    const createdTargets = [
+      // Exact lower boundary: ends at sourceStart - 3d -> INCLUDED
+      {
+        id: 'sync_lower_inclusive',
+        externalId: 'ir-lower-inc',
+        name: 'Lower Boundary Inclusive',
+        track: 'Daytona',
+        startTime: new Date('2025-07-07T12:00:00.000Z'),
+        endTime: new Date('2025-07-08T12:00:00.000Z'),
+      },
+      // 1ms before lower boundary -> EXCLUDED by default
+      {
+        id: 'sync_lower_exclusive',
+        externalId: 'ir-lower-exc',
+        name: 'Lower Boundary Exclusive',
+        track: 'Daytona',
+        startTime: new Date('2025-07-07T12:00:00.000Z'),
+        endTime: new Date('2025-07-08T11:59:59.999Z'),
+      },
+      // Exact upper boundary: starts at sourceEnd + 3d -> INCLUDED
+      {
+        id: 'sync_upper_inclusive',
+        externalId: 'ir-upper-inc',
+        name: 'Upper Boundary Inclusive',
+        track: 'Daytona',
+        startTime: new Date('2025-07-15T12:00:00.000Z'),
+        endTime: new Date('2025-07-16T12:00:00.000Z'),
+      },
+      // 1ms after upper boundary -> EXCLUDED by default
+      {
+        id: 'sync_upper_exclusive',
+        externalId: 'ir-upper-exc',
+        name: 'Upper Boundary Exclusive',
+        track: 'Daytona',
+        startTime: new Date('2025-07-15T12:00:00.001Z'),
+        endTime: new Date('2025-07-16T12:00:00.000Z'),
+      },
+      // Multi-day event spanning across the entire ±3 day window -> INCLUDED
+      {
+        id: 'sync_spanning',
+        externalId: 'ir-spanning',
+        name: 'Weeklong Festival',
+        track: 'Daytona',
+        startTime: new Date('2025-07-05T00:00:00.000Z'),
+        endTime: new Date('2025-07-20T00:00:00.000Z'),
+      },
+      // Closest exact match -> INCLUDED and sorted first
+      {
+        id: 'sync_closest',
+        externalId: 'ir-closest',
+        name: 'Exact Match Daytona',
+        track: 'Daytona',
+        startTime: new Date('2025-07-11T13:00:00.000Z'),
+        endTime: new Date('2025-07-12T13:00:00.000Z'),
+      },
+      // 52 newer unrelated synced events to prove showAll > 50 cap
+      ...Array.from({ length: 52 }, (_, idx) => ({
+        id: `sync_newer_${idx}`,
+        externalId: `ir-newer-${idx}`,
+        name: `Newer Event ${idx}`,
+        track: 'Spa',
+        startTime: new Date(Date.UTC(2026, 0, 1 + idx)),
+        endTime: new Date(Date.UTC(2026, 0, 2 + idx)),
+      })),
+    ]
+
+    await testPrisma.event.createMany({ data: createdTargets })
+
+    // Default (!showAll): historical ±3 day overlap works regardless of current date
+    const defaultResult = await getMergeTargetEvents(sourceEvent.id)
+    expect(defaultResult.success).toBe(true)
+    if (!defaultResult.success) return
+    expect(defaultResult.targets.map((t) => t.id)).toEqual([
+      'sync_closest',
+      'sync_lower_inclusive',
+      'sync_upper_inclusive',
+      'sync_spanning',
+    ])
+
+    // showAll: true returns all 58 synced events (>50), sorted closest to sourceEvent.startTime first
+    const showAllResult = await getMergeTargetEvents(sourceEvent.id, { showAll: true })
+    expect(showAllResult.success).toBe(true)
+    if (!showAllResult.success) return
+    expect(showAllResult.targets).toHaveLength(58)
+    expect(showAllResult.targets[0].id).toBe('sync_closest')
+
+    // Backwards compatibility with { includePast: true }
+    const legacyResult = await getMergeTargetEvents(sourceEvent.id, { includePast: true })
+    expect(legacyResult.success).toBe(true)
+    if (!legacyResult.success) return
+    expect(legacyResult.targets).toHaveLength(58)
+  })
 })
