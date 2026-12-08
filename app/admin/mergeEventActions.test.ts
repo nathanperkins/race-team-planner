@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { RaceResultSource, ResultsSyncStatus } from '@/lib/generated/prisma/enums'
 
 const mockVerifyAdminSession = vi.hoisted(() => vi.fn())
 const mockRevalidatePath = vi.hoisted(() => vi.fn())
 const mockRefreshMergedEventDiscordThreads = vi.hoisted(() => vi.fn())
+const mockRunRaceResultsSync = vi.hoisted(() => vi.fn())
+const mockFeatures = vi.hoisted(() => ({
+  iracingSync: true,
+}))
 const mockPrisma = vi.hoisted(() => ({
   event: {
     findUnique: vi.fn(),
@@ -18,6 +23,10 @@ const mockPrisma = vi.hoisted(() => ({
   race: {
     update: vi.fn(),
   },
+  raceResult: {
+    findMany: vi.fn(),
+    updateMany: vi.fn(),
+  },
   carClass: {
     deleteMany: vi.fn(),
   },
@@ -26,6 +35,12 @@ const mockPrisma = vi.hoisted(() => ({
   },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(),
+}))
+
+vi.mock('@/lib/config', () => ({
+  get features() {
+    return mockFeatures
+  },
 }))
 
 vi.mock('@/lib/auth-guards', () => ({
@@ -44,18 +59,40 @@ vi.mock('@/lib/services/team-notification-service', () => ({
   refreshMergedEventDiscordThreads: mockRefreshMergedEventDiscordThreads,
 }))
 
+vi.mock('@/lib/services/results-sync-service', () => ({
+  runRaceResultsSync: mockRunRaceResultsSync,
+}))
+
 import { getMergeTargetEvents, mergeCustomEventIntoSyncedEvent } from './mergeEventActions'
 
 describe('mergeEventActions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockFeatures.iracingSync = true
     mockVerifyAdminSession.mockResolvedValue({
       authorized: true,
       userId: 'admin-1',
       session: { user: { id: 'admin-1', name: 'Admin User', role: 'ADMIN' } },
     })
     mockRefreshMergedEventDiscordThreads.mockResolvedValue(true)
+    mockRunRaceResultsSync.mockResolvedValue({
+      success: true,
+      skipped: true,
+      dryRun: false,
+      racesChecked: 0,
+      racesCompleted: 0,
+      racesExhausted: 0,
+      subsessionsFetched: 0,
+      resultsMatched: 0,
+      resultsCreated: 0,
+      resultsUpdated: 0,
+      errorsCount: 0,
+      durationMs: 5,
+      matches: [],
+    })
     mockPrisma.registration.count.mockResolvedValue(0)
+    mockPrisma.raceResult.findMany.mockResolvedValue([])
+    mockPrisma.raceResult.updateMany.mockResolvedValue({ count: 0 })
     mockPrisma.$queryRaw.mockResolvedValue([])
     mockPrisma.$transaction.mockImplementation(
       async (callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma)
@@ -707,6 +744,276 @@ describe('mergeEventActions', () => {
           team_red: 'Red',
           team_blue: 'Team Blue Official',
         })
+      }
+    })
+
+    it('re-parents RaceResult rows onto target event and mapped target race before deleting source event (#405)', async () => {
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce(baseSourceEvent)
+        .mockResolvedValueOnce(baseTargetEvent)
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+      mockPrisma.raceResult.findMany.mockResolvedValueOnce([
+        { id: 'rr-mapped-1', raceId: 'src-r1' },
+        { id: 'rr-event-only', raceId: null },
+        { id: 'rr-unmapped-race', raceId: 'unknown-race' },
+      ])
+      mockPrisma.raceResult.updateMany
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ count: 2 })
+
+      const result = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(result).toMatchObject({
+        success: true,
+        reparentedResults: 3,
+      })
+
+      expect(mockPrisma.raceResult.findMany).toHaveBeenCalledWith({
+        where: {
+          OR: [{ eventId: 'evt_src' }, { raceId: { in: ['src-r1'] } }],
+        },
+        select: {
+          id: true,
+          raceId: true,
+        },
+      })
+      expect(mockPrisma.raceResult.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['rr-mapped-1'] } },
+        data: { eventId: 'evt_tgt', raceId: 'tgt-r1' },
+      })
+      expect(mockPrisma.raceResult.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['rr-event-only', 'rr-unmapped-race'] } },
+        data: { eventId: 'evt_tgt', raceId: null },
+      })
+
+      // Ensure re-parenting happened BEFORE sourceEvent was deleted
+      const lastUpdateOrder = Math.max(...mockPrisma.raceResult.updateMany.mock.invocationCallOrder)
+      const deleteOrder = mockPrisma.event.delete.mock.invocationCallOrder[0]
+      expect(lastUpdateOrder).toBeLessThan(deleteOrder)
+
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/hall-of-fame')
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/trophy-room')
+    })
+
+    it('triggers best-effort BACKFILL runRaceResultsSync for past synced target events and revalidates results pages (#405)', async () => {
+      const fixedNow = new Date('2026-07-15T12:00:00.000Z')
+      vi.useFakeTimers()
+      vi.setSystemTime(fixedNow)
+
+      try {
+        mockPrisma.event.findUnique.mockResolvedValueOnce(baseSourceEvent).mockResolvedValueOnce({
+          ...baseTargetEvent,
+          seriesId: 444,
+          races: [
+            {
+              ...baseTargetEvent.races[0],
+              startTime: new Date('2026-07-11T12:00:00Z'),
+              endTime: new Date('2026-07-12T12:00:00Z'),
+            },
+          ],
+        })
+        mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+        mockRunRaceResultsSync.mockResolvedValueOnce({
+          success: true,
+          skipped: false,
+          dryRun: false,
+          racesChecked: 1,
+          racesCompleted: 1,
+          racesExhausted: 0,
+          subsessionsFetched: 2,
+          resultsMatched: 2,
+          resultsCreated: 2,
+          resultsUpdated: 0,
+          errorsCount: 0,
+          durationMs: 120,
+          matches: [],
+        })
+
+        const result = await mergeCustomEventIntoSyncedEvent({
+          sourceEventId: 'evt_src',
+          targetEventId: 'evt_tgt',
+          raceMapping: { 'src-r1': 'tgt-r1' },
+          carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+        })
+
+        expect(result).toMatchObject({
+          success: true,
+          resultsMatched: 2,
+        })
+        expect(mockRunRaceResultsSync).toHaveBeenCalledTimes(1)
+        expect(mockRunRaceResultsSync).toHaveBeenCalledWith({
+          eventId: 'evt_tgt',
+          source: RaceResultSource.BACKFILL,
+          lookbackHours: null,
+          includeStatuses: [ResultsSyncStatus.PENDING, ResultsSyncStatus.EXHAUSTED],
+          skipRevalidate: true,
+        })
+        expect(mockRevalidatePath).toHaveBeenCalledWith('/hall-of-fame')
+        expect(mockRevalidatePath).toHaveBeenCalledWith('/trophy-room')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('skips post-merge results sync when target races are upcoming, seriesId is null, or features.iracingSync is disabled (#405)', async () => {
+      const fixedNow = new Date('2026-07-10T12:00:00.000Z')
+      vi.useFakeTimers()
+      vi.setSystemTime(fixedNow)
+
+      try {
+        // 1. Upcoming target race (endTime > now) with seriesId present
+        mockPrisma.event.findUnique.mockResolvedValueOnce(baseSourceEvent).mockResolvedValueOnce({
+          ...baseTargetEvent,
+          seriesId: 444,
+          races: [
+            {
+              ...baseTargetEvent.races[0],
+              startTime: new Date('2026-07-11T12:00:00Z'),
+              endTime: new Date('2026-07-12T12:00:00Z'),
+            },
+          ],
+        })
+        mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+        const upcomingResult = await mergeCustomEventIntoSyncedEvent({
+          sourceEventId: 'evt_src',
+          targetEventId: 'evt_tgt',
+          raceMapping: { 'src-r1': 'tgt-r1' },
+          carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+        })
+        expect(upcomingResult.success).toBe(true)
+        expect(mockRunRaceResultsSync).not.toHaveBeenCalled()
+
+        // 2. Past race but seriesId is null
+        vi.setSystemTime(new Date('2026-07-15T12:00:00.000Z'))
+        mockPrisma.event.findUnique.mockResolvedValueOnce(baseSourceEvent).mockResolvedValueOnce({
+          ...baseTargetEvent,
+          seriesId: null,
+        })
+        mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+        const noSeriesResult = await mergeCustomEventIntoSyncedEvent({
+          sourceEventId: 'evt_src',
+          targetEventId: 'evt_tgt',
+          raceMapping: { 'src-r1': 'tgt-r1' },
+          carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+        })
+        expect(noSeriesResult.success).toBe(true)
+        expect(mockRunRaceResultsSync).not.toHaveBeenCalled()
+
+        // 3. Past race with seriesId present, but features.iracingSync disabled
+        mockFeatures.iracingSync = false
+        mockPrisma.event.findUnique.mockResolvedValueOnce(baseSourceEvent).mockResolvedValueOnce({
+          ...baseTargetEvent,
+          seriesId: 444,
+        })
+        mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+        const disabledResult = await mergeCustomEventIntoSyncedEvent({
+          sourceEventId: 'evt_src',
+          targetEventId: 'evt_tgt',
+          raceMapping: { 'src-r1': 'tgt-r1' },
+          carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+        })
+        expect(disabledResult.success).toBe(true)
+        expect(mockRunRaceResultsSync).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('succeeds with non-blocking warning when post-merge runRaceResultsSync returns failure, partial errors, or throws (#405)', async () => {
+      const fixedNow = new Date('2026-07-15T12:00:00.000Z')
+      vi.useFakeTimers()
+      vi.setSystemTime(fixedNow)
+
+      try {
+        const pastSyncedTarget = {
+          ...baseTargetEvent,
+          seriesId: 444,
+        }
+
+        // Case 1: runRaceResultsSync returns { success: false }
+        mockPrisma.event.findUnique
+          .mockResolvedValueOnce(baseSourceEvent)
+          .mockResolvedValueOnce(pastSyncedTarget)
+        mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+        mockRunRaceResultsSync.mockResolvedValueOnce({
+          success: false,
+          error: 'iRacing auth failed',
+        })
+
+        const failureResult = await mergeCustomEventIntoSyncedEvent({
+          sourceEventId: 'evt_src',
+          targetEventId: 'evt_tgt',
+          raceMapping: { 'src-r1': 'tgt-r1' },
+          carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+        })
+        expect(failureResult).toMatchObject({
+          success: true,
+          warning: 'Event merged, but iRacing race results could not be synced automatically.',
+        })
+
+        // Case 2: runRaceResultsSync throws AND Discord refresh also fails
+        mockPrisma.event.findUnique
+          .mockResolvedValueOnce(baseSourceEvent)
+          .mockResolvedValueOnce(pastSyncedTarget)
+        mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+        mockRefreshMergedEventDiscordThreads.mockResolvedValueOnce(false)
+        mockRunRaceResultsSync.mockRejectedValueOnce(new Error('iRacing 503'))
+
+        const throwResult = await mergeCustomEventIntoSyncedEvent({
+          sourceEventId: 'evt_src',
+          targetEventId: 'evt_tgt',
+          raceMapping: { 'src-r1': 'tgt-r1' },
+          carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+        })
+        expect(throwResult).toMatchObject({
+          success: true,
+          discordRefreshed: false,
+          warning:
+            'Event merged, but Discord threads could not be refreshed automatically. iRacing race results could not be synced automatically.',
+        })
+
+        // Case 3: runRaceResultsSync succeeds partially with errorsCount > 0
+        mockPrisma.event.findUnique
+          .mockResolvedValueOnce(baseSourceEvent)
+          .mockResolvedValueOnce(pastSyncedTarget)
+        mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+        mockRunRaceResultsSync.mockResolvedValueOnce({
+          success: true,
+          skipped: false,
+          dryRun: false,
+          racesChecked: 1,
+          racesCompleted: 0,
+          racesExhausted: 0,
+          subsessionsFetched: 1,
+          resultsMatched: 1,
+          resultsCreated: 1,
+          resultsUpdated: 0,
+          errorsCount: 1,
+          durationMs: 90,
+          matches: [],
+        })
+
+        const partialResult = await mergeCustomEventIntoSyncedEvent({
+          sourceEventId: 'evt_src',
+          targetEventId: 'evt_tgt',
+          raceMapping: { 'src-r1': 'tgt-r1' },
+          carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+        })
+        expect(partialResult).toMatchObject({
+          success: true,
+          resultsMatched: 1,
+          warning: 'Event merged, but some iRacing race results could not be synced automatically.',
+        })
+      } finally {
+        vi.useRealTimers()
       }
     })
   })

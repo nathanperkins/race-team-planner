@@ -668,6 +668,75 @@ describe('results-sync-service', () => {
     expect(prisma.race.findMany).toHaveBeenCalledTimes(2)
   })
 
+  it('filters db.race.findMany by eventId when options.eventId is provided', async () => {
+    const now = new Date('2026-06-20T19:00:00.000Z')
+    const result = await runRaceResultsSync({
+      now,
+      eventId: 'evt-target-123',
+      source: RaceResultSource.BACKFILL,
+      lookbackHours: null,
+      includeStatuses: [ResultsSyncStatus.PENDING, ResultsSyncStatus.EXHAUSTED],
+      skipRevalidate: true,
+    })
+
+    expect(result).toMatchObject({
+      success: true,
+      skipped: true,
+      racesChecked: 0,
+    })
+    expect(prisma.race.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          eventId: 'evt-target-123',
+          resultsSyncStatus: { in: [ResultsSyncStatus.PENDING, ResultsSyncStatus.EXHAUSTED] },
+          endTime: {
+            lte: now,
+          },
+          event: {
+            seriesId: { not: null },
+            races: {
+              some: {
+                registrations: {
+                  some: {},
+                },
+              },
+            },
+          },
+        },
+      })
+    )
+  })
+
+  it('does not coalesce targeted eventId syncs with an in-flight global AUTO_SYNC run', async () => {
+    let resolveGlobal!: (rows: unknown[]) => void
+    const globalDeferred = new Promise<unknown[]>((resolve) => {
+      resolveGlobal = resolve
+    })
+    vi.mocked(prisma.race.findMany)
+      .mockImplementationOnce(() => globalDeferred as never)
+      .mockResolvedValueOnce([] as never)
+
+    const globalRun = runRaceResultsSync()
+    const targetedRun = runRaceResultsSync({
+      eventId: 'evt-only-this',
+      source: RaceResultSource.AUTO_SYNC,
+    })
+
+    const targetedResult = await targetedRun
+    expect(targetedResult.success).toBe(true)
+    expect(prisma.race.findMany).toHaveBeenCalledTimes(2)
+    expect(prisma.race.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: expect.objectContaining({ eventId: 'evt-only-this' }),
+      })
+    )
+
+    resolveGlobal([])
+    const globalResult = await globalRun
+    expect(globalResult.success).toBe(true)
+  })
+
   it('supports dryRun mode with zero DB writes and returns matched results', async () => {
     const now = new Date('2026-06-21T00:00:00.000Z')
     vi.mocked(prisma.race.findMany).mockResolvedValue([

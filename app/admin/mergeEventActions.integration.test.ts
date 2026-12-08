@@ -8,7 +8,12 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/lib/generated/prisma/client'
-import { TeamAssignmentStrategy, UserRole } from '@/lib/generated/prisma/enums'
+import {
+  RaceResultSource,
+  ResultsSyncStatus,
+  TeamAssignmentStrategy,
+  UserRole,
+} from '@/lib/generated/prisma/enums'
 import { createTestPrisma, truncateAll } from '@/lib/test-db'
 
 const prismaHolder = vi.hoisted(() => ({
@@ -16,6 +21,16 @@ const prismaHolder = vi.hoisted(() => ({
 }))
 const mockRevalidatePath = vi.hoisted(() => vi.fn())
 const mockRefreshMergedEventDiscordThreads = vi.hoisted(() => vi.fn())
+const mockRunRaceResultsSync = vi.hoisted(() => vi.fn())
+const mockFeatures = vi.hoisted(() => ({
+  iracingSync: true,
+}))
+
+vi.mock('@/lib/config', () => ({
+  get features() {
+    return mockFeatures
+  },
+}))
 
 vi.mock('@/lib/prisma', () => ({
   get default() {
@@ -42,6 +57,10 @@ vi.mock('@/lib/services/team-notification-service', () => ({
   refreshMergedEventDiscordThreads: mockRefreshMergedEventDiscordThreads,
 }))
 
+vi.mock('@/lib/services/results-sync-service', () => ({
+  runRaceResultsSync: mockRunRaceResultsSync,
+}))
+
 import { getMergeTargetEvents, mergeCustomEventIntoSyncedEvent } from './mergeEventActions'
 
 let testPrisma: PrismaClient
@@ -53,7 +72,23 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  mockFeatures.iracingSync = true
   mockRefreshMergedEventDiscordThreads.mockResolvedValue(true)
+  mockRunRaceResultsSync.mockResolvedValue({
+    success: true,
+    skipped: true,
+    dryRun: false,
+    racesChecked: 0,
+    racesCompleted: 0,
+    racesExhausted: 0,
+    subsessionsFetched: 0,
+    resultsMatched: 0,
+    resultsCreated: 0,
+    resultsUpdated: 0,
+    errorsCount: 0,
+    durationMs: 10,
+    matches: [],
+  })
   await truncateAll(testPrisma)
 })
 
@@ -753,5 +788,237 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
 
     // Orphan custom negative CarClass was deleted cleanly
     expect(await testPrisma.carClass.findUnique({ where: { id: customGt3.id } })).toBeNull()
+  })
+
+  it('re-parents RaceResult rows from sourceEvent and source races onto targetEvent and mapped targetRace without SetNull detachment, and triggers BACKFILL results sync for past synced events (#405)', async () => {
+    const alice = await testPrisma.user.create({
+      data: {
+        email: 'results-alice@example.com',
+        name: 'Alice Results',
+        role: UserRole.USER,
+        iracingCustomerId: 551001,
+      },
+    })
+    const [teamAlpha, teamBeta] = await Promise.all([
+      testPrisma.team.create({ data: { name: 'Results Team Alpha', iracingTeamId: -5001 } }),
+      testPrisma.team.create({ data: { name: 'Results Team Beta', iracingTeamId: -5002 } }),
+    ])
+    const [customGt3, syncedGt3] = await Promise.all([
+      testPrisma.carClass.create({
+        data: { externalId: -501, name: 'Custom GT3 Results', shortName: 'GT3' },
+      }),
+      testPrisma.carClass.create({
+        data: { externalId: 501, name: 'Synced GT3 Results', shortName: 'GT3' },
+      }),
+    ])
+
+    const sourceEvent = await testPrisma.event.create({
+      data: {
+        name: 'Manual Sebring 12h',
+        track: 'Sebring',
+        startTime: new Date('2025-03-15T12:00:00Z'),
+        endTime: new Date('2025-03-16T00:00:00Z'),
+        customCarClasses: ['GT3'],
+        carClasses: { connect: [{ id: customGt3.id }] },
+        races: {
+          create: [
+            {
+              startTime: new Date('2025-03-15T12:00:00Z'),
+              endTime: new Date('2025-03-16T00:00:00Z'),
+            },
+            {
+              startTime: new Date('2025-03-15T13:00:00Z'),
+              endTime: new Date('2025-03-16T01:00:00Z'),
+            },
+          ],
+        },
+      },
+      include: { races: { orderBy: { startTime: 'asc' } } },
+    })
+
+    const targetEvent = await testPrisma.event.create({
+      data: {
+        externalId: 'sync-sebring-2025',
+        seriesId: 444,
+        seasonId: 5100,
+        name: 'iRacing Sebring 12 Hours',
+        track: 'Sebring International Raceway',
+        startTime: new Date('2025-03-15T12:00:00Z'),
+        endTime: new Date('2025-03-16T00:00:00Z'),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: syncedGt3.id }] },
+        races: {
+          create: [
+            {
+              externalId: 'sync-sebring-2025-r1',
+              startTime: new Date('2025-03-15T12:00:00Z'),
+              endTime: new Date('2025-03-16T00:00:00Z'),
+            },
+          ],
+        },
+      },
+      include: { races: true },
+    })
+
+    const [srcRace1, srcRace2] = sourceEvent.races
+    const tgtRace = targetEvent.races[0]
+
+    await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: srcRace1.id,
+        carClassId: customGt3.id,
+        teamId: teamAlpha.id,
+      },
+    })
+
+    // 1. Race-linked result on srcRace1 + sourceEvent (with driver child row)
+    const raceLinkedResult = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 91000001,
+        iracingTeamId: teamAlpha.iracingTeamId,
+        eventId: sourceEvent.id,
+        raceId: srcRace1.id,
+        teamId: teamAlpha.id,
+        carClassId: syncedGt3.id,
+        eventName: 'Custom Imported Sebring 12h',
+        seriesName: 'iRacing Special Events',
+        trackName: 'Sebring International Raceway',
+        carClassName: 'GT3',
+        teamName: 'Results Team Alpha',
+        startTime: new Date('2025-03-15T12:00:00Z'),
+        raceDurationMins: 720,
+        finishPosition: 3,
+        finishPositionInClass: 2,
+        carsInClass: 25,
+        carsOverall: 50,
+        strengthOfField: 2500,
+        lapsComplete: 350,
+        incidents: 14,
+        source: RaceResultSource.ADMIN_IMPORT,
+        drivers: {
+          create: [
+            {
+              custId: 551001,
+              userId: alice.id,
+              displayName: 'Alice Results',
+              lapsComplete: 180,
+              incidents: 6,
+            },
+          ],
+        },
+      },
+    })
+
+    // 2. Event-only result on sourceEvent (raceId: null)
+    const eventOnlyResult = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 91000002,
+        iracingTeamId: teamBeta.iracingTeamId,
+        eventId: sourceEvent.id,
+        raceId: null,
+        teamId: teamBeta.id,
+        carClassId: syncedGt3.id,
+        eventName: 'Manual Sebring 12h',
+        seriesName: 'iRacing Special Events',
+        trackName: 'Sebring International Raceway',
+        carClassName: 'GT3',
+        teamName: 'Results Team Beta',
+        startTime: new Date('2025-03-15T12:00:00Z'),
+        raceDurationMins: 720,
+        finishPosition: 8,
+        finishPositionInClass: 5,
+        carsInClass: 25,
+        carsOverall: 50,
+        strengthOfField: 2100,
+        lapsComplete: 344,
+        incidents: 22,
+        source: RaceResultSource.ADMIN_IMPORT,
+      },
+    })
+
+    // 3. Race-only result referencing srcRace2 with eventId: null
+    const raceOnlyResult = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 91000003,
+        iracingTeamId: teamBeta.iracingTeamId,
+        eventId: null,
+        raceId: srcRace2.id,
+        teamId: teamBeta.id,
+        carClassId: syncedGt3.id,
+        eventName: 'Sebring Split 2',
+        seriesName: 'iRacing Special Events',
+        trackName: 'Sebring International Raceway',
+        carClassName: 'GT3',
+        teamName: 'Results Team Beta',
+        startTime: new Date('2025-03-15T13:00:00Z'),
+        raceDurationMins: 720,
+        finishPosition: 10,
+        finishPositionInClass: 7,
+        carsInClass: 25,
+        carsOverall: 50,
+        strengthOfField: 2050,
+        lapsComplete: 340,
+        incidents: 18,
+        source: RaceResultSource.ADMIN_IMPORT,
+      },
+    })
+
+    const result = await mergeCustomEventIntoSyncedEvent({
+      sourceEventId: sourceEvent.id,
+      targetEventId: targetEvent.id,
+      raceMapping: {
+        [srcRace1.id]: tgtRace.id,
+        [srcRace2.id]: tgtRace.id,
+      },
+      carClassMapping: {
+        [customGt3.id]: syncedGt3.id,
+      },
+    })
+
+    expect(result).toMatchObject({
+      success: true,
+      targetEventId: targetEvent.id,
+      reparentedResults: 3,
+    })
+
+    // Source event and races are deleted
+    expect(await testPrisma.event.findUnique({ where: { id: sourceEvent.id } })).toBeNull()
+
+    // All three RaceResult rows survived and were re-parented (NOT detached by onDelete: SetNull)
+    const persistedRaceLinked = await testPrisma.raceResult.findUniqueOrThrow({
+      where: { id: raceLinkedResult.id },
+      include: { drivers: true },
+    })
+    expect(persistedRaceLinked.eventId).toBe(targetEvent.id)
+    expect(persistedRaceLinked.raceId).toBe(tgtRace.id)
+    expect(persistedRaceLinked.eventName).toBe('Custom Imported Sebring 12h')
+    expect(persistedRaceLinked.drivers).toHaveLength(1)
+    expect(persistedRaceLinked.drivers[0].userId).toBe(alice.id)
+
+    const persistedEventOnly = await testPrisma.raceResult.findUniqueOrThrow({
+      where: { id: eventOnlyResult.id },
+    })
+    expect(persistedEventOnly.eventId).toBe(targetEvent.id)
+    expect(persistedEventOnly.raceId).toBeNull()
+
+    const persistedRaceOnly = await testPrisma.raceResult.findUniqueOrThrow({
+      where: { id: raceOnlyResult.id },
+    })
+    expect(persistedRaceOnly.eventId).toBe(targetEvent.id)
+    expect(persistedRaceOnly.raceId).toBe(tgtRace.id)
+
+    // Post-merge BACKFILL results sync was triggered for the past synced target event
+    expect(mockRunRaceResultsSync).toHaveBeenCalledTimes(1)
+    expect(mockRunRaceResultsSync).toHaveBeenCalledWith({
+      eventId: targetEvent.id,
+      source: RaceResultSource.BACKFILL,
+      lookbackHours: null,
+      includeStatuses: [ResultsSyncStatus.PENDING, ResultsSyncStatus.EXHAUSTED],
+      skipRevalidate: true,
+    })
+
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/hall-of-fame')
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/trophy-room')
   })
 })

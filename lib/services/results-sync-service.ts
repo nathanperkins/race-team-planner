@@ -85,6 +85,8 @@ export interface ReconcileDriverLinksResult {
 export interface RunRaceResultsSyncOptions {
   /** Override current time for deterministic testing. */
   now?: Date
+  /** Optional Event.id filter to restrict syncing to a single event's races. */
+  eventId?: string
   /** Source persisted on newly created RaceResult rows (defaults to AUTO_SYNC). */
   source?: RaceResultSource
   /**
@@ -640,7 +642,11 @@ export async function runRaceResultsSync(
   }
 
   const source = options?.source ?? RaceResultSource.AUTO_SYNC
-  const shouldCoalesce = source === RaceResultSource.AUTO_SYNC && !options?.dryRun && !options?.db
+  const shouldCoalesce =
+    source === RaceResultSource.AUTO_SYNC &&
+    !options?.dryRun &&
+    !options?.db &&
+    options?.eventId === undefined
 
   if (shouldCoalesce && inFlightResultsSyncPromise) {
     logger.info('iRacing results sync already in progress; reusing in-flight sync')
@@ -696,6 +702,7 @@ async function executeRaceResultsSync(
     // 1. Fast DB-gated query using Race(resultsSyncStatus, endTime) index
     const candidateRaces: CandidateRace[] = await db.race.findMany({
       where: {
+        ...(options?.eventId !== undefined ? { eventId: options.eventId } : {}),
         resultsSyncStatus: { in: includeStatuses },
         endTime: {
           lte: now,
