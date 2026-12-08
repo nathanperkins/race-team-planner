@@ -31,8 +31,8 @@ import { mergeEventSchema, type MergeEventPayload } from './mergeEventSchema'
 
 const logger = createLogger('merge-event-actions')
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
-const MAX_PAST_MERGE_TARGETS = 50
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000
+const MAX_ALL_MERGE_TARGETS = 500
 
 export interface MergeEventCandidate extends MergeEventInput {
   track: string
@@ -104,7 +104,7 @@ function formatDriverName(reg: {
 
 export async function getMergeTargetEvents(
   sourceEventId: string,
-  options?: { includePast?: boolean }
+  options?: { showAll?: boolean; includePast?: boolean }
 ): Promise<GetMergeTargetEventsResult> {
   try {
     const guard = await verifyAdminSession()
@@ -200,18 +200,19 @@ export async function getMergeTargetEvents(
       (a.shortName || a.name).localeCompare(b.shortName || b.name)
     )
 
-    const includePast = Boolean(options?.includePast)
-    const sevenDaysAgo = new Date(Date.now() - SEVEN_DAYS_MS)
+    const showAll = Boolean(options?.showAll ?? options?.includePast)
+    const sourceStartMs = sourceEvent.startTime.getTime()
+    const sourceEndMs = Math.max(sourceStartMs, sourceEvent.endTime.getTime())
+    const windowStart = new Date(sourceStartMs - THREE_DAYS_MS)
+    const windowEnd = new Date(sourceEndMs + THREE_DAYS_MS)
 
     const targetEvents = await prisma.event.findMany({
       where: {
         externalId: { not: null },
         id: { not: sourceEventId },
-        ...(includePast ? {} : { endTime: { gte: sevenDaysAgo } }),
+        ...(showAll ? {} : { startTime: { lte: windowEnd }, endTime: { gte: windowStart } }),
       },
-      ...(includePast
-        ? { orderBy: { startTime: 'desc' as const }, take: MAX_PAST_MERGE_TARGETS }
-        : {}),
+      ...(showAll ? { orderBy: { startTime: 'desc' as const }, take: MAX_ALL_MERGE_TARGETS } : {}),
       select: {
         id: true,
         name: true,
@@ -259,7 +260,6 @@ export async function getMergeTargetEvents(
       },
     })
 
-    const sourceStartMs = sourceEvent.startTime.getTime()
     targetEvents.sort((a, b) => {
       const deltaA = Math.abs(a.startTime.getTime() - sourceStartMs)
       const deltaB = Math.abs(b.startTime.getTime() - sourceStartMs)

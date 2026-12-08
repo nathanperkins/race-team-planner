@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.9 {#version-1.9}
+
+**Released on <time datetime="2026-12-08">December 8, 2026</time>**
+
+[1 issue completed][Milestone 15] by **[Nathan]**.
+
+### Highlights
+
+Version 1.9 refines the Merge Manual Event workflow so the target synced event dropdown defaults to a ±3-day window around the manual event (working cleanly for both upcoming and historical events) and replaces the 50-event **Include past events** cutoff with an unrestricted **Show all events** toggle sorted closest by date.
+
+### Admin & Event Management
+
+- **Filter Merge Event target dropdown to ±3 days by default** - Updated `getMergeTargetEvents` and `MergeEventModal` to filter target synced events by `[startTime, endTime]` overlap within ±3 days of the manual event by default, added an informative empty-state callout with a quick **Show all synced events** action when no synced events fall inside the default window, and replaced **Include past events** with **Show all events** (lifting the 50-event limit to a 500-event safety cap while preserving closest-first proximity sorting) ([#410](https://github.com/nathanperkins/race-team-planner/issues/410) by [Nathan])
+
 ## Version 1.8.2 {#version-1.8.2}
 
 **Released on <time datetime="2026-12-07">December 7, 2026</time>**
@@ -571,6 +585,7 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 12]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.2%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 13]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.3%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 14]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.4%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 15]: https://github.com/nathanperkins/race-team-planner/milestone/15
 [Milestone 16]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.5%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 17]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.8.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 18]: https://github.com/nathanperkins/race-team-planner/milestone/18

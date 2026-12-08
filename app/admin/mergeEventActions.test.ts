@@ -135,7 +135,7 @@ describe('mergeEventActions', () => {
       })
     })
 
-    it('sorts target synced events by proximity to sourceEvent.startTime and includes registration-only car classes', async () => {
+    it('sorts target synced events by proximity to sourceEvent.startTime (then startTime, then name) and includes registration-only car classes', async () => {
       mockPrisma.event.findUnique.mockResolvedValue({
         id: 'evt_src',
         name: 'Manual Daytona',
@@ -187,6 +187,45 @@ describe('mergeEventActions', () => {
           races: [],
         },
         {
+          id: 'tgt-tie-after',
+          name: 'After Tie',
+          track: 'Daytona',
+          trackConfig: null,
+          startTime: new Date('2026-07-11T14:00:00Z'),
+          endTime: new Date('2026-07-12T14:00:00Z'),
+          externalId: 'sync-tie-after',
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [{ id: 'tcls-1', externalId: 100, name: 'GT3', shortName: 'GT3' }],
+          races: [],
+        },
+        {
+          id: 'tgt-tie-before-b',
+          name: 'Bravo Tie',
+          track: 'Daytona',
+          trackConfig: null,
+          startTime: new Date('2026-07-11T10:00:00Z'),
+          endTime: new Date('2026-07-12T10:00:00Z'),
+          externalId: 'sync-tie-b',
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [{ id: 'tcls-1', externalId: 100, name: 'GT3', shortName: 'GT3' }],
+          races: [],
+        },
+        {
+          id: 'tgt-tie-before-a',
+          name: 'Alpha Tie',
+          track: 'Daytona',
+          trackConfig: null,
+          startTime: new Date('2026-07-11T10:00:00Z'),
+          endTime: new Date('2026-07-12T10:00:00Z'),
+          externalId: 'sync-tie-a',
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [{ id: 'tcls-1', externalId: 100, name: 'GT3', shortName: 'GT3' }],
+          races: [],
+        },
+        {
           id: 'tgt-near',
           name: 'Daytona 24',
           track: 'Daytona',
@@ -204,12 +243,80 @@ describe('mergeEventActions', () => {
       const result = await getMergeTargetEvents('evt_src')
       expect(result.success).toBe(true)
       if (result.success) {
-        expect(result.targets.map((t) => t.id)).toEqual(['tgt-near', 'tgt-far'])
+        expect(result.targets.map((t) => t.id)).toEqual([
+          'tgt-near',
+          'tgt-tie-before-a',
+          'tgt-tie-before-b',
+          'tgt-tie-after',
+          'tgt-far',
+        ])
         expect(result.sourceEvent.carClasses.map((c) => c.id)).toEqual(['cls-1', 'cls-extra'])
       }
     })
 
-    it('caps past target queries at 50 most recent synced events when includePast is true', async () => {
+    it('removes the date cutoff, caps at 500, and sorts >50 older events by proximity when showAll is true', async () => {
+      mockPrisma.event.findUnique.mockResolvedValue({
+        id: 'evt_src',
+        name: 'Historical Manual Event',
+        track: 'Daytona',
+        trackConfig: null,
+        startTime: new Date('2025-01-18T12:00:00Z'),
+        endTime: new Date('2025-01-19T12:00:00Z'),
+        externalId: null,
+        discordTeamsThreadId: null,
+        discordTeamThreads: null,
+        carClasses: [],
+        races: [],
+      })
+
+      // 55 synced events returned newest-first, with the oldest one matching the 2025 source date
+      const newerEvents = Array.from({ length: 54 }, (_, idx) => ({
+        id: `tgt-newer-${idx}`,
+        name: `Newer Event ${idx}`,
+        track: 'Spa',
+        trackConfig: null,
+        startTime: new Date(Date.UTC(2026, 11, 1) - idx * 86_400_000),
+        endTime: new Date(Date.UTC(2026, 11, 2) - idx * 86_400_000),
+        externalId: `sync-newer-${idx}`,
+        discordTeamsThreadId: null,
+        discordTeamThreads: null,
+        carClasses: [],
+        races: [],
+      }))
+      const oldestMatch = {
+        id: 'tgt-2025-match',
+        name: 'Daytona 2025',
+        track: 'Daytona',
+        trackConfig: null,
+        startTime: new Date('2025-01-18T13:00:00Z'),
+        endTime: new Date('2025-01-19T13:00:00Z'),
+        externalId: 'sync-2025',
+        discordTeamsThreadId: null,
+        discordTeamThreads: null,
+        carClasses: [],
+        races: [],
+      }
+      mockPrisma.event.findMany.mockResolvedValue([...newerEvents, oldestMatch])
+
+      const result = await getMergeTargetEvents('evt_src', { showAll: true })
+      expect(result.success).toBe(true)
+      expect(mockPrisma.event.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            externalId: { not: null },
+            id: { not: 'evt_src' },
+          },
+          orderBy: { startTime: 'desc' },
+          take: 500,
+        })
+      )
+      if (result.success) {
+        expect(result.targets).toHaveLength(55)
+        expect(result.targets[0].id).toBe('tgt-2025-match')
+      }
+    })
+
+    it('preserves backwards compatibility with includePast while letting explicit showAll take precedence', async () => {
       mockPrisma.event.findUnique.mockResolvedValue({
         id: 'evt_src',
         name: 'Manual Daytona',
@@ -225,29 +332,51 @@ describe('mergeEventActions', () => {
       })
       mockPrisma.event.findMany.mockResolvedValue([])
 
-      const result = await getMergeTargetEvents('evt_src', { includePast: true })
-      expect(result.success).toBe(true)
-      expect(mockPrisma.event.findMany).toHaveBeenCalledWith(
+      // Legacy { includePast: true } behaves like showAll: true
+      const legacyResult = await getMergeTargetEvents('evt_src', { includePast: true })
+      expect(legacyResult.success).toBe(true)
+      expect(mockPrisma.event.findMany).toHaveBeenLastCalledWith(
         expect.objectContaining({
+          where: {
+            externalId: { not: null },
+            id: { not: 'evt_src' },
+          },
           orderBy: { startTime: 'desc' },
-          take: 50,
+          take: 500,
+        })
+      )
+
+      // Explicit { showAll: false, includePast: true } honors showAll: false
+      const overrideResult = await getMergeTargetEvents('evt_src', {
+        showAll: false,
+        includePast: true,
+      })
+      expect(overrideResult.success).toBe(true)
+      expect(mockPrisma.event.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: {
+            externalId: { not: null },
+            id: { not: 'evt_src' },
+            startTime: { lte: new Date('2026-07-15T12:00:00.000Z') },
+            endTime: { gte: new Date('2026-07-08T12:00:00.000Z') },
+          },
         })
       )
     })
 
-    it('limits default target synced events lookback to 7 days (1 week) when includePast is false', async () => {
-      const fixedNow = new Date('2026-07-15T12:00:00.000Z')
+    it('filters default target synced events to ±3 days around sourceEvent [startTime, endTime] regardless of current time', async () => {
+      const fixedNow = new Date('2026-12-08T12:00:00.000Z')
       vi.useFakeTimers()
       vi.setSystemTime(fixedNow)
 
       try {
         mockPrisma.event.findUnique.mockResolvedValue({
           id: 'evt_src',
-          name: 'Manual Daytona',
+          name: 'Manual Historical Daytona',
           track: 'Daytona',
           trackConfig: null,
-          startTime: new Date('2026-07-11T12:00:00Z'),
-          endTime: new Date('2026-07-12T12:00:00Z'),
+          startTime: new Date('2025-07-11T12:00:00Z'),
+          endTime: new Date('2025-07-12T12:00:00Z'),
           externalId: null,
           discordTeamsThreadId: null,
           discordTeamThreads: null,
@@ -258,18 +387,47 @@ describe('mergeEventActions', () => {
 
         const result = await getMergeTargetEvents('evt_src')
         expect(result.success).toBe(true)
-        expect(mockPrisma.event.findMany).toHaveBeenCalledWith(
-          expect.objectContaining({
-            where: expect.objectContaining({
-              externalId: { not: null },
-              id: { not: 'evt_src' },
-              endTime: { gte: new Date('2026-07-08T12:00:00.000Z') },
-            }),
-          })
-        )
+        const queryArgs = mockPrisma.event.findMany.mock.calls[0][0]
+        expect(queryArgs.where).toEqual({
+          externalId: { not: null },
+          id: { not: 'evt_src' },
+          startTime: { lte: new Date('2025-07-15T12:00:00.000Z') },
+          endTime: { gte: new Date('2025-07-08T12:00:00.000Z') },
+        })
+        expect(queryArgs.take).toBeUndefined()
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it('guards against inverted source event dates when computing the ±3 day window', async () => {
+      mockPrisma.event.findUnique.mockResolvedValue({
+        id: 'evt_inverted',
+        name: 'Inverted Dates Manual Event',
+        track: 'Sebring',
+        trackConfig: null,
+        startTime: new Date('2026-07-11T12:00:00Z'),
+        endTime: new Date('2026-07-01T12:00:00Z'),
+        externalId: null,
+        discordTeamsThreadId: null,
+        discordTeamThreads: null,
+        carClasses: [],
+        races: [],
+      })
+      mockPrisma.event.findMany.mockResolvedValue([])
+
+      const result = await getMergeTargetEvents('evt_inverted')
+      expect(result.success).toBe(true)
+      expect(mockPrisma.event.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            externalId: { not: null },
+            id: { not: 'evt_inverted' },
+            startTime: { lte: new Date('2026-07-14T12:00:00.000Z') },
+            endTime: { gte: new Date('2026-07-08T12:00:00.000Z') },
+          },
+        })
+      )
     })
   })
 
