@@ -43,9 +43,11 @@ export default async function RosterPage({ searchParams }: Props) {
       registrations: {
         select: {
           raceId: true,
+          resultOutcome: true,
           race: {
             select: {
               endTime: true,
+              eventId: true,
             },
           },
         },
@@ -59,7 +61,10 @@ export default async function RosterPage({ searchParams }: Props) {
         select: {
           raceResult: {
             select: {
+              id: true,
+              subsessionId: true,
               raceId: true,
+              eventId: true,
             },
           },
         },
@@ -67,7 +72,7 @@ export default async function RosterPage({ searchParams }: Props) {
     },
   })
 
-  // Process counts and sort (merging verified-only results so Completed matches /users/[id]/registrations?filter=completed)
+  // Process counts and sort (strictly counting qualifying SRG team finishes, excluding DNS/No Team Formed/non-qualifying/backups)
   const now = new Date()
   const users = usersData.map((user) => {
     const completedRegistrations = user.registrations.filter((r) => r.race.endTime <= now)

@@ -1,0 +1,930 @@
+import { describe, expect, it } from 'vitest'
+import {
+  ParticipationQualification,
+  RaceResultSource,
+  RegistrationOutcome,
+  ResultsSyncStatus,
+} from '@/lib/generated/prisma/enums'
+import {
+  buildRegistrationsHref,
+  filterRegistrationItems,
+  getRegistrationOutcomeMeta,
+  mergeAndCollapseRegistrations,
+  parseRegistrationsSearchParams,
+  type RegistrationRecordInput,
+  type ResultParticipationInput,
+} from './registration-filters'
+
+const NOW = new Date('2026-12-08T12:00:00Z')
+
+function makeReg(
+  overrides: Partial<RegistrationRecordInput> & {
+    id: string
+    raceId: string
+  }
+): RegistrationRecordInput {
+  return {
+    teamId: null,
+    resultOutcome: null,
+    carClass: { id: 'cc-gt3', shortName: 'GT3', name: 'GT3 Class' },
+    team: null,
+    race: {
+      id: overrides.raceId,
+      eventId: 'evt-1',
+      startTime: new Date('2026-12-01T14:00:00Z'),
+      endTime: new Date('2026-12-01T20:00:00Z'),
+      teamsAssigned: false,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      event: {
+        id: 'evt-1',
+        name: 'Test Endurance Event',
+        track: 'Sebring International Raceway',
+        trackConfig: 'International',
+        discordTeamsThreadId: null,
+        carClasses: [],
+        races: [{ id: overrides.raceId, startTime: new Date('2026-12-01T14:00:00Z') }],
+        durationMins: 360,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+      },
+    },
+    ...overrides,
+  }
+}
+
+function makeParticipation(
+  overrides: Partial<ResultParticipationInput['raceResult']> & {
+    driverId?: string
+    subsessionId: number
+  }
+): ResultParticipationInput {
+  const { driverId, ...raceResultOverrides } = overrides
+  return {
+    id: driverId ?? `rrd-${overrides.subsessionId}`,
+    lapsComplete: 42,
+    incidents: 3,
+    raceResult: {
+      id: `rr-${overrides.subsessionId}`,
+      raceId: null,
+      eventId: null,
+      teamId: null,
+      eventName: 'Test Endurance Event',
+      trackName: 'Sebring International Raceway',
+      trackConfig: 'International',
+      carClassName: 'GT3',
+      teamName: 'APEX Red',
+      startTime: new Date('2026-12-01T14:00:00Z'),
+      source: RaceResultSource.AUTO_SYNC,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
+      finishPositionInClass: 2,
+      carsInClass: 15,
+      team: { name: 'APEX Red', alias: 'Red' },
+      carClass: { shortName: 'GT3', name: 'GT3 Class' },
+      ...raceResultOverrides,
+    },
+  }
+}
+
+describe('parseRegistrationsSearchParams & buildRegistrationsHref', () => {
+  it('defaults to recent view and all outcomes with empty secondary filters', () => {
+    expect(parseRegistrationsSearchParams({})).toEqual({
+      view: 'recent',
+      outcome: 'all',
+      q: '',
+      carClass: '',
+      team: '',
+    })
+  })
+
+  it('preserves backwards compatibility with ?filter=completed, ?filter=upcoming, and ?showCompleted=true', () => {
+    expect(parseRegistrationsSearchParams({ filter: 'completed' }).view).toBe('completed')
+    expect(parseRegistrationsSearchParams({ filter: 'upcoming' }).view).toBe('upcoming')
+    expect(parseRegistrationsSearchParams({ filter: 'all' }).view).toBe('all')
+    expect(parseRegistrationsSearchParams({ showCompleted: 'true' }).view).toBe('all')
+    // filter=completed takes precedence over showCompleted=true
+    expect(
+      parseRegistrationsSearchParams({ filter: 'completed', showCompleted: 'true' }).view
+    ).toBe('completed')
+  })
+
+  it('falls back to recent view for bogus filter values and handles array params safely', () => {
+    expect(parseRegistrationsSearchParams({ filter: 'invalid' }).view).toBe('recent')
+    expect(
+      parseRegistrationsSearchParams({
+        filter: ['completed', 'upcoming'],
+        outcome: ['non-qualifying', 'verified'],
+        q: ['  Sebring ', 'Daytona'],
+      })
+    ).toEqual({
+      view: 'completed',
+      outcome: 'non-qualifying',
+      q: 'Sebring',
+      carClass: '',
+      team: '',
+    })
+  })
+
+  it('clears outcome to all when view is upcoming so upcoming events are never hidden', () => {
+    expect(
+      parseRegistrationsSearchParams({
+        filter: 'upcoming',
+        outcome: 'verified',
+      })
+    ).toMatchObject({
+      view: 'upcoming',
+      outcome: 'all',
+    })
+  })
+
+  it('builds clean canonical URLs omitting default values and excluding outcome on upcoming', () => {
+    expect(
+      buildRegistrationsHref('user-1', {
+        view: 'recent',
+        outcome: 'all',
+        q: '',
+        carClass: '',
+        team: '',
+      })
+    ).toBe('/users/user-1/registrations')
+
+    expect(
+      buildRegistrationsHref('user-1', {
+        view: 'completed',
+        outcome: 'non-qualifying',
+        q: '  Nurburgring ',
+        carClass: 'GT3',
+        team: 'Red Racing',
+      })
+    ).toBe(
+      '/users/user-1/registrations?filter=completed&outcome=non-qualifying&q=Nurburgring&carClass=GT3&team=Red+Racing'
+    )
+
+    expect(
+      buildRegistrationsHref('user-1', {
+        view: 'upcoming',
+        outcome: 'verified',
+        q: 'Sebring',
+        carClass: '',
+        team: '',
+      })
+    ).toBe('/users/user-1/registrations?filter=upcoming&q=Sebring')
+  })
+})
+
+describe('mergeAndCollapseRegistrations', () => {
+  it('collapses unused backup availability timeslots when the user has a verified qualifying result on the same event', () => {
+    const slot1Start = new Date('2026-12-05T14:00:00Z')
+    const slot1End = new Date('2026-12-05T20:00:00Z')
+    const slot2Start = new Date('2026-12-06T14:00:00Z')
+    const slot2End = new Date('2026-12-06T20:00:00Z')
+
+    const regBackup = makeReg({
+      id: 'reg-slot-1',
+      raceId: 'race-slot-1',
+      resultOutcome: RegistrationOutcome.VERIFIED, // #406 sets VERIFIED on sibling slots
+      race: {
+        id: 'race-slot-1',
+        eventId: 'evt-bathurst',
+        startTime: slot1Start,
+        endTime: slot1End,
+        teamsAssigned: false,
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        event: {
+          id: 'evt-bathurst',
+          name: 'Bathurst 12hr',
+          track: 'Mount Panorama',
+          trackConfig: null,
+          discordTeamsThreadId: null,
+          carClasses: [],
+          races: [
+            { id: 'race-slot-1', startTime: slot1Start },
+            { id: 'race-slot-2', startTime: slot2Start },
+          ],
+          durationMins: 360,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+        },
+      },
+    })
+
+    const regPrimary = makeReg({
+      id: 'reg-slot-2',
+      raceId: 'race-slot-2',
+      teamId: 'team-blue',
+      team: { id: 'team-blue', name: 'APEX Blue', alias: 'Blue' },
+      resultOutcome: RegistrationOutcome.VERIFIED,
+      race: {
+        id: 'race-slot-2',
+        eventId: 'evt-bathurst',
+        startTime: slot2Start,
+        endTime: slot2End,
+        teamsAssigned: true,
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        event: regBackup.race.event,
+      },
+    })
+
+    const participation = makeParticipation({
+      subsessionId: 91000101,
+      raceId: 'race-slot-2',
+      eventId: 'evt-bathurst',
+      teamId: 'team-red',
+      teamName: 'APEX Red',
+      team: { name: 'APEX Red', alias: 'Red' },
+      startTime: slot2Start,
+    })
+
+    const res = mergeAndCollapseRegistrations([regBackup, regPrimary], [participation], 'desc', NOW)
+
+    expect(res.collapsedBackupCount).toBe(1)
+    expect(res.items).toHaveLength(1)
+    expect(res.items[0]).toMatchObject({
+      kind: 'registration',
+      outcome: 'VERIFIED',
+      collapsedBackupCount: 1,
+      teamDisplayName: 'Red',
+      teamSwapped: true,
+      registeredTeamName: 'Blue',
+      timeslotSwapped: false,
+    })
+  })
+
+  it('matches timeslot-swapped qualifying result on the same eventId without creating duplicate rows', () => {
+    const slot1Start = new Date('2026-12-05T14:00:00Z')
+    const slot1End = new Date('2026-12-05T20:00:00Z')
+    const slot2Start = new Date('2026-12-06T14:00:00Z')
+
+    const regSlot1 = makeReg({
+      id: 'reg-slot-1',
+      raceId: 'race-slot-1',
+      teamId: 'team-blue',
+      team: { id: 'team-blue', name: 'APEX Blue', alias: 'Blue' },
+      resultOutcome: RegistrationOutcome.VERIFIED,
+      race: {
+        id: 'race-slot-1',
+        eventId: 'evt-glen',
+        startTime: slot1Start,
+        endTime: slot1End,
+        teamsAssigned: true,
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        event: {
+          id: 'evt-glen',
+          name: 'Watkins Glen 6hr',
+          track: 'Watkins Glen',
+          trackConfig: 'Boot',
+          discordTeamsThreadId: null,
+          carClasses: [],
+          races: [
+            { id: 'race-slot-1', startTime: slot1Start },
+            { id: 'race-slot-2', startTime: slot2Start },
+          ],
+          durationMins: 360,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+        },
+      },
+    })
+
+    const participationSlot2 = makeParticipation({
+      subsessionId: 91000202,
+      raceId: 'race-slot-2',
+      eventId: 'evt-glen',
+      teamId: 'team-blue',
+      team: { name: 'APEX Blue', alias: 'Blue' },
+      startTime: slot2Start,
+    })
+
+    const res = mergeAndCollapseRegistrations([regSlot1], [participationSlot2], 'desc', NOW)
+
+    expect(res.collapsedBackupCount).toBe(0)
+    expect(res.items).toHaveLength(1)
+    expect(res.items[0]).toMatchObject({
+      kind: 'registration',
+      outcome: 'VERIFIED',
+      timeslotSwapped: true,
+      sortTime: slot2Start,
+      iRacingResultUrl:
+        'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=91000202',
+    })
+  })
+
+  it('keeps both rows when user actually drove two distinct qualifying subsessions on the same event', () => {
+    const slot1Start = new Date('2026-12-05T14:00:00Z')
+    const slot2Start = new Date('2026-12-06T14:00:00Z')
+
+    const reg1 = makeReg({
+      id: 'reg-1',
+      raceId: 'r-1',
+      resultOutcome: RegistrationOutcome.VERIFIED,
+      race: {
+        id: 'r-1',
+        eventId: 'evt-dual',
+        startTime: slot1Start,
+        endTime: new Date('2026-12-05T20:00:00Z'),
+        teamsAssigned: true,
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        event: {
+          id: 'evt-dual',
+          name: 'Sebring 6hr',
+          track: 'Sebring',
+          trackConfig: null,
+          discordTeamsThreadId: null,
+          carClasses: [],
+          races: [],
+          durationMins: 360,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+        },
+      },
+    })
+    const reg2 = makeReg({
+      id: 'reg-2',
+      raceId: 'r-2',
+      resultOutcome: RegistrationOutcome.VERIFIED,
+      race: {
+        ...reg1.race,
+        id: 'r-2',
+        startTime: slot2Start,
+        endTime: new Date('2026-12-06T20:00:00Z'),
+      },
+    })
+
+    const p1 = makeParticipation({ subsessionId: 1001, raceId: 'r-1', eventId: 'evt-dual' })
+    const p2 = makeParticipation({ subsessionId: 1002, raceId: 'r-2', eventId: 'evt-dual' })
+
+    const res = mergeAndCollapseRegistrations([reg1, reg2], [p1, p2], 'desc', NOW)
+
+    expect(res.collapsedBackupCount).toBe(0)
+    expect(res.items).toHaveLength(2)
+  })
+
+  it('never collapses an upcoming registration even when an earlier slot of the same event already verified', () => {
+    const pastStart = new Date('2026-12-06T14:00:00Z')
+    const pastEnd = new Date('2026-12-06T20:00:00Z')
+    const futureStart = new Date('2026-12-10T14:00:00Z')
+    const futureEnd = new Date('2026-12-10T20:00:00Z')
+
+    const regPast = makeReg({
+      id: 'reg-past',
+      raceId: 'r-past',
+      resultOutcome: RegistrationOutcome.VERIFIED,
+      race: {
+        id: 'r-past',
+        eventId: 'evt-week',
+        startTime: pastStart,
+        endTime: pastEnd,
+        teamsAssigned: true,
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        event: {
+          id: 'evt-week',
+          name: 'Multi-day Event',
+          track: 'Daytona',
+          trackConfig: null,
+          discordTeamsThreadId: null,
+          carClasses: [],
+          races: [],
+          durationMins: 360,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+        },
+      },
+    })
+    const regFuture = makeReg({
+      id: 'reg-future',
+      raceId: 'r-future',
+      race: {
+        ...regPast.race,
+        id: 'r-future',
+        startTime: futureStart,
+        endTime: futureEnd,
+        resultsSyncStatus: ResultsSyncStatus.PENDING,
+      },
+    })
+
+    const pPast = makeParticipation({ subsessionId: 2001, raceId: 'r-past', eventId: 'evt-week' })
+    const res = mergeAndCollapseRegistrations([regPast, regFuture], [pPast], 'asc', NOW)
+
+    expect(res.collapsedBackupCount).toBe(0)
+    expect(res.items).toHaveLength(2)
+    expect(res.items[0].outcome).toBe('VERIFIED')
+    expect(res.items[1].outcome).toBe('UPCOMING')
+  })
+
+  it('maps all 5 finalized outcomes plus Pending Sync and attaches non-qualifying iRacing result links', () => {
+    const regs: RegistrationRecordInput[] = [
+      makeReg({
+        id: 'reg-solo',
+        raceId: 'r-solo',
+        resultOutcome: RegistrationOutcome.SOLO_RACE,
+      }),
+      makeReg({
+        id: 'reg-no-mate',
+        raceId: 'r-no-mate',
+        teamId: 'team-green',
+        team: { id: 'team-green', name: 'APEX Green', alias: 'Green' },
+        resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+      }),
+      makeReg({
+        id: 'reg-no-team',
+        raceId: 'r-no-team',
+        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+      }),
+      makeReg({
+        id: 'reg-dns',
+        raceId: 'r-dns',
+        teamId: 'team-yellow',
+        team: { id: 'team-yellow', name: 'APEX Yellow', alias: 'Yellow' },
+        resultOutcome: RegistrationOutcome.DNS,
+      }),
+      makeReg({
+        id: 'reg-pending',
+        raceId: 'r-pending',
+        resultOutcome: null,
+        race: {
+          id: 'r-pending',
+          eventId: 'evt-pending',
+          startTime: new Date('2026-12-08T04:00:00Z'),
+          endTime: new Date('2026-12-08T08:00:00Z'), // 4h ago -> within 24h window
+          teamsAssigned: false,
+          resultsSyncStatus: ResultsSyncStatus.PENDING,
+          event: {
+            id: 'evt-pending',
+            name: 'Suzuka 4hr',
+            track: 'Suzuka',
+            trackConfig: null,
+            discordTeamsThreadId: null,
+            carClasses: [],
+            races: [],
+            durationMins: 240,
+            tempValue: null,
+            tempUnits: null,
+            relHumidity: null,
+          },
+        },
+      }),
+    ]
+
+    const soloParticipation = makeParticipation({
+      subsessionId: 3001,
+      raceId: 'r-solo',
+      eventId: 'evt-solo',
+      teamId: null,
+      team: null,
+      teamName: 'Alice Solo',
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.SOLO_EVENT,
+    })
+
+    const noMateParticipation = makeParticipation({
+      subsessionId: 3002,
+      raceId: 'r-no-mate',
+      eventId: 'evt-no-mate',
+      teamId: 'team-green',
+      team: { name: 'APEX Green', alias: 'Green' },
+      teamName: 'APEX Green',
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+    })
+
+    const res = mergeAndCollapseRegistrations(
+      regs,
+      [soloParticipation, noMateParticipation],
+      'desc',
+      NOW
+    )
+
+    const byId = new Map(res.items.map((item) => [item.key, item]))
+
+    expect(byId.get('reg-reg-solo')).toMatchObject({
+      outcome: 'SOLO_RACE',
+      teamDisplayName: 'Solo Entry',
+      teamFilterValue: null,
+      iRacingResultUrl:
+        'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=3001',
+    })
+    expect(byId.get('reg-reg-no-mate')).toMatchObject({
+      outcome: 'NO_SRG_TEAMMATE',
+      teamDisplayName: 'Green',
+      teamFilterValue: 'Green',
+      iRacingResultUrl:
+        'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=3002',
+    })
+    expect(byId.get('reg-reg-no-team')?.outcome).toBe('NO_TEAM_FORMED')
+    expect(byId.get('reg-reg-dns')?.outcome).toBe('DNS')
+    expect(byId.get('reg-reg-pending')).toMatchObject({
+      outcome: 'PENDING_SYNC',
+      withinSyncWindow: true,
+    })
+  })
+
+  it('does NOT collapse 2 un-raced slots (DNS / Pending Sync) on the same event when no verified result exists', () => {
+    const slot1 = makeReg({
+      id: 'reg-s1',
+      raceId: 'r-s1',
+      resultOutcome: RegistrationOutcome.DNS,
+    })
+    const slot2 = makeReg({
+      id: 'reg-s2',
+      raceId: 'r-s2',
+      resultOutcome: null,
+      race: {
+        ...slot1.race,
+        id: 'r-s2',
+        startTime: new Date('2026-12-08T04:00:00Z'),
+        endTime: new Date('2026-12-08T08:00:00Z'),
+        resultsSyncStatus: ResultsSyncStatus.PENDING,
+      },
+    })
+
+    const res = mergeAndCollapseRegistrations([slot1, slot2], [], 'desc', NOW)
+
+    expect(res.collapsedBackupCount).toBe(0)
+    expect(res.items).toHaveLength(2)
+    expect(res.items.map((i) => i.outcome)).toEqual(['PENDING_SYNC', 'DNS'])
+  })
+
+  it('emits standalone result-only items for both qualifying and unregistered non-qualifying results', () => {
+    const pQual = makeParticipation({
+      subsessionId: 8001,
+      raceId: null,
+      eventId: null,
+      eventName: 'Imported Classic',
+      teamName: 'APEX Gold',
+      team: null,
+      source: RaceResultSource.ADMIN_IMPORT,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
+    })
+    const pNonQual = makeParticipation({
+      subsessionId: 8002,
+      raceId: 'r-unreg',
+      eventId: 'evt-unreg',
+      eventName: 'Ad-Hoc Team Entry',
+      teamId: 'team-green',
+      team: { name: 'Green', alias: 'Green' },
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+    })
+
+    const res = mergeAndCollapseRegistrations([], [pQual, pNonQual], 'desc', NOW)
+
+    expect(res.items).toHaveLength(2)
+    expect(res.items[0]).toMatchObject({
+      kind: 'result-only',
+      outcome: 'VERIFIED',
+      teamDisplayName: 'APEX Gold',
+      teamFilterValue: 'APEX Gold',
+    })
+    expect(res.items[1]).toMatchObject({
+      kind: 'result-only',
+      outcome: 'NO_SRG_TEAMMATE',
+      teamDisplayName: 'Green',
+      teamFilterValue: 'Green',
+    })
+  })
+
+  it('does not consume a RaceResult in Pass 1 for an uncompleted registration (endTime > now)', () => {
+    const regFutureEnd = makeReg({
+      id: 'reg-early',
+      raceId: 'r-early',
+      race: {
+        id: 'r-early',
+        eventId: 'evt-early',
+        startTime: new Date('2026-12-08T10:00:00Z'),
+        endTime: new Date('2026-12-08T16:00:00Z'), // > NOW (overestimated duration)
+        teamsAssigned: true,
+        resultsSyncStatus: ResultsSyncStatus.PENDING,
+        event: {
+          id: 'evt-early',
+          name: 'Early Finish Endurance',
+          track: 'Monza',
+          trackConfig: null,
+          discordTeamsThreadId: null,
+          carClasses: [],
+          races: [],
+          durationMins: 360,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+        },
+      },
+    })
+    const earlyResult = makeParticipation({
+      subsessionId: 8003,
+      raceId: 'r-early',
+      eventId: 'evt-early',
+      eventName: 'Early Finish Endurance',
+      startTime: new Date('2026-12-08T10:00:00Z'),
+    })
+
+    const res = mergeAndCollapseRegistrations([regFutureEnd], [earlyResult], 'desc', NOW)
+
+    expect(res.items).toHaveLength(2)
+    expect(res.items.map((i) => i.outcome)).toEqual(
+      expect.arrayContaining(['UPCOMING', 'VERIFIED'])
+    )
+  })
+
+  it('preserves sibling VERIFIED fallback registration when another slot on the event matched a non-qualifying result', () => {
+    const regSoloSlot = makeReg({
+      id: 'reg-solo-slot',
+      raceId: 'r-solo-slot',
+      resultOutcome: RegistrationOutcome.VERIFIED,
+      race: {
+        id: 'r-solo-slot',
+        eventId: 'evt-mixed',
+        startTime: new Date('2026-12-01T14:00:00Z'),
+        endTime: new Date('2026-12-01T18:00:00Z'),
+        teamsAssigned: false,
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        event: {
+          id: 'evt-mixed',
+          name: 'Mixed Event',
+          track: 'Spa',
+          trackConfig: null,
+          discordTeamsThreadId: null,
+          carClasses: [],
+          races: [],
+          durationMins: 240,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+        },
+      },
+    })
+    const regVerifiedSlot = makeReg({
+      id: 'reg-ver-slot',
+      raceId: 'r-ver-slot',
+      resultOutcome: RegistrationOutcome.VERIFIED,
+      race: {
+        ...regSoloSlot.race,
+        id: 'r-ver-slot',
+        startTime: new Date('2026-12-02T14:00:00Z'),
+        endTime: new Date('2026-12-02T18:00:00Z'),
+      },
+    })
+    const soloResult = makeParticipation({
+      subsessionId: 8004,
+      raceId: 'r-solo-slot',
+      eventId: 'evt-mixed',
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.SOLO_EVENT,
+    })
+
+    const res = mergeAndCollapseRegistrations(
+      [regSoloSlot, regVerifiedSlot],
+      [soloResult],
+      'desc',
+      NOW
+    )
+
+    expect(res.items).toHaveLength(2)
+    expect(res.items.map((i) => i.outcome)).toEqual(
+      expect.arrayContaining(['SOLO_RACE', 'VERIFIED'])
+    )
+  })
+
+  it('resolves un-raced sibling slot with propagated #406 SOLO_RACE/NO_SRG_TEAMMATE outcome to DNS instead of duplicating non-qualifying row', () => {
+    const slot1 = makeReg({
+      id: 'reg-slot-1',
+      raceId: 'r-s1',
+      resultOutcome: RegistrationOutcome.SOLO_RACE, // propagated by #406
+      race: {
+        id: 'r-s1',
+        eventId: 'evt-solo-multi',
+        startTime: new Date('2026-12-01T14:00:00Z'),
+        endTime: new Date('2026-12-01T18:00:00Z'),
+        teamsAssigned: false,
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        event: {
+          id: 'evt-solo-multi',
+          name: 'Nurburgring Multi',
+          track: 'Nürburgring',
+          trackConfig: null,
+          discordTeamsThreadId: null,
+          carClasses: [],
+          races: [],
+          durationMins: 240,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+        },
+      },
+    })
+    const slot2 = makeReg({
+      id: 'reg-slot-2',
+      raceId: 'r-s2',
+      resultOutcome: RegistrationOutcome.SOLO_RACE,
+      race: {
+        ...slot1.race,
+        id: 'r-s2',
+        startTime: new Date('2026-12-02T14:00:00Z'),
+        endTime: new Date('2026-12-02T18:00:00Z'),
+      },
+    })
+    const soloResult = makeParticipation({
+      subsessionId: 8005,
+      raceId: 'r-s2',
+      eventId: 'evt-solo-multi',
+      teamId: null,
+      team: null,
+      teamName: 'Alice Solo',
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.SOLO_EVENT,
+    })
+
+    const res = mergeAndCollapseRegistrations([slot1, slot2], [soloResult], 'desc', NOW)
+
+    expect(res.items).toHaveLength(2)
+    const byKey = new Map(res.items.map((item) => [item.key, item]))
+    expect(byKey.get('reg-reg-slot-2')).toMatchObject({
+      outcome: 'SOLO_RACE',
+      iRacingResultUrl:
+        'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=8005',
+    })
+    expect(byKey.get('reg-reg-slot-1')).toMatchObject({
+      outcome: 'DNS',
+      iRacingResultUrl: null,
+    })
+  })
+})
+
+describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
+  it('filters by outcome group, search text, car class, and team and exposes available dropdown options', () => {
+    const items = mergeAndCollapseRegistrations(
+      [
+        makeReg({
+          id: 'r1',
+          raceId: 'race-1',
+          resultOutcome: RegistrationOutcome.VERIFIED,
+          teamId: 'team-red',
+          team: { id: 'team-red', name: 'Red Racing', alias: 'Red' },
+        }),
+        makeReg({
+          id: 'r2',
+          raceId: 'race-2',
+          carClass: { id: 'cc-lmp2', shortName: 'LMP2', name: 'LMP2 Class' },
+          resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+          teamId: 'team-green',
+          team: { id: 'team-green', name: 'Green Performance', alias: 'Green' },
+          race: {
+            id: 'race-2',
+            eventId: 'evt-2',
+            startTime: new Date('2026-12-02T14:00:00Z'),
+            endTime: new Date('2026-12-02T18:00:00Z'),
+            teamsAssigned: true,
+            resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+            event: {
+              id: 'evt-2',
+              name: 'Imola 6hr',
+              track: 'Autodromo Enzo e Dino Ferrari',
+              trackConfig: null,
+              discordTeamsThreadId: null,
+              carClasses: [],
+              races: [],
+              durationMins: 360,
+              tempValue: null,
+              tempUnits: null,
+              relHumidity: null,
+            },
+          },
+        }),
+        makeReg({
+          id: 'r3',
+          raceId: 'race-3',
+          resultOutcome: RegistrationOutcome.DNS,
+          race: {
+            id: 'race-3',
+            eventId: 'evt-3',
+            startTime: new Date('2026-12-03T14:00:00Z'),
+            endTime: new Date('2026-12-03T16:00:00Z'),
+            teamsAssigned: false,
+            resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+            event: {
+              id: 'evt-3',
+              name: 'Monza Sprint',
+              track: 'Monza',
+              trackConfig: null,
+              discordTeamsThreadId: null,
+              carClasses: [],
+              races: [],
+              durationMins: 120,
+              tempValue: null,
+              tempUnits: null,
+              relHumidity: null,
+            },
+          },
+        }),
+        makeReg({
+          id: 'r4',
+          raceId: 'race-4',
+          resultOutcome: null,
+          race: {
+            id: 'race-4',
+            eventId: 'evt-4',
+            startTime: new Date('2026-12-08T06:00:00Z'),
+            endTime: new Date('2026-12-08T09:00:00Z'),
+            teamsAssigned: false,
+            resultsSyncStatus: ResultsSyncStatus.PENDING,
+            event: {
+              id: 'evt-4',
+              name: 'Suzuka 3hr',
+              track: 'Suzuka',
+              trackConfig: null,
+              discordTeamsThreadId: null,
+              carClasses: [],
+              races: [],
+              durationMins: 180,
+              tempValue: null,
+              tempUnits: null,
+              relHumidity: null,
+            },
+          },
+        }),
+      ],
+      [
+        makeParticipation({
+          subsessionId: 4001,
+          raceId: 'race-1',
+          eventId: 'evt-1',
+          teamId: 'team-red',
+          team: { name: 'Red Racing', alias: 'Red' },
+        }),
+        makeParticipation({
+          subsessionId: 4002,
+          raceId: 'race-2',
+          eventId: 'evt-2',
+          teamId: 'team-green',
+          team: { name: 'Green Performance', alias: 'Green' },
+          carClassName: 'LMP2',
+          carClass: { shortName: 'LMP2', name: 'LMP2 Class' },
+          countsForParticipation: false,
+          qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+        }),
+      ],
+      'desc',
+      NOW
+    ).items
+
+    const nonQual = filterRegistrationItems(items, {
+      outcome: 'non-qualifying',
+      q: 'ferrari',
+      carClass: 'LMP2',
+      team: 'Green',
+    })
+    expect(nonQual.availableCarClasses).toEqual(['GT3', 'LMP2'])
+    expect(nonQual.availableTeams).toEqual(['Green', 'Red'])
+    expect(nonQual.filteredItems).toHaveLength(1)
+    expect(nonQual.filteredItems[0].key).toBe('reg-r2')
+
+    expect(
+      filterRegistrationItems(items, { outcome: 'did-not-race', q: '', carClass: '', team: '' })
+        .filteredItems
+    ).toHaveLength(1)
+    expect(
+      filterRegistrationItems(items, { outcome: 'pending', q: '', carClass: '', team: '' })
+        .filteredItems
+    ).toHaveLength(1)
+  })
+
+  it('produces explanatory tooltips and non-counted labels for all 5 outcomes and Pending Sync', () => {
+    const verifiedMeta = getRegistrationOutcomeMeta('VERIFIED', {
+      teamSwapped: true,
+      registeredTeamName: 'Blue',
+      verifiedTeamName: 'Red',
+      timeslotSwapped: true,
+      collapsedBackupCount: 2,
+    })
+    expect(verifiedMeta.label).toBe('Verified Result')
+    expect(verifiedMeta.tooltip).toContain('Blue')
+    expect(verifiedMeta.tooltip).toContain('Red')
+    expect(verifiedMeta.tooltip).toContain('different timeslot')
+    expect(verifiedMeta.tooltip).toContain('2 backup')
+
+    const soloMeta = getRegistrationOutcomeMeta('SOLO_RACE')
+    expect(soloMeta.label).toBe('Solo Race')
+    expect(soloMeta.subNote).toBe('Not counted toward SRG team participation')
+
+    const noMateMeta = getRegistrationOutcomeMeta('NO_SRG_TEAMMATE')
+    expect(noMateMeta.label).toBe('No SRG Teammate')
+    expect(noMateMeta.subNote).toBe('Not counted toward SRG team participation')
+
+    const noTeamMeta = getRegistrationOutcomeMeta('NO_TEAM_FORMED')
+    expect(noTeamMeta.label).toBe('No Team Formed')
+    expect(noTeamMeta.tooltip).toContain('Only 1 driver')
+
+    const dnsMeta = getRegistrationOutcomeMeta('DNS')
+    expect(dnsMeta.label).toBe('DNS')
+    expect(dnsMeta.tooltip).toContain('did not start')
+
+    const pendingMeta = getRegistrationOutcomeMeta('PENDING_SYNC', { withinSyncWindow: true })
+    expect(pendingMeta.label).toBe('Pending Sync')
+    expect(pendingMeta.tooltip).toContain('24-hour')
+  })
+})

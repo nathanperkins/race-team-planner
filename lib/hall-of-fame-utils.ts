@@ -1,4 +1,4 @@
-import type { RaceResultSource } from '@/lib/generated/prisma/enums'
+import { RegistrationOutcome, type RaceResultSource } from '@/lib/generated/prisma/enums'
 import {
   DEFAULT_ROLLING_WINDOW,
   ROLLING_WINDOW_OPTIONS,
@@ -316,7 +316,8 @@ export function mergeRegistrationsWithVerifiedResults<
       const rr = matched.raceResult
       const verifiedTeamName = rr.team?.alias || rr.team?.name || rr.teamName
       const verifiedCarClassName = rr.carClass?.shortName || rr.carClassName
-      const teamSwapped = rr.teamId !== null ? rr.teamId !== reg.teamId : reg.teamId === null
+      const teamSwapped =
+        rr.teamId !== null ? reg.teamId !== null && rr.teamId !== reg.teamId : reg.teamId !== null
       verifiedResult = {
         subsessionId: rr.subsessionId,
         iRacingResultUrl: buildIRacingResultUrl(rr.subsessionId),
@@ -368,30 +369,73 @@ export function mergeRegistrationsWithVerifiedResults<
   return items
 }
 
+export interface CompletedRegistrationCountInput {
+  raceId: string
+  resultOutcome?: RegistrationOutcome | null
+  eventId?: string | null
+  race?: {
+    eventId?: string | null
+    startTime?: Date | string
+  }
+}
+
+export interface QualifyingParticipationCountInput {
+  raceResult: {
+    id?: string
+    subsessionId?: number
+    raceId: string | null
+    eventId?: string | null
+    countsForParticipation?: boolean
+  }
+}
+
 /**
- * Counts total completed event entries for a driver using the exact same 1-to-1 `raceId`
- * matching rules as `mergeRegistrationsWithVerifiedResults`, so summary badges (e.g. `/roster`)
- * always match the row count rendered on `/users/[userId]/registrations?filter=completed`.
+ * Counts qualifying SRG team race finishes for `/roster`, strictly excluding
+ * non-qualifying results (`SOLO_RACE`, `NO_SRG_TEAMMATE`), non-races (`DNS`,
+ * `NO_TEAM_FORMED`), unfinalized `Pending Sync` registrations, and collapsed backup
+ * timeslots while deduplicating matched registrations and counting standalone/imported
+ * qualifying results.
  */
 export function countCompletedEvents(
-  completedRegistrations: ReadonlyArray<{ raceId: string }>,
-  verifiedParticipations: ReadonlyArray<{ raceResult: { raceId: string | null } }>
+  completedRegistrations: ReadonlyArray<CompletedRegistrationCountInput>,
+  verifiedParticipations: ReadonlyArray<QualifyingParticipationCountInput>
 ): number {
-  const remainingByRaceId = new Map<string, number>()
-  for (const reg of completedRegistrations) {
-    remainingByRaceId.set(reg.raceId, (remainingByRaceId.get(reg.raceId) ?? 0) + 1)
-  }
+  const seenSubsessions = new Set<number>()
+  const seenResultIds = new Set<string>()
+  const coveredEventIds = new Set<string>()
+  const coveredRaceIds = new Set<string>()
+  let qualifyingCount = 0
 
-  let unmatchedVerifiedCount = 0
   for (const participation of verifiedParticipations) {
-    const raceId = participation.raceResult.raceId
-    const remaining = raceId ? (remainingByRaceId.get(raceId) ?? 0) : 0
-    if (raceId && remaining > 0) {
-      remainingByRaceId.set(raceId, remaining - 1)
-    } else {
-      unmatchedVerifiedCount++
+    const rr = participation.raceResult
+    if (rr.countsForParticipation === false) continue
+
+    if (typeof rr.subsessionId === 'number') {
+      if (seenSubsessions.has(rr.subsessionId)) continue
+      seenSubsessions.add(rr.subsessionId)
+    } else if (typeof rr.id === 'string') {
+      if (seenResultIds.has(rr.id)) continue
+      seenResultIds.add(rr.id)
     }
+
+    qualifyingCount += 1
+    if (rr.raceId) coveredRaceIds.add(rr.raceId)
+    if (rr.eventId) coveredEventIds.add(rr.eventId)
   }
 
-  return completedRegistrations.length + unmatchedVerifiedCount
+  // Fallback for VERIFIED registrations with no matching RaceResultDriver record
+  // (e.g., partial mock fixtures), still collapsing multiple backup slots per event.
+  for (const reg of completedRegistrations) {
+    if (reg.resultOutcome !== RegistrationOutcome.VERIFIED) continue
+
+    const eventId = reg.eventId ?? reg.race?.eventId ?? null
+    if (coveredRaceIds.has(reg.raceId)) continue
+    if (eventId && coveredEventIds.has(eventId)) continue
+
+    qualifyingCount += 1
+    coveredRaceIds.add(reg.raceId)
+    if (eventId) coveredEventIds.add(eventId)
+  }
+
+  return qualifyingCount
 }

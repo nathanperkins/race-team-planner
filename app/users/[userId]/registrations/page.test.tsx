@@ -1,11 +1,13 @@
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 
 // Mock Next.js modules
 vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
   redirect: vi.fn(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => '/users/user-1/registrations',
 }))
 
 vi.mock('@/lib/auth', () => ({
@@ -198,9 +200,13 @@ describe('UserRegistrationsPage sorting and filtering', () => {
       })
     )
     expect(screen.getByText(/Showing completed events only\./)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Show upcoming & recent events' })).toHaveAttribute(
-      'href',
-      '/users/user-1/registrations'
+    expect(screen.getByRole('button', { name: 'Completed' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Upcoming & Recent' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
     )
     expect(screen.getByText('No completed registrations found for Test User.')).toBeInTheDocument()
   })
@@ -246,11 +252,40 @@ describe('UserRegistrationsPage sorting and filtering', () => {
       })
     )
     expect(screen.getByText(/Showing upcoming events only\./)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Show all completed events' })).toHaveAttribute(
-      'href',
-      '/users/user-1/registrations?showCompleted=true'
-    )
+    expect(screen.getByRole('button', { name: 'Upcoming' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('No upcoming registrations found for Test User.')).toBeInTheDocument()
+  })
+
+  it('should show all events when filter=all', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    const mockSession = {
+      user: { id: 'user-1', name: 'Test User', role: 'USER' },
+      expires: '2026-12-31T23:59:59.999Z',
+    } as any
+    const mockUser = { id: 'user-1', name: 'Test User' } as any
+    const now = new Date('2026-02-15T00:00:00Z')
+    vi.setSystemTime(now)
+
+    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'user-1' }),
+      searchParams: Promise.resolve({ filter: 'all' }),
+    })
+    render(jsx)
+
+    expect(prisma.registration.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 'user-1' },
+      })
+    )
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(/Showing all upcoming and completed events\./)).toBeInTheDocument()
   })
 
   it('should fall back to default past-week filter for unknown filter values and handle array params safely', async () => {
@@ -566,6 +601,8 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
       // Matches reg-glen by raceId, with last-minute team swap Blue -> Red
       {
         id: 'vrd-glen',
+        lapsComplete: 90,
+        incidents: 2,
         raceResult: {
           id: 'rr-glen',
           subsessionId: 81492031,
@@ -579,6 +616,10 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
           teamName: 'APEX Red',
           startTime: new Date('2026-11-22T18:00:00Z'),
           source: RaceResultSource.AUTO_SYNC,
+          countsForParticipation: true,
+          qualificationReason: 'QUALIFIED',
+          finishPositionInClass: 2,
+          carsInClass: 18,
           team: { name: 'APEX Red', alias: 'Red' },
           carClass: { shortName: 'GT3', name: 'GT3 Class' },
         },
@@ -586,6 +627,8 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
       // Standalone admin-imported historical race with no Registration or Event link
       {
         id: 'vrd-daytona',
+        lapsComplete: 120,
+        incidents: 4,
         raceResult: {
           id: 'rr-daytona',
           subsessionId: 71122004,
@@ -599,6 +642,10 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
           teamName: 'APEX Gold',
           startTime: new Date('2025-01-18T12:00:00Z'),
           source: RaceResultSource.ADMIN_IMPORT,
+          countsForParticipation: true,
+          qualificationReason: 'QUALIFIED',
+          finishPositionInClass: 5,
+          carsInClass: 20,
           team: null,
           carClass: null,
         },
@@ -617,19 +664,20 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
     // 1 thead row + 2 tbody rows
     expect(rows).toHaveLength(3)
 
-    // Merged Watkins Glen row displays swapped verified team ("Red") instead of "Blue"
-    expect(screen.getByText('IMSA Endurance — 6 Hours of the Glen')).toBeInTheDocument()
-    expect(screen.getByText('Red')).toBeInTheDocument()
-    expect(screen.queryByText('Blue')).not.toBeInTheDocument()
+    // Merged Watkins Glen row displays swapped verified team ("Red") with swap context
+    const table = within(screen.getByRole('table'))
+    expect(table.getByText('IMSA Endurance — 6 Hours of the Glen')).toBeInTheDocument()
+    expect(table.getByText('Red')).toBeInTheDocument()
+    expect(table.getByText('(from Blue)')).toBeInTheDocument()
 
     // Standalone admin-imported Daytona row displays cleanly even without Event link
-    expect(screen.getByText('Daytona 24 Hour Special Event (2025)')).toBeInTheDocument()
-    expect(screen.getByText('Daytona International Speedway (Road Course)')).toBeInTheDocument()
-    expect(screen.getByText('APEX Gold')).toBeInTheDocument()
+    expect(table.getByText('Daytona 24 Hour Special Event (2025)')).toBeInTheDocument()
+    expect(table.getByText('Daytona International Speedway (Road Course)')).toBeInTheDocument()
+    expect(table.getByText('APEX Gold')).toBeInTheDocument()
 
     // Both rows show Verified Result badge and official iRacing Result links even for non-owner viewer
-    expect(screen.getAllByText('Verified Result')).toHaveLength(2)
-    const iracingLinks = screen.getAllByRole('link', { name: /iRacing Result/i })
+    expect(table.getAllByText('Verified Result')).toHaveLength(2)
+    const iracingLinks = table.getAllByRole('link', { name: /iRacing Result/i })
     expect(iracingLinks).toHaveLength(2)
     expect(iracingLinks[0]).toHaveAttribute(
       'href',
@@ -648,13 +696,11 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
       '/hall-of-fame'
     )
 
+    // #407 fetches all stored results for userId (including non-qualifying SOLO / INSUFFICIENT_SRG_DRIVERS)
     expect(prisma.raceResultDriver.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           userId: 'driver-1',
-          raceResult: {
-            countsForParticipation: true,
-          },
         },
       })
     )
@@ -715,5 +761,331 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
       '/hall-of-fame'
     )
     window.localStorage.clear()
+  })
+
+  it('applies outcome query param on SSR, collapses backup slots, and renders non-qualifying Solo Race with iRacing link (#407)', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+    const { ParticipationQualification, RaceResultSource, RegistrationOutcome, ResultsSyncStatus } =
+      await import('@/lib/generated/prisma/enums')
+
+    vi.clearAllMocks()
+    vi.setSystemTime(now)
+    vi.mocked(auth as any).mockResolvedValue(viewerSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(targetUser)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      {
+        id: 'reg-b1',
+        raceId: 'race-b1',
+        carClassId: 'cc-gt3',
+        teamId: null,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        team: null,
+        race: {
+          id: 'race-b1',
+          eventId: 'evt-bathurst',
+          startTime: new Date('2026-11-28T14:00:00Z'),
+          endTime: new Date('2026-11-28T20:00:00Z'),
+          teamsAssigned: false,
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+          event: {
+            id: 'evt-bathurst',
+            name: 'Bathurst 12hr',
+            track: 'Mount Panorama',
+            trackConfig: null,
+            discordTeamsThreadId: null,
+            carClasses: [],
+            races: [],
+            durationMins: 360,
+            tempValue: null,
+            tempUnits: null,
+            relHumidity: null,
+          },
+        },
+      },
+      {
+        id: 'reg-b2',
+        raceId: 'race-b2',
+        carClassId: 'cc-gt3',
+        teamId: 'team-red',
+        resultOutcome: RegistrationOutcome.VERIFIED,
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        team: { id: 'team-red', name: 'Red Racing', alias: 'Red' },
+        race: {
+          id: 'race-b2',
+          eventId: 'evt-bathurst',
+          startTime: new Date('2026-11-29T14:00:00Z'),
+          endTime: new Date('2026-11-29T20:00:00Z'),
+          teamsAssigned: true,
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+          event: {
+            id: 'evt-bathurst',
+            name: 'Bathurst 12hr',
+            track: 'Mount Panorama',
+            trackConfig: null,
+            discordTeamsThreadId: null,
+            carClasses: [],
+            races: [],
+            durationMins: 360,
+            tempValue: null,
+            tempUnits: null,
+            relHumidity: null,
+          },
+        },
+      },
+      {
+        id: 'reg-solo',
+        raceId: 'race-solo',
+        carClassId: 'cc-gt3',
+        teamId: null,
+        resultOutcome: RegistrationOutcome.SOLO_RACE,
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        team: null,
+        race: {
+          id: 'race-solo',
+          eventId: 'evt-nurb',
+          startTime: new Date('2026-11-25T14:00:00Z'),
+          endTime: new Date('2026-11-25T18:00:00Z'),
+          teamsAssigned: false,
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+          event: {
+            id: 'evt-nurb',
+            name: 'Nurburgring Endurance',
+            track: 'Nürburgring Combined',
+            trackConfig: null,
+            discordTeamsThreadId: null,
+            carClasses: [],
+            races: [],
+            durationMins: 240,
+            tempValue: null,
+            tempUnits: null,
+            relHumidity: null,
+          },
+        },
+      },
+    ] as any)
+
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
+      {
+        id: 'rrd-b2',
+        lapsComplete: 80,
+        incidents: 3,
+        raceResult: {
+          id: 'rr-b2',
+          subsessionId: 99101,
+          raceId: 'race-b2',
+          eventId: 'evt-bathurst',
+          teamId: 'team-red',
+          eventName: 'Bathurst 12hr',
+          trackName: 'Mount Panorama',
+          trackConfig: null,
+          carClassName: 'GT3',
+          teamName: 'Red Racing',
+          startTime: new Date('2026-11-29T14:00:00Z'),
+          source: RaceResultSource.AUTO_SYNC,
+          countsForParticipation: true,
+          qualificationReason: ParticipationQualification.QUALIFIED,
+          team: { name: 'Red Racing', alias: 'Red' },
+          carClass: { shortName: 'GT3', name: 'GT3 Class' },
+        },
+      },
+      {
+        id: 'rrd-solo',
+        lapsComplete: 25,
+        incidents: 4,
+        raceResult: {
+          id: 'rr-solo',
+          subsessionId: 99102,
+          raceId: 'race-solo',
+          eventId: 'evt-nurb',
+          teamId: null,
+          eventName: 'Nurburgring Endurance',
+          trackName: 'Nürburgring Combined',
+          trackConfig: null,
+          carClassName: 'GT3',
+          teamName: 'Maya Solo',
+          startTime: new Date('2026-11-25T14:00:00Z'),
+          source: RaceResultSource.AUTO_SYNC,
+          countsForParticipation: false,
+          qualificationReason: ParticipationQualification.SOLO_EVENT,
+          team: null,
+          carClass: { shortName: 'GT3', name: 'GT3 Class' },
+        },
+      },
+    ] as any)
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'driver-1' }),
+      searchParams: Promise.resolve({ filter: 'completed', outcome: 'non-qualifying' }),
+    })
+    render(jsx)
+
+    // 2 total non-collapsed items (Bathurst backup collapsed), filtered to 1 Non-Qualifying row
+    expect(screen.getByText('Showing 1 of 2')).toBeInTheDocument()
+    expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
+    expect(screen.getByText('Nurburgring Endurance')).toBeInTheDocument()
+    expect(screen.queryByText('Bathurst 12hr')).not.toBeInTheDocument()
+    expect(screen.getByText('Solo Race')).toBeInTheDocument()
+    expect(screen.getByText('Not counted toward SRG team participation')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /iRacing Result/i })).toHaveAttribute(
+      'href',
+      'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=99102'
+    )
+  })
+
+  it('loads extraParticipations in recent view for multi-race events straddling the 7-day cutoff without leaking older result-only rows', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+    const { ParticipationQualification, RaceResultSource, RegistrationOutcome, ResultsSyncStatus } =
+      await import('@/lib/generated/prisma/enums')
+
+    const customNow = new Date('2026-12-08T12:00:00Z')
+    const sixDaysAgoStart = new Date('2026-12-02T10:00:00Z')
+    const sixDaysAgoEnd = new Date('2026-12-02T14:00:00Z')
+    const fiveDaysAgoStart = new Date('2026-12-03T10:00:00Z')
+    const fiveDaysAgoEnd = new Date('2026-12-03T14:00:00Z')
+    const nineDaysAgoStart = new Date('2026-11-29T10:00:00Z')
+
+    vi.clearAllMocks()
+    vi.setSystemTime(customNow)
+    vi.mocked(auth as any).mockResolvedValue(viewerSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(targetUser)
+
+    const multiEvent = {
+      id: 'evt-multi-week',
+      name: 'Two-Week Endurance',
+      track: 'Spa-Francorchamps',
+      trackConfig: null,
+      discordTeamsThreadId: null,
+      carClasses: [],
+      races: [
+        { id: 'race-slot-1', startTime: nineDaysAgoStart },
+        { id: 'race-slot-2', startTime: sixDaysAgoStart },
+        { id: 'race-slot-3', startTime: fiveDaysAgoStart },
+      ],
+      durationMins: 240,
+      tempValue: null,
+      tempUnits: null,
+      relHumidity: null,
+    }
+
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      {
+        id: 'reg-recent-2',
+        raceId: 'race-slot-2',
+        carClassId: 'cc-gt3',
+        teamId: null,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        team: null,
+        race: {
+          id: 'race-slot-2',
+          eventId: 'evt-multi-week',
+          startTime: sixDaysAgoStart,
+          endTime: sixDaysAgoEnd,
+          teamsAssigned: false,
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+          event: multiEvent,
+        },
+      },
+      {
+        id: 'reg-recent-3',
+        raceId: 'race-slot-3',
+        carClassId: 'cc-gt3',
+        teamId: null,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        team: null,
+        race: {
+          id: 'race-slot-3',
+          eventId: 'evt-multi-week',
+          startTime: fiveDaysAgoStart,
+          endTime: fiveDaysAgoEnd,
+          teamsAssigned: false,
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+          event: multiEvent,
+        },
+      },
+    ] as any)
+
+    // Initial 7-day query returns no rows; second extraParticipations query returns slot-1 (>7d ago)
+    // plus an older standalone result that must not leak as a result-only row in recent view.
+    vi.mocked(prisma.raceResultDriver.findMany)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: 'rrd-older-slot1',
+          lapsComplete: 95,
+          incidents: 2,
+          raceResult: {
+            id: 'rr-older-slot1',
+            subsessionId: 77701,
+            raceId: 'race-slot-1',
+            eventId: 'evt-multi-week',
+            teamId: 'team-red',
+            eventName: 'Two-Week Endurance',
+            trackName: 'Spa-Francorchamps',
+            trackConfig: null,
+            carClassName: 'GT3',
+            teamName: 'Red Racing',
+            startTime: nineDaysAgoStart,
+            source: RaceResultSource.AUTO_SYNC,
+            countsForParticipation: true,
+            qualificationReason: ParticipationQualification.QUALIFIED,
+            team: { name: 'Red Racing', alias: 'Red' },
+            carClass: { shortName: 'GT3', name: 'GT3 Class' },
+          },
+        },
+        {
+          id: 'rrd-older-unrelated',
+          lapsComplete: 50,
+          incidents: 1,
+          raceResult: {
+            id: 'rr-older-unrelated',
+            subsessionId: 77702,
+            raceId: null,
+            eventId: null,
+            teamId: 'team-red',
+            eventName: 'Older Unrelated Event',
+            trackName: 'Monza',
+            trackConfig: null,
+            carClassName: 'GT3',
+            teamName: 'Red Racing',
+            startTime: nineDaysAgoStart,
+            source: RaceResultSource.ADMIN_IMPORT,
+            countsForParticipation: true,
+            qualificationReason: ParticipationQualification.QUALIFIED,
+            team: { name: 'Red Racing', alias: 'Red' },
+            carClass: { shortName: 'GT3', name: 'GT3 Class' },
+          },
+        },
+      ] as any)
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'driver-1' }),
+      searchParams: Promise.resolve({}),
+    })
+    render(jsx)
+
+    expect(prisma.raceResultDriver.findMany).toHaveBeenCalledTimes(2)
+    expect(prisma.raceResultDriver.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          userId: 'driver-1',
+          raceResult: {
+            eventId: { in: ['evt-multi-week'] },
+          },
+        },
+      })
+    )
+    // slot-2 matched slot-1's qualifying result (timeslot swap), slot-3 collapsed, and >7d result-only filtered out
+    expect(screen.getByText('Showing 1 of 1')).toBeInTheDocument()
+    expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
+    expect(screen.getByText('Two-Week Endurance')).toBeInTheDocument()
+    expect(screen.queryByText('Older Unrelated Event')).not.toBeInTheDocument()
   })
 })

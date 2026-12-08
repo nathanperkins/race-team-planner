@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RaceResultSource } from '@/lib/generated/prisma/enums'
+import { RaceResultSource, RegistrationOutcome } from '@/lib/generated/prisma/enums'
 import {
   buildIRacingResultUrl,
   computeHallOfFameStandings,
@@ -572,13 +572,18 @@ describe('mergeRegistrationsWithVerifiedResults', () => {
       source: RaceResultSource.ADMIN_IMPORT,
     })
 
-    // countCompletedEvents must match merged row count exactly
+    // countCompletedEvents strictly counts qualifying finishes (2 matched + 1 standalone = 3),
+    // excluding unverified regUnverified
     expect(
       countCompletedEvents(
-        [regNormal, regSwappedTeam, regUnverified],
+        [
+          { ...regNormal, resultOutcome: RegistrationOutcome.VERIFIED },
+          { ...regSwappedTeam, resultOutcome: RegistrationOutcome.VERIFIED },
+          { ...regUnverified, resultOutcome: RegistrationOutcome.DNS },
+        ],
         [verifiedNormal, verifiedTeamSwap, verifiedAdminImport]
       )
-    ).toBe(merged.length)
+    ).toBe(3)
   })
 })
 
@@ -587,21 +592,79 @@ describe('countCompletedEvents', () => {
     expect(countCompletedEvents([], [])).toBe(0)
   })
 
-  it('deduplicates matched raceIds 1-to-1 while counting standalone (null raceId), unregistered, and extra subsessions', () => {
-    const completedRegs = [{ raceId: 'race-1' }, { raceId: 'race-2' }]
+  it('deduplicates matched raceIds and backup timeslots while counting standalone and unregistered qualifying finishes', () => {
+    const completedRegs = [
+      { raceId: 'race-1', eventId: 'evt-1', resultOutcome: RegistrationOutcome.VERIFIED },
+      // Unused backup timeslot for evt-1 must be collapsed (not double-counted!)
+      { raceId: 'race-1-backup', eventId: 'evt-1', resultOutcome: RegistrationOutcome.VERIFIED },
+      // Non-qualifying & non-race outcomes must be excluded
+      { raceId: 'race-dns', eventId: 'evt-dns', resultOutcome: RegistrationOutcome.DNS },
+      {
+        raceId: 'race-noteam',
+        eventId: 'evt-noteam',
+        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+      },
+      { raceId: 'race-solo', eventId: 'evt-solo', resultOutcome: RegistrationOutcome.SOLO_RACE },
+      {
+        raceId: 'race-nomate',
+        eventId: 'evt-nomate',
+        resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+      },
+      { raceId: 'race-pending', eventId: 'evt-pending', resultOutcome: null },
+    ]
     const verified = [
-      // Matched 1-to-1 with race-1 -> consumed (no double count)
-      { raceResult: { raceId: 'race-1' } },
-      // Second verified result for race-1 (e.g., second subsession/team) -> unmatched (+1)
-      { raceResult: { raceId: 'race-1' } },
-      // Standalone admin-imported race (raceId: null) -> unmatched (+1)
-      { raceResult: { raceId: null } },
-      // Substitute driver who raced without registering for race-3 -> unmatched (+1)
-      { raceResult: { raceId: 'race-3' } },
+      // Matched 1-to-1 with race-1 -> counted once
+      { raceResult: { id: 'rr-1', subsessionId: 1001, raceId: 'race-1', eventId: 'evt-1' } },
+      // Second qualifying subsession in same race -> +1
+      { raceResult: { id: 'rr-2', subsessionId: 1002, raceId: 'race-1', eventId: 'evt-1' } },
+      // Standalone admin-imported race (raceId: null) -> +1
+      { raceResult: { id: 'rr-3', subsessionId: 1003, raceId: null, eventId: null } },
+      // Substitute driver who raced without registering for race-3 -> +1
+      { raceResult: { id: 'rr-4', subsessionId: 1004, raceId: 'race-3', eventId: 'evt-3' } },
+      // Non-qualifying result if ever passed -> excluded (0)
+      {
+        raceResult: {
+          id: 'rr-solo',
+          subsessionId: 1005,
+          raceId: 'race-solo',
+          eventId: 'evt-solo',
+          countsForParticipation: false,
+        },
+      },
     ]
 
-    // 2 completed registrations + 3 unmatched verified results = 5
-    expect(countCompletedEvents(completedRegs, verified)).toBe(5)
+    expect(countCompletedEvents(completedRegs, verified)).toBe(4)
+  })
+
+  it('handles timeslot swaps without double-counting and falls back to VERIFIED outcome per unique event', () => {
+    // Registered for slot 1 of evt-swap, actually drove qualifying result in slot 2
+    expect(
+      countCompletedEvents(
+        [{ raceId: 'slot-1', eventId: 'evt-swap', resultOutcome: RegistrationOutcome.VERIFIED }],
+        [
+          {
+            raceResult: {
+              id: 'rr-swap',
+              subsessionId: 2001,
+              raceId: 'slot-2',
+              eventId: 'evt-swap',
+            },
+          },
+        ]
+      )
+    ).toBe(1)
+
+    // Mocked VERIFIED registrations with no RaceResultDriver rows still collapse per eventId
+    expect(
+      countCompletedEvents(
+        [
+          { raceId: 's1', eventId: 'evt-a', resultOutcome: RegistrationOutcome.VERIFIED },
+          { raceId: 's2', eventId: 'evt-a', resultOutcome: RegistrationOutcome.VERIFIED },
+          { raceId: 's3', eventId: 'evt-b', resultOutcome: RegistrationOutcome.VERIFIED },
+        ],
+        []
+      )
+    ).toBe(2)
   })
 
   it('counts verified-only results when a driver has zero registrations', () => {
