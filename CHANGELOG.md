@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.8.2 {#version-1.8.2}
+
+**Released on <time datetime="2026-12-07">December 7, 2026</time>**
+
+[1 issue completed][Milestone 18] by **[Nathan]**.
+
+### Highlights
+
+Version 1.8.2 fixes missing official iRacing special events during automated sync by matching all team-enabled iRacing seasons directly instead of filtering season names through a fragile keyword allowlist.
+
+### Performance, Operations & Sync
+
+- **Sync all team-enabled iRacing seasons** - Removed the hardcoded `SPECIAL_KEYWORDS` substring filter from `transformSeasonsToEvents` in `lib/iracing.ts` so every team-enabled official iRacing season (`driver_changes` or `max_team_drivers > 1`) syncs reliably regardless of naming format (such as `2026 12 Hours of Sebring`, `2026 Nurburgring 24 Hours`, `2027 24 Hours of Daytona`, `24 Hours of Spa`, and `6 Hours of the Glen`) while continuing to exclude solo-only events ([#411](https://github.com/nathanperkins/race-team-planner/issues/411) by [Nathan])
+
 ## Version 1.8.1 {#version-1.8.1}
 
 **Released on <time datetime="2026-12-07">December 7, 2026</time>**
@@ -559,5 +573,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 14]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.4%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 16]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.5%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 17]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.8.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
+[Milestone 18]: https://github.com/nathanperkins/race-team-planner/milestone/18
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

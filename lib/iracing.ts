@@ -1010,26 +1010,9 @@ async function fetchMockEvents(): Promise<IRacingEvent[]> {
   return [...MOCK_EVENTS]
 }
 
-const SPECIAL_KEYWORDS = [
-  'special event',
-  'roar',
-  '24h',
-  '12h',
-  '10h',
-  '6h',
-  '1000',
-  'endurance',
-  'major',
-  'petit le mans',
-  'sebring 12',
-  'bathurst 12',
-  'daytona 24',
-  'spa 24',
-  'nürburgring 24',
-]
-
 /**
- * Transforms raw iRacing season data into IRacingEvent objects.
+ * Transforms raw iRacing season data into IRacingEvent objects for all team-enabled
+ * seasons (`driver_changes` or `max_team_drivers > 1`).
  *
  * `now` is injectable for testing; defaults to the current time.
  */
@@ -1041,13 +1024,11 @@ export function transformSeasonsToEvents(seasons: any[], now: Date = new Date())
   const events: IRacingEvent[] = []
 
   for (const season of seasons) {
-    const name = season.season_name || ''
-    const lowerName = name.toLowerCase()
-
-    const isTeam = season.driver_changes || (season.max_team_drivers ?? 1) > 1
-
-    if (!isMatch(lowerName, isTeam, SPECIAL_KEYWORDS)) continue
+    const isTeam = Boolean(season.driver_changes) || (season.max_team_drivers ?? 1) > 1
+    if (!isTeam) continue
     if (!season.schedules) continue
+
+    const name = season.season_name || ''
 
     for (const week of season.schedules) {
       const weekEnd = new Date(week.week_end_time || week.start_date)
@@ -1166,12 +1147,6 @@ async function fetchRealEvents(token: string): Promise<IRacingEvent[]> {
   }
 
   return transformSeasonsToEvents(seasons)
-}
-
-function isMatch(name: string, isTeam: boolean, keywords: string[]): boolean {
-  if (name.includes('special event') || name.includes('roar before the 24')) return true
-  if (!isTeam) return false
-  return keywords.some((kw) => name.includes(kw))
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
