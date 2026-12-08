@@ -14,7 +14,7 @@ Version 1.9 graduates **Hall of Fame** from admin preview to all team members (k
 
 ### Registrations & Roster
 
-- **Outcome filtering, neutral badges, and backup slot collapsing on My Registrations & Roster** - Upgraded `/users/[userId]/registrations` to default to **Upcoming & Recent** (showing upcoming races plus the last 14 days of completed races alongside timeframe tabs, URL-synced outcome/search/car-class/team filters, neutral slate outcome badges for `Solo Race` / `No SRG Teammate` / `No Team Formed` / `DNS` / `Pending Sync` with subsession links, and automatic collapsing of unused backup timeslots in multi-timeslot events), and clarified verified SRG participation vs. non-qualifying runs on `/roster` ([#407](https://github.com/nathanperkins/race-team-planner/issues/407) by [Nathan])
+- **Outcome filtering, neutral badges, and backup slot collapsing on My Registrations & Roster** - Upgraded `/users/[userId]/registrations` to default to **Upcoming & Recent** (showing upcoming races plus the last 7 days of completed races alongside timeframe tabs, URL-synced outcome/search/car-class/team filters, neutral slate outcome badges for `Solo Race` / `No SRG Teammate` / `No Team Formed` / `Did Not Race` / `Pending Sync` with subsession links, and automatic collapsing of unused backup timeslots on events where you raced), and clarified verified SRG participation vs. non-qualifying runs on `/roster` ([#407](https://github.com/nathanperkins/race-team-planner/issues/407) by [Nathan])
 
 ### Hall of Fame & Trophy Room
 

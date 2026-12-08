@@ -441,54 +441,64 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
     }
   }
 
-  // Pass 4: Identify events with at least one verified qualifying finish, and collapse
-  //         unused backup completed availability registrations on those events.
-  const verifiedEventIds = new Set<string>()
+  // Pass 4: Identify events where the user raced (qualifying VERIFIED or non-qualifying SOLO/NO_SRG_TEAMMATE),
+  //         and collapse unused backup completed availability registrations on those events.
+  const qualifyingMatchedEventIds = new Set<string>()
+  const nonQualifyingMatchedEventIds = new Set<string>()
+
   for (const reg of registrations) {
     const matched = matchedParticipationByRegId.get(reg.id)
-    if (
-      matched &&
-      (matched.participation.raceResult.countsForParticipation ||
-        matched.participation.raceResult.qualificationReason ===
-          ParticipationQualification.QUALIFIED)
-    ) {
-      verifiedEventIds.add(reg.race.eventId)
+    if (!matched) continue
+    const rr = matched.participation.raceResult
+    const isQual =
+      rr.countsForParticipation || rr.qualificationReason === ParticipationQualification.QUALIFIED
+    if (isQual) {
+      qualifyingMatchedEventIds.add(reg.race.eventId)
+    } else {
+      nonQualifyingMatchedEventIds.add(reg.race.eventId)
     }
   }
   for (const p of qualifying) {
     if (p.raceResult.eventId) {
-      verifiedEventIds.add(p.raceResult.eventId)
+      qualifyingMatchedEventIds.add(p.raceResult.eventId)
     }
   }
-
-  // Also track eventIds that already matched a non-qualifying RaceResult so sibling un-raced slots
-  // with propagated #406 SOLO_RACE / NO_SRG_TEAMMATE outcomes resolve to DNS rather than duplicating.
-  const nonQualifyingMatchedEventIds = new Set<string>()
   for (const p of nonQualifying) {
-    if (p.raceResult.eventId && consumedParticipationIds.has(p.id)) {
+    if (p.raceResult.eventId) {
       nonQualifyingMatchedEventIds.add(p.raceResult.eventId)
     }
   }
 
-  // Also collapse redundant VERIFIED registrations for the same eventId even if no RaceResult row was present
+  const racedEventIds = new Set<string>([
+    ...qualifyingMatchedEventIds,
+    ...nonQualifyingMatchedEventIds,
+  ])
+
+  // Track primary fallback registrations per category when no RaceResult row of that category matched
   const primaryFallbackVerifiedRegByEventId = new Map<string, string>()
+  const primaryFallbackNonQualifyingRegByEventId = new Map<string, string>()
   for (const reg of registrations) {
     if (!isCompletedReg(reg)) continue
-    const matched = matchedParticipationByRegId.get(reg.id)
-    if (matched) {
-      const rr = matched.participation.raceResult
+    if (matchedParticipationByRegId.has(reg.id)) continue
+
+    if (reg.resultOutcome === RegistrationOutcome.VERIFIED) {
+      racedEventIds.add(reg.race.eventId)
       if (
-        rr.countsForParticipation ||
-        rr.qualificationReason === ParticipationQualification.QUALIFIED
+        !qualifyingMatchedEventIds.has(reg.race.eventId) &&
+        !primaryFallbackVerifiedRegByEventId.has(reg.race.eventId)
       ) {
         primaryFallbackVerifiedRegByEventId.set(reg.race.eventId, reg.id)
       }
-      continue
-    }
-    if (reg.resultOutcome === RegistrationOutcome.VERIFIED) {
-      verifiedEventIds.add(reg.race.eventId)
-      if (!primaryFallbackVerifiedRegByEventId.has(reg.race.eventId)) {
-        primaryFallbackVerifiedRegByEventId.set(reg.race.eventId, reg.id)
+    } else if (
+      reg.resultOutcome === RegistrationOutcome.SOLO_RACE ||
+      reg.resultOutcome === RegistrationOutcome.NO_SRG_TEAMMATE
+    ) {
+      racedEventIds.add(reg.race.eventId)
+      if (
+        !nonQualifyingMatchedEventIds.has(reg.race.eventId) &&
+        !primaryFallbackNonQualifyingRegByEventId.has(reg.race.eventId)
+      ) {
+        primaryFallbackNonQualifyingRegByEventId.set(reg.race.eventId, reg.id)
       }
     }
   }
@@ -499,20 +509,10 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
   for (const reg of registrations) {
     if (!isCompletedReg(reg)) continue
     if (matchedParticipationByRegId.has(reg.id)) continue
-    if (!verifiedEventIds.has(reg.race.eventId)) continue
+    if (!racedEventIds.has(reg.race.eventId)) continue
 
-    // Keep fallback primary if this event had no matched RaceResult rows
     if (primaryFallbackVerifiedRegByEventId.get(reg.race.eventId) === reg.id) continue
-
-    // Preserve registrations if they explicitly carry an independent non-qualifying outcome
-    // (sibling slots where another slot already matched that non-qualifying RaceResult collapse/DNS cleanly)
-    if (
-      (reg.resultOutcome === RegistrationOutcome.SOLO_RACE ||
-        reg.resultOutcome === RegistrationOutcome.NO_SRG_TEAMMATE) &&
-      !nonQualifyingMatchedEventIds.has(reg.race.eventId)
-    ) {
-      continue
-    }
+    if (primaryFallbackNonQualifyingRegByEventId.get(reg.race.eventId) === reg.id) continue
 
     collapsedRegIds.add(reg.id)
     const times = collapsedTimesByEventId.get(reg.race.eventId) ?? []
@@ -522,6 +522,14 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
 
   const items: ResolvedRegistrationItem<TReg>[] = []
   const attachedBackupsToEventIds = new Set<string>()
+
+  const hasVerifiedForEvent = (eventId: string) =>
+    qualifyingMatchedEventIds.has(eventId) || primaryFallbackVerifiedRegByEventId.has(eventId)
+
+  const canAttachBackups = (eventId: string, outcome: RegistrationRowOutcome) =>
+    !attachedBackupsToEventIds.has(eventId) &&
+    (outcome === 'VERIFIED' ||
+      ((outcome === 'SOLO_RACE' || outcome === 'NO_SRG_TEAMMATE') && !hasVerifiedForEvent(eventId)))
 
   for (const reg of registrations) {
     if (collapsedRegIds.has(reg.id)) continue
@@ -574,11 +582,10 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
       const carClassName =
         rr.carClass?.shortName || rr.carClassName || reg.carClass.shortName || reg.carClass.name
 
-      const backupTimes =
-        isQualifying && !attachedBackupsToEventIds.has(reg.race.eventId)
-          ? (collapsedTimesByEventId.get(reg.race.eventId) ?? [])
-          : []
-      if (isQualifying && backupTimes.length > 0) {
+      const backupTimes = canAttachBackups(reg.race.eventId, outcome)
+        ? (collapsedTimesByEventId.get(reg.race.eventId) ?? [])
+        : []
+      if (backupTimes.length > 0) {
         attachedBackupsToEventIds.add(reg.race.eventId)
       }
 
@@ -634,11 +641,10 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
     }
 
     const teamName = reg.team ? reg.team.alias || reg.team.name : 'Team Unassigned'
-    const backupTimes =
-      outcome === 'VERIFIED' && !attachedBackupsToEventIds.has(reg.race.eventId)
-        ? (collapsedTimesByEventId.get(reg.race.eventId) ?? [])
-        : []
-    if (outcome === 'VERIFIED' && backupTimes.length > 0) {
+    const backupTimes = canAttachBackups(reg.race.eventId, outcome)
+      ? (collapsedTimesByEventId.get(reg.race.eventId) ?? [])
+      : []
+    if (backupTimes.length > 0) {
       attachedBackupsToEventIds.add(reg.race.eventId)
     }
 
@@ -683,10 +689,10 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
 
     const teamInfo = getTeamDisplayFromResult(rr, null)
     const backupTimes =
-      isQualifying && rr.eventId && !attachedBackupsToEventIds.has(rr.eventId)
+      rr.eventId && canAttachBackups(rr.eventId, outcome)
         ? (collapsedTimesByEventId.get(rr.eventId) ?? [])
         : []
-    if (isQualifying && rr.eventId && backupTimes.length > 0) {
+    if (rr.eventId && backupTimes.length > 0) {
       attachedBackupsToEventIds.add(rr.eventId)
     }
 
@@ -807,6 +813,24 @@ export function filterRegistrationItems<TReg extends RegistrationRecordInput>(
   }
 }
 
+function appendTimeslotAndBackupNotes(
+  parts: string[],
+  context?: {
+    timeslotSwapped?: boolean
+    collapsedBackupCount?: number
+  }
+): void {
+  if (context?.timeslotSwapped) {
+    parts.push('Ran in a different timeslot than originally registered.')
+  }
+  if (context?.collapsedBackupCount && context.collapsedBackupCount > 0) {
+    const noun = context.collapsedBackupCount === 1 ? 'timeslot' : 'timeslots'
+    parts.push(
+      `${context.collapsedBackupCount} backup availability ${noun} for this event collapsed.`
+    )
+  }
+}
+
 export function getRegistrationOutcomeMeta(
   outcome: Exclude<RegistrationRowOutcome, 'UPCOMING'>,
   context?: {
@@ -829,15 +853,7 @@ export function getRegistrationOutcomeMeta(
       } else if (context?.teamResolvedFromUnassigned && context.verifiedTeamName) {
         parts.push(`Assigned to ${context.verifiedTeamName} in official results.`)
       }
-      if (context?.timeslotSwapped) {
-        parts.push('Ran in a different timeslot than originally registered.')
-      }
-      if (context?.collapsedBackupCount && context.collapsedBackupCount > 0) {
-        const noun = context.collapsedBackupCount === 1 ? 'timeslot' : 'timeslots'
-        parts.push(
-          `${context.collapsedBackupCount} backup availability ${noun} for this event collapsed.`
-        )
-      }
+      appendTimeslotAndBackupNotes(parts, context)
       return {
         label: 'Verified Result',
         tone: 'verified',
@@ -853,28 +869,36 @@ export function getRegistrationOutcomeMeta(
           'Only 1 driver expressed interest in this event and no SRG team ran — does not count against you.',
         subNote: null,
       }
-    case 'SOLO_RACE':
+    case 'SOLO_RACE': {
+      const parts = [
+        'Stored solo iRacing entry — does not count toward SRG team participation (requires a team race with at least 2 SRG drivers).',
+      ]
+      appendTimeslotAndBackupNotes(parts, context)
       return {
         label: 'Solo Race',
         tone: 'non-qualifying',
-        tooltip:
-          'Stored solo iRacing entry — does not count toward SRG team participation (requires a team race with at least 2 SRG drivers).',
+        tooltip: parts.join(' '),
         subNote: 'Not counted toward SRG team participation',
       }
-    case 'NO_SRG_TEAMMATE':
+    }
+    case 'NO_SRG_TEAMMATE': {
+      const parts = [
+        'Team race had fewer than 2 SRG drivers — stored for reference, not counted toward SRG team participation.',
+      ]
+      appendTimeslotAndBackupNotes(parts, context)
       return {
         label: 'No SRG Teammate',
         tone: 'non-qualifying',
-        tooltip:
-          'Team race had fewer than 2 SRG drivers — stored for reference, not counted toward SRG team participation.',
+        tooltip: parts.join(' '),
         subNote: 'Not counted toward SRG team participation',
       }
+    }
     case 'DNS':
       return {
-        label: 'DNS',
+        label: 'Did Not Race',
         tone: 'muted',
         tooltip:
-          'Expressed interest on a synced event, but did not start in official iRacing results.',
+          'Expressed interest on a synced event, but did not race in official iRacing results.',
         subNote: null,
       }
     case 'PENDING_SYNC':

@@ -558,8 +558,11 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
     expect(table.getByText('Solo Race')).toBeInTheDocument()
     expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
     expect(table.getByText('No Team Formed')).toBeInTheDocument()
-    expect(table.getByText('DNS')).toBeInTheDocument()
+    expect(table.getByText('Did Not Race')).toBeInTheDocument()
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
+    expect(
+      screen.getByRole('option', { name: 'Did Not Race / No Team Formed' })
+    ).toBeInTheDocument()
 
     // Non-qualifying rows clearly indicate non-participation AND show iRacing Result links
     expect(table.getAllByText('Not counted toward SRG team participation')).toHaveLength(2)
