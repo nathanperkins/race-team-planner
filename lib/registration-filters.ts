@@ -112,7 +112,6 @@ export interface RegistrationOutcomeMeta {
   label: string
   tone: 'verified' | 'non-qualifying' | 'neutral' | 'muted' | 'pending'
   tooltip: string
-  subNote: string | null
 }
 
 export interface ResolvedRegistrationItem<
@@ -858,7 +857,6 @@ export function getRegistrationOutcomeMeta(
         label: 'Verified Result',
         tone: 'verified',
         tooltip: parts.join(' '),
-        subNote: null,
       }
     }
     case 'NO_TEAM_FORMED':
@@ -866,31 +864,28 @@ export function getRegistrationOutcomeMeta(
         label: 'No Team Formed',
         tone: 'neutral',
         tooltip:
-          'Only 1 driver expressed interest in this event and no SRG team ran — does not count against you.',
-        subNote: null,
+          'Not counted toward SRG team participation — only 1 driver expressed interest in this event and no SRG team ran (does not count against you).',
       }
     case 'SOLO_RACE': {
       const parts = [
-        'Stored solo iRacing entry — does not count toward SRG team participation (requires a team race with at least 2 SRG drivers).',
+        'Not counted toward SRG team participation — stored solo iRacing entry (requires a team race with at least 2 SRG drivers).',
       ]
       appendTimeslotAndBackupNotes(parts, context)
       return {
         label: 'Solo Race',
         tone: 'non-qualifying',
         tooltip: parts.join(' '),
-        subNote: 'Not counted toward SRG team participation',
       }
     }
     case 'NO_SRG_TEAMMATE': {
       const parts = [
-        'Team race had fewer than 2 SRG drivers — stored for reference, not counted toward SRG team participation.',
+        'Not counted toward SRG team participation — team race had fewer than 2 SRG drivers (stored for reference).',
       ]
       appendTimeslotAndBackupNotes(parts, context)
       return {
         label: 'No SRG Teammate',
         tone: 'non-qualifying',
         tooltip: parts.join(' '),
-        subNote: 'Not counted toward SRG team participation',
       }
     }
     case 'DNS':
@@ -898,17 +893,15 @@ export function getRegistrationOutcomeMeta(
         label: 'Did Not Race',
         tone: 'muted',
         tooltip:
-          'Expressed interest on a synced event, but did not race in official iRacing results.',
-        subNote: null,
+          'Not counted toward SRG team participation — expressed interest on a synced event, but did not race in official iRacing results.',
       }
     case 'PENDING_SYNC':
       return {
         label: 'Pending Sync',
         tone: 'pending',
         tooltip: context?.withinSyncWindow
-          ? 'Recently completed — still inside the 24-hour iRacing results sync window.'
-          : 'Official iRacing results have not finished syncing for this session yet.',
-        subNote: null,
+          ? 'Not yet counted toward SRG team participation — recently completed and still inside the 24-hour iRacing results sync window.'
+          : 'Not yet counted toward SRG team participation — official iRacing results have not finished syncing for this session yet.',
       }
   }
 }

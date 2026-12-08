@@ -1154,24 +1154,27 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
 
     const soloMeta = getRegistrationOutcomeMeta('SOLO_RACE', { collapsedBackupCount: 1 })
     expect(soloMeta.label).toBe('Solo Race')
-    expect(soloMeta.subNote).toBe('Not counted toward SRG team participation')
+    expect(soloMeta.tooltip).toContain('Not counted toward SRG team participation')
     expect(soloMeta.tooltip).toContain('1 backup availability timeslot')
 
     const noMateMeta = getRegistrationOutcomeMeta('NO_SRG_TEAMMATE', { collapsedBackupCount: 2 })
     expect(noMateMeta.label).toBe('No SRG Teammate')
-    expect(noMateMeta.subNote).toBe('Not counted toward SRG team participation')
+    expect(noMateMeta.tooltip).toContain('Not counted toward SRG team participation')
     expect(noMateMeta.tooltip).toContain('2 backup availability timeslots')
 
     const noTeamMeta = getRegistrationOutcomeMeta('NO_TEAM_FORMED')
     expect(noTeamMeta.label).toBe('No Team Formed')
-    expect(noTeamMeta.tooltip).toContain('Only 1 driver')
+    expect(noTeamMeta.tooltip).toContain('Not counted toward SRG team participation')
+    expect(noTeamMeta.tooltip).toContain('only 1 driver')
 
     const dnsMeta = getRegistrationOutcomeMeta('DNS')
     expect(dnsMeta.label).toBe('Did Not Race')
+    expect(dnsMeta.tooltip).toContain('Not counted toward SRG team participation')
     expect(dnsMeta.tooltip).toContain('did not race')
 
     const pendingMeta = getRegistrationOutcomeMeta('PENDING_SYNC', { withinSyncWindow: true })
     expect(pendingMeta.label).toBe('Pending Sync')
+    expect(pendingMeta.tooltip).toContain('Not yet counted toward SRG team participation')
     expect(pendingMeta.tooltip).toContain('24-hour')
   })
 })
