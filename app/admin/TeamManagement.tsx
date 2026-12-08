@@ -37,6 +37,7 @@ interface Team {
   alias?: string | null
   iracingTeamId: number
   requiredForOnboarding: boolean
+  isManualPlaceholder: boolean
   memberCount?: number
 }
 
@@ -55,6 +56,7 @@ interface TeamMember {
 interface TeamMembersData {
   teamName: string
   iracingTeamId: number
+  isManualPlaceholder: boolean
   members: TeamMember[]
   enrolledCount: number
   totalCount: number
@@ -280,7 +282,7 @@ export default function TeamManagement() {
                 ) : (
                   <>
                     {(() => {
-                      const isManualTeam = team.iracingTeamId < 0 && (team.memberCount ?? 0) === 0
+                      const isManualTeam = team.isManualPlaceholder
                       return (
                         <>
                           <div className={styles.teamInfo}>
@@ -407,7 +409,7 @@ export default function TeamManagement() {
               <div>
                 <h3 className={styles.modalTitle}>{inspectingTeam.teamName}</h3>
                 <p className={styles.modalSubtitle}>
-                  {inspectingTeam.iracingTeamId < 0 && inspectingTeam.totalCount === 0
+                  {inspectingTeam.isManualPlaceholder
                     ? 'Manually added team'
                     : `iRacing ID: ${Math.abs(inspectingTeam.iracingTeamId)}`}{' '}
                   • {inspectingTeam.totalCount} member{inspectingTeam.totalCount !== 1 ? 's' : ''} •{' '}

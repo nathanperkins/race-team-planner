@@ -644,6 +644,17 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
 
     // Regular users never see the secret admin-preview Hall of Fame link
     expect(screen.queryByRole('link', { name: 'Hall of Fame' })).not.toBeInTheDocument()
+
+    expect(prisma.raceResultDriver.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'driver-1',
+          raceResult: {
+            countsForParticipation: true,
+          },
+        },
+      })
+    )
   })
 
   it('skips querying raceResultDriver when filter=upcoming', async () => {

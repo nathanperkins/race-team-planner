@@ -277,7 +277,12 @@ describe('HallOfFamePage', () => {
       where: unknown
       select: { user: { select: Record<string, unknown> } }
     }
-    expect(queryArg.where).toEqual({ userId: { not: null } })
+    expect(queryArg.where).toEqual({
+      userId: { not: null },
+      raceResult: {
+        countsForParticipation: true,
+      },
+    })
     expect(queryArg.select.user.select).not.toHaveProperty('email')
 
     // Verified iRacing results explanation copy is visible in subtitle and footnote

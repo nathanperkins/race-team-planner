@@ -110,7 +110,7 @@ describe('getTeams', () => {
     expect(prisma.team.findMany).not.toHaveBeenCalled()
   })
 
-  it('returns teams with member counts for admins', async () => {
+  it('returns teams with member counts and isManualPlaceholder flag for admins', async () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     const now = new Date('2026-01-01T00:00:00Z')
@@ -121,9 +121,32 @@ describe('getTeams', () => {
         alias: null,
         iracingTeamId: -12345,
         requiredForOnboarding: true,
+        isManualPlaceholder: false,
         createdAt: now,
         updatedAt: now,
         teamMembers: [{ id: 'm1' }, { id: 'm2' }],
+      },
+      {
+        id: 'team-empty-official',
+        name: 'SRG Retired',
+        alias: null,
+        iracingTeamId: -54321,
+        requiredForOnboarding: false,
+        isManualPlaceholder: false,
+        createdAt: now,
+        updatedAt: now,
+        teamMembers: [],
+      },
+      {
+        id: 'team-manual',
+        name: 'Manual Reserve',
+        alias: null,
+        iracingTeamId: -1,
+        requiredForOnboarding: false,
+        isManualPlaceholder: true,
+        createdAt: now,
+        updatedAt: now,
+        teamMembers: [],
       },
     ] as any)
 
@@ -136,9 +159,32 @@ describe('getTeams', () => {
         alias: null,
         iracingTeamId: -12345,
         requiredForOnboarding: true,
+        isManualPlaceholder: false,
         createdAt: now,
         updatedAt: now,
         memberCount: 2,
+      },
+      {
+        id: 'team-empty-official',
+        name: 'SRG Retired',
+        alias: null,
+        iracingTeamId: -54321,
+        requiredForOnboarding: false,
+        isManualPlaceholder: false,
+        createdAt: now,
+        updatedAt: now,
+        memberCount: 0,
+      },
+      {
+        id: 'team-manual',
+        name: 'Manual Reserve',
+        alias: null,
+        iracingTeamId: -1,
+        requiredForOnboarding: false,
+        isManualPlaceholder: true,
+        createdAt: now,
+        updatedAt: now,
+        memberCount: 0,
       },
     ])
   })
@@ -161,8 +207,7 @@ describe('setTeamRequiredForOnboarding', () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.mocked(prisma.team.findUnique).mockResolvedValue({
       id: 'team-manual',
-      iracingTeamId: -1,
-      teamMembers: [],
+      isManualPlaceholder: true,
     } as any)
 
     await expect(setTeamRequiredForOnboarding('team-manual', true)).rejects.toThrow(
@@ -171,13 +216,12 @@ describe('setTeamRequiredForOnboarding', () => {
     expect(prisma.team.update).not.toHaveBeenCalled()
   })
 
-  it('updates requiredForOnboarding and revalidates layout, admin, and profile for iRacing-linked teams', async () => {
+  it('updates requiredForOnboarding and revalidates layout, admin, and profile for official iRacing teams (even with 0 members)', async () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
     vi.mocked(prisma.team.findUnique).mockResolvedValue({
       id: 'team-1',
-      iracingTeamId: -330963,
-      teamMembers: [{ id: 'tm-1' }],
+      isManualPlaceholder: false,
     } as any)
     vi.mocked(prisma.team.update).mockResolvedValue({
       id: 'team-1',

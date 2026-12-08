@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { RaceResultSource, ResultsSyncStatus } from '@/lib/generated/prisma/enums'
+import {
+  ParticipationQualification,
+  RaceResultSource,
+  RegistrationOutcome,
+  ResultsSyncStatus,
+  SyncSource,
+  SyncStatus,
+} from '@/lib/generated/prisma/enums'
 import {
   fetchSubsessionResult,
   searchSeriesResults,
@@ -34,6 +41,10 @@ vi.mock('@/lib/iracing', () => ({
 vi.mock('@/lib/prisma', () => ({
   default: {
     $transaction: vi.fn(),
+    syncLog: {
+      findFirst: vi.fn(),
+      create: vi.fn(),
+    },
     race: {
       findMany: vi.fn(),
       update: vi.fn(),
@@ -42,6 +53,9 @@ vi.mock('@/lib/prisma', () => ({
       findMany: vi.fn(),
       findUnique: vi.fn(),
     },
+    teamMember: {
+      findMany: vi.fn(),
+    },
     user: {
       findMany: vi.fn(),
     },
@@ -49,9 +63,16 @@ vi.mock('@/lib/prisma', () => ({
       findMany: vi.fn(),
       findUnique: vi.fn(),
     },
+    registration: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+    },
     raceResult: {
       findUnique: vi.fn(),
+      findMany: vi.fn(),
       upsert: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
     },
     raceResultDriver: {
       findMany: vi.fn(),
@@ -75,9 +96,18 @@ import { sendRaceResultNotification } from '@/lib/discord'
 import {
   BACKFILL_SPLIT_PROGRESS_INTERVAL,
   BACKFILL_SPLIT_PROGRESS_TIME_MS,
+  computeRegistrationOutcome,
+  doesTrackMatch,
+  evaluateParticipationQualification,
+  isDurationCompatible,
+  matchesManualEventGuards,
+  normalizeTrackName,
   REAL_TEAM_WHERE,
   reconcileDriverLinksForUser,
+  reconcileInsufficientQualificationResults,
   reconcileUnlinkedDriverLinks,
+  refreshFinalizedOutcomesForEvent,
+  RESULTS_TEAM_SWEEP_INTERVAL_HOURS,
   runRaceResultsSync,
   upsertRaceResultFromSubsession,
 } from './results-sync-service'
@@ -130,6 +160,7 @@ function makeSubsession(overrides: Partial<IRacingSubsessionResult> = {}): IRaci
     carsOverall: 45,
     carsByClass: { 2708: 20 },
     teamEntries: [makeTeamEntry()],
+    soloEntries: [],
     ...overrides,
   }
 }
@@ -176,6 +207,8 @@ describe('results-sync-service', () => {
     resetMockLogger()
     mockFeatures.iracingSync = true
     setupDefaultTransactionMock()
+    vi.mocked(prisma.syncLog.findFirst).mockResolvedValue(null as never)
+    vi.mocked(prisma.syncLog.create).mockResolvedValue({ id: 'sweep-log-1' } as never)
     vi.mocked(prisma.race.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.race.update).mockResolvedValue({} as never)
     vi.mocked(prisma.team.findMany).mockResolvedValue([
@@ -183,6 +216,10 @@ describe('results-sync-service', () => {
       { id: 'team-red', iracingTeamId: -330964, name: 'APEX Red' },
     ] as never)
     vi.mocked(prisma.team.findUnique).mockResolvedValue(null as never)
+    vi.mocked(prisma.teamMember.findMany).mockResolvedValue([
+      { custId: 1001 },
+      { custId: 1002 },
+    ] as never)
     vi.mocked(prisma.user.findMany).mockResolvedValue([
       { id: 'user-alice', name: 'Alice Planner', iracingCustomerId: 1001 },
     ] as never)
@@ -191,14 +228,26 @@ describe('results-sync-service', () => {
       { id: 'cc-gt3', externalId: 2708 },
     ] as never)
     vi.mocked(prisma.carClass.findUnique).mockResolvedValue(null as never)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.registration.updateMany).mockResolvedValue({ count: 0 } as never)
     vi.mocked(prisma.raceResult.findUnique).mockResolvedValue(null as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.raceResult.upsert).mockImplementation((async (args: {
-      create: { subsessionId: number; iracingTeamId: number }
+      create: {
+        subsessionId: number
+        iracingTeamId: number
+        countsForParticipation?: boolean
+        qualificationReason?: ParticipationQualification
+      }
     }) => ({
       id: `rr-${args.create.subsessionId}-${args.create.iracingTeamId}`,
       ...args.create,
     })) as never)
+    vi.mocked(prisma.raceResult.update).mockResolvedValue({} as never)
+    vi.mocked(prisma.raceResult.updateMany).mockResolvedValue({ count: 0 } as never)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.raceResultDriver.upsert).mockResolvedValue({} as never)
+    vi.mocked(prisma.raceResultDriver.updateMany).mockResolvedValue({ count: 0 } as never)
     vi.mocked(prisma.raceResultDriver.deleteMany).mockResolvedValue({ count: 0 } as never)
   })
 
@@ -215,8 +264,13 @@ describe('results-sync-service', () => {
     expect(searchSeriesResults).not.toHaveBeenCalled()
   })
 
-  it('exits fast with 0 iRacing API calls when no tracked races are pending within the 24h lookback', async () => {
+  it('exits fast with 0 iRacing API calls when no tracked races are pending and recent RESULTS_SWEEP < 4h ago', async () => {
     const now = new Date('2026-06-20T19:00:00.000Z')
+    vi.mocked(prisma.syncLog.findFirst).mockResolvedValueOnce({
+      endTime: new Date(now.getTime() - 30 * 60 * 1000),
+      startTime: new Date(now.getTime() - 30 * 60 * 1000),
+    } as never)
+
     const result = await runRaceResultsSync({ now })
 
     expect(result).toMatchObject({
@@ -237,11 +291,12 @@ describe('results-sync-service', () => {
             gte: new Date(now.getTime() - 25 * 60 * 60 * 1000),
           },
           event: {
-            seriesId: { not: null },
             races: {
               some: {
                 registrations: {
-                  some: {},
+                  some: {
+                    userId: { not: null },
+                  },
                 },
               },
             },
@@ -249,14 +304,26 @@ describe('results-sync-service', () => {
         },
       })
     )
+    expect(prisma.syncLog.findFirst).toHaveBeenCalledWith({
+      where: {
+        source: SyncSource.RESULTS_SWEEP,
+        status: SyncStatus.SUCCESS,
+      },
+      orderBy: { endTime: 'desc' },
+      select: { endTime: true, startTime: true },
+    })
     expect(prisma.team.findMany).not.toHaveBeenCalled()
     expect(searchSeriesResults).not.toHaveBeenCalled()
     expect(fetchSubsessionResult).not.toHaveBeenCalled()
     expect(revalidatePath).not.toHaveBeenCalled()
   })
 
-  it('marks expired 24–25h races EXHAUSTED (or COMPLETE if prior results exist) without calling iRacing API', async () => {
+  it('marks expired 24–25h races EXHAUSTED (or COMPLETE if prior results exist) without calling iRacing API when recent sweep < 4h ago', async () => {
     const now = new Date('2026-06-21T18:30:00.000Z') // 24h30m after 2026-06-20T18:00Z
+    vi.mocked(prisma.syncLog.findFirst).mockResolvedValueOnce({
+      endTime: new Date(now.getTime() - 30 * 60 * 1000),
+      startTime: new Date(now.getTime() - 30 * 60 * 1000),
+    } as never)
     vi.mocked(prisma.race.findMany).mockResolvedValue([
       {
         id: 'race-expired-empty',
@@ -330,10 +397,11 @@ describe('results-sync-service', () => {
       },
     ] as never)
 
-    vi.mocked(searchSeriesResults).mockResolvedValue([
-      makeSummary({ subsessionId: 80000001 }),
-      makeSummary({ subsessionId: 80000002 }),
-    ])
+    vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) => {
+      if (teamId === -330963) return [makeSummary({ subsessionId: 80000001 })]
+      if (teamId === -330964) return [makeSummary({ subsessionId: 80000002 })]
+      return []
+    })
 
     vi.mocked(fetchSubsessionResult).mockImplementation(async (subsessionId) => {
       if (subsessionId === 80000001) {
@@ -341,7 +409,13 @@ describe('results-sync-service', () => {
           subsessionId: 80000001,
           teamEntries: [
             makeTeamEntry({ iracingTeamId: -330963, teamName: 'APEX Blue' }),
-            makeTeamEntry({ iracingTeamId: -999999, teamName: 'Rival Racing' }),
+            makeTeamEntry({
+              iracingTeamId: -999999,
+              teamName: 'Rival Racing',
+              driverResults: [
+                { custId: 888001, displayName: 'Rival One', lapsComplete: 210, incidents: 4 },
+              ],
+            }),
           ],
         })
       }
@@ -386,6 +460,8 @@ describe('results-sync-service', () => {
           raceDurationMins: 360, // preferred Event.durationMins over derived 362
           eventName: 'Watkins Glen 6h',
           source: RaceResultSource.AUTO_SYNC,
+          countsForParticipation: true,
+          qualificationReason: ParticipationQualification.QUALIFIED,
         }),
       })
     )
@@ -437,7 +513,9 @@ describe('results-sync-service', () => {
       },
     ] as never)
 
-    vi.mocked(searchSeriesResults).mockResolvedValue([makeSummary({ subsessionId: 80000010 })])
+    vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+      teamId === -330964 ? [makeSummary({ subsessionId: 80000010 })] : []
+    )
     vi.mocked(fetchSubsessionResult).mockResolvedValue(
       makeSubsession({
         subsessionId: 80000010,
@@ -501,9 +579,11 @@ describe('results-sync-service', () => {
     ] as never)
 
     // Subsession started at 12:58 — inside 12:00's [+60m] window AND 13:00's [-30m] window
-    vi.mocked(searchSeriesResults).mockResolvedValue([
-      makeSummary({ subsessionId: 80000055, startTime: '2026-06-20T12:58:00.000Z' }),
-    ])
+    vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+      teamId === -330963
+        ? [makeSummary({ subsessionId: 80000055, startTime: '2026-06-20T12:58:00.000Z' })]
+        : []
+    )
     vi.mocked(fetchSubsessionResult).mockResolvedValue(
       makeSubsession({
         subsessionId: 80000055,
@@ -533,33 +613,41 @@ describe('results-sync-service', () => {
   it('does not steal a sibling COMPLETE timeslot subsession when an earlier overlapping timeslot is still PENDING', async () => {
     const now = new Date('2026-06-20T16:00:00.000Z')
     // Only race-1200 is still PENDING in candidateRaces; race-1300 already transitioned to COMPLETE,
-    // so race-1300 is absent from candidateRaces but present on race-1200.event.races.
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
-      {
-        id: 'race-1200',
-        startTime: new Date('2026-06-20T12:00:00.000Z'),
-        endTime: new Date('2026-06-20T13:00:00.000Z'),
-        resultsSyncStatus: ResultsSyncStatus.PENDING,
-        event: {
-          id: 'ev-1',
-          name: 'Enduro',
-          seriesId: 444,
-          seasonId: 5100,
-          durationMins: 60,
-          races: [
-            { id: 'race-1200', startTime: new Date('2026-06-20T12:00:00.000Z') },
-            { id: 'race-1300', startTime: new Date('2026-06-20T13:00:00.000Z') },
-          ],
+    // so race-1300 is absent from candidateRaces but present on race-1200.event.races and already persisted.
+    vi.mocked(prisma.race.findMany)
+      .mockResolvedValueOnce([
+        {
+          id: 'race-1200',
+          startTime: new Date('2026-06-20T12:00:00.000Z'),
+          endTime: new Date('2026-06-20T13:00:00.000Z'),
+          resultsSyncStatus: ResultsSyncStatus.PENDING,
+          event: {
+            id: 'ev-1',
+            name: 'Enduro',
+            seriesId: 444,
+            seasonId: 5100,
+            durationMins: 60,
+            races: [
+              { id: 'race-1200', startTime: new Date('2026-06-20T12:00:00.000Z') },
+              { id: 'race-1300', startTime: new Date('2026-06-20T13:00:00.000Z') },
+            ],
+          },
+          registrations: [{ team: { id: 'team-blue', iracingTeamId: -330963 } }],
+          raceResults: [],
         },
-        registrations: [{ team: { id: 'team-blue', iracingTeamId: -330963 } }],
-        raceResults: [],
-      },
+      ] as never)
+      .mockResolvedValueOnce([] as never)
+
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([
+      { subsessionId: 80000056, iracingTeamId: -330963 },
     ] as never)
 
     // Subsession started at 13:00 (inside race-1200's +60m window, but belongs to COMPLETE race-1300)
-    vi.mocked(searchSeriesResults).mockResolvedValue([
-      makeSummary({ subsessionId: 80000056, startTime: '2026-06-20T13:00:00.000Z' }),
-    ])
+    vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+      teamId === -330963
+        ? [makeSummary({ subsessionId: 80000056, startTime: '2026-06-20T13:00:00.000Z' })]
+        : []
+    )
 
     const result = await runRaceResultsSync({ now })
 
@@ -578,7 +666,7 @@ describe('results-sync-service', () => {
     })
   })
 
-  it('skips solo events where subsession.isTeamEvent is false', async () => {
+  it('skips solo events when no registered driver matched', async () => {
     const now = new Date('2026-06-20T18:30:00.000Z')
     vi.mocked(prisma.race.findMany).mockResolvedValue([
       {
@@ -592,12 +680,23 @@ describe('results-sync-service', () => {
       },
     ] as never)
 
-    vi.mocked(searchSeriesResults).mockResolvedValue([makeSummary({ subsessionId: 80000099 })])
+    vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+      teamId === -330963 ? [makeSummary({ subsessionId: 80000099 })] : []
+    )
     vi.mocked(fetchSubsessionResult).mockResolvedValue(
       makeSubsession({
         subsessionId: 80000099,
         isTeamEvent: false,
         teamEntries: [],
+        soloEntries: [
+          makeTeamEntry({
+            iracingTeamId: 999888,
+            teamName: 'Random Solo Driver',
+            driverResults: [
+              { custId: 999888, displayName: 'Random Solo Driver', lapsComplete: 50, incidents: 2 },
+            ],
+          }),
+        ],
       })
     )
 
@@ -627,7 +726,9 @@ describe('results-sync-service', () => {
       },
     ] as never)
 
-    vi.mocked(searchSeriesResults).mockResolvedValue([makeSummary({ subsessionId: 80000077 })])
+    vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+      teamId === -330963 ? [makeSummary({ subsessionId: 80000077 })] : []
+    )
     vi.mocked(fetchSubsessionResult).mockRejectedValue(new Error('iRacing 503'))
 
     const result = await runRaceResultsSync({ now })
@@ -644,7 +745,155 @@ describe('results-sync-service', () => {
     })
   })
 
+  it('keeps race PENDING when allAssignedMatched is true but Pass 2 searchSeriesResults fails, and finalizes + computes outcomes on retry', async () => {
+    const raceStart = new Date('2026-06-20T12:00:00.000Z')
+    const raceEnd = new Date('2026-06-20T18:00:00.000Z')
+    const now = new Date('2026-06-20T18:20:00.000Z') // < 90m grace; relies on allAssignedMatched
+
+    const makeRaceRow = (existingResults: Array<{ iracingTeamId: number }>) => ({
+      id: 'race-pass2-err',
+      startTime: raceStart,
+      endTime: raceEnd,
+      resultsSyncStatus: ResultsSyncStatus.PENDING,
+      event: {
+        id: 'ev-pass2',
+        name: 'Watkins Glen 6h',
+        seriesId: 444,
+        seasonId: 5100,
+        durationMins: 360,
+        races: [
+          {
+            id: 'race-pass2-err',
+            startTime: raceStart,
+            registrations: [
+              { userId: 'user-alice', user: { iracingCustomerId: 1001 } },
+              { userId: 'user-charlie', user: { iracingCustomerId: 1003 } },
+            ],
+          },
+        ],
+      },
+      registrations: [
+        {
+          id: 'reg-alice',
+          userId: 'user-alice',
+          resultOutcome: null,
+          user: { iracingCustomerId: 1001 },
+          team: { id: 'team-blue', iracingTeamId: -330963 },
+        },
+        {
+          id: 'reg-charlie',
+          userId: 'user-charlie',
+          resultOutcome: null,
+          user: { iracingCustomerId: 1003 },
+          team: null,
+        },
+      ],
+      raceResults: existingResults,
+    })
+
+    // Run 1: Pass 1 matches assigned APEX Blue (-330963), but Pass 2 fails for Charlie (1003)
+    vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makeRaceRow([])] as never)
+    vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId, custId }) => {
+      if (teamId === -330963) return [makeSummary({ subsessionId: 80000088 })]
+      if (custId === 1003) throw new Error('iRacing 503 for Charlie')
+      return []
+    })
+    vi.mocked(fetchSubsessionResult).mockResolvedValue(
+      makeSubsession({
+        subsessionId: 80000088,
+        teamEntries: [makeTeamEntry({ iracingTeamId: -330963, teamName: 'APEX Blue' })],
+      })
+    )
+
+    const firstRun = await runRaceResultsSync({ now })
+
+    expect(firstRun).toMatchObject({
+      success: true,
+      errorsCount: 1,
+      racesCompleted: 0,
+      racesExhausted: 0,
+    })
+    expect(prisma.race.update).toHaveBeenCalledWith({
+      where: { id: 'race-pass2-err' },
+      data: { resultsLastCheckedAt: now },
+    })
+    expect(prisma.registration.updateMany).not.toHaveBeenCalled()
+
+    // Run 2 (retry): Pass 2 succeeds -> transitions to COMPLETE and computes Registration outcomes
+    vi.mocked(prisma.race.update).mockClear()
+    const retryNow = new Date('2026-06-20T18:35:00.000Z')
+    vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+      makeRaceRow([{ iracingTeamId: -330963 }]),
+    ] as never)
+    vi.mocked(prisma.raceResult.findMany)
+      .mockResolvedValueOnce([{ subsessionId: 80000088, iracingTeamId: -330963 }] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'rr-80000088--330963',
+          raceId: 'race-pass2-err',
+          eventId: 'ev-pass2',
+          countsForParticipation: true,
+          qualificationReason: ParticipationQualification.QUALIFIED,
+          drivers: [
+            { userId: 'user-alice', custId: 1001 },
+            { userId: null, custId: 1002 },
+          ],
+        },
+      ] as never)
+    vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([
+      {
+        id: 'reg-alice',
+        raceId: 'race-pass2-err',
+        userId: 'user-alice',
+        resultOutcome: null,
+        race: { eventId: 'ev-pass2' },
+        user: { iracingCustomerId: 1001 },
+      },
+      {
+        id: 'reg-charlie',
+        raceId: 'race-pass2-err',
+        userId: 'user-charlie',
+        resultOutcome: null,
+        race: { eventId: 'ev-pass2' },
+        user: { iracingCustomerId: 1003 },
+      },
+    ] as never)
+    vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+      teamId === -330963 ? [makeSummary({ subsessionId: 80000088 })] : []
+    )
+
+    const secondRun = await runRaceResultsSync({ now: retryNow })
+
+    expect(secondRun).toMatchObject({
+      success: true,
+      errorsCount: 0,
+      racesCompleted: 1,
+      racesExhausted: 0,
+    })
+    expect(prisma.race.update).toHaveBeenCalledWith({
+      where: { id: 'race-pass2-err' },
+      data: {
+        resultsLastCheckedAt: retryNow,
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        resultsSyncedAt: retryNow,
+      },
+    })
+    expect(prisma.registration.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['reg-alice'] } },
+      data: { resultOutcome: RegistrationOutcome.VERIFIED },
+    })
+    expect(prisma.registration.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['reg-charlie'] } },
+      data: { resultOutcome: RegistrationOutcome.DNS },
+    })
+  })
+
   it('coalesces overlapping runRaceResultsSync calls and releases the lock once completed', async () => {
+    vi.mocked(prisma.syncLog.findFirst).mockResolvedValue({
+      endTime: new Date(),
+      startTime: new Date(),
+    } as never)
+
     let resolveFind!: (rows: unknown[]) => void
     const deferred = new Promise<unknown[]>((resolve) => {
       resolveFind = resolve
@@ -668,7 +917,7 @@ describe('results-sync-service', () => {
     expect(prisma.race.findMany).toHaveBeenCalledTimes(2)
   })
 
-  it('filters db.race.findMany by eventId when options.eventId is provided', async () => {
+  it('filters db.race.findMany by eventId when options.eventId is provided (including manual events)', async () => {
     const now = new Date('2026-06-20T19:00:00.000Z')
     const result = await runRaceResultsSync({
       now,
@@ -693,11 +942,12 @@ describe('results-sync-service', () => {
             lte: now,
           },
           event: {
-            seriesId: { not: null },
             races: {
               some: {
                 registrations: {
-                  some: {},
+                  some: {
+                    userId: { not: null },
+                  },
                 },
               },
             },
@@ -708,6 +958,11 @@ describe('results-sync-service', () => {
   })
 
   it('does not coalesce targeted eventId syncs with an in-flight global AUTO_SYNC run', async () => {
+    vi.mocked(prisma.syncLog.findFirst).mockResolvedValue({
+      endTime: new Date(),
+      startTime: new Date(),
+    } as never)
+
     let resolveGlobal!: (rows: unknown[]) => void
     const globalDeferred = new Promise<unknown[]>((resolve) => {
       resolveGlobal = resolve
@@ -750,7 +1005,9 @@ describe('results-sync-service', () => {
         raceResults: [],
       },
     ] as never)
-    vi.mocked(searchSeriesResults).mockResolvedValue([makeSummary({ subsessionId: 80000111 })])
+    vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+      teamId === -330963 ? [makeSummary({ subsessionId: 80000111 })] : []
+    )
     vi.mocked(fetchSubsessionResult).mockResolvedValue(
       makeSubsession({
         subsessionId: 80000111,
@@ -898,12 +1155,13 @@ describe('results-sync-service', () => {
       })
     })
 
-    it('clears all links for a user when iracingCustomerId is cleared (null)', async () => {
+    it('clears all links for a user in a transaction when iracingCustomerId is cleared (null)', async () => {
       vi.mocked(prisma.raceResultDriver.updateMany).mockResolvedValueOnce({ count: 2 } as never)
 
       const res = await reconcileDriverLinksForUser('user-1', null)
 
       expect(res).toEqual({ linkedCount: 0, unlinkedCount: 2 })
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1)
       expect(prisma.raceResultDriver.updateMany).toHaveBeenCalledWith({
         where: { userId: 'user-1' },
         data: { userId: null },
@@ -944,6 +1202,161 @@ describe('results-sync-service', () => {
       expect(res).toEqual({ linkedCount: 3 })
       expect(prisma.$transaction).toHaveBeenCalledTimes(1)
     })
+
+    it('performs zero writes in reconcileInsufficientQualificationResults when no rows exist or none newly qualify', async () => {
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([] as never)
+
+      const emptyRes = await reconcileInsufficientQualificationResults()
+      expect(emptyRes).toEqual({ upgradedCount: 0 })
+      expect(prisma.user.findMany).not.toHaveBeenCalled()
+      expect(prisma.teamMember.findMany).not.toHaveBeenCalled()
+      expect(prisma.raceResult.updateMany).not.toHaveBeenCalled()
+      expect(prisma.raceResult.update).not.toHaveBeenCalled()
+      expect(prisma.registration.updateMany).not.toHaveBeenCalled()
+
+      // Stored INSUFFICIENT_SRG_DRIVERS row still only has 1 SRG driver -> zero writes
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([
+        {
+          id: 'rr-still-1',
+          eventId: 'ev-1',
+          raceId: 'race-1',
+          countsForParticipation: false,
+          qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+          drivers: [{ custId: 1001 }, { custId: 9999 }],
+        },
+      ] as never)
+
+      const unchangedRes = await reconcileInsufficientQualificationResults()
+      expect(unchangedRes).toEqual({ upgradedCount: 0 })
+      expect(prisma.raceResult.updateMany).not.toHaveBeenCalled()
+      expect(prisma.raceResult.update).not.toHaveBeenCalled()
+      expect(prisma.registration.updateMany).not.toHaveBeenCalled()
+      expect(searchSeriesResults).not.toHaveBeenCalled()
+      expect(fetchSubsessionResult).not.toHaveBeenCalled()
+    })
+
+    it('batch-upgrades INSUFFICIENT_SRG_DRIVERS to QUALIFIED via updateMany and updates finalized Registration outcomes when a non-User TeamMember joins an official SRG team', async () => {
+      // Alice (1001) + Dave (9009, TeamMember with NO planner User account)
+      vi.mocked(prisma.user.findMany).mockResolvedValueOnce([{ iracingCustomerId: 1001 }] as never)
+      vi.mocked(prisma.teamMember.findMany).mockResolvedValueOnce([
+        { custId: 1001 },
+        { custId: 9009 },
+      ] as never)
+
+      vi.mocked(prisma.raceResult.findMany)
+        // 1. reconcileInsufficientQualificationResults lookup
+        .mockResolvedValueOnce([
+          {
+            id: 'rr-upgrade-1',
+            eventId: 'ev-1',
+            raceId: 'race-1',
+            countsForParticipation: false,
+            qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+            drivers: [{ custId: 1001 }, { custId: 9009 }],
+          },
+        ] as never)
+        // 2. updateRegistrationOutcomesForRaces lookup after upgrade
+        .mockResolvedValueOnce([
+          {
+            id: 'rr-upgrade-1',
+            raceId: 'race-1',
+            eventId: 'ev-1',
+            countsForParticipation: true,
+            qualificationReason: ParticipationQualification.QUALIFIED,
+            drivers: [
+              { userId: 'user-alice', custId: 1001 },
+              { userId: null, custId: 9009 },
+            ],
+          },
+        ] as never)
+
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+        { id: 'race-1', eventId: 'ev-1' },
+      ] as never)
+      vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([
+        {
+          id: 'reg-alice',
+          raceId: 'race-1',
+          userId: 'user-alice',
+          resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+          race: { eventId: 'ev-1' },
+          user: { iracingCustomerId: 1001 },
+        },
+        {
+          id: 'reg-bob',
+          raceId: 'race-1',
+          userId: 'user-bob',
+          resultOutcome: RegistrationOutcome.DNS,
+          race: { eventId: 'ev-1' },
+          user: { iracingCustomerId: 1002 },
+        },
+      ] as never)
+
+      // Calling reconcileUnlinkedDriverLinks with 0 unlinked users still triggers Path B re-qualification!
+      const res = await reconcileUnlinkedDriverLinks([])
+      expect(res).toEqual({ linkedCount: 0 })
+
+      expect(prisma.raceResult.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['rr-upgrade-1'] } },
+        data: {
+          countsForParticipation: true,
+          qualificationReason: ParticipationQualification.QUALIFIED,
+        },
+      })
+      expect(prisma.raceResult.update).not.toHaveBeenCalled()
+      expect(prisma.registration.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['reg-alice'] } },
+        data: { resultOutcome: RegistrationOutcome.VERIFIED },
+      })
+      expect(prisma.registration.updateMany).toHaveBeenCalledTimes(1)
+      expect(searchSeriesResults).not.toHaveBeenCalled()
+      expect(fetchSubsessionResult).not.toHaveBeenCalled()
+    })
+
+    it('refreshFinalizedOutcomesForEvent updates outcomes only for COMPLETE/EXHAUSTED races on the event', async () => {
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+        { id: 'race-fin-1', eventId: 'evt-1' },
+      ] as never)
+      vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([
+        {
+          id: 'reg-1',
+          raceId: 'race-fin-1',
+          userId: 'user-alice',
+          resultOutcome: RegistrationOutcome.DNS,
+          race: { eventId: 'evt-1' },
+          user: { iracingCustomerId: 1001 },
+        },
+      ] as never)
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([
+        {
+          id: 'rr-imported',
+          raceId: null,
+          eventId: 'evt-1',
+          countsForParticipation: true,
+          qualificationReason: ParticipationQualification.QUALIFIED,
+          drivers: [
+            { userId: 'user-alice', custId: 1001 },
+            { userId: null, custId: 1002 },
+          ],
+        },
+      ] as never)
+
+      await refreshFinalizedOutcomesForEvent('evt-1')
+
+      expect(prisma.race.findMany).toHaveBeenCalledWith({
+        where: {
+          eventId: 'evt-1',
+          resultsSyncStatus: {
+            in: [ResultsSyncStatus.COMPLETE, ResultsSyncStatus.EXHAUSTED],
+          },
+        },
+        select: { id: true, eventId: true },
+      })
+      expect(prisma.registration.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['reg-1'] } },
+        data: { resultOutcome: RegistrationOutcome.VERIFIED },
+      })
+    })
   })
 
   describe('post-race Discord notifications (#48)', () => {
@@ -964,10 +1377,12 @@ describe('results-sync-service', () => {
       raceResults: [],
     })
 
-    it('sends Discord notification ONLY when source === AUTO_SYNC and created === true', async () => {
+    it('sends Discord notification ONLY when source === AUTO_SYNC, created === true, and countsForParticipation === true', async () => {
       vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
       vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
-      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+        teamId === -330963 ? [makeSummary()] : []
+      )
       vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
 
       const result = await runRaceResultsSync({
@@ -1007,7 +1422,9 @@ describe('results-sync-service', () => {
 
     it('NEVER sends Discord notification when result already existed (created === false)', async () => {
       vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
-      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+        teamId === -330963 ? [makeSummary()] : []
+      )
       vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
       vi.mocked(prisma.raceResult.findUnique).mockResolvedValueOnce({
         id: 'rr-existing',
@@ -1032,9 +1449,46 @@ describe('results-sync-service', () => {
       expect(sendRaceResultNotification).not.toHaveBeenCalled()
     })
 
+    it('NEVER sends Discord notification when countsForParticipation === false (INSUFFICIENT_SRG_DRIVERS or SOLO_EVENT)', async () => {
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+        teamId === -330963 ? [makeSummary()] : []
+      )
+      vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(
+        makeSubsession({
+          teamEntries: [
+            makeTeamEntry({
+              iracingTeamId: -330963,
+              driverResults: [
+                { custId: 1001, displayName: 'Alice Driver', lapsComplete: 100, incidents: 2 },
+                { custId: 999999, displayName: 'External Guest', lapsComplete: 100, incidents: 2 },
+              ],
+            }),
+          ],
+        })
+      )
+
+      const result = await runRaceResultsSync({
+        now: new Date('2026-06-20T18:30:00.000Z'),
+        source: RaceResultSource.AUTO_SYNC,
+      })
+
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.resultsCreated).toBe(1)
+        expect(result.matches[0]?.countsForParticipation).toBe(false)
+        expect(result.matches[0]?.qualificationReason).toBe(
+          ParticipationQualification.INSUFFICIENT_SRG_DRIVERS
+        )
+      }
+      expect(sendRaceResultNotification).not.toHaveBeenCalled()
+    })
+
     it('NEVER sends Discord notification during BACKFILL or dryRun', async () => {
       vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
-      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+        teamId === -330963 ? [makeSummary()] : []
+      )
       vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
 
       const backfillResult = await runRaceResultsSync({
@@ -1046,7 +1500,9 @@ describe('results-sync-service', () => {
       expect(sendRaceResultNotification).not.toHaveBeenCalled()
 
       vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
-      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+        teamId === -330963 ? [makeSummary()] : []
+      )
       vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
 
       const dryRunResult = await runRaceResultsSync({
@@ -1060,7 +1516,9 @@ describe('results-sync-service', () => {
 
     it('isolates Discord notification errors without failing sync or blocking COMPLETE status', async () => {
       vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
-      vi.mocked(searchSeriesResults).mockResolvedValueOnce([makeSummary()])
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+        teamId === -330963 ? [makeSummary()] : []
+      )
       vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(makeSubsession())
       vi.mocked(sendRaceResultNotification).mockRejectedValueOnce(new Error('Discord 503'))
 
@@ -1091,8 +1549,12 @@ describe('results-sync-service', () => {
     const getInfoMessages = () =>
       mockLogger.info.mock.calls.map((call) => (typeof call[1] === 'string' ? call[1] : call[0]))
 
-    it('logs an info-level no-op message for BACKFILL when 0 candidate races exist, but stays at debug for AUTO_SYNC', async () => {
+    it('logs an info-level no-op message for BACKFILL when 0 candidate races exist, but stays at debug for AUTO_SYNC when recent sweep < 4h ago', async () => {
       const now = new Date('2026-06-20T19:00:00.000Z')
+      vi.mocked(prisma.syncLog.findFirst).mockResolvedValueOnce({
+        endTime: new Date(now.getTime() - 30 * 60 * 1000),
+        startTime: new Date(now.getTime() - 30 * 60 * 1000),
+      } as never)
 
       await runRaceResultsSync({
         now,
@@ -1140,7 +1602,7 @@ describe('results-sync-service', () => {
     })
 
     it.each([true, false])(
-      'logs candidate counts, per-race search/splits, and immediate real-time matches during BACKFILL (dryRun=%s)',
+      'logs candidate counts, team sweep matches, and Pass 2 unlinked driver searches during BACKFILL (dryRun=%s)',
       async (dryRun) => {
         const now = new Date('2026-06-21T00:00:00.000Z')
         const race1Start = new Date('2026-06-20T08:00:00.000Z')
@@ -1160,11 +1622,26 @@ describe('results-sync-service', () => {
               seasonId: 5100,
               durationMins: 180,
               races: [
-                { id: 'race-1', startTime: race1Start },
-                { id: 'race-2', startTime: race2Start },
+                {
+                  id: 'race-1',
+                  startTime: race1Start,
+                  registrations: [{ userId: 'user-alice', user: { iracingCustomerId: 1001 } }],
+                },
+                {
+                  id: 'race-2',
+                  startTime: race2Start,
+                  registrations: [{ userId: 'user-charlie', user: { iracingCustomerId: 1003 } }],
+                },
               ],
             },
-            registrations: [{ team: { id: 'team-blue', iracingTeamId: -330963 } }],
+            registrations: [
+              {
+                id: 'reg-1',
+                userId: 'user-alice',
+                user: { iracingCustomerId: 1001 },
+                team: { id: 'team-blue', iracingTeamId: -330963 },
+              },
+            ],
             raceResults: [],
           },
           {
@@ -1179,11 +1656,26 @@ describe('results-sync-service', () => {
               seasonId: 5100,
               durationMins: 180,
               races: [
-                { id: 'race-1', startTime: race1Start },
-                { id: 'race-2', startTime: race2Start },
+                {
+                  id: 'race-1',
+                  startTime: race1Start,
+                  registrations: [{ userId: 'user-alice', user: { iracingCustomerId: 1001 } }],
+                },
+                {
+                  id: 'race-2',
+                  startTime: race2Start,
+                  registrations: [{ userId: 'user-charlie', user: { iracingCustomerId: 1003 } }],
+                },
               ],
             },
-            registrations: [],
+            registrations: [
+              {
+                id: 'reg-2',
+                userId: 'user-charlie',
+                user: { iracingCustomerId: 1003 },
+                team: null,
+              },
+            ],
             raceResults: [],
           },
           {
@@ -1197,36 +1689,49 @@ describe('results-sync-service', () => {
               seriesId: 445,
               seasonId: 5101,
               durationMins: 360,
-              races: [{ id: 'race-3', startTime: race3Start }],
+              races: [
+                {
+                  id: 'race-3',
+                  startTime: race3Start,
+                  registrations: [{ userId: 'user-alice', user: { iracingCustomerId: 1001 } }],
+                },
+              ],
             },
             registrations: [{ team: { id: 'team-red', iracingTeamId: -330964 } }],
             raceResults: [],
           },
         ] as never)
 
-        vi.mocked(searchSeriesResults)
-          .mockResolvedValueOnce([
-            makeSummary({
-              subsessionId: 80001001,
-              seriesId: 444,
-              seasonId: 5100,
-              startTime: race1Start.toISOString(),
-            }),
-          ])
-          .mockResolvedValueOnce([])
-          .mockResolvedValueOnce([
-            makeSummary({
-              subsessionId: 80003001,
-              seriesId: 445,
-              seasonId: 5101,
-              startTime: race3Start.toISOString(),
-            }),
-          ])
+        vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) => {
+          if (teamId === -330963) {
+            return [
+              makeSummary({
+                subsessionId: 80001001,
+                seriesId: 444,
+                seasonId: 5100,
+                startTime: race1Start.toISOString(),
+              }),
+            ]
+          }
+          if (teamId === -330964) {
+            return [
+              makeSummary({
+                subsessionId: 80003001,
+                seriesId: 445,
+                seasonId: 5101,
+                startTime: race3Start.toISOString(),
+              }),
+            ]
+          }
+          return []
+        })
 
         vi.mocked(fetchSubsessionResult).mockImplementation(async (subsessionId) => {
           if (subsessionId === 80001001) {
             return makeSubsession({
               subsessionId: 80001001,
+              seriesId: 444,
+              seasonId: 5100,
               startTime: race1Start.toISOString(),
               teamEntries: [
                 makeTeamEntry({
@@ -1240,6 +1745,8 @@ describe('results-sync-service', () => {
           }
           return makeSubsession({
             subsessionId: 80003001,
+            seriesId: 445,
+            seasonId: 5101,
             startTime: race3Start.toISOString(),
             teamEntries: [
               makeTeamEntry({
@@ -1274,28 +1781,24 @@ describe('results-sync-service', () => {
           `${prefix}Found 3 candidate race(s) across 2 event(s) to backfill`
         )
 
-        expect(messages).toContain(
-          `[1/3] Searching iRacing results: Sebring 12hr (${race1Start.toISOString()}, seriesId 444)`
-        )
-        expect(messages).toContain('[1/3] Fetching 1 candidate split(s) for Sebring 12hr')
-        expect(messages).toContain('[1/3] Sebring 12hr: scanned 1/1 splits (100%) — 1 match found')
+        expect(messages).toContain(`${prefix}Sweeping iRacing results across 2 SRG team(s)`)
         expect(messages).toContain(
           `${prefix}Matched result: Sebring 12hr (APEX Blue, P2/20, subsession 80001001)`
         )
         expect(messages).toContain(
-          `[2/3] Searching iRacing results: Sebring 12hr (${race2Start.toISOString()}, seriesId 444)`
-        )
-        expect(messages).toContain('[2/3] No candidate splits found for Sebring 12hr')
-        expect(messages).toContain(
           `${prefix}Matched result: Watkins Glen 6h (APEX Red, P1/15, subsession 80003001)`
         )
+        expect(messages).toContain(
+          `[2/3] Searching iRacing results: Sebring 12hr (${race2Start.toISOString()}, 1 unlinked driver(s))`
+        )
+        expect(messages).toContain('[2/3] No candidate splits found for Sebring 12hr')
 
-        // Verify race 1 match is logged in real time BEFORE race 2 search starts
+        // Verify Pass 1 match is logged BEFORE Pass 2 unlinked driver search starts
         const race1MatchIdx = messages.indexOf(
           `${prefix}Matched result: Sebring 12hr (APEX Blue, P2/20, subsession 80001001)`
         )
         const race2SearchIdx = messages.indexOf(
-          `[2/3] Searching iRacing results: Sebring 12hr (${race2Start.toISOString()}, seriesId 444)`
+          `[2/3] Searching iRacing results: Sebring 12hr (${race2Start.toISOString()}, 1 unlinked driver(s))`
         )
         expect(race1MatchIdx).toBeGreaterThan(-1)
         expect(race2SearchIdx).toBeGreaterThan(race1MatchIdx)
@@ -1305,7 +1808,7 @@ describe('results-sync-service', () => {
       }
     )
 
-    it('emits periodic split-scan progress during a multi-split BACKFILL scan even with 0 matches', async () => {
+    it('emits periodic split-scan progress during a multi-split BACKFILL Pass 2 scan even with 0 matches', async () => {
       const now = new Date('2026-06-21T00:00:00.000Z')
       const raceStart = new Date('2026-06-20T12:00:00.000Z')
       const totalSplits = BACKFILL_SPLIT_PROGRESS_INTERVAL * 2 + 2 // 12 splits
@@ -1322,9 +1825,22 @@ describe('results-sync-service', () => {
             seriesId: 444,
             seasonId: 5100,
             durationMins: 720,
-            races: [{ id: 'race-big', startTime: raceStart }],
+            races: [
+              {
+                id: 'race-big',
+                startTime: raceStart,
+                registrations: [{ userId: 'user-charlie', user: { iracingCustomerId: 1003 } }],
+              },
+            ],
           },
-          registrations: [],
+          registrations: [
+            {
+              id: 'reg-charlie',
+              userId: 'user-charlie',
+              user: { iracingCustomerId: 1003 },
+              team: null,
+            },
+          ],
           raceResults: [],
         },
       ] as never)
@@ -1335,12 +1851,22 @@ describe('results-sync-service', () => {
           startTime: raceStart.toISOString(),
         })
       )
-      vi.mocked(searchSeriesResults).mockResolvedValueOnce(summaries)
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ custId }) =>
+        custId === 1003 ? summaries : []
+      )
       vi.mocked(fetchSubsessionResult).mockImplementation(async (subsessionId) =>
         makeSubsession({
           subsessionId,
           startTime: raceStart.toISOString(),
-          teamEntries: [makeTeamEntry({ iracingTeamId: -999999, teamName: 'Rival Racing' })],
+          teamEntries: [
+            makeTeamEntry({
+              iracingTeamId: -999999,
+              teamName: 'Rival Racing',
+              driverResults: [
+                { custId: 888001, displayName: 'Rival One', lapsComplete: 100, incidents: 2 },
+              ],
+            }),
+          ],
         })
       )
 
@@ -1390,9 +1916,22 @@ describe('results-sync-service', () => {
             seriesId: 444,
             seasonId: 5100,
             durationMins: 1440,
-            races: [{ id: 'race-slow', startTime: raceStart }],
+            races: [
+              {
+                id: 'race-slow',
+                startTime: raceStart,
+                registrations: [{ userId: 'user-charlie', user: { iracingCustomerId: 1003 } }],
+              },
+            ],
           },
-          registrations: [],
+          registrations: [
+            {
+              id: 'reg-charlie',
+              userId: 'user-charlie',
+              user: { iracingCustomerId: 1003 },
+              team: null,
+            },
+          ],
           raceResults: [],
         },
       ] as never)
@@ -1403,7 +1942,9 @@ describe('results-sync-service', () => {
           startTime: raceStart.toISOString(),
         })
       )
-      vi.mocked(searchSeriesResults).mockResolvedValueOnce(summaries)
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ custId }) =>
+        custId === 1003 ? summaries : []
+      )
 
       let fakePerfNow = 1000
       const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakePerfNow)
@@ -1413,7 +1954,15 @@ describe('results-sync-service', () => {
           return makeSubsession({
             subsessionId,
             startTime: raceStart.toISOString(),
-            teamEntries: [makeTeamEntry({ iracingTeamId: -999999, teamName: 'Rival Racing' })],
+            teamEntries: [
+              makeTeamEntry({
+                iracingTeamId: -999999,
+                teamName: 'Rival Racing',
+                driverResults: [
+                  { custId: 888001, displayName: 'Rival One', lapsComplete: 100, incidents: 2 },
+                ],
+              }),
+            ],
           })
         }
         // Allow split 0 to complete first so splitsScanned === 2 when the elapsed-time threshold fires
@@ -1424,7 +1973,15 @@ describe('results-sync-service', () => {
         return makeSubsession({
           subsessionId,
           startTime: raceStart.toISOString(),
-          teamEntries: [makeTeamEntry({ iracingTeamId: -999999, teamName: 'Rival Racing' })],
+          teamEntries: [
+            makeTeamEntry({
+              iracingTeamId: -999999,
+              teamName: 'Rival Racing',
+              driverResults: [
+                { custId: 888001, displayName: 'Rival One', lapsComplete: 100, incidents: 2 },
+              ],
+            }),
+          ],
         })
       })
 
@@ -1478,7 +2035,9 @@ describe('results-sync-service', () => {
           startTime: raceStart.toISOString(),
         })
       )
-      vi.mocked(searchSeriesResults).mockResolvedValueOnce(summaries)
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
+        teamId === -330963 ? summaries : []
+      )
       vi.mocked(fetchSubsessionResult).mockImplementation(async (subsessionId) =>
         makeSubsession({
           subsessionId,
@@ -1486,7 +2045,15 @@ describe('results-sync-service', () => {
           teamEntries:
             subsessionId === 80007000
               ? [makeTeamEntry({ iracingTeamId: -330963, teamName: 'APEX Blue' })]
-              : [makeTeamEntry({ iracingTeamId: -999999, teamName: 'Rival Racing' })],
+              : [
+                  makeTeamEntry({
+                    iracingTeamId: -999999,
+                    teamName: 'Rival Racing',
+                    driverResults: [
+                      { custId: 888001, displayName: 'Rival One', lapsComplete: 100, incidents: 2 },
+                    ],
+                  }),
+                ],
         })
       )
 
@@ -1504,6 +2071,464 @@ describe('results-sync-service', () => {
       const messages = getInfoMessages()
       expect(messages).toHaveLength(1)
       expect(messages[0]).toMatch(/^\[AUTO_SYNC\] Completed iRacing race results sync in \d+ms$/)
+    })
+  })
+
+  describe('evaluateParticipationQualification, manual-event guards, and registration outcomes (#406)', () => {
+    it('evaluates SOLO_EVENT, INSUFFICIENT_SRG_DRIVERS, and QUALIFIED (including 0-lap SRG drivers and duplicate custId checks)', () => {
+      const srgCustIds = new Set([1001, 1002])
+
+      // Solo event never qualifies
+      expect(
+        evaluateParticipationQualification(false, [{ custId: 1001 }, { custId: 1002 }], srgCustIds)
+      ).toEqual({
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.SOLO_EVENT,
+      })
+
+      // 1 SRG driver + 1 non-SRG outsider -> INSUFFICIENT_SRG_DRIVERS
+      expect(
+        evaluateParticipationQualification(true, [{ custId: 1001 }, { custId: 9999 }], srgCustIds)
+      ).toEqual({
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+      })
+
+      // Same SRG driver listed twice -> only 1 distinct SRG driver -> INSUFFICIENT_SRG_DRIVERS
+      expect(
+        evaluateParticipationQualification(true, [{ custId: 1001 }, { custId: 1001 }], srgCustIds)
+      ).toEqual({
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+      })
+
+      // 2 distinct SRG drivers (even with 0 laps) -> QUALIFIED
+      expect(
+        evaluateParticipationQualification(true, [{ custId: 1001 }, { custId: 1002 }], srgCustIds)
+      ).toEqual({
+        countsForParticipation: true,
+        qualificationReason: ParticipationQualification.QUALIFIED,
+      })
+    })
+
+    it('matches manual track names and duration bounds cleanly while rejecting sprint mismatches and unrelated tracks', () => {
+      expect(normalizeTrackName('Circuit de Spa-Francorchamps')).toBe(
+        'circuit de spa francorchamps'
+      )
+      expect(doesTrackMatch('Circuit de Spa-Francorchamps', 'Spa')).toBe(true)
+      expect(
+        doesTrackMatch('Daytona International Speedway', 'Daytona Road Course', 'Road Course')
+      ).toBe(true)
+      expect(doesTrackMatch('Michelin Raceway Road Atlanta', 'Road Atlanta')).toBe(true)
+      expect(doesTrackMatch('Road America', 'Road Atlanta')).toBe(false)
+      expect(doesTrackMatch('Circuit de Barcelona-Catalunya', 'Spa')).toBe(false)
+
+      // Duration compatibility: tolerance is max(45, eventDurationMins * 0.5)
+      expect(isDurationCompatible(360, 362)).toBe(true)
+      expect(isDurationCompatible(360, 20)).toBe(false) // daily sprint vs 6h endurance
+      expect(isDurationCompatible(60, 95)).toBe(true) // within 45m tolerance
+      expect(isDurationCompatible(null, 20)).toBe(true)
+
+      const raceStart = new Date('2026-06-20T12:00:00.000Z')
+      const race = {
+        id: 'race-manual-1',
+        startTime: raceStart,
+        event: { track: 'Road Atlanta', durationMins: 360 },
+      }
+      const eventRaces = [{ id: 'race-manual-1', startTime: raceStart }]
+
+      expect(
+        matchesManualEventGuards(
+          {
+            startTime: '2026-06-20T12:05:00.000Z',
+            trackName: 'Michelin Raceway Road Atlanta',
+            trackConfig: 'Full Course',
+            raceDurationMins: 358,
+          },
+          race,
+          eventRaces
+        )
+      ).toBe(true)
+
+      // Daily 20m sprint at Road Atlanta at same start time must be rejected
+      expect(
+        matchesManualEventGuards(
+          {
+            startTime: '2026-06-20T12:05:00.000Z',
+            trackName: 'Michelin Raceway Road Atlanta',
+            trackConfig: 'Full Course',
+            raceDurationMins: 20,
+          },
+          race,
+          eventRaces
+        )
+      ).toBe(false)
+    })
+
+    it('computes all 5 RegistrationOutcome variants with strict precedence', () => {
+      const base = { raceId: 'race-1', eventId: 'ev-1' }
+
+      // 1. VERIFIED takes top priority over SOLO_EVENT / INSUFFICIENT
+      expect(
+        computeRegistrationOutcome({
+          ...base,
+          userId: 'u1',
+          iracingCustomerId: 1001,
+          distinctEventRegisteredUserCount: 1,
+          eventRaceResults: [
+            {
+              id: 'rr-solo',
+              raceId: 'race-1',
+              eventId: 'ev-1',
+              countsForParticipation: false,
+              qualificationReason: ParticipationQualification.SOLO_EVENT,
+              drivers: [{ userId: 'u1', custId: 1001 }],
+            },
+            {
+              id: 'rr-qual',
+              raceId: 'race-2',
+              eventId: 'ev-1',
+              countsForParticipation: true,
+              qualificationReason: ParticipationQualification.QUALIFIED,
+              drivers: [{ userId: 'u1', custId: 1001 }],
+            },
+          ],
+        })
+      ).toBe(RegistrationOutcome.VERIFIED)
+
+      // 2. SOLO_RACE beats NO_SRG_TEAMMATE and NO_TEAM_FORMED
+      expect(
+        computeRegistrationOutcome({
+          ...base,
+          userId: 'u1',
+          iracingCustomerId: 1001,
+          distinctEventRegisteredUserCount: 1,
+          eventRaceResults: [
+            {
+              id: 'rr-solo',
+              raceId: 'race-1',
+              eventId: 'ev-1',
+              countsForParticipation: false,
+              qualificationReason: ParticipationQualification.SOLO_EVENT,
+              drivers: [{ userId: 'u1', custId: 1001 }],
+            },
+          ],
+        })
+      ).toBe(RegistrationOutcome.SOLO_RACE)
+
+      // 3. NO_SRG_TEAMMATE
+      expect(
+        computeRegistrationOutcome({
+          ...base,
+          userId: 'u1',
+          iracingCustomerId: 1001,
+          distinctEventRegisteredUserCount: 2,
+          eventRaceResults: [
+            {
+              id: 'rr-insuff',
+              raceId: 'race-1',
+              eventId: 'ev-1',
+              countsForParticipation: false,
+              qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+              drivers: [{ userId: 'u1', custId: 1001 }],
+            },
+          ],
+        })
+      ).toBe(RegistrationOutcome.NO_SRG_TEAMMATE)
+
+      // 4. NO_TEAM_FORMED (< 2 distinct users across event and 0 QUALIFIED results)
+      expect(
+        computeRegistrationOutcome({
+          ...base,
+          userId: 'u1',
+          iracingCustomerId: 1001,
+          distinctEventRegisteredUserCount: 1,
+          eventRaceResults: [],
+        })
+      ).toBe(RegistrationOutcome.NO_TEAM_FORMED)
+
+      // 5. DNS (>= 2 users OR a QUALIFIED result exists on the event)
+      expect(
+        computeRegistrationOutcome({
+          ...base,
+          userId: 'u2',
+          iracingCustomerId: 1002,
+          distinctEventRegisteredUserCount: 2,
+          eventRaceResults: [
+            {
+              id: 'rr-qual',
+              raceId: 'race-1',
+              eventId: 'ev-1',
+              countsForParticipation: true,
+              qualificationReason: ParticipationQualification.QUALIFIED,
+              drivers: [{ userId: 'u1', custId: 1001 }],
+            },
+          ],
+        })
+      ).toBe(RegistrationOutcome.DNS)
+    })
+
+    it('runs 4h periodic catch-all team_id sweep when 0 pending races exist, skips /data/results/get for persisted subsessions, and stores spontaneous results', async () => {
+      const now = new Date('2026-06-20T19:00:00.000Z')
+      const fourHoursAgo = new Date(
+        now.getTime() - RESULTS_TEAM_SWEEP_INTERVAL_HOURS * 60 * 60 * 1000
+      )
+
+      vi.mocked(prisma.syncLog.findFirst).mockResolvedValueOnce({
+        endTime: fourHoursAgo,
+        startTime: fourHoursAgo,
+      } as never)
+
+      // Pass 1 discovers 2 subsessions for team-blue:
+      // - 80009001 is ALREADY in RaceResult (must skip fetchSubsessionResult!)
+      // - 80009002 is NEW spontaneous official SRG race (must fetch & persist with eventId: null, raceId: null!)
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([
+        { subsessionId: 80009001, iracingTeamId: -330963 },
+      ] as never)
+
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) => {
+        if (teamId === -330963) {
+          return [
+            makeSummary({ subsessionId: 80009001, seriesId: 999 }),
+            makeSummary({ subsessionId: 80009002, seriesId: 999 }),
+          ]
+        }
+        return []
+      })
+      vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(
+        makeSubsession({
+          subsessionId: 80009002,
+          seriesId: 999,
+          sessionName: 'Spontaneous IMSA Endurance',
+          teamEntries: [makeTeamEntry({ iracingTeamId: -330963, teamName: 'APEX Blue' })],
+        })
+      )
+
+      const result = await runRaceResultsSync({ now })
+
+      expect(result).toMatchObject({
+        success: true,
+        skipped: false,
+        racesChecked: 0,
+        subsessionsFetched: 1, // 80009001 skipped, only 80009002 fetched!
+        resultsMatched: 1,
+        resultsCreated: 1,
+      })
+      expect(fetchSubsessionResult).toHaveBeenCalledTimes(1)
+      expect(fetchSubsessionResult).toHaveBeenCalledWith(80009002)
+
+      expect(prisma.raceResult.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            subsessionId: 80009002,
+            eventId: null,
+            raceId: null,
+            countsForParticipation: true,
+            qualificationReason: ParticipationQualification.QUALIFIED,
+          }),
+        })
+      )
+      expect(prisma.syncLog.create).toHaveBeenCalledWith({
+        data: {
+          source: SyncSource.RESULTS_SWEEP,
+          status: SyncStatus.SUCCESS,
+          startTime: now,
+          endTime: now,
+          count: 1,
+        },
+      })
+      // Spontaneous QUALIFIED race notifies Discord with eventUrl: null
+      expect(sendRaceResultNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subsessionId: 80009002,
+          eventUrl: null,
+        })
+      )
+    })
+
+    it('runs Pass 2 cust_id lookup for manual events (seriesId: null), enforces sprint duration guard, stores solo entries with team: null, and sets Registration.resultOutcome', async () => {
+      const raceStart = new Date('2026-06-20T12:00:00.000Z')
+      const raceEnd = new Date('2026-06-20T18:00:00.000Z')
+      const now = new Date('2026-06-20T20:00:00.000Z') // 120m after endTime (> 90m complete grace)
+
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+        {
+          id: 'race-manual',
+          startTime: raceStart,
+          endTime: raceEnd,
+          resultsSyncStatus: ResultsSyncStatus.PENDING,
+          event: {
+            id: 'ev-manual',
+            name: 'Community 6h at Road Atlanta',
+            track: 'Road Atlanta',
+            trackConfig: null,
+            seriesId: null,
+            seasonId: null,
+            durationMins: 360,
+            races: [
+              {
+                id: 'race-manual',
+                startTime: raceStart,
+                registrations: [
+                  { userId: 'user-alice', user: { iracingCustomerId: 1001 } },
+                  { userId: 'user-charlie', user: { iracingCustomerId: 1003 } },
+                ],
+              },
+            ],
+          },
+          registrations: [
+            {
+              id: 'reg-alice',
+              userId: 'user-alice',
+              resultOutcome: null,
+              user: { iracingCustomerId: 1001 },
+              team: null,
+            },
+            {
+              id: 'reg-charlie',
+              userId: 'user-charlie',
+              resultOutcome: null,
+              user: { iracingCustomerId: 1003 },
+              team: null,
+            },
+          ],
+          raceResults: [],
+        },
+      ] as never)
+
+      // Pass 1 (teamId) finds nothing; Pass 2 (custId 1001) finds two subsessions at Road Atlanta:
+      // 80008001 is a 20m daily sprint (must be rejected by manual-event duration guard!)
+      // 80008002 is a solo 6h race at Road Atlanta (persisted as SOLO_EVENT with teamId: null)
+      // custId 1003 (Charlie) has no races (DNS)
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ custId }) => {
+        if (custId === 1001) {
+          return [
+            makeSummary({
+              subsessionId: 80008001,
+              seriesId: 12,
+              trackName: 'Michelin Raceway Road Atlanta',
+              startTime: '2026-06-20T12:05:00.000Z',
+            }),
+            makeSummary({
+              subsessionId: 80008002,
+              seriesId: 0,
+              trackName: 'Michelin Raceway Road Atlanta',
+              startTime: '2026-06-20T12:10:00.000Z',
+              driverChanges: false,
+            }),
+          ]
+        }
+        return []
+      })
+
+      vi.mocked(fetchSubsessionResult).mockImplementation(async (subsessionId) => {
+        if (subsessionId === 80008001) {
+          return makeSubsession({
+            subsessionId: 80008001,
+            seriesId: 12,
+            trackName: 'Michelin Raceway Road Atlanta',
+            startTime: '2026-06-20T12:05:00.000Z',
+            raceDurationMins: 20, // Sprint!
+            isTeamEvent: false,
+            teamEntries: [],
+            soloEntries: [
+              makeTeamEntry({
+                iracingTeamId: 1001,
+                teamName: 'Alice Driver',
+                driverResults: [
+                  { custId: 1001, displayName: 'Alice Driver', lapsComplete: 15, incidents: 0 },
+                ],
+              }),
+            ],
+          })
+        }
+        return makeSubsession({
+          subsessionId: 80008002,
+          seriesId: null,
+          trackName: 'Michelin Raceway Road Atlanta',
+          startTime: '2026-06-20T12:10:00.000Z',
+          raceDurationMins: 360,
+          isTeamEvent: false,
+          teamEntries: [],
+          soloEntries: [
+            makeTeamEntry({
+              iracingTeamId: 1001,
+              teamName: 'Alice Driver',
+              driverResults: [
+                { custId: 1001, displayName: 'Alice Driver', lapsComplete: 200, incidents: 4 },
+              ],
+            }),
+          ],
+        })
+      })
+
+      // Finalize outcomes query mocks
+      vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([
+        {
+          id: 'reg-alice',
+          raceId: 'race-manual',
+          userId: 'user-alice',
+          resultOutcome: null,
+          race: { eventId: 'ev-manual' },
+          user: { iracingCustomerId: 1001 },
+        },
+        {
+          id: 'reg-charlie',
+          raceId: 'race-manual',
+          userId: 'user-charlie',
+          resultOutcome: null,
+          race: { eventId: 'ev-manual' },
+          user: { iracingCustomerId: 1003 },
+        },
+      ] as never)
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([
+        {
+          id: 'rr-solo-1001',
+          raceId: 'race-manual',
+          eventId: 'ev-manual',
+          countsForParticipation: false,
+          qualificationReason: ParticipationQualification.SOLO_EVENT,
+          drivers: [{ userId: 'user-alice', custId: 1001 }],
+        },
+      ] as never)
+
+      const result = await runRaceResultsSync({ now })
+
+      expect(result).toMatchObject({
+        success: true,
+        resultsMatched: 1,
+        resultsCreated: 1,
+        racesCompleted: 1,
+      })
+
+      // Solo entry persisted once (sprint 80008001 rejected!), with teamId: null and SOLO_EVENT
+      expect(prisma.raceResult.upsert).toHaveBeenCalledTimes(1)
+      expect(prisma.raceResult.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { subsessionId_iracingTeamId: { subsessionId: 80008002, iracingTeamId: 1001 } },
+          create: expect.objectContaining({
+            raceId: 'race-manual',
+            eventId: 'ev-manual',
+            teamId: null,
+            countsForParticipation: false,
+            qualificationReason: ParticipationQualification.SOLO_EVENT,
+          }),
+        })
+      )
+      // NEVER queried prisma.team with positive driver custId!
+      expect(prisma.team.findUnique).not.toHaveBeenCalled()
+      // NEVER sent Discord notification for non-qualifying SOLO_EVENT
+      expect(sendRaceResultNotification).not.toHaveBeenCalled()
+
+      // Registration outcomes updated cleanly (Alice -> SOLO_RACE, Charlie -> DNS)
+      expect(prisma.registration.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['reg-alice'] } },
+        data: { resultOutcome: RegistrationOutcome.SOLO_RACE },
+      })
+      expect(prisma.registration.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['reg-charlie'] } },
+        data: { resultOutcome: RegistrationOutcome.DNS },
+      })
     })
   })
 })

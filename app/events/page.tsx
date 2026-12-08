@@ -278,6 +278,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
     include: {
       carClasses: true,
       raceResults: {
+        where: { countsForParticipation: true },
         select: EVENT_RACE_RESULT_SELECT,
         orderBy: [{ finishPositionInClass: 'asc' }, { startTime: 'desc' }],
       },

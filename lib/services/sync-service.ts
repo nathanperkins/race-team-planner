@@ -24,7 +24,11 @@ import {
   handleCronSyncFailureAlert,
   handleCronSyncRecoveryAlert,
 } from '@/lib/services/sync-alerting'
-import { reconcileUnlinkedDriverLinks } from '@/lib/services/results-sync-service'
+import {
+  REAL_TEAM_WHERE,
+  reconcileInsufficientQualificationResults,
+  reconcileUnlinkedDriverLinks,
+} from '@/lib/services/results-sync-service'
 
 const logger = createLogger('sync-service')
 const tracer = trace.getTracer('sync-service')
@@ -1136,9 +1140,11 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
     )
 
     // 5a. Reconcile any unlinked historical RaceResultDriver rows for registered users
+    let reconciledLinkedCount = 0
     if (usersToSync.length > 0) {
       try {
         const { linkedCount } = await reconcileUnlinkedDriverLinks(usersToSync)
+        reconciledLinkedCount = linkedCount
         if (linkedCount > 0) {
           logger.info(
             { source, linkedCount },
@@ -1153,15 +1159,12 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
       }
     }
 
-    // 5b. Sync iRacing Team Memberships for all registered iRacing teams.
-    // Real iRacing team IDs returned by /data/team/get are negative integers
-    // (e.g. -330963), while unlinked manual placeholder teams have negative IDs
-    // and zero synced teamMembers (matching TeamManagement's isManualTeam check).
+    // 5b. Sync iRacing Team Memberships for all registered official iRacing teams.
+    // Real iRacing team IDs returned by /data/team/get are negative integers (e.g. -330963),
+    // so official vs. manual placeholder teams are distinguished explicitly by Team.isManualPlaceholder.
     const teamsResult = await runTimedPhase('teams', phaseDurationsMs, async () => {
       const teamsToSync = await prisma.team.findMany({
-        where: {
-          OR: [{ iracingTeamId: { gt: 0 } }, { teamMembers: { some: {} } }],
-        },
+        where: REAL_TEAM_WHERE,
         select: TEAM_SNAPSHOT_SELECT,
       })
 
@@ -1300,6 +1303,24 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
       `[${source}] Finished syncing team memberships (${syncedTeamsCount}/${teamsResult.totalAttempted}, unchanged=${teamsResult.unchangedCount}, failed=${teamsResult.failedCount}).`
     )
 
+    // 5c. Re-evaluate stored INSUFFICIENT_SRG_DRIVERS results against updated SRG team memberships
+    let reconciledUpgradedCount = 0
+    try {
+      const { upgradedCount } = await reconcileInsufficientQualificationResults()
+      reconciledUpgradedCount = upgradedCount
+      if (upgradedCount > 0) {
+        logger.info(
+          { source, upgradedCount },
+          `[${source}] Retroactively qualified ${upgradedCount} race result(s) after team membership sync.`
+        )
+      }
+    } catch (reconcileError) {
+      logger.error(
+        { err: reconcileError, source },
+        'Failed to reconcile race result participation qualifications'
+      )
+    }
+
     // 6. Update Log to Success
     await prisma.syncLog.update({
       where: { id: log.id },
@@ -1333,6 +1354,10 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
     revalidatePath('/events')
     revalidatePath('/roster')
     revalidatePath('/admin')
+    if (reconciledLinkedCount > 0 || reconciledUpgradedCount > 0) {
+      revalidatePath('/hall-of-fame')
+      revalidatePath('/trophy-room')
+    }
 
     phaseDurationsMs.totalMs = Math.round(performance.now() - syncStart)
 
@@ -1593,6 +1618,23 @@ export async function syncSingleTeamMembers(
     existingTeam ?? undefined
   )
 
+  if (result.changed) {
+    try {
+      const { upgradedCount } = await reconcileInsufficientQualificationResults()
+      if (upgradedCount > 0) {
+        logger.info(
+          { teamId, iracingTeamId, upgradedCount },
+          `Retroactively qualified ${upgradedCount} race result(s) after team membership sync.`
+        )
+      }
+    } catch (reconcileError) {
+      logger.error(
+        { err: reconcileError, teamId, iracingTeamId },
+        'Failed to reconcile race result participation qualifications after team membership sync'
+      )
+    }
+  }
+
   return { synced: result.synced, memberCount: result.memberCount }
 }
 
@@ -1673,9 +1715,7 @@ async function executeUserTeamSync(): Promise<UserTeamSyncResult> {
         select: { id: true, iracingCustomerId: true },
       }),
       prisma.team.findMany({
-        where: {
-          OR: [{ iracingTeamId: { gt: 0 } }, { teamMembers: { some: {} } }],
-        },
+        where: REAL_TEAM_WHERE,
         select: { id: true, iracingTeamId: true },
       }),
     ])

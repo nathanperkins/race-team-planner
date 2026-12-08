@@ -14,7 +14,10 @@ import {
   handleCronSyncFailureAlert,
   handleCronSyncRecoveryAlert,
 } from '@/lib/services/sync-alerting'
-import { reconcileUnlinkedDriverLinks } from '@/lib/services/results-sync-service'
+import {
+  reconcileInsufficientQualificationResults,
+  reconcileUnlinkedDriverLinks,
+} from '@/lib/services/results-sync-service'
 import { revalidatePath } from 'next/cache'
 import { mockLogger, resetMockLogger } from '@/lib/test-helpers/mock-logger'
 
@@ -50,7 +53,9 @@ vi.mock('@/lib/services/sync-alerting', () => ({
 }))
 
 vi.mock('@/lib/services/results-sync-service', () => ({
+  REAL_TEAM_WHERE: { isManualPlaceholder: false },
   reconcileUnlinkedDriverLinks: vi.fn().mockResolvedValue({ linkedCount: 0 }),
+  reconcileInsufficientQualificationResults: vi.fn().mockResolvedValue({ upgradedCount: 0 }),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -213,6 +218,7 @@ describe('syncSingleTeamMembers', () => {
         },
       },
     })
+    expect(reconcileInsufficientQualificationResults).toHaveBeenCalledTimes(1)
   })
 
   it('skips DB writes when TeamMember displayNames, roles, and relations are unchanged', async () => {
@@ -246,6 +252,7 @@ describe('syncSingleTeamMembers', () => {
     expect(prisma.teamMemberRole.deleteMany).not.toHaveBeenCalled()
     expect(prisma.teamMemberRole.createMany).not.toHaveBeenCalled()
     expect(prisma.team.update).not.toHaveBeenCalled()
+    expect(reconcileInsufficientQualificationResults).not.toHaveBeenCalled()
   })
 
   it('updates only renamed members and changed roles without touching unchanged team relations', async () => {
@@ -334,6 +341,7 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
     vi.mocked(handleCronSyncFailureAlert).mockResolvedValue(undefined)
     vi.mocked(handleCronSyncRecoveryAlert).mockResolvedValue(undefined)
     vi.mocked(reconcileUnlinkedDriverLinks).mockResolvedValue({ linkedCount: 0 })
+    vi.mocked(reconcileInsufficientQualificationResults).mockResolvedValue({ upgradedCount: 0 })
   })
 
   afterEach(() => {
@@ -365,10 +373,9 @@ describe('runIRacingSync team membership refresh (issues #172, #243)', () => {
     expect(reconcileUnlinkedDriverLinks).toHaveBeenCalledWith([
       expect.objectContaining({ id: 'user-1', iracingCustomerId: 1001 }),
     ])
+    expect(reconcileInsufficientQualificationResults).toHaveBeenCalledTimes(1)
     expect(prisma.team.findMany).toHaveBeenCalledWith({
-      where: {
-        OR: [{ iracingTeamId: { gt: 0 } }, { teamMembers: { some: {} } }],
-      },
+      where: { isManualPlaceholder: false },
       select: {
         id: true,
         iracingTeamId: true,
@@ -1575,6 +1582,10 @@ describe('syncAllTeamMembersForUser', () => {
         expect(first.totalTeamsCount).toBe(1)
       }
     }
+    expect(prisma.team.findMany).toHaveBeenCalledWith({
+      where: { isManualPlaceholder: false },
+      select: { id: true, iracingTeamId: true },
+    })
     expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
     expect(revalidatePath).toHaveBeenCalledWith('/profile')
 

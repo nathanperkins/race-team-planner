@@ -3439,7 +3439,12 @@ describe('saveRaceEdits - registration operations', () => {
     expect(prisma.team.createMany).toHaveBeenCalledTimes(1)
 
     const createManyArg = vi.mocked(prisma.team.createMany).mock.calls[0]?.[0] as {
-      data: Array<{ id: string; name: string; iracingTeamId: number }>
+      data: Array<{
+        id: string
+        name: string
+        iracingTeamId: number
+        isManualPlaceholder?: boolean
+      }>
     }
     expect(createManyArg.data).toHaveLength(1)
     const createdTeam = createManyArg.data[0]
@@ -3448,6 +3453,7 @@ describe('saveRaceEdits - registration operations', () => {
     )
     expect(createdTeam.name).toBe('New Squad 2')
     expect(createdTeam.iracingTeamId).toBeLessThan(0)
+    expect(createdTeam.isManualPlaceholder).toBe(true)
 
     expect(prisma.registration.createMany).toHaveBeenCalledWith({
       data: [

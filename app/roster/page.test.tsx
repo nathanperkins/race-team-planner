@@ -92,6 +92,20 @@ describe('RosterPage', () => {
     // 2 completed registrations + 2 unmatched verified-only results = 4
     const completedLink = screen.getByRole('link', { name: /4\s*completed/i })
     expect(completedLink).toHaveAttribute('href', '/users/u1/registrations?filter=completed')
+
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          raceResultDrivers: expect.objectContaining({
+            where: {
+              raceResult: {
+                countsForParticipation: true,
+              },
+            },
+          }),
+        }),
+      })
+    )
   })
 
   it('does not display iRacing customer ID when missing', async () => {

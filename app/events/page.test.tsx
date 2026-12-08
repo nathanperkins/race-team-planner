@@ -209,6 +209,11 @@ describe('EventsPage sorting integration', () => {
         where: expect.objectContaining({
           carClasses: { some: { id: 'cc-1' } },
         }),
+        include: expect.objectContaining({
+          raceResults: expect.objectContaining({
+            where: { countsForParticipation: true },
+          }),
+        }),
       })
     )
     expect(mockEventsClient).toHaveBeenCalledWith(

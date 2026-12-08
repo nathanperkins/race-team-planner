@@ -95,13 +95,16 @@ export interface FetchIRacingChunksOptions {
 }
 
 export interface SearchSeriesResultsParams {
-  seriesId: number
+  /** Optional iRacing series ID filter (at least one of seriesId, teamId, or custId is required). */
+  seriesId?: number
   startRangeBegin: Date | string
   startRangeEnd: Date | string
   /** Defaults to true (official sessions only). */
   officialOnly?: boolean
   /** Optional iRacing team ID filter (real iRacing team IDs are negative integers). */
   teamId?: number
+  /** Optional iRacing customer ID filter (positive integer). */
+  custId?: number
 }
 
 export interface IRacingSeriesResultSummary {
@@ -132,7 +135,7 @@ export interface IRacingResultDriver {
 }
 
 export interface IRacingTeamResultEntry {
-  /** Signed integer iRacing team ID (real iRacing team IDs are negative, e.g. -330963). */
+  /** Signed integer iRacing team ID (real iRacing team IDs are negative, e.g. -330963; solo entries use positive custId). */
   iracingTeamId: number
   teamName: string
   carClassId: number
@@ -178,6 +181,8 @@ export interface IRacingSubsessionResult {
   /** Class field size keyed by iRacing car_class_id. */
   carsByClass: Record<number, number>
   teamEntries: IRacingTeamResultEntry[]
+  /** Solo race entries parsed when cust_id is present and driver_results is absent. */
+  soloEntries?: IRacingTeamResultEntry[]
 }
 
 const MOCK_MEMBER_INFO: IRacingMemberInfo = {
@@ -1380,17 +1385,21 @@ export async function fetchIRacingChunks<T = unknown>(
   return merged
 }
 
+export const IRACING_SEARCH_SERIES_MAX_RANGE_DAYS = 89
+
 function getMockSeriesResults(
   params: SearchSeriesResultsParams,
   begin: Date
 ): IRacingSeriesResultSummary[] {
-  const subsessionId = 90_000_000 + (params.seriesId % 10_000)
+  const seedNum = params.seriesId ?? Math.abs(params.teamId ?? params.custId ?? 444)
+  const resolvedSeriesId = params.seriesId ?? 444
+  const subsessionId = 90_000_000 + (seedNum % 10_000)
   return [
     {
       subsessionId,
       sessionId: subsessionId + 1_000_000,
-      seriesId: params.seriesId,
-      seasonId: 5_000 + (params.seriesId % 1_000),
+      seriesId: resolvedSeriesId,
+      seasonId: 5_000 + (resolvedSeriesId % 1_000),
       seriesName: 'iRacing Bathurst 12 Hour (Mock)',
       trackName: 'Mount Panorama Circuit',
       trackConfig: '2.195 km Grand Prix',
@@ -1479,18 +1488,63 @@ function getMockSubsessionResult(subsessionId: number): IRacingSubsessionResult 
         ],
       },
     ],
+    soloEntries: [],
   }
 }
 
 /**
- * Searches official race subsessions for a series within a UTC date range via
+ * Splits a `[begin, end]` UTC window into consecutive chunks of at most `maxDays`
+ * (default 89 days) so multi-month/historical queries respect iRacing's 90-day
+ * `/data/results/search_series` limit.
+ */
+export function splitDateRangeChunks(
+  begin: Date,
+  end: Date,
+  maxDays: number = IRACING_SEARCH_SERIES_MAX_RANGE_DAYS
+): Array<{ begin: Date; end: Date }> {
+  if (!Number.isSafeInteger(maxDays) || maxDays < 1) {
+    throw new Error('Invalid maxDays: must be a positive integer')
+  }
+  const beginMs = begin.getTime()
+  const endMs = end.getTime()
+  if (Number.isNaN(beginMs) || Number.isNaN(endMs) || beginMs > endMs) {
+    throw new Error('Invalid date range: startRangeBegin must be before or equal to startRangeEnd')
+  }
+
+  const maxSpanMs = maxDays * 24 * 60 * 60 * 1000
+  if (endMs - beginMs <= maxSpanMs) {
+    return [{ begin: new Date(beginMs), end: new Date(endMs) }]
+  }
+
+  const chunks: Array<{ begin: Date; end: Date }> = []
+  let cursorMs = beginMs
+  while (cursorMs < endMs) {
+    const nextEndMs = Math.min(cursorMs + maxSpanMs, endMs)
+    chunks.push({ begin: new Date(cursorMs), end: new Date(nextEndMs) })
+    if (nextEndMs >= endMs) break
+    cursorMs = nextEndMs
+  }
+  return chunks
+}
+
+/**
+ * Searches official race subsessions within a UTC date range via
  * `/data/results/search_series` (`event_types=5`) and resolves its chunked S3 payload.
- * Note: iRacing caps `/data/results/search_series` date windows at 90 days per request.
+ * Requires at least one of `seriesId`, `teamId`, or `custId`.
+ * Automatically splits date ranges > 89 days into sequential chunks (since iRacing caps
+ * `search_series` windows at 90 days) and deduplicates summaries by `subsessionId`.
  */
 export async function searchSeriesResults(
   params: SearchSeriesResultsParams
 ): Promise<IRacingSeriesResultSummary[]> {
-  if (!Number.isSafeInteger(params.seriesId) || params.seriesId <= 0) {
+  if (params.seriesId === undefined && params.teamId === undefined && params.custId === undefined) {
+    throw new Error('At least one of seriesId, teamId, or custId must be provided')
+  }
+
+  if (
+    params.seriesId !== undefined &&
+    (!Number.isSafeInteger(params.seriesId) || params.seriesId <= 0)
+  ) {
     throw new Error('Invalid seriesId: must be a positive integer')
   }
 
@@ -1507,6 +1561,10 @@ export async function searchSeriesResults(
     throw new Error('Invalid teamId: must be a non-zero integer')
   }
 
+  if (params.custId !== undefined && (!Number.isSafeInteger(params.custId) || params.custId <= 0)) {
+    throw new Error('Invalid custId: must be a positive integer')
+  }
+
   if (!hasIRacingCredentials()) {
     if (process.env.NODE_ENV === 'development') {
       logger.warn('⚠️ No iRacing credentials found. Using MOCK series results.')
@@ -1520,72 +1578,93 @@ export async function searchSeriesResults(
     throw new Error('Authentication failed. Please check your iRacing credentials.')
   }
 
-  const query = new URLSearchParams({
-    series_id: String(params.seriesId),
-    start_range_begin: toIRacingIsoUtc(begin),
-    start_range_end: toIRacingIsoUtc(end),
-    event_types: String(IRACING_RACE_EVENT_TYPE),
-    official_only: String(params.officialOnly ?? true),
-  })
-
-  if (params.teamId !== undefined) {
-    query.set('team_id', String(params.teamId))
-  }
-
-  const response = await fetchFromIRacing(`/data/results/search_series?${query.toString()}`, token)
-
-  const envelope =
-    isRecord(response) && isRecord(response.data)
-      ? response.data
-      : isRecord(response)
-        ? response
-        : null
-
-  if (!envelope) {
-    throw new Error('Invalid iRacing series results search response')
-  }
-
-  if (envelope.success === false) {
-    throw new Error('iRacing series results search returned unsuccessful response')
-  }
-
-  const chunkInfo = isRecord(envelope.chunk_info) ? (envelope.chunk_info as IRacingChunkInfo) : null
-  const rawRows = await fetchIRacingChunks<unknown>(chunkInfo)
-
+  const chunks = splitDateRangeChunks(begin, end)
   const summaries: IRacingSeriesResultSummary[] = []
-  for (const row of rawRows) {
-    if (!isRecord(row)) continue
-    const subsessionId = asPositiveSafeInteger(row.subsession_id)
-    if (subsessionId === null) continue
+  const seenSubsessionIds = new Set<number>()
 
-    const startTime = asValidIsoTimestamp(row.start_time)
-    if (!startTime) continue
-
-    const track = isRecord(row.track) ? row.track : null
-    const rawRaceWeekNum = asNonNegativeInteger(row.race_week_num)
-
-    summaries.push({
-      subsessionId,
-      sessionId: asPositiveSafeInteger(row.session_id),
-      seriesId: asPositiveSafeInteger(row.series_id) ?? params.seriesId,
-      seasonId: asNonNegativeInteger(row.season_id) ?? 0,
-      seriesName:
-        asNonEmptyString(row.series_name) ??
-        asNonEmptyString(row.series_short_name) ??
-        `Series ${params.seriesId}`,
-      trackName: asNonEmptyString(track?.track_name) ?? 'Unknown Track',
-      trackConfig:
-        asNonEmptyString(track?.config_name) ?? asNonEmptyString(track?.track_config_name) ?? null,
-      startTime,
-      endTime: asValidIsoTimestamp(row.end_time),
-      eventStrengthOfField: asNonNegativeInteger(row.event_strength_of_field) ?? 0,
-      officialSession: Boolean(row.official_session),
-      driverChanges: Boolean(row.driver_changes),
-      eventType: asNonNegativeInteger(row.event_type),
-      raceWeekNum: rawRaceWeekNum !== null ? rawRaceWeekNum + 1 : null,
-      numDrivers: asNonNegativeInteger(row.num_drivers),
-      eventLapsComplete: asNonNegativeInteger(row.event_laps_complete),
+  for (const chunk of chunks) {
+    const query = new URLSearchParams({
+      start_range_begin: toIRacingIsoUtc(chunk.begin),
+      start_range_end: toIRacingIsoUtc(chunk.end),
+      event_types: String(IRACING_RACE_EVENT_TYPE),
+      official_only: String(params.officialOnly ?? true),
     })
+
+    if (params.seriesId !== undefined) {
+      query.set('series_id', String(params.seriesId))
+    }
+
+    if (params.teamId !== undefined) {
+      query.set('team_id', String(params.teamId))
+    }
+
+    if (params.custId !== undefined) {
+      query.set('cust_id', String(params.custId))
+    }
+
+    const response = await fetchFromIRacing(
+      `/data/results/search_series?${query.toString()}`,
+      token
+    )
+
+    const envelope =
+      isRecord(response) && isRecord(response.data)
+        ? response.data
+        : isRecord(response)
+          ? response
+          : null
+
+    if (!envelope) {
+      throw new Error('Invalid iRacing series results search response')
+    }
+
+    if (envelope.success === false) {
+      throw new Error('iRacing series results search returned unsuccessful response')
+    }
+
+    const chunkInfo = isRecord(envelope.chunk_info)
+      ? (envelope.chunk_info as IRacingChunkInfo)
+      : null
+    const rawRows = await fetchIRacingChunks<unknown>(chunkInfo)
+
+    for (const row of rawRows) {
+      if (!isRecord(row)) continue
+      const subsessionId = asPositiveSafeInteger(row.subsession_id)
+      if (subsessionId === null || seenSubsessionIds.has(subsessionId)) continue
+
+      const startTime = asValidIsoTimestamp(row.start_time)
+      if (!startTime) continue
+
+      seenSubsessionIds.add(subsessionId)
+      const track = isRecord(row.track) ? row.track : null
+      const rawRaceWeekNum = asNonNegativeInteger(row.race_week_num)
+      const resolvedSeriesId = asPositiveSafeInteger(row.series_id) ?? params.seriesId ?? 0
+
+      summaries.push({
+        subsessionId,
+        sessionId: asPositiveSafeInteger(row.session_id),
+        seriesId: resolvedSeriesId,
+        seasonId: asNonNegativeInteger(row.season_id) ?? 0,
+        seriesName:
+          asNonEmptyString(row.series_name) ??
+          asNonEmptyString(row.series_short_name) ??
+          (resolvedSeriesId > 0 ? `Series ${resolvedSeriesId}` : 'Unknown Series'),
+        trackName: asNonEmptyString(track?.track_name) ?? 'Unknown Track',
+        trackConfig:
+          asNonEmptyString(track?.config_name) ??
+          asNonEmptyString(track?.track_config_name) ??
+          null,
+        startTime,
+        endTime: asValidIsoTimestamp(row.end_time),
+        eventStrengthOfField: asNonNegativeInteger(row.event_strength_of_field) ?? 0,
+        officialSession: Boolean(row.official_session),
+        driverChanges: Boolean(row.driver_changes),
+        eventType: asNonNegativeInteger(row.event_type),
+        raceWeekNum: rawRaceWeekNum !== null ? rawRaceWeekNum + 1 : null,
+        numDrivers: asNonNegativeInteger(row.num_drivers),
+        eventLapsComplete: asNonNegativeInteger(row.event_laps_complete),
+      })
+    }
   }
 
   return summaries
@@ -1688,8 +1767,9 @@ function parseDriverResults(rawDrivers: unknown): IRacingResultDriver[] {
  * Parses a raw iRacing `/data/results/get` payload into a normalized
  * `IRacingSubsessionResult`, locating the Race simsession (`simsession_type === 6`),
  * normalizing 0-based finish positions to 1-based, computing class & overall field
- * counts, deriving race-only duration, and extracting all team entries and drivers
- * (including 0-lap registered drivers and negative `team_id` values).
+ * counts, deriving race-only duration, extracting all team entries and drivers
+ * (including 0-lap registered drivers and negative `team_id` values), and also
+ * extracting solo race entries into `soloEntries`.
  *
  * Returns `null` when the payload is invalid or contains no Race simsession.
  */
@@ -1737,14 +1817,19 @@ export function parseSubsessionResult(raw: unknown): IRacingSubsessionResult | n
   }
 
   const teamEntries: IRacingTeamResultEntry[] = []
+  const soloEntries: IRacingTeamResultEntry[] = []
 
   for (const entry of raceResults) {
-    // Real iRacing team IDs are negative integers (e.g. -330963); accept any non-zero integer.
-    // Solo race entries have cust_id and omit driver_results, so exclude non-team entries.
+    // Real iRacing team IDs are negative integers (e.g. -330963); accept any non-zero integer
+    // when driver_results is present or solo cust_id is absent. Solo race entries have a positive
+    // cust_id and omit driver_results, so route them to soloEntries (using positive custId as
+    // synthetic iracingTeamId, cleanly disjoint from negative team IDs).
     const teamId = asNonZeroSafeInteger(entry.team_id)
     const hasDriverResults = Array.isArray(entry.driver_results)
-    const hasSoloCustId = asPositiveSafeInteger(entry.cust_id) !== null
-    if (teamId === null || (!hasDriverResults && hasSoloCustId)) continue
+    const soloCustId = asPositiveSafeInteger(entry.cust_id)
+    const isTeamEntry = teamId !== null && (hasDriverResults || soloCustId === null)
+    const isSoloEntry = !isTeamEntry && soloCustId !== null && !hasDriverResults
+    if (!isTeamEntry && !isSoloEntry) continue
 
     const rawFinishPos = asNonNegativeInteger(entry.finish_position)
     if (rawFinishPos === null) continue
@@ -1771,29 +1856,63 @@ export function parseSubsessionResult(raw: unknown): IRacingSubsessionResult | n
     const reasonOut = asNonEmptyString(entry.reason_out)
     const { isDisqualified, isFinished } = parseFinishStatus(reasonOutId, reasonOut, lapsComplete)
 
-    teamEntries.push({
-      iracingTeamId: teamId,
-      teamName:
+    if (isTeamEntry && teamId !== null) {
+      teamEntries.push({
+        iracingTeamId: teamId,
+        teamName:
+          asNonEmptyString(entry.display_name) ??
+          asNonEmptyString(entry.team_name) ??
+          `Team ${teamId}`,
+        carClassId,
+        carClassName,
+        carClassShortName,
+        carId: asPositiveSafeInteger(entry.car_id),
+        carName: asNonEmptyString(entry.car_name),
+        finishPosition,
+        finishPositionInClass,
+        carsInClass: carsByClass[carClassId] ?? 1,
+        carsOverall,
+        lapsComplete,
+        incidents,
+        reasonOut,
+        reasonOutId,
+        isDisqualified,
+        isFinished,
+        driverResults: parseDriverResults(entry.driver_results),
+      })
+    } else if (soloCustId !== null) {
+      const driverName =
         asNonEmptyString(entry.display_name) ??
         asNonEmptyString(entry.team_name) ??
-        `Team ${teamId}`,
-      carClassId,
-      carClassName,
-      carClassShortName,
-      carId: asPositiveSafeInteger(entry.car_id),
-      carName: asNonEmptyString(entry.car_name),
-      finishPosition,
-      finishPositionInClass,
-      carsInClass: carsByClass[carClassId] ?? 1,
-      carsOverall,
-      lapsComplete,
-      incidents,
-      reasonOut,
-      reasonOutId,
-      isDisqualified,
-      isFinished,
-      driverResults: parseDriverResults(entry.driver_results),
-    })
+        `Driver ${soloCustId}`
+      soloEntries.push({
+        iracingTeamId: soloCustId,
+        teamName: driverName,
+        carClassId,
+        carClassName,
+        carClassShortName,
+        carId: asPositiveSafeInteger(entry.car_id),
+        carName: asNonEmptyString(entry.car_name),
+        finishPosition,
+        finishPositionInClass,
+        carsInClass: carsByClass[carClassId] ?? 1,
+        carsOverall,
+        lapsComplete,
+        incidents,
+        reasonOut,
+        reasonOutId,
+        isDisqualified,
+        isFinished,
+        driverResults: [
+          {
+            custId: soloCustId,
+            displayName: driverName,
+            lapsComplete,
+            incidents,
+          },
+        ],
+      })
+    }
   }
 
   const raceSummary = isRecord(raw.race_summary) ? raw.race_summary : null
@@ -1842,6 +1961,7 @@ export function parseSubsessionResult(raw: unknown): IRacingSubsessionResult | n
     carsOverall,
     carsByClass,
     teamEntries,
+    soloEntries,
   }
 }
 

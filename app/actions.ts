@@ -1631,6 +1631,7 @@ async function processTeamEdits(
         id,
         name,
         iracingTeamId,
+        isManualPlaceholder: true,
       }
     })
 

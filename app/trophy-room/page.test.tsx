@@ -179,6 +179,7 @@ describe('TrophyRoomPage', () => {
     expect(prisma.raceResult.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
+          countsForParticipation: true,
           isDisqualified: false,
           isFinished: true,
           OR: [{ finishPositionInClass: { in: [1, 2, 3] } }, { raceDurationMins: { gt: 0 } }],

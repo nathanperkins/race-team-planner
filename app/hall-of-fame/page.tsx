@@ -44,6 +44,9 @@ export default async function HallOfFamePage({ searchParams }: Props) {
   const driverRows = await prisma.raceResultDriver.findMany({
     where: {
       userId: { not: null },
+      raceResult: {
+        countsForParticipation: true,
+      },
     },
     select: {
       userId: true,
