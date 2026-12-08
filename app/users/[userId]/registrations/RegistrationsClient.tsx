@@ -647,9 +647,6 @@ export default function RegistrationsClient({
                                   </a>
                                 )}
                               </div>
-                              {outcomeMeta.subNote && (
-                                <span className={styles.notCountedNote}>{outcomeMeta.subNote}</span>
-                              )}
                             </div>
                           </td>
                         )}
@@ -840,9 +837,6 @@ export default function RegistrationsClient({
                                   </a>
                                 )}
                               </div>
-                              {outcomeMeta.subNote && (
-                                <span className={styles.notCountedNote}>{outcomeMeta.subNote}</span>
-                              )}
                             </div>
                           ) : canEdit ? (
                             <div className={styles.actionsGroup}>

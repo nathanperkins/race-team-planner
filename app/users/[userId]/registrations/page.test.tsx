@@ -928,7 +928,12 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
     expect(screen.getByText('Nurburgring Endurance')).toBeInTheDocument()
     expect(screen.queryByText('Bathurst 12hr')).not.toBeInTheDocument()
     expect(screen.getByText('Solo Race')).toBeInTheDocument()
-    expect(screen.getByText('Not counted toward SRG team participation')).toBeInTheDocument()
+    expect(screen.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
+    expect(
+      screen
+        .getAllByRole('tooltip')
+        .some((el) => /Not counted toward SRG team participation/.test(el.textContent ?? ''))
+    ).toBe(true)
     expect(screen.getByRole('link', { name: /iRacing Result/i })).toHaveAttribute(
       'href',
       'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=99102'

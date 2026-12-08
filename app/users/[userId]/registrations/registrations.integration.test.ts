@@ -649,8 +649,19 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(table.getByText('Did Not Race')).toBeInTheDocument()
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
 
-    // Non-qualifying rows expose iRacing Result links + non-counted clarification
-    expect(table.getAllByText('Not counted toward SRG team participation')).toHaveLength(2)
+    // Non-counting statuses expose participation callout in tooltips (no separate text) + non-qualifying iRacing links
+    expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
+    const tooltips = table.getAllByRole('tooltip')
+    expect(
+      tooltips.filter((el) =>
+        /Not counted toward SRG team participation/.test(el.textContent ?? '')
+      )
+    ).toHaveLength(4)
+    expect(
+      tooltips.filter((el) =>
+        /Not yet counted toward SRG team participation/.test(el.textContent ?? '')
+      )
+    ).toHaveLength(1)
     expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(5)
     unmount()
 
@@ -831,7 +842,18 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(table.getByText('No Team Formed')).toBeInTheDocument()
     expect(table.getByText('Did Not Race')).toBeInTheDocument()
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
-    expect(table.getAllByText('Not counted toward SRG team participation')).toHaveLength(2)
+    expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
+    const seedTooltips = table.getAllByRole('tooltip')
+    expect(
+      seedTooltips.filter((el) =>
+        /Not counted toward SRG team participation/.test(el.textContent ?? '')
+      )
+    ).toHaveLength(4)
+    expect(
+      seedTooltips.filter((el) =>
+        /Not yet counted toward SRG team participation/.test(el.textContent ?? '')
+      )
+    ).toHaveLength(1)
     expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(7)
     completedView.unmount()
 

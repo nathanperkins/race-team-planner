@@ -564,8 +564,19 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
       screen.getByRole('option', { name: 'Did Not Race / No Team Formed' })
     ).toBeInTheDocument()
 
-    // Non-qualifying rows clearly indicate non-participation AND show iRacing Result links
-    expect(table.getAllByText('Not counted toward SRG team participation')).toHaveLength(2)
+    // Non-counting rows explain non-participation via tooltips (not separate inline text) AND show iRacing Result links
+    expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
+    const tooltips = table.getAllByRole('tooltip')
+    expect(
+      tooltips.filter((el) =>
+        /Not counted toward SRG team participation/.test(el.textContent ?? '')
+      )
+    ).toHaveLength(4)
+    expect(
+      tooltips.filter((el) =>
+        /Not yet counted toward SRG team participation/.test(el.textContent ?? '')
+      )
+    ).toHaveLength(1)
     expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(3)
     // Team pill relies solely on <Tooltip> without redundant native title attribute
     expect(table.getByText('Red').closest('span')).not.toHaveAttribute('title')
