@@ -5,7 +5,13 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import { CURRENT_EXPECTATIONS_VERSION } from '../lib/config'
 import { dateWithTime } from '../lib/date-utils'
 import { PrismaClient } from '../lib/generated/prisma/client'
-import { RaceResultSource, ResultsSyncStatus, UserRole } from '../lib/generated/prisma/enums'
+import {
+  ParticipationQualification,
+  RaceResultSource,
+  RegistrationOutcome,
+  ResultsSyncStatus,
+  UserRole,
+} from '../lib/generated/prisma/enums'
 import { createLogger } from '../lib/logger'
 
 const logger = createLogger('seed')
@@ -36,16 +42,29 @@ export const SEED_IDS = {
     green: 'team_green',
     yellow: 'team_yellow',
     manualPlaceholder: 'team_manual_placeholder',
+    emptyOfficial: 'team_empty_official',
   },
   events: {
     sebringUpcoming: 'cmk4taiyi0000kko837utrgwg',
     atlantaUpcoming: 'seed_event_atlanta_6hr',
     watkinsSprintUpcoming: 'seed_event_watkins_sprint',
     monzaUpcoming: 'seed_event_monza_24hr',
+    manualMergeSource: 'seed_event_manual_merge_source',
+    syncedMergeInWindow: 'seed_event_synced_merge_in_window',
+    syncedMergeOutOfWindow: 'seed_event_synced_merge_out_of_window',
     petitCompleted: 'seed_event_petit_2026',
     spaCompleted: 'seed_event_spa_2026',
     daytonaCompleted: 'cmk4taiyo0001kko8vmdko9av',
     pastSebringCompleted: 'past_sebring_2025',
+    bathurstCompleted: 'seed_event_bathurst_2026',
+    watkinsCompleted: 'seed_event_watkins_2026',
+    imolaCompleted: 'seed_event_imola_2026',
+    lagunaCompleted: 'seed_event_laguna_2026',
+    nurbSoloCompleted: 'seed_event_nurb_solo',
+    zolderInsufficientCompleted: 'seed_event_zolder_insufficient',
+    silverstoneDnsCompleted: 'seed_event_silverstone_dns',
+    brandsNoTeamCompleted: 'seed_event_brands_no_team',
+    suzukaPendingSync: 'seed_event_suzuka_pending',
   },
   races: {
     sebring1: 'seed_race_sebring_1',
@@ -53,11 +72,24 @@ export const SEED_IDS = {
     atlanta1: 'seed_race_atlanta_1',
     watkinsSprint1: 'seed_race_watkins_sprint_1',
     monza1: 'seed_race_monza_1',
+    manualMerge1: 'seed_race_manual_merge_1',
+    syncedMergeInWindow1: 'seed_race_synced_merge_in_window_1',
+    syncedMergeOutOfWindow1: 'seed_race_synced_merge_out_of_window_1',
     petit1: 'seed_race_petit_2026_1',
     spa1: 'seed_race_spa_2026_1',
     daytona1: 'seed_race_daytona_2026_1',
     daytona2: 'seed_race_daytona_2026_2',
     pastSebring1: 'seed_race_past_sebring_2025_1',
+    bathurst1: 'seed_race_bathurst_2026_1',
+    bathurst2: 'seed_race_bathurst_2026_2',
+    watkinsCompleted1: 'seed_race_watkins_2026_1',
+    imolaCompleted1: 'seed_race_imola_2026_1',
+    lagunaCompleted1: 'seed_race_laguna_2026_1',
+    nurbSolo1: 'seed_race_nurb_solo_1',
+    zolderInsufficient1: 'seed_race_zolder_insufficient_1',
+    silverstoneDns1: 'seed_race_silverstone_dns_1',
+    brandsNoTeam1: 'seed_race_brands_no_team_1',
+    suzukaPending1: 'seed_race_suzuka_pending_1',
   },
   subsessions: {
     petitDualGold: 91000001,
@@ -65,6 +97,12 @@ export const SEED_IDS = {
     spaBronzeWithGuest: 91000003,
     fujiAdminImportGoldDentistry: 91000004,
     pastSebringDnfDq: 91000005,
+    bathurstBackup: 91000006,
+    watkinsNoAlice: 91000007,
+    imolaNoAlice: 91000008,
+    lagunaNoAlice: 91000009,
+    nurbSoloNonQualifying: 91000010,
+    zolderInsufficientNonQualifying: 91000011,
   },
   iracingCustIds: {
     alice: 100001,
@@ -83,6 +121,7 @@ export const SEED_IDS = {
     green: -330963,
     yellow: -330964,
     manualPlaceholder: -1,
+    emptyOfficial: -330965,
   },
 } as const
 
@@ -389,20 +428,30 @@ const TEAM_SPECS: readonly SeedTeamSpec[] = [
     isManualPlaceholder: true,
     roster: [],
   },
+  {
+    // Empty official SRG team: negative official iRacing team ID with zero TeamMembers (#406).
+    id: SEED_IDS.teams.emptyOfficial,
+    iracingTeamId: SEED_IDS.iracingTeamIds.emptyOfficial,
+    name: '[MOCK] Team Silver Official (Empty)',
+    alias: 'Silver Official',
+    requiredForOnboarding: false,
+    isManualPlaceholder: false,
+    roster: [],
+  },
 ]
 
 /**
- * Seeds deterministic, idempotent development data showcasing all Milestone 1.8 features:
- * - Required onboarding teams (#349) with negative iRacing team IDs, TeamMember rosters,
- *   and both compliant and non-compliant drivers
+ * Seeds deterministic, idempotent development data showcasing Milestone 1.8 & 1.9 features:
+ * - Required onboarding teams (#349), empty official SRG team vs manual placeholder team (#406)
  * - Upcoming events sorting & overlap warnings (#19, #224) including missing duration,
  *   overlapping races, and an exact back-to-back boundary touch
+ * - Manual merge candidate event with in-window (±3 days) and out-of-window synced targets (#410)
  * - Canonical RaceTeam slots & iRacePlan strategy URLs (#118, #16), including a pre-allocated
  *   empty team slot
- * - Verified RaceResult & RaceResultDriver history (#339, #341, #342, #343, #344, #48) across
- *   multiple years & iRacing seasons with Gold/Silver/Bronze Podium & Dentistry awards,
- *   dual-award race, clean non-podium finish, DNF/DQ race, 0-lap registered teammate,
- *   unregistered guest driver, standalone ADMIN_IMPORT result, and Hall of Fame ties
+ * - All 5 Registration.resultOutcome states + Pending Sync (#406, #407) plus backup timeslot collapse
+ * - Non-qualifying RaceResults (SOLO_EVENT and INSUFFICIENT_SRG_DRIVERS) excluded from HoF/Trophy/Roster
+ * - Multi-class / multi-tier Trophy Room (#414) across GT3/GTP/LMP2 and GOLD/SILVER/BRONZE
+ *   both WITH and WITHOUT the signed-in dev user, plus Hall of Fame ties (#384)
  */
 export async function seedDatabase(prisma: PrismaClient): Promise<void> {
   // 1. Car Classes
@@ -813,6 +862,171 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
     },
   })
 
+  // 4b. Merge Event window fixtures (#410): manual placeholder event with 1 in-window (±3 days)
+  //     and 1 out-of-window (> 3 days) synced iRacing target candidates
+  const manualMergeStart = dateWithTime(18, 13, 0)
+  const manualMergeEnd = new Date(manualMergeStart.getTime() + 6 * HOUR_MS)
+
+  const manualMergeEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.manualMergeSource },
+    update: {
+      name: '[MOCK] Manual Interlagos 6hr (Merge Candidate)',
+      track: 'Autódromo José Carlos Pace',
+      trackConfig: 'Grand Prix',
+      startTime: manualMergeStart,
+      endTime: manualMergeEnd,
+      durationMins: 360,
+      externalId: null,
+      description:
+        'THIS IS MOCK DATA. Manual placeholder event with an in-window (±3 days) and out-of-window synced target.',
+      licenseGroup: 3,
+      carClasses: { set: [{ id: gt3.id }, { id: gtp.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.manualMergeSource,
+      name: '[MOCK] Manual Interlagos 6hr (Merge Candidate)',
+      track: 'Autódromo José Carlos Pace',
+      trackConfig: 'Grand Prix',
+      startTime: manualMergeStart,
+      endTime: manualMergeEnd,
+      durationMins: 360,
+      externalId: null,
+      description:
+        'THIS IS MOCK DATA. Manual placeholder event with an in-window (±3 days) and out-of-window synced target.',
+      licenseGroup: 3,
+      carClasses: { connect: [{ id: gt3.id }, { id: gtp.id }] },
+    },
+  })
+
+  const manualMergeRace1 = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.manualMerge1 },
+    update: {
+      eventId: manualMergeEvent.id,
+      startTime: manualMergeStart,
+      endTime: manualMergeEnd,
+    },
+    create: {
+      id: SEED_IDS.races.manualMerge1,
+      eventId: manualMergeEvent.id,
+      startTime: manualMergeStart,
+      endTime: manualMergeEnd,
+    },
+  })
+
+  const syncedInWindowStart = dateWithTime(19, 13, 0)
+  const syncedInWindowEnd = new Date(syncedInWindowStart.getTime() + 6 * HOUR_MS)
+
+  const syncedInWindowEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.syncedMergeInWindow },
+    update: {
+      externalId: 'ir_seed_interlagos_6hr',
+      name: '[MOCK] Official Interlagos 6hr (Synced)',
+      track: 'Autódromo José Carlos Pace',
+      trackConfig: 'Grand Prix',
+      startTime: syncedInWindowStart,
+      endTime: syncedInWindowEnd,
+      durationMins: 360,
+      seriesId: 444,
+      seasonId: 5201,
+      raceWeekNum: 2,
+      description:
+        'THIS IS MOCK DATA. Synced iRacing event within ±3 days of Manual Interlagos 6hr.',
+      licenseGroup: 3,
+      carClasses: { set: [{ id: gt3.id }, { id: gtp.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.syncedMergeInWindow,
+      externalId: 'ir_seed_interlagos_6hr',
+      name: '[MOCK] Official Interlagos 6hr (Synced)',
+      track: 'Autódromo José Carlos Pace',
+      trackConfig: 'Grand Prix',
+      startTime: syncedInWindowStart,
+      endTime: syncedInWindowEnd,
+      durationMins: 360,
+      seriesId: 444,
+      seasonId: 5201,
+      raceWeekNum: 2,
+      description:
+        'THIS IS MOCK DATA. Synced iRacing event within ±3 days of Manual Interlagos 6hr.',
+      licenseGroup: 3,
+      carClasses: { connect: [{ id: gt3.id }, { id: gtp.id }] },
+    },
+  })
+
+  await prisma.race.upsert({
+    where: { id: SEED_IDS.races.syncedMergeInWindow1 },
+    update: {
+      externalId: 'ir_seed_interlagos_6hr_r1',
+      eventId: syncedInWindowEvent.id,
+      startTime: syncedInWindowStart,
+      endTime: syncedInWindowEnd,
+    },
+    create: {
+      id: SEED_IDS.races.syncedMergeInWindow1,
+      externalId: 'ir_seed_interlagos_6hr_r1',
+      eventId: syncedInWindowEvent.id,
+      startTime: syncedInWindowStart,
+      endTime: syncedInWindowEnd,
+    },
+  })
+
+  const syncedOutOfWindowStart = dateWithTime(24, 13, 0)
+  const syncedOutOfWindowEnd = new Date(syncedOutOfWindowStart.getTime() + 4 * HOUR_MS)
+
+  const syncedOutOfWindowEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.syncedMergeOutOfWindow },
+    update: {
+      externalId: 'ir_seed_okayama_4hr',
+      name: '[MOCK] Official Okayama 4hr (Synced)',
+      track: 'Okayama International Circuit',
+      trackConfig: 'Full Course',
+      startTime: syncedOutOfWindowStart,
+      endTime: syncedOutOfWindowEnd,
+      durationMins: 240,
+      seriesId: 444,
+      seasonId: 5201,
+      raceWeekNum: 3,
+      description:
+        'THIS IS MOCK DATA. Synced iRacing event outside ±3 days of Manual Interlagos 6hr (visible via Show All).',
+      licenseGroup: 3,
+      carClasses: { set: [{ id: gt3.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.syncedMergeOutOfWindow,
+      externalId: 'ir_seed_okayama_4hr',
+      name: '[MOCK] Official Okayama 4hr (Synced)',
+      track: 'Okayama International Circuit',
+      trackConfig: 'Full Course',
+      startTime: syncedOutOfWindowStart,
+      endTime: syncedOutOfWindowEnd,
+      durationMins: 240,
+      seriesId: 444,
+      seasonId: 5201,
+      raceWeekNum: 3,
+      description:
+        'THIS IS MOCK DATA. Synced iRacing event outside ±3 days of Manual Interlagos 6hr (visible via Show All).',
+      licenseGroup: 3,
+      carClasses: { connect: [{ id: gt3.id }] },
+    },
+  })
+
+  await prisma.race.upsert({
+    where: { id: SEED_IDS.races.syncedMergeOutOfWindow1 },
+    update: {
+      externalId: 'ir_seed_okayama_4hr_r1',
+      eventId: syncedOutOfWindowEvent.id,
+      startTime: syncedOutOfWindowStart,
+      endTime: syncedOutOfWindowEnd,
+    },
+    create: {
+      id: SEED_IDS.races.syncedMergeOutOfWindow1,
+      externalId: 'ir_seed_okayama_4hr_r1',
+      eventId: syncedOutOfWindowEvent.id,
+      startTime: syncedOutOfWindowStart,
+      endTime: syncedOutOfWindowEnd,
+    },
+  })
+
   // Canonical RaceTeam slots for upcoming Sebring Race 1 (#118 & #16)
   const sebringRedTeamSlot = await prisma.raceTeam.upsert({
     where: { raceId_teamId: { raceId: sebringRace1.id, teamId: SEED_IDS.teams.red } },
@@ -985,6 +1199,22 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       teamId: null,
       raceTeamId: null,
     },
+    // Manual Interlagos 6hr merge candidate (2 registrations ready to migrate on merge)
+    {
+      userId: SEED_IDS.users.bob,
+      raceId: manualMergeRace1.id,
+      carClassId: gt3.id,
+      teamId: null,
+      raceTeamId: null,
+      notes: 'Registered on manual event before iRacing schedule sync.',
+    },
+    {
+      userId: SEED_IDS.users.emma,
+      raceId: manualMergeRace1.id,
+      carClassId: gtp.id,
+      teamId: null,
+      raceTeamId: null,
+    },
   ]
 
   for (const reg of upcomingUserRegistrations) {
@@ -1087,6 +1317,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         carClassId: gt3.id,
         teamId: petitRedTeamSlot.teamId,
         raceTeamId: petitRedTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
       },
       create: {
         userId,
@@ -1094,6 +1325,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         carClassId: gt3.id,
         teamId: petitRedTeamSlot.teamId,
         raceTeamId: petitRedTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
       },
     })
   }
@@ -1167,6 +1399,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         carClassId: lmp2.id,
         teamId: spaGreenTeamSlot.teamId,
         raceTeamId: spaGreenTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
       },
       create: {
         userId,
@@ -1174,6 +1407,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         carClassId: lmp2.id,
         teamId: spaGreenTeamSlot.teamId,
         raceTeamId: spaGreenTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
       },
     })
   }
@@ -1276,6 +1510,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       carClassId: gtp.id,
       teamId: daytonaBlueTeamSlot.teamId,
       raceTeamId: daytonaBlueTeamSlot.id,
+      resultOutcome: RegistrationOutcome.VERIFIED,
       notes: 'GTP opener.',
     },
     {
@@ -1284,6 +1519,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       carClassId: gtp.id,
       teamId: daytonaBlueTeamSlot.teamId,
       raceTeamId: daytonaBlueTeamSlot.id,
+      resultOutcome: RegistrationOutcome.VERIFIED,
       notes: 'Any prototype works.',
     },
     {
@@ -1292,6 +1528,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       carClassId: gtp.id,
       teamId: daytonaBlueTeamSlot.teamId,
       raceTeamId: daytonaBlueTeamSlot.id,
+      resultOutcome: RegistrationOutcome.VERIFIED,
       notes: 'Attack mode enabled.',
     },
     {
@@ -1300,6 +1537,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       carClassId: gtp.id,
       teamId: null,
       raceTeamId: null,
+      resultOutcome: RegistrationOutcome.DNS,
       notes: 'Double duty!',
     },
     {
@@ -1308,6 +1546,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       carClassId: lmp2.id,
       teamId: null,
       raceTeamId: null,
+      resultOutcome: RegistrationOutcome.DNS,
       notes: 'Prefer the night stint.',
     },
   ]) {
@@ -1317,6 +1556,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         carClassId: reg.carClassId,
         teamId: reg.teamId,
         raceTeamId: reg.raceTeamId,
+        resultOutcome: reg.resultOutcome,
         notes: reg.notes,
       },
       create: {
@@ -1325,6 +1565,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         carClassId: reg.carClassId,
         teamId: reg.teamId,
         raceTeamId: reg.raceTeamId,
+        resultOutcome: reg.resultOutcome,
         notes: reg.notes,
       },
     })
@@ -1413,6 +1654,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         carClassId: gt3.id,
         teamId: pastSebringYellowTeamSlot.teamId,
         raceTeamId: pastSebringYellowTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
       },
       create: {
         userId,
@@ -1420,17 +1662,828 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         carClassId: gt3.id,
         teamId: pastSebringYellowTeamSlot.teamId,
         raceTeamId: pastSebringYellowTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
       },
     })
   }
 
-  // 6. Verified RaceResult + RaceResultDriver records
+  // 5e. Bathurst 12hr (2026 S3) — Backup timeslot collapse scenario (#407)
+  //     Alice registered for 2 slots, raced VERIFIED in Slot 1, left Slot 2 as unused backup.
+  const bathurstStart = new Date('2026-08-15T12:00:00.000Z')
+  const bathurstRace1End = new Date(bathurstStart.getTime() + 12 * HOUR_MS)
+  const bathurstRace2Start = new Date('2026-08-15T22:00:00.000Z')
+  const bathurstRace2End = new Date(bathurstRace2Start.getTime() + 12 * HOUR_MS)
+
+  const bathurstEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.bathurstCompleted },
+    update: {
+      externalId: 'ir_seed_bathurst_2026',
+      name: '[MOCK] Bathurst 12hr',
+      track: 'Mount Panorama Circuit',
+      trackConfig: 'Full Course',
+      startTime: bathurstStart,
+      endTime: bathurstRace2End,
+      durationMins: 720,
+      seriesId: 400,
+      seasonId: 5103,
+      raceWeekNum: 9,
+      description:
+        'THIS IS MOCK DATA. Multi-timeslot completed race showcasing backup slot collapsing.',
+      carClasses: { set: [{ id: gt3.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.bathurstCompleted,
+      externalId: 'ir_seed_bathurst_2026',
+      name: '[MOCK] Bathurst 12hr',
+      track: 'Mount Panorama Circuit',
+      trackConfig: 'Full Course',
+      startTime: bathurstStart,
+      endTime: bathurstRace2End,
+      durationMins: 720,
+      seriesId: 400,
+      seasonId: 5103,
+      raceWeekNum: 9,
+      description:
+        'THIS IS MOCK DATA. Multi-timeslot completed race showcasing backup slot collapsing.',
+      carClasses: { connect: [{ id: gt3.id }] },
+    },
+  })
+
+  const bathurstRace1 = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.bathurst1 },
+    update: {
+      externalId: 'ir_seed_bathurst_2026_r1',
+      eventId: bathurstEvent.id,
+      startTime: bathurstStart,
+      endTime: bathurstRace1End,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-08-16T01:00:00.000Z'),
+    },
+    create: {
+      id: SEED_IDS.races.bathurst1,
+      externalId: 'ir_seed_bathurst_2026_r1',
+      eventId: bathurstEvent.id,
+      startTime: bathurstStart,
+      endTime: bathurstRace1End,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-08-16T01:00:00.000Z'),
+    },
+  })
+
+  const bathurstRace2 = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.bathurst2 },
+    update: {
+      externalId: 'ir_seed_bathurst_2026_r2',
+      eventId: bathurstEvent.id,
+      startTime: bathurstRace2Start,
+      endTime: bathurstRace2End,
+      teamsAssigned: false,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-08-16T11:00:00.000Z'),
+    },
+    create: {
+      id: SEED_IDS.races.bathurst2,
+      externalId: 'ir_seed_bathurst_2026_r2',
+      eventId: bathurstEvent.id,
+      startTime: bathurstRace2Start,
+      endTime: bathurstRace2End,
+      teamsAssigned: false,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-08-16T11:00:00.000Z'),
+    },
+  })
+
+  const bathurstRedTeamSlot = await prisma.raceTeam.upsert({
+    where: { raceId_teamId: { raceId: bathurstRace1.id, teamId: SEED_IDS.teams.red } },
+    update: { carClassId: gt3.id },
+    create: { raceId: bathurstRace1.id, teamId: SEED_IDS.teams.red, carClassId: gt3.id },
+  })
+
+  for (const reg of [
+    {
+      userId: SEED_IDS.users.alice,
+      raceId: bathurstRace1.id,
+      carClassId: gt3.id,
+      teamId: bathurstRedTeamSlot.teamId,
+      raceTeamId: bathurstRedTeamSlot.id,
+      resultOutcome: RegistrationOutcome.VERIFIED,
+      notes: 'Primary timeslot stint.',
+    },
+    {
+      userId: SEED_IDS.users.grace,
+      raceId: bathurstRace1.id,
+      carClassId: gt3.id,
+      teamId: bathurstRedTeamSlot.teamId,
+      raceTeamId: bathurstRedTeamSlot.id,
+      resultOutcome: RegistrationOutcome.VERIFIED,
+    },
+    {
+      userId: SEED_IDS.users.alice,
+      raceId: bathurstRace2.id,
+      carClassId: gt3.id,
+      teamId: null,
+      raceTeamId: null,
+      resultOutcome: RegistrationOutcome.VERIFIED, // Backup slot collapsed in My Registrations (#407)
+      notes: 'Backup availability timeslot.',
+    },
+  ]) {
+    await prisma.registration.upsert({
+      where: { userId_raceId: { userId: reg.userId, raceId: reg.raceId } },
+      update: {
+        carClassId: reg.carClassId,
+        teamId: reg.teamId,
+        raceTeamId: reg.raceTeamId,
+        resultOutcome: reg.resultOutcome,
+        notes: reg.notes ?? null,
+      },
+      create: {
+        userId: reg.userId,
+        raceId: reg.raceId,
+        carClassId: reg.carClassId,
+        teamId: reg.teamId,
+        raceTeamId: reg.raceTeamId,
+        resultOutcome: reg.resultOutcome,
+        notes: reg.notes ?? null,
+      },
+    })
+  }
+
+  // 5f–5h. Multi-class / multi-tier Trophy Room races WITHOUT signed-in dev user Alice (#414)
+  // 5f. Watkins Glen 6hr Classic (2026 S3, GTP) — Gold Podium + Silver Dentistry (Bob, Emma)
+  const watkinsCompletedStart = new Date('2026-09-05T14:00:00.000Z')
+  const watkinsCompletedEnd = new Date(watkinsCompletedStart.getTime() + 6 * HOUR_MS)
+
+  const watkinsCompletedEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.watkinsCompleted },
+    update: {
+      externalId: 'ir_seed_watkins_2026',
+      name: '[MOCK] Watkins Glen 6hr Classic',
+      track: 'Watkins Glen International',
+      trackConfig: 'Boot',
+      startTime: watkinsCompletedStart,
+      endTime: watkinsCompletedEnd,
+      durationMins: 360,
+      seriesId: 444,
+      seasonId: 5103,
+      raceWeekNum: 12,
+      description: 'THIS IS MOCK DATA. GTP Gold Podium + Silver Dentistry without Alice.',
+      carClasses: { set: [{ id: gtp.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.watkinsCompleted,
+      externalId: 'ir_seed_watkins_2026',
+      name: '[MOCK] Watkins Glen 6hr Classic',
+      track: 'Watkins Glen International',
+      trackConfig: 'Boot',
+      startTime: watkinsCompletedStart,
+      endTime: watkinsCompletedEnd,
+      durationMins: 360,
+      seriesId: 444,
+      seasonId: 5103,
+      raceWeekNum: 12,
+      description: 'THIS IS MOCK DATA. GTP Gold Podium + Silver Dentistry without Alice.',
+      carClasses: { connect: [{ id: gtp.id }] },
+    },
+  })
+
+  const watkinsCompletedRace = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.watkinsCompleted1 },
+    update: {
+      externalId: 'ir_seed_watkins_2026_r1',
+      eventId: watkinsCompletedEvent.id,
+      startTime: watkinsCompletedStart,
+      endTime: watkinsCompletedEnd,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-09-05T21:00:00.000Z'),
+    },
+    create: {
+      id: SEED_IDS.races.watkinsCompleted1,
+      externalId: 'ir_seed_watkins_2026_r1',
+      eventId: watkinsCompletedEvent.id,
+      startTime: watkinsCompletedStart,
+      endTime: watkinsCompletedEnd,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-09-05T21:00:00.000Z'),
+    },
+  })
+
+  const watkinsYellowTeamSlot = await prisma.raceTeam.upsert({
+    where: { raceId_teamId: { raceId: watkinsCompletedRace.id, teamId: SEED_IDS.teams.yellow } },
+    update: { carClassId: gtp.id },
+    create: { raceId: watkinsCompletedRace.id, teamId: SEED_IDS.teams.yellow, carClassId: gtp.id },
+  })
+
+  for (const userId of [SEED_IDS.users.bob, SEED_IDS.users.emma]) {
+    await prisma.registration.upsert({
+      where: { userId_raceId: { userId, raceId: watkinsCompletedRace.id } },
+      update: {
+        carClassId: gtp.id,
+        teamId: watkinsYellowTeamSlot.teamId,
+        raceTeamId: watkinsYellowTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+      },
+      create: {
+        userId,
+        raceId: watkinsCompletedRace.id,
+        carClassId: gtp.id,
+        teamId: watkinsYellowTeamSlot.teamId,
+        raceTeamId: watkinsYellowTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+      },
+    })
+  }
+
+  // 5g. Imola 4hr Endurance (2026 S3, LMP2) — Silver Podium + Gold Dentistry (Emma, Henry)
+  const imolaStart = new Date('2026-07-11T14:00:00.000Z')
+  const imolaEnd = new Date(imolaStart.getTime() + 4 * HOUR_MS)
+
+  const imolaEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.imolaCompleted },
+    update: {
+      externalId: 'ir_seed_imola_2026',
+      name: '[MOCK] Imola 4hr Endurance',
+      track: 'Autodromo Internazionale Enzo e Dino Ferrari',
+      trackConfig: 'Grand Prix',
+      startTime: imolaStart,
+      endTime: imolaEnd,
+      durationMins: 240,
+      seriesId: 444,
+      seasonId: 5103,
+      raceWeekNum: 4,
+      description: 'THIS IS MOCK DATA. LMP2 Silver Podium + Gold Dentistry without Alice.',
+      carClasses: { set: [{ id: lmp2.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.imolaCompleted,
+      externalId: 'ir_seed_imola_2026',
+      name: '[MOCK] Imola 4hr Endurance',
+      track: 'Autodromo Internazionale Enzo e Dino Ferrari',
+      trackConfig: 'Grand Prix',
+      startTime: imolaStart,
+      endTime: imolaEnd,
+      durationMins: 240,
+      seriesId: 444,
+      seasonId: 5103,
+      raceWeekNum: 4,
+      description: 'THIS IS MOCK DATA. LMP2 Silver Podium + Gold Dentistry without Alice.',
+      carClasses: { connect: [{ id: lmp2.id }] },
+    },
+  })
+
+  const imolaRace = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.imolaCompleted1 },
+    update: {
+      externalId: 'ir_seed_imola_2026_r1',
+      eventId: imolaEvent.id,
+      startTime: imolaStart,
+      endTime: imolaEnd,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-07-11T19:00:00.000Z'),
+    },
+    create: {
+      id: SEED_IDS.races.imolaCompleted1,
+      externalId: 'ir_seed_imola_2026_r1',
+      eventId: imolaEvent.id,
+      startTime: imolaStart,
+      endTime: imolaEnd,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-07-11T19:00:00.000Z'),
+    },
+  })
+
+  const imolaYellowTeamSlot = await prisma.raceTeam.upsert({
+    where: { raceId_teamId: { raceId: imolaRace.id, teamId: SEED_IDS.teams.yellow } },
+    update: { carClassId: lmp2.id },
+    create: { raceId: imolaRace.id, teamId: SEED_IDS.teams.yellow, carClassId: lmp2.id },
+  })
+
+  for (const userId of [SEED_IDS.users.emma, SEED_IDS.users.henry]) {
+    await prisma.registration.upsert({
+      where: { userId_raceId: { userId, raceId: imolaRace.id } },
+      update: {
+        carClassId: lmp2.id,
+        teamId: imolaYellowTeamSlot.teamId,
+        raceTeamId: imolaYellowTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+      },
+      create: {
+        userId,
+        raceId: imolaRace.id,
+        carClassId: lmp2.id,
+        teamId: imolaYellowTeamSlot.teamId,
+        raceTeamId: imolaYellowTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+      },
+    })
+  }
+
+  // 5h. Laguna Seca 3hr Sprint (2026 S2, GT3) — Bronze Podium + Bronze Dentistry (Emma, Henry)
+  const lagunaStart = new Date('2026-05-30T14:00:00.000Z')
+  const lagunaEnd = new Date(lagunaStart.getTime() + 3 * HOUR_MS)
+
+  const lagunaEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.lagunaCompleted },
+    update: {
+      externalId: 'ir_seed_laguna_2026',
+      name: '[MOCK] Laguna Seca 3hr Sprint',
+      track: 'WeatherTech Raceway Laguna Seca',
+      trackConfig: 'Full Course',
+      startTime: lagunaStart,
+      endTime: lagunaEnd,
+      durationMins: 180,
+      seriesId: 444,
+      seasonId: 5102,
+      raceWeekNum: 11,
+      description: 'THIS IS MOCK DATA. GT3 Bronze Podium + Bronze Dentistry without Alice.',
+      carClasses: { set: [{ id: gt3.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.lagunaCompleted,
+      externalId: 'ir_seed_laguna_2026',
+      name: '[MOCK] Laguna Seca 3hr Sprint',
+      track: 'WeatherTech Raceway Laguna Seca',
+      trackConfig: 'Full Course',
+      startTime: lagunaStart,
+      endTime: lagunaEnd,
+      durationMins: 180,
+      seriesId: 444,
+      seasonId: 5102,
+      raceWeekNum: 11,
+      description: 'THIS IS MOCK DATA. GT3 Bronze Podium + Bronze Dentistry without Alice.',
+      carClasses: { connect: [{ id: gt3.id }] },
+    },
+  })
+
+  const lagunaRace = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.lagunaCompleted1 },
+    update: {
+      externalId: 'ir_seed_laguna_2026_r1',
+      eventId: lagunaEvent.id,
+      startTime: lagunaStart,
+      endTime: lagunaEnd,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-05-30T18:00:00.000Z'),
+    },
+    create: {
+      id: SEED_IDS.races.lagunaCompleted1,
+      externalId: 'ir_seed_laguna_2026_r1',
+      eventId: lagunaEvent.id,
+      startTime: lagunaStart,
+      endTime: lagunaEnd,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date('2026-05-30T18:00:00.000Z'),
+    },
+  })
+
+  const lagunaYellowTeamSlot = await prisma.raceTeam.upsert({
+    where: { raceId_teamId: { raceId: lagunaRace.id, teamId: SEED_IDS.teams.yellow } },
+    update: { carClassId: gt3.id },
+    create: { raceId: lagunaRace.id, teamId: SEED_IDS.teams.yellow, carClassId: gt3.id },
+  })
+
+  for (const userId of [SEED_IDS.users.emma, SEED_IDS.users.henry]) {
+    await prisma.registration.upsert({
+      where: { userId_raceId: { userId, raceId: lagunaRace.id } },
+      update: {
+        carClassId: gt3.id,
+        teamId: lagunaYellowTeamSlot.teamId,
+        raceTeamId: lagunaYellowTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+      },
+      create: {
+        userId,
+        raceId: lagunaRace.id,
+        carClassId: gt3.id,
+        teamId: lagunaYellowTeamSlot.teamId,
+        raceTeamId: lagunaYellowTeamSlot.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+      },
+    })
+  }
+
+  // 5i–5m. Recent completed races covering all remaining outcome states (#406, #407):
+  //        SOLO_RACE, NO_SRG_TEAMMATE, DNS, NO_TEAM_FORMED, and Pending Sync (null).
+
+  // 5i. Nürburgring 4hr Solo (SOLO_RACE / SOLO_EVENT — countsForParticipation: false)
+  const nurbSoloStart = dateWithTime(-5, 14, 0)
+  const nurbSoloEnd = new Date(nurbSoloStart.getTime() + 4 * HOUR_MS)
+
+  const nurbSoloEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.nurbSoloCompleted },
+    update: {
+      externalId: 'ir_seed_nurb_solo',
+      name: '[MOCK] Nürburgring 4hr Solo',
+      track: 'Nürburgring Combined',
+      trackConfig: '24h',
+      startTime: nurbSoloStart,
+      endTime: nurbSoloEnd,
+      durationMins: 240,
+      seriesId: 512,
+      seasonId: 5204,
+      raceWeekNum: 12,
+      description:
+        'THIS IS MOCK DATA. Solo entry (countsForParticipation: false) visible in My Registrations only.',
+      carClasses: { set: [{ id: gt3.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.nurbSoloCompleted,
+      externalId: 'ir_seed_nurb_solo',
+      name: '[MOCK] Nürburgring 4hr Solo',
+      track: 'Nürburgring Combined',
+      trackConfig: '24h',
+      startTime: nurbSoloStart,
+      endTime: nurbSoloEnd,
+      durationMins: 240,
+      seriesId: 512,
+      seasonId: 5204,
+      raceWeekNum: 12,
+      description:
+        'THIS IS MOCK DATA. Solo entry (countsForParticipation: false) visible in My Registrations only.',
+      carClasses: { connect: [{ id: gt3.id }] },
+    },
+  })
+
+  const nurbSoloRace = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.nurbSolo1 },
+    update: {
+      externalId: 'ir_seed_nurb_solo_r1',
+      eventId: nurbSoloEvent.id,
+      startTime: nurbSoloStart,
+      endTime: nurbSoloEnd,
+      teamsAssigned: false,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date(nurbSoloEnd.getTime() + HOUR_MS),
+    },
+    create: {
+      id: SEED_IDS.races.nurbSolo1,
+      externalId: 'ir_seed_nurb_solo_r1',
+      eventId: nurbSoloEvent.id,
+      startTime: nurbSoloStart,
+      endTime: nurbSoloEnd,
+      teamsAssigned: false,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date(nurbSoloEnd.getTime() + HOUR_MS),
+    },
+  })
+
+  await prisma.registration.upsert({
+    where: { userId_raceId: { userId: SEED_IDS.users.alice, raceId: nurbSoloRace.id } },
+    update: {
+      carClassId: gt3.id,
+      teamId: null,
+      raceTeamId: null,
+      resultOutcome: RegistrationOutcome.SOLO_RACE,
+      notes: 'Solo endurance stint (non-qualifying).',
+    },
+    create: {
+      userId: SEED_IDS.users.alice,
+      raceId: nurbSoloRace.id,
+      carClassId: gt3.id,
+      teamId: null,
+      raceTeamId: null,
+      resultOutcome: RegistrationOutcome.SOLO_RACE,
+      notes: 'Solo endurance stint (non-qualifying).',
+    },
+  })
+
+  // 5j. Zolder 4hr Cup (NO_SRG_TEAMMATE / INSUFFICIENT_SRG_DRIVERS — 1 SRG member + guest)
+  const zolderStart = dateWithTime(-4, 14, 0)
+  const zolderEnd = new Date(zolderStart.getTime() + 4 * HOUR_MS)
+
+  const zolderEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.zolderInsufficientCompleted },
+    update: {
+      externalId: 'ir_seed_zolder_insufficient',
+      name: '[MOCK] Zolder 4hr Cup',
+      track: 'Circuit Zolder',
+      trackConfig: 'Grand Prix',
+      startTime: zolderStart,
+      endTime: zolderEnd,
+      durationMins: 240,
+      seriesId: 444,
+      seasonId: 5204,
+      raceWeekNum: 12,
+      description:
+        'THIS IS MOCK DATA. Team race with only 1 SRG driver + guest (countsForParticipation: false).',
+      carClasses: { set: [{ id: lmp2.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.zolderInsufficientCompleted,
+      externalId: 'ir_seed_zolder_insufficient',
+      name: '[MOCK] Zolder 4hr Cup',
+      track: 'Circuit Zolder',
+      trackConfig: 'Grand Prix',
+      startTime: zolderStart,
+      endTime: zolderEnd,
+      durationMins: 240,
+      seriesId: 444,
+      seasonId: 5204,
+      raceWeekNum: 12,
+      description:
+        'THIS IS MOCK DATA. Team race with only 1 SRG driver + guest (countsForParticipation: false).',
+      carClasses: { connect: [{ id: lmp2.id }] },
+    },
+  })
+
+  const zolderRace = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.zolderInsufficient1 },
+    update: {
+      externalId: 'ir_seed_zolder_insufficient_r1',
+      eventId: zolderEvent.id,
+      startTime: zolderStart,
+      endTime: zolderEnd,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date(zolderEnd.getTime() + HOUR_MS),
+    },
+    create: {
+      id: SEED_IDS.races.zolderInsufficient1,
+      externalId: 'ir_seed_zolder_insufficient_r1',
+      eventId: zolderEvent.id,
+      startTime: zolderStart,
+      endTime: zolderEnd,
+      teamsAssigned: true,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date(zolderEnd.getTime() + HOUR_MS),
+    },
+  })
+
+  const zolderGreenTeamSlot = await prisma.raceTeam.upsert({
+    where: { raceId_teamId: { raceId: zolderRace.id, teamId: SEED_IDS.teams.green } },
+    update: { carClassId: lmp2.id },
+    create: { raceId: zolderRace.id, teamId: SEED_IDS.teams.green, carClassId: lmp2.id },
+  })
+
+  await prisma.registration.upsert({
+    where: { userId_raceId: { userId: SEED_IDS.users.alice, raceId: zolderRace.id } },
+    update: {
+      carClassId: lmp2.id,
+      teamId: zolderGreenTeamSlot.teamId,
+      raceTeamId: zolderGreenTeamSlot.id,
+      resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+      notes: 'Paired with non-SRG guest driver.',
+    },
+    create: {
+      userId: SEED_IDS.users.alice,
+      raceId: zolderRace.id,
+      carClassId: lmp2.id,
+      teamId: zolderGreenTeamSlot.teamId,
+      raceTeamId: zolderGreenTeamSlot.id,
+      resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+      notes: 'Paired with non-SRG guest driver.',
+    },
+  })
+
+  // 5k. Silverstone 3hr (DNS — >=2 signups, did not start)
+  const silverstoneStart = dateWithTime(-3, 14, 0)
+  const silverstoneEnd = new Date(silverstoneStart.getTime() + 3 * HOUR_MS)
+
+  const silverstoneEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.silverstoneDnsCompleted },
+    update: {
+      externalId: 'ir_seed_silverstone_dns',
+      name: '[MOCK] Silverstone 3hr',
+      track: 'Silverstone Circuit',
+      trackConfig: 'Grand Prix',
+      startTime: silverstoneStart,
+      endTime: silverstoneEnd,
+      durationMins: 180,
+      seriesId: 444,
+      seasonId: 5204,
+      raceWeekNum: 12,
+      description: 'THIS IS MOCK DATA. Completed event where registered drivers did not start.',
+      carClasses: { set: [{ id: gt3.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.silverstoneDnsCompleted,
+      externalId: 'ir_seed_silverstone_dns',
+      name: '[MOCK] Silverstone 3hr',
+      track: 'Silverstone Circuit',
+      trackConfig: 'Grand Prix',
+      startTime: silverstoneStart,
+      endTime: silverstoneEnd,
+      durationMins: 180,
+      seriesId: 444,
+      seasonId: 5204,
+      raceWeekNum: 12,
+      description: 'THIS IS MOCK DATA. Completed event where registered drivers did not start.',
+      carClasses: { connect: [{ id: gt3.id }] },
+    },
+  })
+
+  const silverstoneRace = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.silverstoneDns1 },
+    update: {
+      externalId: 'ir_seed_silverstone_dns_r1',
+      eventId: silverstoneEvent.id,
+      startTime: silverstoneStart,
+      endTime: silverstoneEnd,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date(silverstoneEnd.getTime() + HOUR_MS),
+    },
+    create: {
+      id: SEED_IDS.races.silverstoneDns1,
+      externalId: 'ir_seed_silverstone_dns_r1',
+      eventId: silverstoneEvent.id,
+      startTime: silverstoneStart,
+      endTime: silverstoneEnd,
+      resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      resultsSyncedAt: new Date(silverstoneEnd.getTime() + HOUR_MS),
+    },
+  })
+
+  for (const userId of [SEED_IDS.users.alice, SEED_IDS.users.bob]) {
+    await prisma.registration.upsert({
+      where: { userId_raceId: { userId, raceId: silverstoneRace.id } },
+      update: {
+        carClassId: gt3.id,
+        teamId: null,
+        raceTeamId: null,
+        resultOutcome: RegistrationOutcome.DNS,
+      },
+      create: {
+        userId,
+        raceId: silverstoneRace.id,
+        carClassId: gt3.id,
+        teamId: null,
+        raceTeamId: null,
+        resultOutcome: RegistrationOutcome.DNS,
+      },
+    })
+  }
+
+  // 5l. Brands Hatch 2hr (NO_TEAM_FORMED — single signup, sync exhausted)
+  const brandsStart = dateWithTime(-2, 14, 0)
+  const brandsEnd = new Date(brandsStart.getTime() + 2 * HOUR_MS)
+
+  const brandsEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.brandsNoTeamCompleted },
+    update: {
+      externalId: 'ir_seed_brands_no_team',
+      name: '[MOCK] Brands Hatch 2hr',
+      track: 'Brands Hatch Circuit',
+      trackConfig: 'Grand Prix',
+      startTime: brandsStart,
+      endTime: brandsEnd,
+      durationMins: 120,
+      seriesId: 512,
+      seasonId: 5204,
+      raceWeekNum: 12,
+      description: 'THIS IS MOCK DATA. Single signup where no SRG team formed.',
+      carClasses: { set: [{ id: gt3.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.brandsNoTeamCompleted,
+      externalId: 'ir_seed_brands_no_team',
+      name: '[MOCK] Brands Hatch 2hr',
+      track: 'Brands Hatch Circuit',
+      trackConfig: 'Grand Prix',
+      startTime: brandsStart,
+      endTime: brandsEnd,
+      durationMins: 120,
+      seriesId: 512,
+      seasonId: 5204,
+      raceWeekNum: 12,
+      description: 'THIS IS MOCK DATA. Single signup where no SRG team formed.',
+      carClasses: { connect: [{ id: gt3.id }] },
+    },
+  })
+
+  const brandsRace = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.brandsNoTeam1 },
+    update: {
+      externalId: 'ir_seed_brands_no_team_r1',
+      eventId: brandsEvent.id,
+      startTime: brandsStart,
+      endTime: brandsEnd,
+      resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
+      resultsLastCheckedAt: dateWithTime(-1, 16, 0),
+    },
+    create: {
+      id: SEED_IDS.races.brandsNoTeam1,
+      externalId: 'ir_seed_brands_no_team_r1',
+      eventId: brandsEvent.id,
+      startTime: brandsStart,
+      endTime: brandsEnd,
+      resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
+      resultsLastCheckedAt: dateWithTime(-1, 16, 0),
+    },
+  })
+
+  await prisma.registration.upsert({
+    where: { userId_raceId: { userId: SEED_IDS.users.alice, raceId: brandsRace.id } },
+    update: {
+      carClassId: gt3.id,
+      teamId: null,
+      raceTeamId: null,
+      resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+    },
+    create: {
+      userId: SEED_IDS.users.alice,
+      raceId: brandsRace.id,
+      carClassId: gt3.id,
+      teamId: null,
+      raceTeamId: null,
+      resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+    },
+  })
+
+  // 5m. Suzuka 4hr (Pending Sync — recently completed within the 24h sync window, resultOutcome: null)
+  const currentHourStartMs = Math.floor(Date.now() / HOUR_MS) * HOUR_MS
+  const suzukaPendingStart = new Date(currentHourStartMs - 6 * HOUR_MS)
+  const suzukaPendingEnd = new Date(currentHourStartMs - 2 * HOUR_MS)
+
+  const suzukaPendingEvent = await prisma.event.upsert({
+    where: { id: SEED_IDS.events.suzukaPendingSync },
+    update: {
+      externalId: 'ir_seed_suzuka_pending',
+      name: '[MOCK] Suzuka 4hr',
+      track: 'Suzuka International Racing Course',
+      trackConfig: 'Grand Prix',
+      startTime: suzukaPendingStart,
+      endTime: suzukaPendingEnd,
+      durationMins: 240,
+      seriesId: 444,
+      seasonId: 5204,
+      raceWeekNum: 13,
+      description: 'THIS IS MOCK DATA. Recently completed race awaiting iRacing results sync.',
+      carClasses: { set: [{ id: gt3.id }] },
+    },
+    create: {
+      id: SEED_IDS.events.suzukaPendingSync,
+      externalId: 'ir_seed_suzuka_pending',
+      name: '[MOCK] Suzuka 4hr',
+      track: 'Suzuka International Racing Course',
+      trackConfig: 'Grand Prix',
+      startTime: suzukaPendingStart,
+      endTime: suzukaPendingEnd,
+      durationMins: 240,
+      seriesId: 444,
+      seasonId: 5204,
+      raceWeekNum: 13,
+      description: 'THIS IS MOCK DATA. Recently completed race awaiting iRacing results sync.',
+      carClasses: { connect: [{ id: gt3.id }] },
+    },
+  })
+
+  const suzukaPendingRace = await prisma.race.upsert({
+    where: { id: SEED_IDS.races.suzukaPending1 },
+    update: {
+      externalId: 'ir_seed_suzuka_pending_r1',
+      eventId: suzukaPendingEvent.id,
+      startTime: suzukaPendingStart,
+      endTime: suzukaPendingEnd,
+      resultsSyncStatus: ResultsSyncStatus.PENDING,
+      resultsSyncedAt: null,
+      resultsLastCheckedAt: null,
+    },
+    create: {
+      id: SEED_IDS.races.suzukaPending1,
+      externalId: 'ir_seed_suzuka_pending_r1',
+      eventId: suzukaPendingEvent.id,
+      startTime: suzukaPendingStart,
+      endTime: suzukaPendingEnd,
+      resultsSyncStatus: ResultsSyncStatus.PENDING,
+      resultsSyncedAt: null,
+      resultsLastCheckedAt: null,
+    },
+  })
+
+  for (const userId of [SEED_IDS.users.alice, SEED_IDS.users.bob]) {
+    await prisma.registration.upsert({
+      where: { userId_raceId: { userId, raceId: suzukaPendingRace.id } },
+      update: {
+        carClassId: gt3.id,
+        teamId: null,
+        raceTeamId: null,
+        resultOutcome: null,
+      },
+      create: {
+        userId,
+        raceId: suzukaPendingRace.id,
+        carClassId: gt3.id,
+        teamId: null,
+        raceTeamId: null,
+        resultOutcome: null,
+      },
+    })
+  }
+
+  // 6. RaceResult + RaceResultDriver records (both qualifying SRG finishes & non-qualifying rows)
   interface SeedRaceResultSpec {
     subsessionId: number
     iracingTeamId: number
     raceId: string | null
     eventId: string | null
-    teamId: string
+    teamId: string | null
     carClassId: string
     eventName: string
     seriesName: string
@@ -1451,6 +2504,8 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
     reasonOutId: number
     isDisqualified: boolean
     isFinished: boolean
+    countsForParticipation: boolean
+    qualificationReason: ParticipationQualification
     source: RaceResultSource
     drivers: ReadonlyArray<{
       custId: number
@@ -1489,6 +2544,8 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       reasonOutId: 0,
       isDisqualified: false,
       isFinished: true,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
       source: RaceResultSource.AUTO_SYNC,
       drivers: [
         {
@@ -1541,6 +2598,8 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       reasonOutId: 0,
       isDisqualified: false,
       isFinished: true,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
       source: RaceResultSource.AUTO_SYNC,
       drivers: [
         {
@@ -1594,6 +2653,8 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       reasonOutId: 0,
       isDisqualified: false,
       isFinished: true,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
       source: RaceResultSource.AUTO_SYNC,
       drivers: [
         {
@@ -1654,6 +2715,8 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       reasonOutId: 0,
       isDisqualified: false,
       isFinished: true,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
       source: RaceResultSource.ADMIN_IMPORT,
       drivers: [
         {
@@ -1706,6 +2769,8 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       reasonOutId: 32,
       isDisqualified: true,
       isFinished: false,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
       source: RaceResultSource.BACKFILL,
       drivers: [
         {
@@ -1728,6 +2793,283 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
           displayName: 'David Driver',
           lapsComplete: 62,
           incidents: 0,
+        },
+      ],
+    },
+    // 6. Bathurst 12hr (2026 S3) — Qualifying non-podium / non-dentistry race with Slot 2 backup collapse (#407)
+    {
+      subsessionId: SEED_IDS.subsessions.bathurstBackup,
+      iracingTeamId: SEED_IDS.iracingTeamIds.red,
+      raceId: bathurstRace1.id,
+      eventId: bathurstEvent.id,
+      teamId: SEED_IDS.teams.red,
+      carClassId: gt3.id,
+      eventName: '[MOCK] Bathurst 12hr',
+      seriesName: 'iRacing Special Events',
+      trackName: 'Mount Panorama Circuit',
+      trackConfig: 'Full Course',
+      carClassName: 'GT3',
+      teamName: '[MOCK] Team Red Racing',
+      startTime: bathurstStart,
+      raceDurationMins: 720,
+      finishPosition: 4,
+      finishPositionInClass: 4,
+      carsInClass: 18,
+      carsOverall: 50,
+      strengthOfField: 2780,
+      lapsComplete: 312,
+      incidents: 72, // 6.00x/hr -> no Dentistry card, non-podium -> no Podium card
+      reasonOut: 'Running',
+      reasonOutId: 0,
+      isDisqualified: false,
+      isFinished: true,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
+      source: RaceResultSource.AUTO_SYNC,
+      drivers: [
+        {
+          custId: SEED_IDS.iracingCustIds.alice,
+          userId: SEED_IDS.users.alice,
+          displayName: 'Alice Anderson',
+          lapsComplete: 162,
+          incidents: 34,
+        },
+        {
+          custId: SEED_IDS.iracingCustIds.grace,
+          userId: SEED_IDS.users.grace,
+          displayName: 'Grace GT',
+          lapsComplete: 150,
+          incidents: 38,
+        },
+      ],
+    },
+    // 7. Watkins Glen 6hr Classic (2026 S3, GTP, WITHOUT Alice) — Gold Podium + Silver Dentistry (#414)
+    {
+      subsessionId: SEED_IDS.subsessions.watkinsNoAlice,
+      iracingTeamId: SEED_IDS.iracingTeamIds.yellow,
+      raceId: watkinsCompletedRace.id,
+      eventId: watkinsCompletedEvent.id,
+      teamId: SEED_IDS.teams.yellow,
+      carClassId: gtp.id,
+      eventName: '[MOCK] Watkins Glen 6hr Classic',
+      seriesName: 'iRacing Endurance Series',
+      trackName: 'Watkins Glen International',
+      trackConfig: 'Boot',
+      carClassName: 'GTP',
+      teamName: '[MOCK] Team Yellow Squad',
+      startTime: watkinsCompletedStart,
+      raceDurationMins: 360,
+      finishPosition: 1,
+      finishPositionInClass: 1,
+      carsInClass: 16,
+      carsOverall: 46,
+      strengthOfField: 2950,
+      lapsComplete: 198,
+      incidents: 10, // 1.67x/hr -> Silver Dentistry
+      reasonOut: 'Running',
+      reasonOutId: 0,
+      isDisqualified: false,
+      isFinished: true,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
+      source: RaceResultSource.AUTO_SYNC,
+      drivers: [
+        {
+          custId: SEED_IDS.iracingCustIds.bob,
+          userId: SEED_IDS.users.bob,
+          displayName: 'Bob Builder',
+          lapsComplete: 102,
+          incidents: 5,
+        },
+        {
+          custId: SEED_IDS.iracingCustIds.emma,
+          userId: SEED_IDS.users.emma,
+          displayName: 'Emma Endurance',
+          lapsComplete: 96,
+          incidents: 5,
+        },
+      ],
+    },
+    // 8. Imola 4hr Endurance (2026 S3, LMP2, WITHOUT Alice) — Silver Podium + Gold Dentistry (#414)
+    {
+      subsessionId: SEED_IDS.subsessions.imolaNoAlice,
+      iracingTeamId: SEED_IDS.iracingTeamIds.yellow,
+      raceId: imolaRace.id,
+      eventId: imolaEvent.id,
+      teamId: SEED_IDS.teams.yellow,
+      carClassId: lmp2.id,
+      eventName: '[MOCK] Imola 4hr Endurance',
+      seriesName: 'iRacing Endurance Series',
+      trackName: 'Autodromo Internazionale Enzo e Dino Ferrari',
+      trackConfig: 'Grand Prix',
+      carClassName: 'LMP2',
+      teamName: '[MOCK] Team Yellow Squad',
+      startTime: imolaStart,
+      raceDurationMins: 240,
+      finishPosition: 4,
+      finishPositionInClass: 2,
+      carsInClass: 12,
+      carsOverall: 38,
+      strengthOfField: 2620,
+      lapsComplete: 138,
+      incidents: 3, // 0.75x/hr -> Gold Dentistry
+      reasonOut: 'Running',
+      reasonOutId: 0,
+      isDisqualified: false,
+      isFinished: true,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
+      source: RaceResultSource.AUTO_SYNC,
+      drivers: [
+        {
+          custId: SEED_IDS.iracingCustIds.emma,
+          userId: SEED_IDS.users.emma,
+          displayName: 'Emma Endurance',
+          lapsComplete: 72,
+          incidents: 1,
+        },
+        {
+          custId: SEED_IDS.iracingCustIds.henry,
+          userId: SEED_IDS.users.henry,
+          displayName: 'Henry Highway',
+          lapsComplete: 66,
+          incidents: 2,
+        },
+      ],
+    },
+    // 9. Laguna Seca 3hr Sprint (2026 S2, GT3, WITHOUT Alice) — Bronze Podium + Bronze Dentistry (#414)
+    {
+      subsessionId: SEED_IDS.subsessions.lagunaNoAlice,
+      iracingTeamId: SEED_IDS.iracingTeamIds.yellow,
+      raceId: lagunaRace.id,
+      eventId: lagunaEvent.id,
+      teamId: SEED_IDS.teams.yellow,
+      carClassId: gt3.id,
+      eventName: '[MOCK] Laguna Seca 3hr Sprint',
+      seriesName: 'iRacing Endurance Series',
+      trackName: 'WeatherTech Raceway Laguna Seca',
+      trackConfig: 'Full Course',
+      carClassName: 'GT3',
+      teamName: '[MOCK] Team Yellow Squad',
+      startTime: lagunaStart,
+      raceDurationMins: 180,
+      finishPosition: 3,
+      finishPositionInClass: 3,
+      carsInClass: 20,
+      carsOverall: 40,
+      strengthOfField: 2410,
+      lapsComplete: 124,
+      incidents: 11, // 3.67x/hr -> Bronze Dentistry
+      reasonOut: 'Running',
+      reasonOutId: 0,
+      isDisqualified: false,
+      isFinished: true,
+      countsForParticipation: true,
+      qualificationReason: ParticipationQualification.QUALIFIED,
+      source: RaceResultSource.AUTO_SYNC,
+      drivers: [
+        {
+          custId: SEED_IDS.iracingCustIds.emma,
+          userId: SEED_IDS.users.emma,
+          displayName: 'Emma Endurance',
+          lapsComplete: 65,
+          incidents: 5,
+        },
+        {
+          custId: SEED_IDS.iracingCustIds.henry,
+          userId: SEED_IDS.users.henry,
+          displayName: 'Henry Highway',
+          lapsComplete: 59,
+          incidents: 6,
+        },
+      ],
+    },
+    // 10. Non-qualifying SOLO_EVENT (#406) — positive custId key, teamId: null, countsForParticipation: false
+    //     Shown in Alice's My Registrations (Solo Race), strictly excluded from HoF/Trophy/Roster/Event Results.
+    {
+      subsessionId: SEED_IDS.subsessions.nurbSoloNonQualifying,
+      iracingTeamId: SEED_IDS.iracingCustIds.alice,
+      raceId: nurbSoloRace.id,
+      eventId: nurbSoloEvent.id,
+      teamId: null,
+      carClassId: gt3.id,
+      eventName: '[MOCK] Nürburgring 4hr Solo',
+      seriesName: 'Nürburgring Endurance Championship',
+      trackName: 'Nürburgring Combined',
+      trackConfig: '24h',
+      carClassName: 'GT3',
+      teamName: 'Alice Anderson',
+      startTime: nurbSoloStart,
+      raceDurationMins: 240,
+      finishPosition: 2,
+      finishPositionInClass: 1, // Deliberate P1 + 0.5x/hr to prove countsForParticipation: false isolation
+      carsInClass: 16,
+      carsOverall: 38,
+      strengthOfField: 2420,
+      lapsComplete: 29,
+      incidents: 2,
+      reasonOut: 'Running',
+      reasonOutId: 0,
+      isDisqualified: false,
+      isFinished: true,
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.SOLO_EVENT,
+      source: RaceResultSource.AUTO_SYNC,
+      drivers: [
+        {
+          custId: SEED_IDS.iracingCustIds.alice,
+          userId: SEED_IDS.users.alice,
+          displayName: 'Alice Anderson',
+          lapsComplete: 29,
+          incidents: 2,
+        },
+      ],
+    },
+    // 11. Non-qualifying INSUFFICIENT_SRG_DRIVERS (#406) — 1 SRG member + guest driver, countsForParticipation: false
+    //     Shown in Alice's My Registrations (No SRG Teammate), strictly excluded from HoF/Trophy/Roster/Event Results.
+    {
+      subsessionId: SEED_IDS.subsessions.zolderInsufficientNonQualifying,
+      iracingTeamId: SEED_IDS.iracingTeamIds.green,
+      raceId: zolderRace.id,
+      eventId: zolderEvent.id,
+      teamId: SEED_IDS.teams.green,
+      carClassId: lmp2.id,
+      eventName: '[MOCK] Zolder 4hr Cup',
+      seriesName: 'iRacing Endurance Series',
+      trackName: 'Circuit Zolder',
+      trackConfig: 'Grand Prix',
+      carClassName: 'LMP2',
+      teamName: '[MOCK] Team Green Performance',
+      startTime: zolderStart,
+      raceDurationMins: 240,
+      finishPosition: 4,
+      finishPositionInClass: 2, // Deliberate P2 + 1.0x/hr to prove countsForParticipation: false isolation
+      carsInClass: 12,
+      carsOverall: 32,
+      strengthOfField: 2350,
+      lapsComplete: 148,
+      incidents: 4,
+      reasonOut: 'Running',
+      reasonOutId: 0,
+      isDisqualified: false,
+      isFinished: true,
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+      source: RaceResultSource.AUTO_SYNC,
+      drivers: [
+        {
+          custId: SEED_IDS.iracingCustIds.alice,
+          userId: SEED_IDS.users.alice,
+          displayName: 'Alice Anderson',
+          lapsComplete: 76,
+          incidents: 2,
+        },
+        {
+          custId: SEED_IDS.iracingCustIds.unregisteredGuest,
+          userId: null,
+          displayName: 'Guest Ringersmith',
+          lapsComplete: 72,
+          incidents: 2,
         },
       ],
     },
@@ -1778,7 +3120,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       teams: TEAM_SPECS.length,
       raceResults: raceResultSpecs.length,
     },
-    'Milestone 1.8 mock dev seed complete'
+    'Milestone 1.9 mock dev seed complete'
   )
 }
 

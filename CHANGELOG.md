@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-08">December 8, 2026</time>**
 
-[6 issues completed][Milestone 15] by **[Nathan]**.
+[7 issues completed][Milestone 15] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.9 graduates **Hall of Fame** from admin preview to all team members (keeping Trophy Room and Dentistry Awards admin-only for 1.10) while adding URL-synced filters (My Trophies, type, cumulative tier, car class, and event/track search) to the **Trophy Room** preview, expands race results ingestion to store all official SRG team runs and registered-user races (including solo and non-qualifying runs) with automatic SRG participation qualification, finalized registration outcomes, and zero-API retroactive qualification, upgrades **My Registrations** and **Roster** with URL-synced timeframe/outcome filters, neutral outcome badges, and backup timeslot collapsing, moves **Verified Race Results** front-and-center in Event Details, and refines the Merge Manual Event dropdown to default to a ±3-day window with an unrestricted **Show all events** toggle.
+Version 1.9 graduates **Hall of Fame** from admin preview to all team members (keeping Trophy Room and Dentistry Awards admin-only for 1.10) while adding URL-synced filters (My Trophies, type, cumulative tier, car class, and event/track search) to the **Trophy Room** preview, expands race results ingestion to store all official SRG team runs and registered-user races (including solo and non-qualifying runs) with automatic SRG participation qualification, finalized registration outcomes, and zero-API retroactive qualification, upgrades **My Registrations** and **Roster** with URL-synced timeframe/outcome filters, neutral outcome badges, and backup timeslot collapsing, moves **Verified Race Results** front-and-center in Event Details, refines the Merge Manual Event dropdown to default to a ±3-day window with an unrestricted **Show all events** toggle, and expands development seed fixtures and real-PostgreSQL integration suites across every 1.9 workflow.
 
 ### Registrations & Roster
 
@@ -32,6 +32,10 @@ Version 1.9 graduates **Hall of Fame** from admin preview to all team members (k
 ### Admin & Event Management
 
 - **Filter Merge Event target dropdown to ±3 days by default** - Updated `getMergeTargetEvents` and `MergeEventModal` to filter target synced events by `[startTime, endTime]` overlap within ±3 days of the manual event by default, added an informative empty-state callout with a quick **Show all synced events** action when no synced events fall inside the default window, and replaced **Include past events** with **Show all events** (lifting the 50-event limit to a 500-event safety cap while preserving closest-first proximity sorting) ([#410](https://github.com/nathanperkins/race-team-planner/issues/410) by [Nathan])
+
+### Developer Experience & Testing
+
+- **Milestone 1.9 dev database mock seed & PostgreSQL integration tests** - Expanded `prisma/seed.ts` to idempotently seed all 5 `RegistrationOutcome` states plus `Pending Sync`, `SOLO_EVENT` & `INSUFFICIENT_SRG_DRIVERS` non-qualifying `RaceResult` rows, a 2-slot backup collapse scenario, multi-class (`GT3`/`GTP`/`LMP2`) & all-tier (`GOLD`/`SILVER`/`BRONZE`) trophies with and without the dev user, empty official vs. manual placeholder teams, and ±3-day vs. out-of-window merge candidates, and added/expanded real-PostgreSQL integration suites covering idempotent seeding, Trophy Room identity/filters, Hall of Fame isolation, Merge Event windowing, and My Registrations/Roster parity ([#419](https://github.com/nathanperkins/race-team-planner/issues/419) by [Nathan])
 
 ## Version 1.8.2 {#version-1.8.2}
 
