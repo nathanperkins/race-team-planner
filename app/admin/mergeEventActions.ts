@@ -1,7 +1,9 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { features } from '@/lib/config'
 import type { Prisma } from '@/lib/generated/prisma/client'
+import { RaceResultSource, ResultsSyncStatus } from '@/lib/generated/prisma/enums'
 import { verifyAdminSession } from '@/lib/auth-guards'
 import { UserFacingError } from '@/lib/errors'
 import {
@@ -19,6 +21,7 @@ import {
 } from '@/lib/event-merge-utils'
 import { createLogger } from '@/lib/logger'
 import prisma from '@/lib/prisma'
+import { runRaceResultsSync } from '@/lib/services/results-sync-service'
 import {
   refreshMergedEventDiscordThreads,
   type DroppedMergeDiscordThread,
@@ -80,6 +83,8 @@ export type MergeEventSuccessResult = {
   deduplicatedRegistrations: number
   deletedOrphanClasses: number
   discordRefreshed: boolean
+  reparentedResults?: number
+  resultsMatched?: number
   warning?: string
 }
 
@@ -924,6 +929,50 @@ export async function mergeCustomEventIntoSyncedEvent(
         )
       }
 
+      // 7b. Re-parent any RaceResult rows referencing sourceEvent or its races BEFORE deleting
+      // sourceEvent (otherwise onDelete: SetNull would detach them on cascade delete).
+      let reparentedResults = 0
+      if (
+        typeof tx.raceResult?.findMany === 'function' &&
+        typeof tx.raceResult?.updateMany === 'function'
+      ) {
+        const sourceRaceIds = sourceEvent.races.map((r) => r.id)
+        const sourceRaceResults = await tx.raceResult.findMany({
+          where: {
+            OR: [
+              { eventId: sourceEvent.id },
+              ...(sourceRaceIds.length > 0 ? [{ raceId: { in: sourceRaceIds } }] : []),
+            ],
+          },
+          select: {
+            id: true,
+            raceId: true,
+          },
+        })
+
+        const resultIdsByTargetRaceId = new Map<string | null, string[]>()
+        for (const result of sourceRaceResults) {
+          const mappedTargetRaceId =
+            result.raceId && Object.hasOwn(orderedRaceMapping, result.raceId)
+              ? orderedRaceMapping[result.raceId]
+              : null
+          const ids = resultIdsByTargetRaceId.get(mappedTargetRaceId) ?? []
+          ids.push(result.id)
+          resultIdsByTargetRaceId.set(mappedTargetRaceId, ids)
+        }
+
+        for (const [mappedTargetRaceId, ids] of resultIdsByTargetRaceId.entries()) {
+          const updated = await tx.raceResult.updateMany({
+            where: { id: { in: ids } },
+            data: {
+              eventId: targetEvent.id,
+              raceId: mappedTargetRaceId,
+            },
+          })
+          reparentedResults += updated.count
+        }
+      }
+
       await tx.event.delete({
         where: { id: sourceEvent.id },
       })
@@ -943,6 +992,10 @@ export async function mergeCustomEventIntoSyncedEvent(
         deletedOrphanClasses = deleteResult.count
       }
 
+      const now = new Date()
+      const hasPastSyncedRaces =
+        targetEvent.seriesId != null && targetEvent.races.some((race) => race.endTime <= now)
+
       return {
         targetEventId: targetEvent.id,
         targetEventName: targetEvent.name,
@@ -950,6 +1003,8 @@ export async function mergeCustomEventIntoSyncedEvent(
         movedRegistrations,
         deduplicatedRegistrations,
         deletedOrphanClasses,
+        reparentedResults,
+        hasPastSyncedRaces,
         droppedThreads,
         hasDiscordThreadsToRefresh:
           Boolean(mergedEventThreadId) || hasMergedTeamThreads || droppedThreads.length > 0,
@@ -958,7 +1013,7 @@ export async function mergeCustomEventIntoSyncedEvent(
 
     // Best-effort post-transaction Discord refresh — never fails the merge
     let discordRefreshed = true
-    let warning: string | undefined
+    const warnings: string[] = []
     if (txResult.hasDiscordThreadsToRefresh) {
       const discordFailureWarning =
         txResult.droppedThreads.length > 0
@@ -975,7 +1030,7 @@ export async function mergeCustomEventIntoSyncedEvent(
         )
         if (!ok) {
           discordRefreshed = false
-          warning = discordFailureWarning
+          warnings.push(discordFailureWarning)
         }
       } catch (discordError) {
         logger.error(
@@ -983,15 +1038,95 @@ export async function mergeCustomEventIntoSyncedEvent(
           'Post-merge Discord thread refresh failed'
         )
         discordRefreshed = false
-        warning = discordFailureWarning
+        warnings.push(discordFailureWarning)
       }
     }
+
+    // Best-effort post-transaction iRacing results sync for past synced races — never fails the merge
+    let resultsMatched = 0
+    let resultsChanged = false
+    if (features.iracingSync && txResult.hasPastSyncedRaces) {
+      const appendResultsSyncWarning = (partial: boolean) => {
+        if (warnings.length > 0) {
+          warnings.push(
+            partial
+              ? 'Some iRacing race results could not be synced automatically.'
+              : 'iRacing race results could not be synced automatically.'
+          )
+        } else {
+          warnings.push(
+            partial
+              ? 'Event merged, but some iRacing race results could not be synced automatically.'
+              : 'Event merged, but iRacing race results could not be synced automatically.'
+          )
+        }
+      }
+
+      try {
+        const syncResult = await runRaceResultsSync({
+          eventId: txResult.targetEventId,
+          source: RaceResultSource.BACKFILL,
+          lookbackHours: null,
+          includeStatuses: [ResultsSyncStatus.PENDING, ResultsSyncStatus.EXHAUSTED],
+          skipRevalidate: true,
+        })
+
+        if (!syncResult.success) {
+          logger.warn(
+            { targetEventId: txResult.targetEventId, error: syncResult.error },
+            'Post-merge iRacing race results sync did not succeed'
+          )
+          appendResultsSyncWarning(false)
+        } else {
+          resultsMatched = syncResult.resultsMatched
+          resultsChanged = syncResult.resultsCreated > 0 || syncResult.resultsUpdated > 0
+          if (syncResult.errorsCount > 0) {
+            logger.warn(
+              {
+                targetEventId: txResult.targetEventId,
+                racesChecked: syncResult.racesChecked,
+                resultsMatched: syncResult.resultsMatched,
+                resultsCreated: syncResult.resultsCreated,
+                resultsUpdated: syncResult.resultsUpdated,
+                errorsCount: syncResult.errorsCount,
+              },
+              'Post-merge iRacing race results sync completed with errors'
+            )
+            appendResultsSyncWarning(true)
+          } else {
+            logger.info(
+              {
+                targetEventId: txResult.targetEventId,
+                skipped: syncResult.skipped,
+                racesChecked: syncResult.racesChecked,
+                resultsMatched: syncResult.resultsMatched,
+                resultsCreated: syncResult.resultsCreated,
+                resultsUpdated: syncResult.resultsUpdated,
+              },
+              'Post-merge iRacing race results sync completed'
+            )
+          }
+        }
+      } catch (syncError) {
+        logger.error(
+          { err: syncError, targetEventId: txResult.targetEventId },
+          'Post-merge iRacing race results sync failed'
+        )
+        appendResultsSyncWarning(false)
+      }
+    }
+
+    const warning = warnings.length > 0 ? warnings.join(' ') : undefined
 
     revalidatePath('/events')
     revalidatePath(`/events/${sourceEventId}`)
     revalidatePath(`/events/${targetEventId}`)
     revalidatePath('/admin')
     revalidatePath('/roster')
+    if (txResult.reparentedResults > 0 || resultsChanged) {
+      revalidatePath('/hall-of-fame')
+      revalidatePath('/trophy-room')
+    }
 
     return {
       success: true,
@@ -1001,6 +1136,8 @@ export async function mergeCustomEventIntoSyncedEvent(
       deduplicatedRegistrations: txResult.deduplicatedRegistrations,
       deletedOrphanClasses: txResult.deletedOrphanClasses,
       discordRefreshed,
+      ...(txResult.reparentedResults > 0 ? { reparentedResults: txResult.reparentedResults } : {}),
+      ...(resultsMatched > 0 ? { resultsMatched } : {}),
       ...(warning ? { warning } : {}),
     }
   } catch (error) {

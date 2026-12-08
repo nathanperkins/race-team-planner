@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-07">December 7, 2026</time>**
 
-[2 issues completed][Milestone 17] by **[Nathan]**.
+[3 issues completed][Milestone 17] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.8.1 renames remaining Discord notification **Join Event** buttons, embed links, and **"How to Sign Up"** instructions to **View Event** so drivers aren't misled into expecting one-click registration, adds bounded exponential backoff retries for transient iRacing API errors (`429`, `502`, `503`, `504`, and network/timeout failures), and adds real-time progress logging to the historical race results backfill CLI.
+Version 1.8.1 renames remaining Discord notification **Join Event** buttons, embed links, and **"How to Sign Up"** instructions to **View Event** so drivers aren't misled into expecting one-click registration, adds bounded exponential backoff retries for transient iRacing API errors (`429`, `502`, `503`, `504`, and network/timeout failures), preserves linked `RaceResult` records and automatically syncs past iRacing race results when merging manual events into synced events, and adds real-time progress logging to the historical race results backfill CLI.
 
 ### Discord Notifications
 
@@ -18,6 +18,7 @@ Version 1.8.1 renames remaining Discord notification **Join Event** buttons, emb
 
 ### Performance, Operations & Sync
 
+- **Preserve & sync iRacing race results when merging manual events** - Re-parented any `RaceResult` rows linked to a merged manual event or its timeslots onto the target synced event and mapped timeslots inside the merge transaction (preventing `onDelete: SetNull` detachment), added targeted `eventId` filtering to `runRaceResultsSync`, and triggered a best-effort, non-blocking `BACKFILL` race results sync post-merge whenever the target synced event has past races — ensuring merged historical events pick up verified iRacing results without sending Discord notification spam ([#405](https://github.com/nathanperkins/race-team-planner/issues/405) by [Nathan])
 - **Retry transient iRacing API errors with exponential backoff** - Added bounded `p-retry` exponential backoff with safely capped `Retry-After` handling for transient `429`, `502`, `503`, `504`, and network/timeout errors across iRacing Data API and S3 link/chunk fetches in `lib/iracing.ts`, while failing fast on non-retryable client errors (`400`, `401`, `403`, `404`) ([#397](https://github.com/nathanperkins/race-team-planner/issues/397) by [Nathan])
 - **Real-time progress logging for race results backfill** - Added real-time `info`-level progress logging for `BACKFILL` runs (`scripts/backfill-race-results.ts` and `lib/services/results-sync-service.ts`), reporting candidate race and event counts (including zero-race no-ops), per-race iRacing search and candidate split counts, periodic split-scanning progress (every 5 splits or 10 seconds, plus race scan completion), and immediate per-match result logging without duplicating matches at the end — keeping automated `AUTO_SYNC` cron log volume unchanged (by [Nathan])
 
