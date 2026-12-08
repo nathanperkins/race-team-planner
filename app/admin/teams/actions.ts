@@ -34,6 +34,7 @@ export async function getTeams() {
     alias: team.alias,
     iracingTeamId: team.iracingTeamId,
     requiredForOnboarding: team.requiredForOnboarding,
+    isManualPlaceholder: Boolean(team.isManualPlaceholder),
     createdAt: team.createdAt,
     updatedAt: team.updatedAt,
     memberCount: team.teamMembers.length,
@@ -143,6 +144,7 @@ export async function getTeamMembers(teamId: string) {
   return {
     teamName: team.alias || team.name,
     iracingTeamId: team.iracingTeamId,
+    isManualPlaceholder: Boolean(team.isManualPlaceholder),
     members: membersWithEnrollment,
     enrolledCount,
     totalCount: team.teamMembers.length,
@@ -249,6 +251,7 @@ export async function createTeam(iracingTeamId: number) {
     data: {
       name: teamInfo.teamName,
       iracingTeamId: teamInfo.teamId,
+      isManualPlaceholder: false,
       members: {
         connect: matchingUserIds,
       },
@@ -307,6 +310,7 @@ export async function updateTeam(id: string, iracingTeamId: number, alias?: stri
       name: teamInfo.teamName,
       iracingTeamId: teamInfo.teamId,
       alias: alias?.trim() ? alias.trim() : null,
+      isManualPlaceholder: false,
     },
   })
 
@@ -365,11 +369,9 @@ export async function setTeamRequiredForOnboarding(teamId: string, required: boo
 
   const team = await prisma.team.findUnique({
     where: { id: teamId },
-    include: {
-      teamMembers: {
-        select: { id: true },
-        take: 1,
-      },
+    select: {
+      id: true,
+      isManualPlaceholder: true,
     },
   })
 
@@ -377,8 +379,7 @@ export async function setTeamRequiredForOnboarding(teamId: string, required: boo
     throw new Error('Team not found')
   }
 
-  const isManualTeam = team.iracingTeamId < 0 && team.teamMembers.length === 0
-  if (required && isManualTeam) {
+  if (required && team.isManualPlaceholder) {
     throw new Error('Manual placeholder teams cannot be marked required for onboarding.')
   }
 

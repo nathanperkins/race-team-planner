@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { revalidatePath } from 'next/cache'
 import { verifyAdminSession } from '@/lib/auth-guards'
-import { RaceResultSource } from '@/lib/generated/prisma/enums'
+import { ParticipationQualification, RaceResultSource } from '@/lib/generated/prisma/enums'
 import { fetchSubsessionResult, type IRacingSubsessionResult } from '@/lib/iracing'
 import prisma from '@/lib/prisma'
-import { upsertRaceResultFromSubsession } from '@/lib/services/results-sync-service'
+import {
+  refreshFinalizedOutcomesForEvent,
+  upsertRaceResultFromSubsession,
+} from '@/lib/services/results-sync-service'
 import {
   importSubsessionResultAction,
   previewSubsessionResultAction,
@@ -18,16 +21,22 @@ vi.mock('@/lib/iracing', () => ({
   fetchSubsessionResult: vi.fn(),
 }))
 
-vi.mock('@/lib/services/results-sync-service', () => ({
-  REAL_TEAM_WHERE: {
-    OR: [{ iracingTeamId: { gt: 0 } }, { teamMembers: { some: {} } }],
-  },
-  upsertRaceResultFromSubsession: vi.fn(),
-}))
+vi.mock('@/lib/services/results-sync-service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/services/results-sync-service')>()
+  return {
+    REAL_TEAM_WHERE: actual.REAL_TEAM_WHERE,
+    evaluateParticipationQualification: actual.evaluateParticipationQualification,
+    refreshFinalizedOutcomesForEvent: vi.fn().mockResolvedValue(undefined),
+    upsertRaceResultFromSubsession: vi.fn(),
+  }
+})
 
 vi.mock('@/lib/prisma', () => ({
   default: {
     team: {
+      findMany: vi.fn(),
+    },
+    teamMember: {
       findMany: vi.fn(),
     },
     raceResult: {
@@ -134,6 +143,10 @@ describe('importRaceResultActions', () => {
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.user.findMany).mockResolvedValue([
       { id: 'user-alex', name: 'Alex (Planner)', iracingCustomerId: 123456 },
+    ] as never)
+    vi.mocked(prisma.teamMember.findMany).mockResolvedValue([
+      { custId: 123456 },
+      { custId: 123457 },
     ] as never)
     vi.mocked(prisma.event.findMany).mockResolvedValue([
       {
@@ -378,6 +391,8 @@ describe('importRaceResultActions', () => {
           team: { id: 'team-blue' },
           source: RaceResultSource.ADMIN_IMPORT,
           eventNameOverride: 'League Bathurst Special',
+          countsForParticipation: true,
+          qualificationReason: ParticipationQualification.QUALIFIED,
         })
       )
 
@@ -400,6 +415,8 @@ describe('importRaceResultActions', () => {
         ],
       })
 
+      expect(refreshFinalizedOutcomesForEvent).toHaveBeenCalledTimes(1)
+      expect(refreshFinalizedOutcomesForEvent).toHaveBeenCalledWith('evt-bathurst')
       expect(revalidatePath).toHaveBeenCalledWith('/hall-of-fame')
       expect(revalidatePath).toHaveBeenCalledWith('/trophy-room')
       expect(revalidatePath).toHaveBeenCalledWith('/admin')
@@ -407,7 +424,7 @@ describe('importRaceResultActions', () => {
       expect(revalidatePath).toHaveBeenCalledWith('/events/evt-bathurst')
     })
 
-    it('supports idempotent re-import and unlinked historical teams without event revalidation', async () => {
+    it('supports idempotent re-import and unlinked historical teams without event revalidation, marking non-SRG entries INSUFFICIENT_SRG_DRIVERS', async () => {
       vi.mocked(prisma.team.findMany).mockResolvedValueOnce([] as never)
       vi.mocked(upsertRaceResultFromSubsession).mockResolvedValueOnce({
         raceResult: {
@@ -429,6 +446,8 @@ describe('importRaceResultActions', () => {
           team: null,
           source: RaceResultSource.ADMIN_IMPORT,
           eventNameOverride: null,
+          countsForParticipation: false,
+          qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
         })
       )
       expect(res).toEqual({
@@ -450,6 +469,7 @@ describe('importRaceResultActions', () => {
         ],
       })
 
+      expect(refreshFinalizedOutcomesForEvent).not.toHaveBeenCalled()
       expect(revalidatePath).toHaveBeenCalledWith('/hall-of-fame')
       expect(revalidatePath).toHaveBeenCalledWith('/trophy-room')
       expect(revalidatePath).toHaveBeenCalledWith('/admin')

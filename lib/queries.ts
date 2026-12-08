@@ -50,6 +50,7 @@ export async function getEvent(eventId: string) {
     include: {
       carClasses: true,
       raceResults: {
+        where: { countsForParticipation: true },
         select: EVENT_RACE_RESULT_SELECT,
         orderBy: [{ finishPositionInClass: 'asc' as const }, { startTime: 'desc' as const }],
       },

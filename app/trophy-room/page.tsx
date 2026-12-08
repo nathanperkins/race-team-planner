@@ -37,6 +37,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
 
   const results = await prisma.raceResult.findMany({
     where: {
+      countsForParticipation: true,
       isDisqualified: false,
       isFinished: true,
       OR: [{ finishPositionInClass: { in: [1, 2, 3] } }, { raceDurationMins: { gt: 0 } }],

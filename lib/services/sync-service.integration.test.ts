@@ -19,7 +19,15 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/lib/generated/prisma/client'
-import { SyncSource, SyncStatus, UserRole } from '@/lib/generated/prisma/enums'
+import {
+  ParticipationQualification,
+  RaceResultSource,
+  RegistrationOutcome,
+  ResultsSyncStatus,
+  SyncSource,
+  SyncStatus,
+  UserRole,
+} from '@/lib/generated/prisma/enums'
 import type {
   IRacingCarClass,
   IRacingEvent,
@@ -211,9 +219,8 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
       }),
     ])
 
-    // Seed initial TeamMembers so negative-ID real iRacing teams satisfy the
-    // `teamMembers: { some: {} }` predicate while the manual placeholder team
-    // (`iracingTeamId: -1`, zero teamMembers) is excluded from automated syncs.
+    // Seed official teams (isManualPlaceholder: false) while marking the manual
+    // placeholder team (`iracingTeamId: -1`, `isManualPlaceholder: true`) excluded from automated syncs.
     const [seedMember1001, seedMember1002, seedMember1003] = await Promise.all([
       testPrisma.teamMember.create({ data: { custId: 1001, displayName: 'Alice Driver' } }),
       testPrisma.teamMember.create({ data: { custId: 1002, displayName: 'Bob Driver' } }),
@@ -225,6 +232,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
         data: {
           name: 'Alpha Endurance',
           iracingTeamId: -330963,
+          isManualPlaceholder: false,
           teamMembers: { connect: [{ id: seedMember1001.id }] },
         },
       }),
@@ -232,6 +240,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
         data: {
           name: 'Beta Endurance',
           iracingTeamId: -330964,
+          isManualPlaceholder: false,
           teamMembers: { connect: [{ id: seedMember1002.id }] },
         },
       }),
@@ -239,6 +248,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
         data: {
           name: 'Gamma Endurance',
           iracingTeamId: -330965,
+          isManualPlaceholder: false,
           teamMembers: { connect: [{ id: seedMember1003.id }] },
         },
       }),
@@ -246,6 +256,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
         data: {
           name: 'Manual Placeholder Team',
           iracingTeamId: -1,
+          isManualPlaceholder: true,
         },
       }),
     ])
@@ -1177,5 +1188,135 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
     const pass4Snap = await captureUpdatedAtSnapshot(testPrisma)
     expect(pass4Snap.teams.get(-440001)).toBe(pass3Snap.teams.get(-440001))
     expect(pass4Snap.teamMemberRoles).toEqual(pass3Snap.teamMemberRoles)
+  })
+
+  it('retroactively qualifies INSUFFICIENT_SRG_DRIVERS results and updates Registration.resultOutcome when a non-User TeamMember joins an official SRG team during runIRacingSync (#406)', async () => {
+    const carClass = await testPrisma.carClass.create({
+      data: { externalId: 2708, name: 'GT3 Class', shortName: 'GT3' },
+    })
+    const alice = await testPrisma.user.create({
+      data: {
+        email: 'alice-sync-pathb@example.com',
+        name: 'Alice',
+        role: UserRole.USER,
+        iracingCustomerId: 1001,
+        iracingName: 'Alice Driver',
+      },
+    })
+    // Official SRG team starts with 0 TeamMembers (`isManualPlaceholder: false`) — must still be synced!
+    const officialTeam = await testPrisma.team.create({
+      data: {
+        name: 'SRG Blue Sync',
+        iracingTeamId: -330963,
+        isManualPlaceholder: false,
+      },
+    })
+
+    const event = await testPrisma.event.create({
+      data: {
+        name: 'Watkins Glen 6h',
+        track: 'Watkins Glen International',
+        startTime: new Date('2026-06-20T12:00:00Z'),
+        endTime: new Date('2026-06-20T18:00:00Z'),
+        customCarClasses: [],
+      },
+    })
+    const race = await testPrisma.race.create({
+      data: {
+        eventId: event.id,
+        startTime: new Date('2026-06-20T12:00:00Z'),
+        endTime: new Date('2026-06-20T18:00:00Z'),
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      },
+    })
+    const regAlice = await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: race.id,
+        carClassId: carClass.id,
+        teamId: officialTeam.id,
+        resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+      },
+    })
+
+    // Stored result has Alice (1001) + Unregistered Dave (9009) -> INSUFFICIENT_SRG_DRIVERS
+    const raceResult = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 89100001,
+        iracingTeamId: -330963,
+        raceId: race.id,
+        eventId: event.id,
+        teamId: officialTeam.id,
+        carClassId: carClass.id,
+        eventName: 'Watkins Glen 6h',
+        seriesName: 'iRacing Endurance Series',
+        trackName: 'Watkins Glen International',
+        carClassName: 'GT3 Class',
+        teamName: 'SRG Blue Sync',
+        startTime: new Date('2026-06-20T12:00:00Z'),
+        finishPosition: 4,
+        finishPositionInClass: 2,
+        carsInClass: 20,
+        carsOverall: 40,
+        strengthOfField: 2400,
+        lapsComplete: 180,
+        incidents: 6,
+        isDisqualified: false,
+        isFinished: true,
+        isOfficial: true,
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+        source: RaceResultSource.AUTO_SYNC,
+        drivers: {
+          create: [
+            {
+              custId: 1001,
+              userId: alice.id,
+              displayName: 'Alice Driver',
+              lapsComplete: 100,
+              incidents: 2,
+            },
+            {
+              custId: 9009,
+              userId: null,
+              displayName: 'Dave Teammate',
+              lapsComplete: 80,
+              incidents: 4,
+            },
+          ],
+        },
+      },
+    })
+
+    mockFetchCarClasses.mockResolvedValueOnce([])
+    mockFetchSpecialEvents.mockResolvedValueOnce([])
+    mockFetchDriverStats.mockResolvedValueOnce({
+      custId: 1001,
+      displayName: 'Alice Driver',
+      licenses: {},
+    })
+    // Dave (9009, NO planner User account) joins/rejoins SRG Blue Sync on iRacing
+    mockFetchTeamMembers.mockResolvedValueOnce([
+      { custId: 1001, displayName: 'Alice Driver', owner: true, admin: false },
+      { custId: 9009, displayName: 'Dave Teammate', owner: false, admin: false },
+    ])
+
+    const syncRes = await runIRacingSync(SyncSource.CRON)
+    expect(syncRes.success).toBe(true)
+
+    const updatedResult = await testPrisma.raceResult.findUniqueOrThrow({
+      where: { id: raceResult.id },
+      include: { drivers: { orderBy: { custId: 'asc' } } },
+    })
+    expect(updatedResult.countsForParticipation).toBe(true)
+    expect(updatedResult.qualificationReason).toBe(ParticipationQualification.QUALIFIED)
+    expect(updatedResult.drivers.find((d) => d.custId === 9009)?.userId).toBeNull()
+
+    const updatedRegAlice = await testPrisma.registration.findUniqueOrThrow({
+      where: { id: regAlice.id },
+    })
+    expect(updatedRegAlice.resultOutcome).toBe(RegistrationOutcome.VERIFIED)
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/hall-of-fame')
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/trophy-room')
   })
 })

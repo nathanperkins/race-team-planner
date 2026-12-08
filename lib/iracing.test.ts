@@ -10,9 +10,11 @@ import {
   fetchIRacingChunks,
   IRACING_RETRY_MAX_RETRY_AFTER_MS,
   IRACING_RETRY_OPTIONS,
+  IRACING_SEARCH_SERIES_MAX_RANGE_DAYS,
   IRacingApiError,
   parseRetryAfterMs,
   parseSubsessionResult,
+  splitDateRangeChunks,
   transformSeasonsToEvents,
   validateIRacingChunkUrl,
   validateIRacingDataLink,
@@ -1255,6 +1257,32 @@ describe('parseSubsessionResult', () => {
     )
     expect(solo?.isTeamEvent).toBe(false)
     expect(solo?.teamEntries).toEqual([])
+    expect(solo?.soloEntries).toEqual([
+      expect.objectContaining({
+        iracingTeamId: 11111,
+        teamName: 'Solo Winner',
+        finishPosition: 1,
+        finishPositionInClass: 1,
+        carsInClass: 2,
+        carsOverall: 2,
+        lapsComplete: 30,
+        incidents: 2,
+        isFinished: true,
+        isDisqualified: false,
+        driverResults: [
+          { custId: 11111, displayName: 'Solo Winner', lapsComplete: 30, incidents: 2 },
+        ],
+      }),
+      expect.objectContaining({
+        iracingTeamId: 22222,
+        teamName: 'Solo Second',
+        finishPosition: 2,
+        finishPositionInClass: 2,
+        driverResults: [
+          { custId: 22222, displayName: 'Solo Second', lapsComplete: 30, incidents: 4 },
+        ],
+      }),
+    ])
     expect(solo?.carsOverall).toBe(2)
     expect(solo?.carsByClass).toEqual({ 2708: 2 })
 
@@ -1490,6 +1518,13 @@ describe('searchSeriesResults and fetchSubsessionResult (network, auth, and dev 
 
     await expect(
       searchSeriesResults({
+        startRangeBegin: '2026-01-17T12:00:00Z',
+        startRangeEnd: '2026-01-17T13:00:00Z',
+      })
+    ).rejects.toThrow('At least one of seriesId, teamId, or custId must be provided')
+
+    await expect(
+      searchSeriesResults({
         seriesId: 0,
         startRangeBegin: '2026-01-17T12:00:00Z',
         startRangeEnd: '2026-01-17T13:00:00Z',
@@ -1520,6 +1555,16 @@ describe('searchSeriesResults and fetchSubsessionResult (network, auth, and dev 
         teamId: 0,
       })
     ).rejects.toThrow('Invalid teamId')
+
+    for (const badCustId of [0, -10, 1.5]) {
+      await expect(
+        searchSeriesResults({
+          custId: badCustId,
+          startRangeBegin: '2026-01-17T12:00:00Z',
+          startRangeEnd: '2026-01-17T13:00:00Z',
+        })
+      ).rejects.toThrow('Invalid custId')
+    }
 
     const fetchMock = vi.fn(async (input: string | URL) => {
       const url = String(input)
@@ -1563,6 +1608,130 @@ describe('searchSeriesResults and fetchSubsessionResult (network, auth, and dev 
         startRangeEnd: '2026-01-17T13:00:00Z',
       })
     ).rejects.toThrow('unsuccessful response')
+  })
+
+  it('searchSeriesResults supports custId-only and teamId-only queries and splits >89-day ranges with subsessionId deduplication', async () => {
+    const requestedUrls: string[] = []
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      requestedUrls.push(url)
+
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-multi', expires_in: 3600 })
+      }
+
+      if (url.startsWith('https://members-ng.iracing.com/data/results/search_series?')) {
+        const parsed = new URL(url)
+        const begin = parsed.searchParams.get('start_range_begin') ?? ''
+        const chunkIndex = begin.startsWith('2026-01-01')
+          ? 0
+          : begin.startsWith('2026-03-31')
+            ? 1
+            : 2
+        return jsonResponse({
+          type: 'search_series_results',
+          data: {
+            success: true,
+            chunk_info: {
+              base_download_url: 'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/multi/',
+              chunk_file_names: [`chunk_${chunkIndex}.json`],
+              num_chunks: 1,
+              rows: 1,
+            },
+          },
+        })
+      }
+
+      if (url.endsWith('/chunk_0.json')) {
+        return jsonResponse([
+          {
+            subsession_id: 71000001,
+            series_id: 444,
+            season_id: 5100,
+            series_name: 'Endurance Series',
+            track: { track_name: 'Daytona International Speedway' },
+            start_time: '2026-02-01T12:00:00Z',
+            official_session: true,
+            driver_changes: true,
+          },
+          {
+            subsession_id: 71000002,
+            series_id: 445,
+            season_id: 5101,
+            series_name: 'Boundary Race',
+            track: { track_name: 'Sebring International Raceway' },
+            start_time: '2026-03-31T00:00:00Z',
+            official_session: true,
+            driver_changes: true,
+          },
+        ])
+      }
+
+      if (url.endsWith('/chunk_1.json')) {
+        return jsonResponse([
+          // Duplicate subsessionId at chunk boundary must be deduplicated
+          {
+            subsession_id: 71000002,
+            series_id: 445,
+            season_id: 5101,
+            series_name: 'Boundary Race',
+            track: { track_name: 'Sebring International Raceway' },
+            start_time: '2026-03-31T00:00:00Z',
+            official_session: true,
+            driver_changes: true,
+          },
+        ])
+      }
+
+      if (url.endsWith('/chunk_2.json')) {
+        return jsonResponse([
+          {
+            subsession_id: 71000003,
+            series_id: 0,
+            season_id: 0,
+            series_name: '',
+            track: { track_name: 'Watkins Glen International' },
+            start_time: '2026-07-10T12:00:00Z',
+            official_session: true,
+            driver_changes: false,
+          },
+        ])
+      }
+
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { searchSeriesResults } = await import('./iracing')
+
+    // 200 days = 89d + 89d + 22d = 3 chunked search_series calls
+    const results = await searchSeriesResults({
+      custId: 555777,
+      startRangeBegin: '2026-01-01T00:00:00Z',
+      startRangeEnd: '2026-07-20T00:00:00Z',
+    })
+
+    const searchUrls = requestedUrls
+      .filter((u) => u.includes('/data/results/search_series?'))
+      .map((u) => new URL(u))
+
+    expect(searchUrls).toHaveLength(3)
+    for (const u of searchUrls) {
+      expect(u.searchParams.has('series_id')).toBe(false)
+      expect(u.searchParams.get('cust_id')).toBe('555777')
+    }
+
+    expect(results.map((r) => r.subsessionId)).toEqual([71000001, 71000002, 71000003])
+    expect(results[2].seriesId).toBe(0)
+    expect(results[2].seriesName).toBe('Unknown Series')
+
+    // Direct splitDateRangeChunks checks
+    const singleChunk = splitDateRangeChunks(
+      new Date('2026-01-01T00:00:00Z'),
+      new Date('2026-03-01T00:00:00Z')
+    )
+    expect(singleChunk).toHaveLength(1)
+    expect(IRACING_SEARCH_SERIES_MAX_RANGE_DAYS).toBe(89)
   })
 
   it('fetchSubsessionResult follows validated S3 link, handles 404 as null, rejects SSRF links, and throws on 500 or link failures', async () => {
@@ -1654,7 +1823,7 @@ describe('searchSeriesResults and fetchSubsessionResult (network, auth, and dev 
       'Missing iRacing credentials.'
     )
 
-    // In development: deterministic mocks without calling fetch
+    // In development: deterministic mocks without calling fetch (including teamId/custId-only queries)
     vi.resetModules()
     vi.stubEnv('NODE_ENV', 'development')
     const devClient = await import('./iracing')
@@ -1672,6 +1841,22 @@ describe('searchSeriesResults and fetchSubsessionResult (network, auth, and dev 
     expect(searchA).toEqual(searchB)
     expect(searchA).toHaveLength(1)
     expect(searchA[0].seriesId).toBe(444)
+
+    const teamOnlyMock = await devClient.searchSeriesResults({
+      teamId: -330963,
+      startRangeBegin: '2026-02-07T12:00:00Z',
+      startRangeEnd: '2026-02-08T00:00:00Z',
+    })
+    expect(teamOnlyMock).toHaveLength(1)
+    expect(Number.isNaN(teamOnlyMock[0].subsessionId)).toBe(false)
+
+    const custOnlyMock = await devClient.searchSeriesResults({
+      custId: 123456,
+      startRangeBegin: '2026-02-07T12:00:00Z',
+      startRangeEnd: '2026-02-08T00:00:00Z',
+    })
+    expect(custOnlyMock).toHaveLength(1)
+    expect(Number.isNaN(custOnlyMock[0].subsessionId)).toBe(false)
 
     const subA = await devClient.fetchSubsessionResult(70123456)
     const subB = await devClient.fetchSubsessionResult(70123456)

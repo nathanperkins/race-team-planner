@@ -10,7 +10,15 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { Prisma, type PrismaClient } from '@/lib/generated/prisma/client'
-import { RaceResultSource, ResultsSyncStatus, UserRole } from '@/lib/generated/prisma/enums'
+import {
+  ParticipationQualification,
+  RaceResultSource,
+  RegistrationOutcome,
+  ResultsSyncStatus,
+  SyncSource,
+  SyncStatus,
+  UserRole,
+} from '@/lib/generated/prisma/enums'
 import { createTestPrisma, truncateAll } from '@/lib/test-db'
 
 let testPrisma: PrismaClient
@@ -561,5 +569,146 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
       expect(row?.seriesId, `Case ${c.label} seriesId`).toBe(c.expectedSeriesId)
       expect(row?.seasonId, `Case ${c.label} seasonId`).toBe(c.expectedSeasonId)
     }
+  })
+
+  it('persists ParticipationQualification, RegistrationOutcome, SyncSource.RESULTS_SWEEP, indexes, and isManualPlaceholder migration backfill (#406)', async () => {
+    const indexes = await testPrisma.$queryRaw<{ indexname: string }[]>`
+      SELECT indexname
+      FROM pg_indexes
+      WHERE schemaname = 'public'
+        AND tablename IN ('RaceResult', 'SyncLog')
+    `
+    const indexNames = indexes.map((idx) => idx.indexname)
+    expect(indexNames).toEqual(
+      expect.arrayContaining([
+        'RaceResult_countsForParticipation_startTime_idx',
+        'SyncLog_source_status_endTime_idx',
+      ])
+    )
+
+    // Verify default RaceResult qualification fields and all enum variants
+    const rr = await testPrisma.raceResult.create({
+      data: makeRaceResultData({ subsessionId: 950001, iracingTeamId: 123456 }),
+    })
+    expect(rr.countsForParticipation).toBe(true)
+    expect(rr.qualificationReason).toBe(ParticipationQualification.QUALIFIED)
+
+    for (const reason of [
+      ParticipationQualification.SOLO_EVENT,
+      ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+      ParticipationQualification.QUALIFIED,
+    ]) {
+      const updated = await testPrisma.raceResult.update({
+        where: { id: rr.id },
+        data: {
+          qualificationReason: reason,
+          countsForParticipation: reason === ParticipationQualification.QUALIFIED,
+        },
+      })
+      expect(updated.qualificationReason).toBe(reason)
+    }
+
+    // Verify SyncLog accepts RESULTS_SWEEP
+    const sweepLog = await testPrisma.syncLog.create({
+      data: {
+        source: SyncSource.RESULTS_SWEEP,
+        status: SyncStatus.SUCCESS,
+        count: 4,
+      },
+    })
+    expect(sweepLog.source).toBe(SyncSource.RESULTS_SWEEP)
+
+    // Verify Registration.resultOutcome defaults to null and accepts all 5 enum variants
+    const user = await testPrisma.user.create({
+      data: { email: 'outcome@example.com', name: 'Outcome Driver', iracingCustomerId: 881001 },
+    })
+    const carClass = await testPrisma.carClass.create({
+      data: { externalId: 2708, name: 'GT3 Class', shortName: 'GT3' },
+    })
+    const event = await testPrisma.event.create({
+      data: {
+        name: 'Outcome Event',
+        track: 'Sebring International Raceway',
+        startTime: new Date('2026-06-20T12:00:00Z'),
+        endTime: new Date('2026-06-20T18:00:00Z'),
+        customCarClasses: [],
+      },
+    })
+    const race = await testPrisma.race.create({
+      data: {
+        eventId: event.id,
+        startTime: new Date('2026-06-20T12:00:00Z'),
+        endTime: new Date('2026-06-20T18:00:00Z'),
+      },
+    })
+    const reg = await testPrisma.registration.create({
+      data: {
+        userId: user.id,
+        raceId: race.id,
+        carClassId: carClass.id,
+      },
+    })
+    expect(reg.resultOutcome).toBeNull()
+
+    for (const outcome of [
+      RegistrationOutcome.VERIFIED,
+      RegistrationOutcome.DNS,
+      RegistrationOutcome.NO_TEAM_FORMED,
+      RegistrationOutcome.SOLO_RACE,
+      RegistrationOutcome.NO_SRG_TEAMMATE,
+    ]) {
+      const updatedReg = await testPrisma.registration.update({
+        where: { id: reg.id },
+        data: { resultOutcome: outcome },
+      })
+      expect(updatedReg.resultOutcome).toBe(outcome)
+    }
+
+    // Verify migration SQL backfills Team.isManualPlaceholder safely & idempotently
+    const migrationPath = path.resolve(
+      process.cwd(),
+      'prisma/migrations/20261208091500_add_participation_qualification_and_outcomes/migration.sql'
+    )
+    const migrationSql = readFileSync(migrationPath, 'utf8')
+    const teamBackfillSql = migrationSql.match(/UPDATE "Team" t[\s\S]*?;/i)?.[0]
+    expect(teamBackfillSql).toBeDefined()
+
+    const tm = await testPrisma.teamMember.create({
+      data: { custId: 881001, displayName: 'Outcome Driver' },
+    })
+    const officialTeam = await testPrisma.team.create({
+      data: {
+        name: 'Official Neg Team',
+        iracingTeamId: -330963,
+        isManualPlaceholder: false,
+        teamMembers: { connect: [{ id: tm.id }] },
+      },
+    })
+    const manualTeam = await testPrisma.team.create({
+      data: {
+        name: 'Manual Placeholder Team',
+        iracingTeamId: -1,
+        isManualPlaceholder: false, // simulate pre-migration default before backfill runs
+      },
+    })
+    const legacyPosTeam = await testPrisma.team.create({
+      data: {
+        name: 'Legacy Positive Team',
+        iracingTeamId: 12345,
+        isManualPlaceholder: false,
+      },
+    })
+
+    await testPrisma.$executeRawUnsafe(teamBackfillSql!)
+    await testPrisma.$executeRawUnsafe(teamBackfillSql!)
+
+    const [officialAfter, manualAfter, posAfter] = await Promise.all([
+      testPrisma.team.findUniqueOrThrow({ where: { id: officialTeam.id } }),
+      testPrisma.team.findUniqueOrThrow({ where: { id: manualTeam.id } }),
+      testPrisma.team.findUniqueOrThrow({ where: { id: legacyPosTeam.id } }),
+    ])
+    expect(officialAfter.isManualPlaceholder).toBe(false)
+    expect(manualAfter.isManualPlaceholder).toBe(true)
+    expect(posAfter.isManualPlaceholder).toBe(false)
   })
 })

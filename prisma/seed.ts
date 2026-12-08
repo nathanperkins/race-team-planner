@@ -301,6 +301,7 @@ interface SeedTeamSpec {
   name: string
   alias: string | null
   requiredForOnboarding: boolean
+  isManualPlaceholder?: boolean
   roster: readonly SeedTeamRosterEntry[]
 }
 
@@ -385,6 +386,7 @@ const TEAM_SPECS: readonly SeedTeamSpec[] = [
     name: '[MOCK] Unlinked Reserve Team',
     alias: null,
     requiredForOnboarding: false,
+    isManualPlaceholder: true,
     roster: [],
   },
 ]
@@ -500,6 +502,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         name: teamSpec.name,
         alias: teamSpec.alias,
         requiredForOnboarding: teamSpec.requiredForOnboarding,
+        isManualPlaceholder: Boolean(teamSpec.isManualPlaceholder),
         members: { set: memberUserIds },
         teamMembers: { set: teamMemberIds },
       },
@@ -509,6 +512,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         name: teamSpec.name,
         alias: teamSpec.alias,
         requiredForOnboarding: teamSpec.requiredForOnboarding,
+        isManualPlaceholder: Boolean(teamSpec.isManualPlaceholder),
         members: { connect: memberUserIds },
         teamMembers: { connect: teamMemberIds },
       },

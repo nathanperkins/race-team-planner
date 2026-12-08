@@ -51,6 +51,11 @@ export default async function RosterPage({ searchParams }: Props) {
         },
       },
       raceResultDrivers: {
+        where: {
+          raceResult: {
+            countsForParticipation: true,
+          },
+        },
         select: {
           raceResult: {
             select: {

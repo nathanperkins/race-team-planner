@@ -142,7 +142,12 @@ describe('prisma/seed.ts Milestone 1.8 dev seed integration (#364)', () => {
     expect(placeholder).toBeDefined()
     expect(placeholder?.iracingTeamId).toBe(-1)
     expect(placeholder?.requiredForOnboarding).toBe(false)
+    expect(placeholder?.isManualPlaceholder).toBe(true)
     expect(placeholder?.teamMembers).toHaveLength(0)
+
+    for (const realTeam of teams.filter((t) => t.id !== SEED_IDS.teams.manualPlaceholder)) {
+      expect(realTeam.isManualPlaceholder).toBe(false)
+    }
 
     // Compliant users: Alice & Bob belong to all required teams
     expect(await getMissingRequiredTeamsForUser(SEED_IDS.users.alice)).toEqual([])

@@ -147,24 +147,25 @@ enum TeamAssignmentStrategy {
 }
 
 model Registration {
-  id             String        @id @default(cuid())
+  id             String               @id @default(cuid())
   userId         String?
   manualDriverId String?
   notes          String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
   raceId         String
   /// Denormalized copy; must match raceTeam.carClassId when assigned to a RaceTeam
   carClassId     String
   /// Denormalized copy kept in sync with raceTeam.teamId for backwards compatibility
   teamId         String?
   raceTeamId     String?
-  carClass       CarClass      @relation(fields: [carClassId], references: [id])
-  manualDriver   ManualDriver? @relation(fields: [manualDriverId], references: [id])
-  race           Race          @relation(fields: [raceId], references: [id], onDelete: Cascade)
-  raceTeam       RaceTeam?     @relation(fields: [raceTeamId], references: [id], onDelete: SetNull)
-  team           Team?         @relation(fields: [teamId], references: [id])
-  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resultOutcome  RegistrationOutcome?
+  carClass       CarClass             @relation(fields: [carClassId], references: [id])
+  manualDriver   ManualDriver?        @relation(fields: [manualDriverId], references: [id])
+  race           Race                 @relation(fields: [raceId], references: [id], onDelete: Cascade)
+  raceTeam       RaceTeam?            @relation(fields: [raceTeamId], references: [id], onDelete: SetNull)
+  team           Team?                @relation(fields: [teamId], references: [id])
+  user           User?                @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, raceId])
   @@unique([manualDriverId, raceId])
@@ -202,6 +203,8 @@ model SyncLog {
   error     String?
   source    SyncSource @default(MANUAL)
   count     Int?
+
+  @@index([source, status, endTime])
 }
 
 model Team {
@@ -212,6 +215,7 @@ model Team {
   updatedAt             DateTime         @updatedAt
   iracingTeamId         Int              @unique
   requiredForOnboarding Boolean          @default(false)
+  isManualPlaceholder   Boolean          @default(false)
   raceTeams             RaceTeam[]
   registrations         Registration[]
   roles                 TeamMemberRole[]
@@ -248,49 +252,52 @@ model TeamMemberRole {
 }
 
 model RaceResult {
-  id                    String             @id @default(cuid())
-  subsessionId          Int
-  /// Signed iRacing team ID (real iRacing team IDs are negative integers)
-  iracingTeamId         Int
-  raceId                String?
-  eventId               String?
-  teamId                String?
-  carClassId            String?
-  eventName             String
-  seriesName            String
-  trackName             String
-  trackConfig           String?
-  carClassName          String
-  teamName              String
-  startTime             DateTime
+  id                     String                     @id @default(cuid())
+  subsessionId           Int
+  /// Signed iRacing team ID (real iRacing team IDs are negative integers; synthetic solo entries use positive custId)
+  iracingTeamId          Int
+  raceId                 String?
+  eventId                String?
+  teamId                 String?
+  carClassId             String?
+  eventName              String
+  seriesName             String
+  trackName              String
+  trackConfig            String?
+  carClassName           String
+  teamName               String
+  startTime              DateTime
   /// Race-only duration in minutes (powers Dentistry Award incidents/hour calculation)
-  raceDurationMins      Int?
+  raceDurationMins       Int?
   /// 1-based overall finish position
-  finishPosition        Int
+  finishPosition         Int
   /// 1-based class finish position
-  finishPositionInClass Int
-  carsInClass           Int
-  carsOverall           Int
-  strengthOfField       Int
-  lapsComplete          Int
-  incidents             Int
-  reasonOut             String?
-  reasonOutId           Int?
-  isDisqualified        Boolean            @default(false)
-  isFinished            Boolean            @default(true)
-  isOfficial            Boolean            @default(true)
-  source                RaceResultSource   @default(AUTO_SYNC)
-  createdAt             DateTime           @default(now())
-  updatedAt             DateTime           @updatedAt
-  race                  Race?              @relation(fields: [raceId], references: [id], onDelete: SetNull)
-  event                 Event?             @relation(fields: [eventId], references: [id], onDelete: SetNull)
-  team                  Team?              @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  carClass              CarClass?          @relation(fields: [carClassId], references: [id], onDelete: SetNull)
-  drivers               RaceResultDriver[]
+  finishPositionInClass  Int
+  carsInClass            Int
+  carsOverall            Int
+  strengthOfField        Int
+  lapsComplete           Int
+  incidents              Int
+  reasonOut              String?
+  reasonOutId            Int?
+  isDisqualified         Boolean                    @default(false)
+  isFinished             Boolean                    @default(true)
+  isOfficial             Boolean                    @default(true)
+  countsForParticipation Boolean                    @default(true)
+  qualificationReason    ParticipationQualification @default(QUALIFIED)
+  source                 RaceResultSource           @default(AUTO_SYNC)
+  createdAt              DateTime                   @default(now())
+  updatedAt              DateTime                   @updatedAt
+  race                   Race?                      @relation(fields: [raceId], references: [id], onDelete: SetNull)
+  event                  Event?                     @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  team                   Team?                      @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  carClass               CarClass?                  @relation(fields: [carClassId], references: [id], onDelete: SetNull)
+  drivers                RaceResultDriver[]
 
   @@unique([subsessionId, iracingTeamId])
   @@index([startTime])
   @@index([isDisqualified, isFinished, startTime])
+  @@index([countsForParticipation, startTime])
   @@index([eventId])
   @@index([raceId])
   @@index([teamId])
@@ -343,6 +350,7 @@ enum SyncStatus {
 enum SyncSource {
   MANUAL
   CRON
+  RESULTS_SWEEP
 }
 
 enum ResultsSyncStatus {
@@ -356,4 +364,18 @@ enum RaceResultSource {
   AUTO_SYNC
   BACKFILL
   ADMIN_IMPORT
+}
+
+enum ParticipationQualification {
+  QUALIFIED
+  SOLO_EVENT
+  INSUFFICIENT_SRG_DRIVERS
+}
+
+enum RegistrationOutcome {
+  VERIFIED
+  DNS
+  NO_TEAM_FORMED
+  SOLO_RACE
+  NO_SRG_TEAMMATE
 }

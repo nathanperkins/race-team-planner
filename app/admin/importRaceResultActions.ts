@@ -7,7 +7,9 @@ import { fetchSubsessionResult, type IRacingSubsessionResult } from '@/lib/iraci
 import { createLogger } from '@/lib/logger'
 import prisma from '@/lib/prisma'
 import {
+  evaluateParticipationQualification,
   REAL_TEAM_WHERE,
+  refreshFinalizedOutcomesForEvent,
   upsertRaceResultFromSubsession,
 } from '@/lib/services/results-sync-service'
 import { getDentistryAward, getIracingResultUrl, getPodiumTier } from '@/lib/trophy-utils'
@@ -451,7 +453,7 @@ export async function importSubsessionResultAction(
     )
     const carClassExternalIds = Array.from(new Set(validEntries.map((entry) => entry.carClassId)))
 
-    const [orgTeams, carClasses, matchingUsers] = await Promise.all([
+    const [orgTeams, carClasses, matchingUsers, matchingTeamMembers] = await Promise.all([
       prisma.team.findMany({
         where: {
           AND: [REAL_TEAM_WHERE, { iracingTeamId: { in: uniqueTeamIds } }],
@@ -468,14 +470,32 @@ export async function importSubsessionResultAction(
             select: { id: true, iracingCustomerId: true },
           })
         : Promise.resolve([]),
+      driverCustIds.length > 0 && typeof prisma.teamMember?.findMany === 'function'
+        ? prisma.teamMember.findMany({
+            where: {
+              custId: { in: driverCustIds },
+              teams: { some: REAL_TEAM_WHERE },
+            },
+            select: { custId: true },
+          })
+        : Promise.resolve([]),
     ])
 
     const orgTeamIdByIracingId = new Map(orgTeams.map((t) => [t.iracingTeamId, t.id]))
     const carClassIdByExternalId = new Map(carClasses.map((c) => [c.externalId, c.id]))
     const userIdByCustId = new Map<number, string>()
+    const srgCustIds = new Set<number>()
     for (const user of matchingUsers) {
       if (user.iracingCustomerId !== null) {
         userIdByCustId.set(user.iracingCustomerId, user.id)
+        if (Number.isSafeInteger(user.iracingCustomerId) && user.iracingCustomerId > 0) {
+          srgCustIds.add(user.iracingCustomerId)
+        }
+      }
+    }
+    for (const tm of matchingTeamMembers ?? []) {
+      if (Number.isSafeInteger(tm.custId) && tm.custId > 0) {
+        srgCustIds.add(tm.custId)
       }
     }
 
@@ -493,6 +513,11 @@ export async function importSubsessionResultAction(
 
     for (const teamEntry of validEntries) {
       const matchedTeamId = orgTeamIdByIracingId.get(teamEntry.iracingTeamId)
+      const qualification = evaluateParticipationQualification(
+        subsession.isTeamEvent,
+        teamEntry.driverResults,
+        srgCustIds
+      )
       const upsertResult = await upsertRaceResultFromSubsession({
         subsession,
         teamEntry,
@@ -506,6 +531,8 @@ export async function importSubsessionResultAction(
         team: matchedTeamId ? { id: matchedTeamId } : null,
         source: RaceResultSource.ADMIN_IMPORT,
         eventNameOverride,
+        countsForParticipation: qualification.countsForParticipation,
+        qualificationReason: qualification.qualificationReason,
         userIdByCustId,
         carClassIdByExternalId,
       })
@@ -524,6 +551,17 @@ export async function importSubsessionResultAction(
         created: upsertResult.created,
         driversCount: upsertResult.driversCount,
       })
+    }
+
+    if (linkedEvent) {
+      try {
+        await refreshFinalizedOutcomesForEvent(linkedEvent.id)
+      } catch (outcomeError) {
+        logger.error(
+          { err: outcomeError, subsessionId, linkedEventId: linkedEvent.id },
+          'Failed to refresh finalized registration outcomes after admin import'
+        )
+      }
     }
 
     safeRevalidatePath('/hall-of-fame')

@@ -6,11 +6,15 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-08">December 8, 2026</time>**
 
-[2 issues completed][Milestone 15] by **[Nathan]**.
+[3 issues completed][Milestone 15] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.9 moves **Verified Race Results** front-and-center in Event Details by collapsing pre-race registrations into a one-click expandable summary on completed events with results, and refines the Merge Manual Event workflow so the target synced event dropdown defaults to a ±3-day window around the manual event with an unrestricted **Show all events** toggle sorted closest by date.
+Version 1.9 expands race results ingestion to store all official SRG team runs and registered-user races (including historical, solo, and non-qualifying runs) with automatic SRG participation qualification, finalized registration outcomes, and zero-API retroactive qualification when drivers register or join teams — while moving **Verified Race Results** front-and-center in Event Details and refining the Merge Manual Event dropdown to default to a ±3-day window with an unrestricted **Show all events** toggle.
+
+### Race Results & Sync
+
+- **Store all SRG & registered-user race results with participation qualification and registration outcomes** - Added two-pass iRacing results discovery (`team_id` sweep with a DB-persisted 4-hour `RESULTS_SWEEP` cadence plus registered-user `cust_id` search with manual-event track/duration/time-window guards and positive `custId` solo storage), `ParticipationQualification` (`QUALIFIED`, `SOLO_EVENT`, `INSUFFICIENT_SRG_DRIVERS` requiring ≥ 2 distinct SRG members on non-placeholder teams), zero-API retroactive re-qualification when users link customer IDs or drivers join SRG teams, finalized `Registration.resultOutcome` states (`VERIFIED`, `SOLO_RACE`, `NO_SRG_TEAMMATE`, `NO_TEAM_FORMED`, `DNS`), explicit `Team.isManualPlaceholder` tracking across sync and Team Management, and strict `countsForParticipation` filtering across all read views and Discord post-race alerts ([#406](https://github.com/nathanperkins/race-team-planner/issues/406) by [Nathan])
 
 ### Events
 

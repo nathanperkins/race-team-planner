@@ -108,10 +108,16 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
 
   const verifiedResultsWhere =
     activeFilter === 'completed' || showAllCompleted
-      ? { userId }
+      ? {
+          userId,
+          raceResult: {
+            countsForParticipation: true,
+          },
+        }
       : {
           userId,
           raceResult: {
+            countsForParticipation: true,
             startTime: {
               gte: oneWeekAgo,
             },
