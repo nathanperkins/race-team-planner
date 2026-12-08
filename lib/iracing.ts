@@ -1015,14 +1015,58 @@ async function fetchMockEvents(): Promise<IRacingEvent[]> {
   return [...MOCK_EVENTS]
 }
 
+export interface IRacingRawRaceTimeDescriptor {
+  session_minutes?: number | null
+  session_times?: string[] | null
+}
+
+export interface IRacingRawScheduleWeek {
+  race_week_num?: number | null
+  start_date: string
+  week_end_time?: string | null
+  race_time_limit?: number | null
+  practice_length?: number | null
+  qualify_length?: number | null
+  warmup_length?: number | null
+  track?: {
+    track_name?: string | null
+    config_name?: string | null
+    track_config_name?: string | null
+  } | null
+  weather?: {
+    temp_value?: number
+    temp_units?: number
+    rel_humidity?: number
+    skies?: number
+    weather_summary?: {
+      precip_chance?: number
+    } | null
+  } | null
+  race_time_descriptors?: IRacingRawRaceTimeDescriptor[] | null
+}
+
+export interface IRacingRawSeason {
+  series_id?: number | null
+  season_id?: number | null
+  season_name?: string | null
+  driver_changes?: boolean | null
+  max_team_drivers?: number | null
+  car_class_ids?: number[] | null
+  license_group?: number
+  schedule_description?: string | null
+  schedules?: IRacingRawScheduleWeek[] | null
+}
+
 /**
  * Transforms raw iRacing season data into IRacingEvent objects for all team-enabled
  * seasons (`driver_changes` or `max_team_drivers > 1`).
  *
  * `now` is injectable for testing; defaults to the current time.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function transformSeasonsToEvents(seasons: any[], now: Date = new Date()): IRacingEvent[] {
+export function transformSeasonsToEvents(
+  seasons: readonly IRacingRawSeason[],
+  now: Date = new Date()
+): IRacingEvent[] {
   const thirtyDaysFromNow = new Date(now)
   thirtyDaysFromNow.setDate(now.getDate() + 30)
 
@@ -1115,11 +1159,14 @@ export function transformSeasonsToEvents(seasons: any[], now: Date = new Date())
 
         events.push({
           externalId: `ir_${season.series_id}_${season.season_id}_w${week.race_week_num}`,
-          name: week.race_week_num === 0 ? name : `${name} - Week ${week.race_week_num + 1}`,
+          name:
+            week.race_week_num == null || week.race_week_num === 0
+              ? name
+              : `${name} - Week ${week.race_week_num + 1}`,
           startTime: eventStart,
           endTime: eventEnd,
           track: week.track?.track_name || 'TBA',
-          trackConfig: week.track?.config_name || week.track?.track_config_name,
+          trackConfig: week.track?.config_name || week.track?.track_config_name || undefined,
           description: season.schedule_description || name,
           races,
           carClassIds: season.car_class_ids || [],

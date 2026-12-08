@@ -8,6 +8,8 @@ vi.mock('@/lib/logger', () => ({
 
 import {
   fetchIRacingChunks,
+  type IRacingRawScheduleWeek,
+  type IRacingRawSeason,
   IRACING_RETRY_MAX_RETRY_AFTER_MS,
   IRACING_RETRY_OPTIONS,
   IRACING_SEARCH_SERIES_MAX_RANGE_DAYS,
@@ -21,7 +23,7 @@ import {
 } from './iracing'
 
 // Helper to build a minimal team-enabled season
-function makeSeason(overrides: Record<string, unknown> = {}) {
+function makeSeason(overrides: Partial<IRacingRawSeason> = {}): IRacingRawSeason {
   return {
     series_id: 1,
     season_id: 100,
@@ -37,7 +39,7 @@ function makeSeason(overrides: Record<string, unknown> = {}) {
 }
 
 // Helper to build a schedule week with session_times
-function makeWeek(overrides: Record<string, unknown> = {}) {
+function makeWeek(overrides: Partial<IRacingRawScheduleWeek> = {}): IRacingRawScheduleWeek {
   return {
     race_week_num: 1,
     start_date: '2099-01-01T00:00:00Z',
@@ -190,6 +192,7 @@ describe('transformSeasonsToEvents', () => {
       const events = transformSeasonsToEvents([season], NOW)
 
       expect(events).toHaveLength(2)
+      expect(events[0].name).toBe('Endurance Series')
       expect(events[0].raceWeekNum).toBeUndefined()
       expect(events[1].raceWeekNum).toBeUndefined()
     })
