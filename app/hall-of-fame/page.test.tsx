@@ -110,14 +110,23 @@ describe('HallOfFamePage', () => {
     expect(screen.getByRole('heading', { name: 'Hall of Fame' })).toBeInTheDocument()
     expect(
       screen.getByText(
-        /1 point for every verified team race result synced from iRacing \(not planned signups\)/i
+        /1 point per eligible team race synced from iRacing \(not planned signups\)/i
       )
     ).toBeInTheDocument()
     expect(screen.getByText('No race participations recorded yet')).toBeInTheDocument()
-    expect(screen.getByText(/verified iRacing race results/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/retroactively credited once they save their iRacing Customer ID/i)
+      screen.getByText(
+        /Points come from eligible race results synced automatically from iRacing or imported by admins/i
+      )
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /awarding 1 point per subsession to each member listed on an eligible team entry \(a team race with at least 2 SRG drivers\)/i
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByText(/Solo races and entries with fewer than 2 SRG drivers do not count/i)
+    ).toHaveLength(2)
     expect(screen.getByRole('link', { name: 'Browse Upcoming Events' })).toHaveAttribute(
       'href',
       '/events'
@@ -299,13 +308,19 @@ describe('HallOfFamePage', () => {
     })
     expect(queryArg.select.user.select).not.toHaveProperty('email')
 
-    // Verified iRacing results explanation copy is visible in subtitle and footnote
+    // Eligible iRacing results explanation copy is visible in subtitle and footnote
     expect(
       screen.getByText(
-        /1 point for every verified team race result synced from iRacing \(not planned signups\)/i
+        /1 point per eligible team race synced from iRacing \(not planned signups\)/i
       )
     ).toBeInTheDocument()
-    expect(screen.getByText(/Based on verified iRacing team race results/i)).toBeInTheDocument()
+    expect(screen.getByText(/Based on eligible race results/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/An eligible team race is any team race on an SRG team/i)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/retroactively credited once they save their iRacing Customer ID/i)
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'All-Time' })).toHaveAttribute('aria-pressed', 'true')
 
     // Spotlight section shows top 3 with P1 and =P2 (+ TIED) badges linking to completed registrations
