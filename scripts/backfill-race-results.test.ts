@@ -38,6 +38,7 @@ describe('backfill-race-results CLI', () => {
       expect(parseBackfillArgs([])).toEqual({
         dryRun: false,
         includeExhausted: false,
+        reconcileExisting: false,
         paceMs: DEFAULT_BACKFILL_PACE_MS,
         help: false,
       })
@@ -55,6 +56,7 @@ describe('backfill-race-results CLI', () => {
         dryRun: true,
         since: new Date('2025-11-01T00:00:00.000Z'),
         includeExhausted: true,
+        reconcileExisting: false,
         paceMs: 250,
         help: false,
       })
@@ -65,9 +67,27 @@ describe('backfill-race-results CLI', () => {
         dryRun: false,
         since: new Date('2026-03-01T00:00:00.000Z'),
         includeExhausted: false,
+        reconcileExisting: false,
         paceMs: 0,
         help: false,
       })
+    })
+
+    it('parses --reconcile-existing with --dry-run and --since and rejects combining with --include-exhausted', () => {
+      expect(
+        parseBackfillArgs(['--reconcile-existing', '--dry-run', '--since=2025-01-01'])
+      ).toEqual({
+        dryRun: true,
+        since: new Date('2025-01-01T00:00:00.000Z'),
+        includeExhausted: false,
+        reconcileExisting: true,
+        paceMs: DEFAULT_BACKFILL_PACE_MS,
+        help: false,
+      })
+
+      expect(() => parseBackfillArgs(['--reconcile-existing', '--include-exhausted'])).toThrow(
+        /cannot be combined/i
+      )
     })
 
     it('rejects unknown flags and invalid --pace-ms values', () => {
@@ -136,6 +156,60 @@ describe('backfill-race-results CLI', () => {
       expect(infoMessages.some((msg) => msg.includes('Matched result:'))).toBe(false)
     })
 
+    it('invokes reconcileFn without calling syncFn when --reconcile-existing is passed', async () => {
+      const syncFn = vi.fn()
+      const reconcileFn = vi.fn().mockResolvedValue({
+        success: true,
+        dryRun: true,
+        driverLinksUpdated: 2,
+        resultsChecked: 10,
+        resultsUpgraded: 1,
+        resultsDowngraded: 2,
+        racesChecked: 5,
+        outcomesUpdated: 4,
+        outcomesByTarget: { NO_TEAM_FORMED: 3, NO_SRG_TEAMMATE: 1 },
+        durationMs: 42,
+      })
+
+      const exitCode = await runBackfill(
+        ['--reconcile-existing', '--dry-run', '--since=2025-01-01'],
+        { syncFn, reconcileFn }
+      )
+
+      expect(exitCode).toBe(0)
+      expect(syncFn).not.toHaveBeenCalled()
+      expect(reconcileFn).toHaveBeenCalledWith({
+        dryRun: true,
+        since: new Date('2025-01-01T00:00:00.000Z'),
+      })
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dryRun: true,
+          driverLinksUpdated: 2,
+          resultsDowngraded: 2,
+          outcomesUpdated: 4,
+        }),
+        '[DRY RUN] Historical race results & outcomes reconciliation complete'
+      )
+
+      const failedReconcileFn = vi.fn().mockResolvedValue({
+        success: false,
+        dryRun: false,
+        driverLinksUpdated: 0,
+        resultsChecked: 0,
+        resultsUpgraded: 0,
+        resultsDowngraded: 0,
+        racesChecked: 0,
+        outcomesUpdated: 0,
+        outcomesByTarget: {},
+        durationMs: 5,
+        error: 'DB error',
+      })
+      expect(await runBackfill(['--reconcile-existing'], { reconcileFn: failedReconcileFn })).toBe(
+        1
+      )
+    })
+
     it('returns exit code 1 when sync reports failure or partial errors', async () => {
       const failSync = vi.fn().mockResolvedValue({
         success: false,
@@ -166,10 +240,12 @@ describe('backfill-race-results CLI', () => {
       )
     })
 
-    it('prints usage and returns 0 on --help without calling syncFn', async () => {
+    it('prints usage and returns 0 on --help without calling syncFn or reconcileFn', async () => {
       const syncFn = vi.fn()
-      expect(await runBackfill(['--help'], { syncFn })).toBe(0)
+      const reconcileFn = vi.fn()
+      expect(await runBackfill(['--help'], { syncFn, reconcileFn })).toBe(0)
       expect(syncFn).not.toHaveBeenCalled()
+      expect(reconcileFn).not.toHaveBeenCalled()
     })
   })
 })
