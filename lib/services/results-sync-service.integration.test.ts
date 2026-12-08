@@ -26,6 +26,7 @@ import {
 import { sendRaceResultNotification } from '@/lib/discord'
 import {
   reconcileDriverLinksForUser,
+  reconcileExistingRaceResultsAndOutcomes,
   reconcileInsufficientQualificationResults,
   reconcileUnlinkedDriverLinks,
   runRaceResultsSync,
@@ -891,5 +892,319 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
     expect(regCheck.updatedAt.getTime()).toBe(postUpgradeAliceRegTs)
     expect(searchSeriesResults).not.toHaveBeenCalled()
     expect(fetchSubsessionResult).not.toHaveBeenCalled()
+  })
+
+  it('reconcileExistingRaceResultsAndOutcomes supports zero-API dryRun preview and atomically repairs links, qualification (upgrades + downgrades), and legacy null Registration outcomes', async () => {
+    const carClass = await testPrisma.carClass.create({
+      data: { externalId: 2708, name: 'GT3 Class', shortName: 'GT3' },
+    })
+    const officialTeam = await testPrisma.team.create({
+      data: {
+        name: 'SRG Endurance Official',
+        iracingTeamId: -330963,
+        isManualPlaceholder: false,
+      },
+    })
+
+    const alice = await testPrisma.user.create({
+      data: { email: 'alice-reconcile@example.com', name: 'Alice', iracingCustomerId: 100201 },
+    })
+    const bob = await testPrisma.user.create({
+      data: { email: 'bob-reconcile@example.com', name: 'Bob', iracingCustomerId: 100202 },
+    })
+    const charlie = await testPrisma.user.create({
+      data: { email: 'charlie-reconcile@example.com', name: 'Charlie', iracingCustomerId: 100203 },
+    })
+    const carol = await testPrisma.user.create({
+      data: { email: 'carol-reconcile@example.com', name: 'Carol', iracingCustomerId: 100204 },
+    })
+
+    // 1. Legacy event defaulted to QUALIFIED on deploy even though only 1 SRG driver + guest drove
+    const downgradeEvent = await testPrisma.event.create({
+      data: {
+        name: 'Legacy Imported 4h',
+        track: 'Sebring International Raceway',
+        startTime: new Date('2026-04-10T12:00:00Z'),
+        endTime: new Date('2026-04-10T16:00:00Z'),
+        customCarClasses: [],
+      },
+    })
+    const downgradeRace = await testPrisma.race.create({
+      data: {
+        eventId: downgradeEvent.id,
+        startTime: new Date('2026-04-10T12:00:00Z'),
+        endTime: new Date('2026-04-10T16:00:00Z'),
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      },
+    })
+    const regCarolLegacy = await testPrisma.registration.create({
+      data: {
+        userId: carol.id,
+        raceId: downgradeRace.id,
+        carClassId: carClass.id,
+        teamId: officialTeam.id,
+        resultOutcome: null,
+      },
+    })
+    const regBobDns = await testPrisma.registration.create({
+      data: {
+        userId: bob.id,
+        raceId: downgradeRace.id,
+        carClassId: carClass.id,
+        teamId: officialTeam.id,
+        resultOutcome: null,
+      },
+    })
+
+    // Legacy QUALIFIED row that actually had only Carol + 1 non-SRG guest
+    const rrShouldDowngrade = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 89100001,
+        iracingTeamId: -330963,
+        raceId: downgradeRace.id,
+        eventId: downgradeEvent.id,
+        teamId: officialTeam.id,
+        carClassId: carClass.id,
+        eventName: 'Legacy Imported 4h',
+        seriesName: 'Special Events',
+        trackName: 'Sebring International Raceway',
+        carClassName: 'GT3',
+        teamName: 'SRG Endurance Official',
+        startTime: new Date('2026-04-10T12:00:00Z'),
+        finishPosition: 8,
+        finishPositionInClass: 4,
+        carsInClass: 15,
+        carsOverall: 30,
+        strengthOfField: 2100,
+        lapsComplete: 100,
+        incidents: 6,
+        countsForParticipation: true,
+        qualificationReason: ParticipationQualification.QUALIFIED,
+        drivers: {
+          create: [
+            // Deliberately leave userId null on Carol's RaceResultDriver to test Step A unlinked catch-up
+            { custId: 100204, userId: null, displayName: 'Carol' },
+            { custId: 888999, userId: null, displayName: 'Non-SRG Guest' },
+          ],
+        },
+      },
+    })
+
+    // 2. Previously insufficient team event that now has Alice + Bob (2 SRG drivers -> should upgrade)
+    const upgradeEvent = await testPrisma.event.create({
+      data: {
+        name: 'Spa 6h Upgrade',
+        track: 'Circuit de Spa-Francorchamps',
+        startTime: new Date('2026-05-01T12:00:00Z'),
+        endTime: new Date('2026-05-01T18:00:00Z'),
+        customCarClasses: [],
+      },
+    })
+    const upgradeRace = await testPrisma.race.create({
+      data: {
+        eventId: upgradeEvent.id,
+        startTime: new Date('2026-05-01T12:00:00Z'),
+        endTime: new Date('2026-05-01T18:00:00Z'),
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      },
+    })
+    const regAliceUpgrade = await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: upgradeRace.id,
+        carClassId: carClass.id,
+        teamId: officialTeam.id,
+        resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+      },
+    })
+    const rrShouldUpgrade = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 89100002,
+        iracingTeamId: -330963,
+        raceId: upgradeRace.id,
+        eventId: upgradeEvent.id,
+        teamId: officialTeam.id,
+        carClassId: carClass.id,
+        eventName: 'Spa 6h Upgrade',
+        seriesName: 'Special Events',
+        trackName: 'Circuit de Spa-Francorchamps',
+        carClassName: 'GT3',
+        teamName: 'SRG Endurance Official',
+        startTime: new Date('2026-05-01T12:00:00Z'),
+        finishPosition: 2,
+        finishPositionInClass: 2,
+        carsInClass: 20,
+        carsOverall: 40,
+        strengthOfField: 2400,
+        lapsComplete: 140,
+        incidents: 8,
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+        drivers: {
+          create: [
+            { custId: 100201, userId: alice.id, displayName: 'Alice' },
+            { custId: 100202, userId: bob.id, displayName: 'Bob' },
+          ],
+        },
+      },
+    })
+
+    // 3. Single-signup exhausted event with null resultOutcome (must become NO_TEAM_FORMED)
+    const noTeamEvent = await testPrisma.event.create({
+      data: {
+        name: 'Brands Lonely Event',
+        track: 'Brands Hatch',
+        startTime: new Date('2026-05-15T12:00:00Z'),
+        endTime: new Date('2026-05-15T14:00:00Z'),
+        customCarClasses: [],
+      },
+    })
+    const noTeamRace = await testPrisma.race.create({
+      data: {
+        eventId: noTeamEvent.id,
+        startTime: new Date('2026-05-15T12:00:00Z'),
+        endTime: new Date('2026-05-15T14:00:00Z'),
+        resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
+      },
+    })
+    const regCharlieNoTeam = await testPrisma.registration.create({
+      data: {
+        userId: charlie.id,
+        raceId: noTeamRace.id,
+        carClassId: carClass.id,
+        teamId: null,
+        resultOutcome: null,
+      },
+    })
+
+    // 4. Stored SOLO_EVENT row (positive custId) must remain untouched
+    const rrSolo = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 89100003,
+        iracingTeamId: 100203,
+        eventName: 'GT3 Sprint Solo',
+        seriesName: 'GT3 Fixed',
+        trackName: 'Monza',
+        carClassName: 'GT3',
+        teamName: 'Charlie',
+        startTime: new Date('2026-05-20T12:00:00Z'),
+        finishPosition: 5,
+        finishPositionInClass: 5,
+        carsInClass: 25,
+        carsOverall: 25,
+        strengthOfField: 1900,
+        lapsComplete: 22,
+        incidents: 2,
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.SOLO_EVENT,
+        drivers: {
+          create: [{ custId: 100203, userId: charlie.id, displayName: 'Charlie' }],
+        },
+      },
+    })
+
+    // A. Dry-run previews exact counts without writing anything
+    const dryRunRes = await reconcileExistingRaceResultsAndOutcomes({
+      dryRun: true,
+      db: testPrisma,
+    })
+    expect(dryRunRes).toMatchObject({
+      success: true,
+      dryRun: true,
+      driverLinksUpdated: 1,
+      resultsChecked: 3,
+      resultsUpgraded: 1,
+      resultsDowngraded: 1,
+      racesChecked: 3,
+      outcomesUpdated: 4,
+      outcomesByTarget: {
+        [RegistrationOutcome.NO_SRG_TEAMMATE]: 1,
+        [RegistrationOutcome.DNS]: 1,
+        [RegistrationOutcome.VERIFIED]: 1,
+        [RegistrationOutcome.NO_TEAM_FORMED]: 1,
+      },
+    })
+
+    // Confirm dry-run wrote ZERO changes
+    const carolDriverBefore = await testPrisma.raceResultDriver.findUniqueOrThrow({
+      where: { raceResultId_custId: { raceResultId: rrShouldDowngrade.id, custId: 100204 } },
+    })
+    expect(carolDriverBefore.userId).toBeNull()
+    expect(
+      (await testPrisma.registration.findUniqueOrThrow({ where: { id: regCarolLegacy.id } }))
+        .resultOutcome
+    ).toBeNull()
+
+    // B. Live execution repairs all records cleanly
+    const liveRes = await reconcileExistingRaceResultsAndOutcomes({
+      dryRun: false,
+      db: testPrisma,
+    })
+    expect(liveRes).toMatchObject({
+      success: true,
+      dryRun: false,
+      driverLinksUpdated: 1,
+      resultsChecked: 3,
+      resultsUpgraded: 1,
+      resultsDowngraded: 1,
+      racesChecked: 3,
+      outcomesUpdated: 4,
+    })
+
+    const [
+      carolDriverAfter,
+      downgradedAfter,
+      upgradedAfter,
+      soloAfter,
+      carolRegAfter,
+      bobRegAfter,
+      aliceRegAfter,
+      charlieRegAfter,
+    ] = await Promise.all([
+      testPrisma.raceResultDriver.findUniqueOrThrow({
+        where: { raceResultId_custId: { raceResultId: rrShouldDowngrade.id, custId: 100204 } },
+      }),
+      testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrShouldDowngrade.id } }),
+      testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrShouldUpgrade.id } }),
+      testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrSolo.id } }),
+      testPrisma.registration.findUniqueOrThrow({ where: { id: regCarolLegacy.id } }),
+      testPrisma.registration.findUniqueOrThrow({ where: { id: regBobDns.id } }),
+      testPrisma.registration.findUniqueOrThrow({ where: { id: regAliceUpgrade.id } }),
+      testPrisma.registration.findUniqueOrThrow({ where: { id: regCharlieNoTeam.id } }),
+    ])
+
+    expect(carolDriverAfter.userId).toBe(carol.id)
+    expect(downgradedAfter.countsForParticipation).toBe(false)
+    expect(downgradedAfter.qualificationReason).toBe(
+      ParticipationQualification.INSUFFICIENT_SRG_DRIVERS
+    )
+    expect(upgradedAfter.countsForParticipation).toBe(true)
+    expect(upgradedAfter.qualificationReason).toBe(ParticipationQualification.QUALIFIED)
+    expect(soloAfter.countsForParticipation).toBe(false)
+    expect(soloAfter.qualificationReason).toBe(ParticipationQualification.SOLO_EVENT)
+
+    expect(carolRegAfter.resultOutcome).toBe(RegistrationOutcome.NO_SRG_TEAMMATE)
+    expect(bobRegAfter.resultOutcome).toBe(RegistrationOutcome.DNS)
+    expect(aliceRegAfter.resultOutcome).toBe(RegistrationOutcome.VERIFIED)
+    expect(charlieRegAfter.resultOutcome).toBe(RegistrationOutcome.NO_TEAM_FORMED)
+
+    // C. Re-running is strictly idempotent with zero writes and zero iRacing/Discord calls
+    const noopRes = await reconcileExistingRaceResultsAndOutcomes({
+      dryRun: false,
+      db: testPrisma,
+    })
+    expect(noopRes).toMatchObject({
+      success: true,
+      driverLinksUpdated: 0,
+      resultsChecked: 3,
+      resultsUpgraded: 0,
+      resultsDowngraded: 0,
+      racesChecked: 3,
+      outcomesUpdated: 0,
+      outcomesByTarget: {},
+    })
+    expect(searchSeriesResults).not.toHaveBeenCalled()
+    expect(fetchSubsessionResult).not.toHaveBeenCalled()
+    expect(sendRaceResultNotification).not.toHaveBeenCalled()
   })
 })

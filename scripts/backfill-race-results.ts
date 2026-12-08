@@ -5,6 +5,8 @@ import { RaceResultSource, ResultsSyncStatus } from '../lib/generated/prisma/enu
 import { createLogger } from '../lib/logger'
 import type {
   RaceResultsSyncResult,
+  ReconcileExistingOptions,
+  ReconcileExistingResult,
   RunRaceResultsSyncOptions,
 } from '../lib/services/results-sync-service'
 
@@ -16,6 +18,7 @@ export interface BackfillCliOptions {
   dryRun: boolean
   since?: Date
   includeExhausted: boolean
+  reconcileExisting: boolean
   paceMs: number
   help: boolean
 }
@@ -45,6 +48,7 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
   const options: BackfillCliOptions = {
     dryRun: false,
     includeExhausted: false,
+    reconcileExisting: false,
     paceMs: DEFAULT_BACKFILL_PACE_MS,
     help: false,
   }
@@ -55,6 +59,8 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
       options.dryRun = true
     } else if (arg === '--include-exhausted') {
       options.includeExhausted = true
+    } else if (arg === '--reconcile-existing') {
+      options.reconcileExisting = true
     } else if (arg === '--help' || arg === '-h') {
       options.help = true
     } else if (arg.startsWith('--since=')) {
@@ -84,11 +90,18 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
     }
   }
 
+  if (options.reconcileExisting && options.includeExhausted) {
+    throw new Error(
+      '--reconcile-existing performs zero-API local database reconciliation only and cannot be combined with --include-exhausted'
+    )
+  }
+
   return options
 }
 
 export interface RunBackfillDependencies {
   syncFn?: (options?: RunRaceResultsSyncOptions) => Promise<RaceResultsSyncResult>
+  reconcileFn?: (options?: ReconcileExistingOptions) => Promise<ReconcileExistingResult>
 }
 
 export async function runBackfill(
@@ -99,8 +112,54 @@ export async function runBackfill(
 
   if (parsed.help) {
     logger.info(
-      'Usage: npx tsx scripts/backfill-race-results.ts [--dry-run] [--since=YYYY-MM-DD] [--include-exhausted] [--pace-ms=500]'
+      'Usage: npx tsx scripts/backfill-race-results.ts [--dry-run] [--since=YYYY-MM-DD] [--include-exhausted] [--reconcile-existing] [--pace-ms=500]'
     )
+    return 0
+  }
+
+  if (parsed.reconcileExisting) {
+    const reconcileFn =
+      deps?.reconcileFn ??
+      (await import('../lib/services/results-sync-service')).reconcileExistingRaceResultsAndOutcomes
+
+    logger.info(
+      {
+        dryRun: parsed.dryRun,
+        since: parsed.since?.toISOString() ?? null,
+      },
+      parsed.dryRun
+        ? '[DRY RUN] Starting zero-API historical race results & outcomes reconciliation'
+        : 'Starting zero-API historical race results & outcomes reconciliation'
+    )
+
+    const result = await reconcileFn({
+      dryRun: parsed.dryRun,
+      since: parsed.since,
+    })
+
+    if (!result.success) {
+      logger.error(
+        { error: result.error },
+        'Historical race results & outcomes reconciliation failed'
+      )
+      return 1
+    }
+
+    logger.info(
+      {
+        dryRun: result.dryRun,
+        driverLinksUpdated: result.driverLinksUpdated,
+        resultsChecked: result.resultsChecked,
+        resultsUpgraded: result.resultsUpgraded,
+        resultsDowngraded: result.resultsDowngraded,
+        racesChecked: result.racesChecked,
+        outcomesUpdated: result.outcomesUpdated,
+        outcomesByTarget: result.outcomesByTarget,
+        durationMs: result.durationMs,
+      },
+      `${result.dryRun ? '[DRY RUN] ' : ''}Historical race results & outcomes reconciliation complete`
+    )
+
     return 0
   }
 

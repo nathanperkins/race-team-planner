@@ -315,6 +315,26 @@ export type RaceResultsSyncResult =
       error: string
     }
 
+export interface ReconcileExistingOptions {
+  dryRun?: boolean
+  since?: Date
+  db?: PrismaClient
+}
+
+export interface ReconcileExistingResult {
+  success: boolean
+  dryRun: boolean
+  driverLinksUpdated: number
+  resultsChecked: number
+  resultsUpgraded: number
+  resultsDowngraded: number
+  racesChecked: number
+  outcomesUpdated: number
+  outcomesByTarget: Partial<Record<RegistrationOutcome, number>>
+  durationMs: number
+  error?: string
+}
+
 interface EventTimeslotRef {
   id: string
   startTime: Date
@@ -879,15 +899,22 @@ async function loadSrgCustIds(db: Pick<PrismaClient, 'user' | 'teamMember'>): Pr
 
 async function updateRegistrationOutcomesForRaces(
   db: Pick<PrismaClient, 'registration' | 'raceResult'>,
-  finalizedRaces: ReadonlyArray<{ id: string; eventId: string }>
-): Promise<void> {
+  finalizedRaces: ReadonlyArray<{ id: string; eventId: string }>,
+  options?: {
+    dryRun?: boolean
+    resultOverrides?: ReadonlyMap<string, ParticipationQualificationResult>
+  }
+): Promise<{
+  updatedCount: number
+  countsByOutcome: Partial<Record<RegistrationOutcome, number>>
+}> {
   if (
     finalizedRaces.length === 0 ||
     typeof db.registration?.findMany !== 'function' ||
     typeof db.registration?.updateMany !== 'function' ||
     typeof db.raceResult?.findMany !== 'function'
   ) {
-    return
+    return { updatedCount: 0, countsByOutcome: {} }
   }
 
   const raceIds = Array.from(new Set(finalizedRaces.map((r) => r.id)))
@@ -966,9 +993,18 @@ async function updateRegistrationOutcomesForRaces(
     if (!raceRegs || raceRegs.length === 0) continue
 
     const distinctEventRegisteredUserCount = distinctUserIdsByEventId.get(race.eventId)?.size ?? 0
-    const scopedResults = (eventRaceResults ?? []).filter(
-      (rr) => rr.raceId === race.id || rr.eventId === race.eventId
-    )
+    const scopedResults = (eventRaceResults ?? [])
+      .filter((rr) => rr.raceId === race.id || rr.eventId === race.eventId)
+      .map((rr) => {
+        const override = options?.resultOverrides?.get(rr.id)
+        return override
+          ? {
+              ...rr,
+              countsForParticipation: override.countsForParticipation,
+              qualificationReason: override.qualificationReason,
+            }
+          : rr
+      })
 
     for (const reg of raceRegs) {
       if (!reg.userId) continue
@@ -992,12 +1028,21 @@ async function updateRegistrationOutcomesForRaces(
     }
   }
 
+  let updatedCount = 0
+  const countsByOutcome: Partial<Record<RegistrationOutcome, number>> = {}
+
   for (const [outcome, ids] of regIdsByOutcome.entries()) {
-    await db.registration.updateMany({
-      where: { id: { in: ids } },
-      data: { resultOutcome: outcome },
-    })
+    updatedCount += ids.length
+    countsByOutcome[outcome] = ids.length
+    if (!options?.dryRun) {
+      await db.registration.updateMany({
+        where: { id: { in: ids } },
+        data: { resultOutcome: outcome },
+      })
+    }
   }
+
+  return { updatedCount, countsByOutcome }
 }
 
 /**
@@ -1425,6 +1470,211 @@ export async function reconcileUnlinkedDriverLinks(
   await reconcileInsufficientQualificationResults(db)
 
   return { linkedCount }
+}
+
+/**
+ * Performs a zero-API, idempotent local reconciliation across all stored historical
+ * `RaceResultDriver`, `RaceResult`, and finalized `Race` / `Registration` records:
+ * 1. Links any unlinked `RaceResultDriver` (`userId: null`) whose `custId` matches a `User`.
+ * 2. Re-evaluates `RaceResult.countsForParticipation` & `qualificationReason` against current SRG
+ *    membership (including downgrading legacy rows that had `< 2` SRG drivers on deploy).
+ * 3. Populates or refreshes `Registration.resultOutcome` on every `COMPLETE` / `EXHAUSTED` race.
+ *
+ * When `dryRun: true`, computes and logs every pending change without writing to the database.
+ */
+export async function reconcileExistingRaceResultsAndOutcomes(
+  options?: ReconcileExistingOptions
+): Promise<ReconcileExistingResult> {
+  const startedAt = performance.now()
+  const dryRun = options?.dryRun ?? false
+  const since = options?.since
+  const db = options?.db ?? prisma
+
+  try {
+    let driverLinksUpdated = 0
+    let resultsChecked = 0
+    let resultsUpgraded = 0
+    let resultsDowngraded = 0
+    let racesChecked = 0
+    let outcomesUpdated = 0
+    let outcomesByTarget: Partial<Record<RegistrationOutcome, number>> = {}
+
+    const runWork = async (tx: PrismaDbOrTx): Promise<void> => {
+      // Step A: Catch up any unlinked RaceResultDriver rows for registered users
+      const users = await tx.user.findMany({
+        where: { iracingCustomerId: { not: null } },
+        select: { id: true, iracingCustomerId: true },
+      })
+      const userIdByCustId = new Map<number, string>()
+      for (const user of users) {
+        if (
+          user.iracingCustomerId !== null &&
+          Number.isSafeInteger(user.iracingCustomerId) &&
+          user.iracingCustomerId > 0
+        ) {
+          userIdByCustId.set(user.iracingCustomerId, user.id)
+        }
+      }
+
+      if (userIdByCustId.size > 0) {
+        const unlinkedDrivers = await tx.raceResultDriver.findMany({
+          where: {
+            userId: null,
+            custId: { in: Array.from(userIdByCustId.keys()) },
+            ...(since ? { raceResult: { startTime: { gte: since } } } : {}),
+          },
+          select: { id: true, custId: true },
+        })
+
+        const driverIdsByUserId = new Map<string, string[]>()
+        for (const driver of unlinkedDrivers) {
+          const matchedUserId = userIdByCustId.get(driver.custId)
+          if (!matchedUserId) continue
+          driverLinksUpdated += 1
+          const ids = driverIdsByUserId.get(matchedUserId)
+          if (ids) {
+            ids.push(driver.id)
+          } else {
+            driverIdsByUserId.set(matchedUserId, [driver.id])
+          }
+        }
+
+        if (!dryRun) {
+          for (const [userId, ids] of driverIdsByUserId.entries()) {
+            await tx.raceResultDriver.updateMany({
+              where: { id: { in: ids }, userId: null },
+              data: { userId },
+            })
+          }
+        }
+      }
+
+      // Step B: Re-evaluate RaceResult qualification against current SRG membership
+      const srgCustIds = await loadSrgCustIds(tx)
+      const storedResults = await tx.raceResult.findMany({
+        where: since ? { startTime: { gte: since } } : undefined,
+        select: {
+          id: true,
+          subsessionId: true,
+          iracingTeamId: true,
+          eventName: true,
+          startTime: true,
+          countsForParticipation: true,
+          qualificationReason: true,
+          drivers: {
+            select: { custId: true },
+          },
+        },
+      })
+
+      resultsChecked = storedResults.length
+      const resultOverrides = new Map<string, ParticipationQualificationResult>()
+      const resultIdsByTarget = new Map<ParticipationQualification, string[]>()
+
+      for (const rr of storedResults) {
+        const isTeamEvent =
+          rr.qualificationReason !== ParticipationQualification.SOLO_EVENT && rr.iracingTeamId < 0
+        const evalRes = evaluateParticipationQualification(isTeamEvent, rr.drivers, srgCustIds)
+
+        if (
+          evalRes.countsForParticipation !== rr.countsForParticipation ||
+          evalRes.qualificationReason !== rr.qualificationReason
+        ) {
+          resultOverrides.set(rr.id, evalRes)
+          if (evalRes.countsForParticipation) {
+            resultsUpgraded += 1
+          } else {
+            resultsDowngraded += 1
+          }
+
+          const bucket = resultIdsByTarget.get(evalRes.qualificationReason)
+          if (bucket) {
+            bucket.push(rr.id)
+          } else {
+            resultIdsByTarget.set(evalRes.qualificationReason, [rr.id])
+          }
+
+          logger.info(
+            {
+              dryRun,
+              subsessionId: rr.subsessionId,
+              eventName: rr.eventName,
+              startTime: rr.startTime,
+              fromReason: rr.qualificationReason,
+              toReason: evalRes.qualificationReason,
+            },
+            `${dryRun ? '[DRY RUN] ' : ''}Reconciling RaceResult qualification: ${rr.eventName} (subsession ${rr.subsessionId}: ${rr.qualificationReason} -> ${evalRes.qualificationReason})`
+          )
+        }
+      }
+
+      if (!dryRun) {
+        for (const [targetReason, ids] of resultIdsByTarget.entries()) {
+          await tx.raceResult.updateMany({
+            where: { id: { in: ids } },
+            data: {
+              countsForParticipation: targetReason === ParticipationQualification.QUALIFIED,
+              qualificationReason: targetReason,
+            },
+          })
+        }
+      }
+
+      // Step C: Populate / refresh Registration.resultOutcome across finalized races
+      const finalizedRaces = await tx.race.findMany({
+        where: {
+          resultsSyncStatus: {
+            in: [ResultsSyncStatus.COMPLETE, ResultsSyncStatus.EXHAUSTED],
+          },
+          ...(since ? { startTime: { gte: since } } : {}),
+        },
+        select: { id: true, eventId: true },
+      })
+
+      racesChecked = finalizedRaces.length
+      const outcomeSummary = await updateRegistrationOutcomesForRaces(tx, finalizedRaces, {
+        dryRun,
+        resultOverrides: dryRun ? resultOverrides : undefined,
+      })
+      outcomesUpdated = outcomeSummary.updatedCount
+      outcomesByTarget = outcomeSummary.countsByOutcome
+    }
+
+    if (!dryRun && typeof db.$transaction === 'function') {
+      await db.$transaction(async (tx) => runWork(tx))
+    } else {
+      await runWork(db)
+    }
+
+    return {
+      success: true,
+      dryRun,
+      driverLinksUpdated,
+      resultsChecked,
+      resultsUpgraded,
+      resultsDowngraded,
+      racesChecked,
+      outcomesUpdated,
+      outcomesByTarget,
+      durationMs: Math.round(performance.now() - startedAt),
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    logger.error({ err: error, dryRun }, 'Zero-API race results reconciliation failed')
+    return {
+      success: false,
+      dryRun,
+      driverLinksUpdated: 0,
+      resultsChecked: 0,
+      resultsUpgraded: 0,
+      resultsDowngraded: 0,
+      racesChecked: 0,
+      outcomesUpdated: 0,
+      outcomesByTarget: {},
+      durationMs: Math.round(performance.now() - startedAt),
+      error: message,
+    }
+  }
 }
 
 /**
