@@ -1,11 +1,10 @@
-import { verifyAdminSession } from '@/lib/auth-guards'
+import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
 import { ChevronRight, Medal } from 'lucide-react'
 import FormattedDate from '@/components/FormattedDate'
-import AdminFeaturePreviewBanner from '@/app/components/AdminFeaturePreviewBanner'
 import { getLicenseColor } from '@/lib/utils'
 import {
   buildResultsTimeframeHref,
@@ -32,9 +31,9 @@ const DATE_ONLY_FORMAT: Intl.DateTimeFormatOptions = {
 }
 
 export default async function HallOfFamePage({ searchParams }: Props) {
-  const guard = await verifyAdminSession()
-  if (!guard.authorized) {
-    redirect(guard.status === 401 ? '/login' : '/events')
+  const session = await auth()
+  if (!session?.user?.id) {
+    redirect('/login')
   }
 
   const rawSearchParams = (await searchParams) || {}
@@ -93,8 +92,6 @@ export default async function HallOfFamePage({ searchParams }: Props) {
   return (
     <div className={styles.container}>
       <div className={styles.inner}>
-        <AdminFeaturePreviewBanner feature="hall-of-fame" />
-
         <header className={styles.header}>
           <div className={styles.titleGroup}>
             <div className={styles.titleRow}>

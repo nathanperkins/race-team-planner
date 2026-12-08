@@ -6,11 +6,15 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-08">December 8, 2026</time>**
 
-[3 issues completed][Milestone 15] by **[Nathan]**.
+[4 issues completed][Milestone 15] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.9 expands race results ingestion to store all official SRG team runs and registered-user races (including historical, solo, and non-qualifying runs) with automatic SRG participation qualification, finalized registration outcomes, and zero-API retroactive qualification when drivers register or join teams — while moving **Verified Race Results** front-and-center in Event Details and refining the Merge Manual Event dropdown to default to a ±3-day window with an unrestricted **Show all events** toggle.
+Version 1.9 graduates **Hall of Fame** from admin preview to all team members (keeping Trophy Room and Dentistry Awards admin-only for 1.10), expands race results ingestion to store all official SRG team runs and registered-user races (including solo and non-qualifying runs) with automatic SRG participation qualification, finalized registration outcomes, and zero-API retroactive qualification, moves **Verified Race Results** front-and-center in Event Details, and refines the Merge Manual Event dropdown to default to a ±3-day window with an unrestricted **Show all events** toggle.
+
+### Hall of Fame & Trophy Room
+
+- **Graduate Hall of Fame to all members** - Opened `/hall-of-fame` and its Sidebar entry (without a `Preview` badge) to all authenticated onboarded members and restored the direct **Hall of Fame** link on completed My Registrations views, while keeping **Trophy Room** and **Dentistry Awards** strictly behind admin-only preview (`showTrophyRoom` with backward-compatible `localStorage` fallback) ([#384](https://github.com/nathanperkins/race-team-planner/issues/384) by [Nathan])
 
 ### Race Results & Sync
 

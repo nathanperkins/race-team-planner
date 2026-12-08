@@ -11,8 +11,8 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
 
-vi.mock('@/lib/auth-guards', () => ({
-  verifyAdminSession: vi.fn(),
+vi.mock('@/lib/auth', () => ({
+  auth: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -51,20 +51,21 @@ vi.mock('@/components/FormattedDate', () => ({
   ),
 }))
 
-import { verifyAdminSession } from '@/lib/auth-guards'
+import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import HallOfFamePage from './page'
 
-const mockVerifyAdmin = vi.mocked(verifyAdminSession)
+const mockAuth = auth as unknown as ReturnType<typeof vi.fn>
 
 describe('HallOfFamePage', () => {
-  const mockAdminGuard = {
-    authorized: true as const,
-    userId: 'u1',
-    session: {
-      user: { id: 'u1', name: 'Nathan Perkins', role: 'ADMIN' },
-      expires: '2027-01-01T00:00:00.000Z',
-    } as never,
+  const mockMemberSession = {
+    user: { id: 'u1', name: 'Nathan Perkins', role: 'USER' },
+    expires: '2027-01-01T00:00:00.000Z',
+  }
+
+  const mockAdminSession = {
+    user: { id: 'admin-1', name: 'Admin User', role: 'ADMIN' },
+    expires: '2027-01-01T00:00:00.000Z',
   }
 
   beforeEach(() => {
@@ -77,35 +78,35 @@ describe('HallOfFamePage', () => {
     vi.useRealTimers()
   })
 
-  it('redirects unauthenticated users (401) to /login without querying the database', async () => {
-    mockVerifyAdmin.mockResolvedValue({ authorized: false, status: 401, error: 'Unauthorized' })
+  it('redirects unauthenticated users to /login without querying the database', async () => {
+    mockAuth.mockResolvedValue(null)
 
     await expect(HallOfFamePage({})).rejects.toThrow('NEXT_REDIRECT:/login')
     expect(mockRedirect).toHaveBeenCalledWith('/login')
     expect(prisma.raceResultDriver.findMany).not.toHaveBeenCalled()
   })
 
-  it('redirects non-admin users (403) to /events without querying the database', async () => {
-    mockVerifyAdmin.mockResolvedValue({ authorized: false, status: 403, error: 'Forbidden' })
+  it('redirects stale sessions missing user.id to /login without querying the database', async () => {
+    mockAuth.mockResolvedValue({ user: { name: 'Stale User', role: 'USER' } })
 
-    await expect(HallOfFamePage({})).rejects.toThrow('NEXT_REDIRECT:/events')
-    expect(mockRedirect).toHaveBeenCalledWith('/events')
+    await expect(HallOfFamePage({})).rejects.toThrow('NEXT_REDIRECT:/login')
+    expect(mockRedirect).toHaveBeenCalledWith('/login')
     expect(prisma.raceResultDriver.findMany).not.toHaveBeenCalled()
   })
 
-  it('renders Admin Preview Banner and empty state when no registered participations exist', async () => {
-    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
+  it('allows regular non-admin members and renders empty state without admin preview banner or Dentistry controls', async () => {
+    mockAuth.mockResolvedValue(mockMemberSession)
     vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
 
     const jsx = await HallOfFamePage({})
     render(jsx)
 
-    expect(screen.getByTestId('admin-preview-banner')).toBeInTheDocument()
-    expect(screen.getByText(/Secret Upcoming Feature — Admin Preview/i)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /manage preview toggles/i })).toHaveAttribute(
-      'href',
-      '/admin#feature-previews'
-    )
+    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('admin-preview-banner')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Secret Upcoming Feature/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /manage preview toggles/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/dentistry/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Hall of Fame' })).toBeInTheDocument()
     expect(
       screen.getByText(
@@ -123,8 +124,21 @@ describe('HallOfFamePage', () => {
     )
   })
 
+  it('renders without admin preview banner for ADMIN users as well', async () => {
+    mockAuth.mockResolvedValue(mockAdminSession)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+    const jsx = await HallOfFamePage({})
+    render(jsx)
+
+    expect(screen.queryByTestId('admin-preview-banner')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Secret Upcoming Feature/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /manage preview toggles/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Hall of Fame' })).toBeInTheDocument()
+  })
+
   it('defaults to Rolling (Last 1 Year) and excludes participations older than 1 year', async () => {
-    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
+    mockAuth.mockResolvedValue(mockMemberSession)
     const u1 = { id: 'u1', name: 'Nathan Perkins', image: null, iracingName: null, racerStats: [] }
     const u2 = { id: 'u2', name: 'Devon Brooks', image: null, iracingName: null, racerStats: [] }
 
@@ -157,7 +171,7 @@ describe('HallOfFamePage', () => {
   })
 
   it('renders period-specific empty state linking to /hall-of-fame?timeframe=all when a rolling window has 0 participations', async () => {
-    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
+    mockAuth.mockResolvedValue(mockMemberSession)
     const u1 = { id: 'u1', name: 'Devon Brooks', image: null, iracingName: null, racerStats: [] }
 
     vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
@@ -182,7 +196,7 @@ describe('HallOfFamePage', () => {
   })
 
   it('renders top-3 spotlight cards, competition-ranked All-Time standings, completed registrations links, and queries non-PII fields only', async () => {
-    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
+    mockAuth.mockResolvedValue(mockMemberSession)
 
     const u1 = {
       id: 'u1',
@@ -327,7 +341,7 @@ describe('HallOfFamePage', () => {
   })
 
   it('filters standings by iRacing Season search param', async () => {
-    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
+    mockAuth.mockResolvedValue(mockMemberSession)
     const u1 = { id: 'u1', name: 'Nathan Perkins', image: null, iracingName: null, racerStats: [] }
     const u2 = { id: 'u2', name: 'Maya Lin', image: null, iracingName: null, racerStats: [] }
 
@@ -359,7 +373,7 @@ describe('HallOfFamePage', () => {
   })
 
   it('renders =P1 spotlight badges and =1 standings tiles when multiple drivers share the lead', async () => {
-    mockVerifyAdmin.mockResolvedValue(mockAdminGuard)
+    mockAuth.mockResolvedValue(mockMemberSession)
     const u1 = { id: 'u1', name: 'Alice Driver', image: null, iracingName: null, racerStats: [] }
     const u2 = { id: 'u2', name: 'Bob Racer', image: null, iracingName: null, racerStats: [] }
 

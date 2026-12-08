@@ -155,30 +155,33 @@ describe('proxy', () => {
     expect(result).toBeUndefined()
   })
 
-  it('protects /trophy-room for unauthenticated and onboarding-incomplete users', async () => {
-    const unauthReq = {
-      nextUrl: new URL('http://localhost/trophy-room'),
-      auth: null,
-    } as any
-    await handleProxy(unauthReq)
-    expect(mockRedirect).toHaveBeenCalledTimes(1)
-    const loginTarget = mockRedirect.mock.calls[0][0] as URL
-    expect(loginTarget.pathname).toBe('/login')
-    expect(loginTarget.searchParams.get('callbackUrl')).toBe('/trophy-room')
+  it('protects /hall-of-fame and /trophy-room for unauthenticated and onboarding-incomplete users', async () => {
+    for (const path of ['/hall-of-fame', '/trophy-room']) {
+      mockRedirect.mockClear()
+      const unauthReq = {
+        nextUrl: new URL(`http://localhost${path}`),
+        auth: null,
+      } as any
+      await handleProxy(unauthReq)
+      expect(mockRedirect).toHaveBeenCalledTimes(1)
+      const loginTarget = mockRedirect.mock.calls[0][0] as URL
+      expect(loginTarget.pathname).toBe('/login')
+      expect(loginTarget.searchParams.get('callbackUrl')).toBe(path)
 
-    mockRedirect.mockClear()
-    const incompleteReq = {
-      nextUrl: new URL('http://localhost/trophy-room'),
-      auth: { user: { id: '123' } },
-    } as any
-    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.NO_CUSTOMER_ID)
-    await handleProxy(incompleteReq)
-    expect(mockRedirect).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/profile' }))
+      mockRedirect.mockClear()
+      const incompleteReq = {
+        nextUrl: new URL(`http://localhost${path}`),
+        auth: { user: { id: '123', role: UserRole.USER } },
+      } as any
+      vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.NO_CUSTOMER_ID)
+      await handleProxy(incompleteReq)
+      expect(mockRedirect).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/profile' }))
 
-    mockRedirect.mockClear()
-    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.COMPLETE)
-    expect(await handleProxy(incompleteReq)).toBeUndefined()
-    expect(mockRedirect).not.toHaveBeenCalled()
+      mockRedirect.mockClear()
+      vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.COMPLETE)
+      expect(await handleProxy(incompleteReq)).toBeUndefined()
+      expect(mockRedirect).not.toHaveBeenCalled()
+    }
   })
 
   describe('Maintenance Mode enforcement', () => {

@@ -118,9 +118,9 @@ export default async function AdminPage() {
           <h2 className={styles.sectionTitle}>Admin Feature Previews (Local to This Browser)</h2>
         </div>
         <p className={styles.description}>
-          Temporary v1.8 admin-only previews stored locally in this browser — hidden from regular
-          members and Discord notifications while we gather feedback and tune cutoffs. These preview
-          toggles will be removed once features launch.
+          Temporary admin-only previews stored locally in this browser — hidden from regular members
+          and Discord notifications while we gather feedback and tune cutoffs. These preview toggles
+          will be removed once features launch.
         </p>
         <AdminFeaturePreviewsControl />
       </section>

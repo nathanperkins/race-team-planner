@@ -12,7 +12,6 @@ import AddToCalendarButton from '@/components/AddToCalendarButton'
 import OverlapWarningBanner from '@/components/OverlapWarningBanner'
 import FormattedDate from '@/components/FormattedDate'
 import Tooltip from '@/components/Tooltip'
-import AdminPreviewHallOfFameLink from '@/app/components/AdminPreviewHallOfFameLink'
 import { findOverlappingRegistrations } from '@/lib/registration-utils'
 
 import styles from './registrations.module.css'
@@ -256,7 +255,9 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
           {toggleLabel}
         </Link>
         {activeFilter === 'completed' && (
-          <AdminPreviewHallOfFameLink isAdmin={isAdmin} className={styles.toggleLink} />
+          <Link href="/hall-of-fame" className={styles.toggleLink}>
+            Hall of Fame
+          </Link>
         )}
       </div>
 
