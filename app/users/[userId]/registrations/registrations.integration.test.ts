@@ -1,0 +1,682 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Real PostgreSQL integration tests for My Registrations outcome visibility,
+ * backup timeslot collapsing, timeslot swaps, URL-synced filtering, and
+ * `/roster` Completed count alignment (#407).
+ *
+ * Run with: npm run db:test && npm run test:integration
+ */
+import React from 'react'
+import '@testing-library/jest-dom/vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import type { PrismaClient } from '@/lib/generated/prisma/client'
+import {
+  ParticipationQualification,
+  RaceResultSource,
+  RegistrationOutcome,
+  ResultsSyncStatus,
+  UserRole,
+} from '@/lib/generated/prisma/enums'
+import { createTestPrisma, truncateAll } from '@/lib/test-db'
+
+const prismaHolder = vi.hoisted(() => ({
+  client: null as PrismaClient | null,
+}))
+
+vi.mock('@/lib/prisma', () => ({
+  get default() {
+    if (!prismaHolder.client) {
+      throw new Error('Test PrismaClient not initialized')
+    }
+    return prismaHolder.client
+  },
+}))
+
+vi.mock('next/navigation', () => ({
+  notFound: vi.fn(),
+  redirect: vi.fn(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => '/users/alice/registrations',
+}))
+
+vi.mock('@/lib/auth', () => ({
+  auth: vi.fn(async () => ({
+    user: { id: 'viewer-admin', name: 'Admin Viewer', role: UserRole.ADMIN },
+    expires: '2027-01-01T00:00:00.000Z',
+  })),
+}))
+
+vi.mock('next/link', () => ({
+  default: (props: any) => React.createElement('a', { href: props.href }, props.children),
+}))
+
+vi.mock('next/image', () => ({
+  default: (props: any) => React.createElement('img', { src: props.src, alt: props.alt }),
+}))
+
+vi.mock('@/components/DropRegistrationButton', () => ({
+  default: () =>
+    React.createElement('button', { 'data-testid': 'drop-registration-button' }, 'Drop'),
+}))
+vi.mock('@/components/EditableCarClass', () => ({
+  default: ({ currentCarClassShortName }: { currentCarClassShortName: string }) =>
+    React.createElement('span', null, currentCarClassShortName),
+}))
+vi.mock('@/components/EditableRaceTime', () => ({
+  default: ({ currentRaceStartTime }: { currentRaceStartTime: Date }) =>
+    React.createElement('span', null, currentRaceStartTime.toISOString()),
+}))
+vi.mock('@/components/FormattedDate', () => ({
+  default: ({ date }: { date: Date | string }) =>
+    React.createElement('span', null, new Date(date).toISOString()),
+}))
+vi.mock('@/components/AddToCalendarButton', () => ({
+  default: () => React.createElement('button', { 'data-testid': 'add-to-calendar-button' }, 'Add'),
+}))
+vi.mock('@/components/UserRoleBadge', () => ({
+  default: () => React.createElement('span', { 'data-testid': 'user-role-badge' }),
+}))
+vi.mock('@/app/roster/RosterSortControls', () => ({
+  default: () => React.createElement('div', { 'data-testid': 'roster-sort-controls' }),
+}))
+
+import UserRegistrationsPage from './page'
+import RosterPage from '@/app/roster/page'
+
+let testPrisma: PrismaClient
+
+beforeAll(async () => {
+  testPrisma = createTestPrisma()
+  prismaHolder.client = testPrisma
+})
+
+beforeEach(async () => {
+  vi.clearAllMocks()
+  await truncateAll(testPrisma)
+})
+
+afterAll(async () => {
+  await testPrisma.$disconnect()
+})
+
+describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
+  async function seedScenario() {
+    const now = new Date()
+    const hour = 60 * 60 * 1000
+    const day = 24 * hour
+
+    const [gt3, lmp2] = await Promise.all([
+      testPrisma.carClass.create({
+        data: { externalId: 2708, name: 'GT3 Class', shortName: 'GT3' },
+      }),
+      testPrisma.carClass.create({
+        data: { externalId: 2523, name: 'LMP2 Class', shortName: 'LMP2' },
+      }),
+    ])
+
+    const [teamRed, teamBlue, teamGreen] = await Promise.all([
+      testPrisma.team.create({
+        data: {
+          name: 'APEX Red',
+          alias: 'Red',
+          iracingTeamId: -330961,
+          isManualPlaceholder: false,
+        },
+      }),
+      testPrisma.team.create({
+        data: {
+          name: 'APEX Blue',
+          alias: 'Blue',
+          iracingTeamId: -330962,
+          isManualPlaceholder: false,
+        },
+      }),
+      testPrisma.team.create({
+        data: {
+          name: 'APEX Green',
+          alias: 'Green',
+          iracingTeamId: -330963,
+          isManualPlaceholder: false,
+        },
+      }),
+    ])
+
+    const [alice, bob] = await Promise.all([
+      testPrisma.user.create({
+        data: {
+          email: 'alice-407@example.com',
+          name: 'Alice Driver',
+          iracingCustomerId: 100101,
+          role: UserRole.USER,
+        },
+      }),
+      testPrisma.user.create({
+        data: {
+          email: 'bob-407@example.com',
+          name: 'Bob Teammate',
+          iracingCustomerId: 100102,
+          role: UserRole.USER,
+        },
+      }),
+    ])
+
+    // 1. Bathurst 12hr — 2 registered slots for Alice, 1 qualifying RaceResult on slot 2 (team swap Blue -> Red)
+    const bathurstEvent = await testPrisma.event.create({
+      data: {
+        name: 'Bathurst 12hr',
+        track: 'Mount Panorama Circuit',
+        startTime: new Date(now.getTime() - 10 * day),
+        endTime: new Date(now.getTime() - 9 * day),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: gt3.id }] },
+      },
+    })
+    const [bathurstSlot1, bathurstSlot2] = await Promise.all([
+      testPrisma.race.create({
+        data: {
+          eventId: bathurstEvent.id,
+          startTime: new Date(now.getTime() - 10 * day),
+          endTime: new Date(now.getTime() - 10 * day + 6 * hour),
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        },
+      }),
+      testPrisma.race.create({
+        data: {
+          eventId: bathurstEvent.id,
+          startTime: new Date(now.getTime() - 9 * day),
+          endTime: new Date(now.getTime() - 9 * day + 6 * hour),
+          teamsAssigned: true,
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        },
+      }),
+    ])
+    await testPrisma.registration.createMany({
+      data: [
+        {
+          userId: alice.id,
+          raceId: bathurstSlot1.id,
+          carClassId: gt3.id,
+          teamId: null,
+          resultOutcome: RegistrationOutcome.VERIFIED, // backup slot marked VERIFIED by #406
+        },
+        {
+          userId: alice.id,
+          raceId: bathurstSlot2.id,
+          carClassId: gt3.id,
+          teamId: teamBlue.id,
+          resultOutcome: RegistrationOutcome.VERIFIED,
+        },
+      ],
+    })
+    const rrBathurst = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 880001,
+        iracingTeamId: -330961,
+        raceId: bathurstSlot2.id,
+        eventId: bathurstEvent.id,
+        teamId: teamRed.id,
+        carClassId: gt3.id,
+        eventName: 'Bathurst 12hr',
+        seriesName: 'iRacing Special Events',
+        trackName: 'Mount Panorama Circuit',
+        carClassName: 'GT3',
+        teamName: 'APEX Red',
+        startTime: new Date(now.getTime() - 9 * day),
+        finishPosition: 2,
+        finishPositionInClass: 1,
+        carsInClass: 20,
+        carsOverall: 45,
+        strengthOfField: 2800,
+        lapsComplete: 210,
+        incidents: 6,
+        countsForParticipation: true,
+        qualificationReason: ParticipationQualification.QUALIFIED,
+        source: RaceResultSource.AUTO_SYNC,
+      },
+    })
+    await testPrisma.raceResultDriver.createMany({
+      data: [
+        {
+          raceResultId: rrBathurst.id,
+          custId: 100101,
+          userId: alice.id,
+          displayName: 'Alice Driver',
+          lapsComplete: 105,
+          incidents: 3,
+        },
+        {
+          raceResultId: rrBathurst.id,
+          custId: 100102,
+          userId: bob.id,
+          displayName: 'Bob Teammate',
+          lapsComplete: 105,
+          incidents: 3,
+        },
+      ],
+    })
+
+    // 2. Watkins Glen 6hr — Timeslot swap: Alice registered slot 1, raced qualifying RaceResult in slot 2
+    const glenEvent = await testPrisma.event.create({
+      data: {
+        name: 'Watkins Glen 6hr',
+        track: 'Watkins Glen International',
+        startTime: new Date(now.getTime() - 8 * day),
+        endTime: new Date(now.getTime() - 7 * day),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: gt3.id }] },
+      },
+    })
+    const [glenSlot1, glenSlot2] = await Promise.all([
+      testPrisma.race.create({
+        data: {
+          eventId: glenEvent.id,
+          startTime: new Date(now.getTime() - 8 * day),
+          endTime: new Date(now.getTime() - 8 * day + 6 * hour),
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        },
+      }),
+      testPrisma.race.create({
+        data: {
+          eventId: glenEvent.id,
+          startTime: new Date(now.getTime() - 7 * day),
+          endTime: new Date(now.getTime() - 7 * day + 6 * hour),
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        },
+      }),
+    ])
+    await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: glenSlot1.id,
+        carClassId: gt3.id,
+        teamId: teamBlue.id,
+        resultOutcome: RegistrationOutcome.VERIFIED,
+      },
+    })
+    const rrGlen = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 880002,
+        iracingTeamId: -330962,
+        raceId: glenSlot2.id,
+        eventId: glenEvent.id,
+        teamId: teamBlue.id,
+        carClassId: gt3.id,
+        eventName: 'Watkins Glen 6hr',
+        seriesName: 'iRacing Endurance Series',
+        trackName: 'Watkins Glen International',
+        carClassName: 'GT3',
+        teamName: 'APEX Blue',
+        startTime: new Date(now.getTime() - 7 * day),
+        finishPosition: 4,
+        finishPositionInClass: 2,
+        carsInClass: 18,
+        carsOverall: 42,
+        strengthOfField: 2500,
+        lapsComplete: 180,
+        incidents: 8,
+        countsForParticipation: true,
+        qualificationReason: ParticipationQualification.QUALIFIED,
+        source: RaceResultSource.AUTO_SYNC,
+      },
+    })
+    await testPrisma.raceResultDriver.create({
+      data: {
+        raceResultId: rrGlen.id,
+        custId: 100101,
+        userId: alice.id,
+        displayName: 'Alice Driver',
+        lapsComplete: 90,
+        incidents: 4,
+      },
+    })
+
+    // 3. Nurburgring Solo Race (SOLO_EVENT, countsForParticipation: false)
+    const nurbEvent = await testPrisma.event.create({
+      data: {
+        name: 'Nurburgring 4hr',
+        track: 'Nürburgring Combined',
+        startTime: new Date(now.getTime() - 6 * day),
+        endTime: new Date(now.getTime() - 6 * day + 4 * hour),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: gt3.id }] },
+      },
+    })
+    const nurbRace = await testPrisma.race.create({
+      data: {
+        eventId: nurbEvent.id,
+        startTime: new Date(now.getTime() - 6 * day),
+        endTime: new Date(now.getTime() - 6 * day + 4 * hour),
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      },
+    })
+    await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: nurbRace.id,
+        carClassId: gt3.id,
+        resultOutcome: RegistrationOutcome.SOLO_RACE,
+      },
+    })
+    const rrSolo = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 880003,
+        iracingTeamId: 100101,
+        raceId: nurbRace.id,
+        eventId: nurbEvent.id,
+        teamId: null,
+        carClassId: gt3.id,
+        eventName: 'Nurburgring 4hr',
+        seriesName: 'NEC',
+        trackName: 'Nürburgring Combined',
+        carClassName: 'GT3',
+        teamName: 'Alice Driver',
+        startTime: new Date(now.getTime() - 6 * day),
+        finishPosition: 6,
+        finishPositionInClass: 4,
+        carsInClass: 14,
+        carsOverall: 40,
+        strengthOfField: 2100,
+        lapsComplete: 28,
+        incidents: 5,
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.SOLO_EVENT,
+        source: RaceResultSource.AUTO_SYNC,
+      },
+    })
+    await testPrisma.raceResultDriver.create({
+      data: {
+        raceResultId: rrSolo.id,
+        custId: 100101,
+        userId: alice.id,
+        displayName: 'Alice Driver',
+        lapsComplete: 28,
+        incidents: 5,
+      },
+    })
+
+    // 4. Imola 6hr (INSUFFICIENT_SRG_DRIVERS, countsForParticipation: false)
+    const imolaEvent = await testPrisma.event.create({
+      data: {
+        name: 'Imola 6hr',
+        track: 'Imola',
+        startTime: new Date(now.getTime() - 5 * day),
+        endTime: new Date(now.getTime() - 5 * day + 6 * hour),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: lmp2.id }] },
+      },
+    })
+    const imolaRace = await testPrisma.race.create({
+      data: {
+        eventId: imolaEvent.id,
+        startTime: new Date(now.getTime() - 5 * day),
+        endTime: new Date(now.getTime() - 5 * day + 6 * hour),
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      },
+    })
+    await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: imolaRace.id,
+        carClassId: lmp2.id,
+        teamId: teamGreen.id,
+        resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+      },
+    })
+    const rrNoMate = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 880004,
+        iracingTeamId: -330963,
+        raceId: imolaRace.id,
+        eventId: imolaEvent.id,
+        teamId: teamGreen.id,
+        carClassId: lmp2.id,
+        eventName: 'Imola 6hr',
+        seriesName: 'iRacing Endurance Series',
+        trackName: 'Imola',
+        carClassName: 'LMP2',
+        teamName: 'APEX Green',
+        startTime: new Date(now.getTime() - 5 * day),
+        finishPosition: 8,
+        finishPositionInClass: 5,
+        carsInClass: 12,
+        carsOverall: 35,
+        strengthOfField: 2250,
+        lapsComplete: 165,
+        incidents: 10,
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+        source: RaceResultSource.AUTO_SYNC,
+      },
+    })
+    await testPrisma.raceResultDriver.create({
+      data: {
+        raceResultId: rrNoMate.id,
+        custId: 100101,
+        userId: alice.id,
+        displayName: 'Alice Driver',
+        lapsComplete: 85,
+        incidents: 4,
+      },
+    })
+
+    // 5. Silverstone 3hr (DNS for Alice & Bob)
+    const silverEvent = await testPrisma.event.create({
+      data: {
+        name: 'Silverstone 3hr',
+        track: 'Silverstone',
+        startTime: new Date(now.getTime() - 4 * day),
+        endTime: new Date(now.getTime() - 4 * day + 3 * hour),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: gt3.id }] },
+      },
+    })
+    const silverRace = await testPrisma.race.create({
+      data: {
+        eventId: silverEvent.id,
+        startTime: new Date(now.getTime() - 4 * day),
+        endTime: new Date(now.getTime() - 4 * day + 3 * hour),
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      },
+    })
+    await testPrisma.registration.createMany({
+      data: [
+        {
+          userId: alice.id,
+          raceId: silverRace.id,
+          carClassId: gt3.id,
+          resultOutcome: RegistrationOutcome.DNS,
+        },
+        {
+          userId: bob.id,
+          raceId: silverRace.id,
+          carClassId: gt3.id,
+          resultOutcome: RegistrationOutcome.DNS,
+        },
+      ],
+    })
+
+    // 6. Brands Hatch 2hr (NO_TEAM_FORMED)
+    const brandsEvent = await testPrisma.event.create({
+      data: {
+        name: 'Brands Hatch 2hr',
+        track: 'Brands Hatch',
+        startTime: new Date(now.getTime() - 3 * day),
+        endTime: new Date(now.getTime() - 3 * day + 2 * hour),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: gt3.id }] },
+      },
+    })
+    const brandsRace = await testPrisma.race.create({
+      data: {
+        eventId: brandsEvent.id,
+        startTime: new Date(now.getTime() - 3 * day),
+        endTime: new Date(now.getTime() - 3 * day + 2 * hour),
+        resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
+      },
+    })
+    await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: brandsRace.id,
+        carClassId: gt3.id,
+        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+      },
+    })
+
+    // 7. Suzuka 4hr (Pending Sync — ended 3h ago)
+    const suzukaEvent = await testPrisma.event.create({
+      data: {
+        name: 'Suzuka 4hr',
+        track: 'Suzuka',
+        startTime: new Date(now.getTime() - 7 * hour),
+        endTime: new Date(now.getTime() - 3 * hour),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: gt3.id }] },
+      },
+    })
+    const suzukaRace = await testPrisma.race.create({
+      data: {
+        eventId: suzukaEvent.id,
+        startTime: new Date(now.getTime() - 7 * hour),
+        endTime: new Date(now.getTime() - 3 * hour),
+        resultsSyncStatus: ResultsSyncStatus.PENDING,
+      },
+    })
+    await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: suzukaRace.id,
+        carClassId: gt3.id,
+        resultOutcome: null,
+      },
+    })
+
+    // 8. Standalone ADMIN_IMPORT qualifying finish for Alice
+    const rrImport = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 880005,
+        iracingTeamId: -330961,
+        raceId: null,
+        eventId: null,
+        teamId: teamRed.id,
+        carClassId: gt3.id,
+        eventName: 'Daytona 24h Imported',
+        seriesName: 'Special Events',
+        trackName: 'Daytona',
+        carClassName: 'GT3',
+        teamName: 'APEX Red',
+        startTime: new Date(now.getTime() - 20 * day),
+        finishPosition: 3,
+        finishPositionInClass: 2,
+        carsInClass: 25,
+        carsOverall: 60,
+        strengthOfField: 3000,
+        lapsComplete: 600,
+        incidents: 12,
+        countsForParticipation: true,
+        qualificationReason: ParticipationQualification.QUALIFIED,
+        source: RaceResultSource.ADMIN_IMPORT,
+      },
+    })
+    await testPrisma.raceResultDriver.create({
+      data: {
+        raceResultId: rrImport.id,
+        custId: 100101,
+        userId: alice.id,
+        displayName: 'Alice Driver',
+        lapsComplete: 200,
+        incidents: 4,
+      },
+    })
+
+    // 9. Upcoming Sebring 12hr for Alice
+    const sebringEvent = await testPrisma.event.create({
+      data: {
+        name: 'Sebring 12hr Upcoming',
+        track: 'Sebring',
+        startTime: new Date(now.getTime() + 5 * day),
+        endTime: new Date(now.getTime() + 5 * day + 12 * hour),
+        customCarClasses: [],
+        carClasses: { connect: [{ id: gt3.id }] },
+      },
+    })
+    const sebringRace = await testPrisma.race.create({
+      data: {
+        eventId: sebringEvent.id,
+        startTime: new Date(now.getTime() + 5 * day),
+        endTime: new Date(now.getTime() + 5 * day + 12 * hour),
+      },
+    })
+    await testPrisma.registration.create({
+      data: {
+        userId: alice.id,
+        raceId: sebringRace.id,
+        carClassId: gt3.id,
+      },
+    })
+
+    return { alice, bob }
+  }
+
+  it('renders non-qualifying results, all finalized outcomes, Pending Sync, and collapses backup timeslots in real PostgreSQL', async () => {
+    const { alice } = await seedScenario()
+
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: alice.id }),
+      searchParams: Promise.resolve({ filter: 'completed' }),
+    })
+    const { unmount } = render(jsx)
+
+    const table = within(screen.getByRole('table'))
+    // 8 visible completed items (Bathurst backup collapsed; Watkins Glen swap merged without duplication)
+    expect(screen.getByText('Showing 8 of 8')).toBeInTheDocument()
+    expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
+    expect(table.getAllByText('Bathurst 12hr')).toHaveLength(1)
+    expect(table.getAllByText('Watkins Glen 6hr')).toHaveLength(1)
+
+    // All 5 finalized outcomes + Pending Sync present
+    expect(table.getAllByText('Verified Result')).toHaveLength(3)
+    expect(table.getByText('Solo Race')).toBeInTheDocument()
+    expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
+    expect(table.getByText('No Team Formed')).toBeInTheDocument()
+    expect(table.getByText('DNS')).toBeInTheDocument()
+    expect(table.getByText('Pending Sync')).toBeInTheDocument()
+
+    // Non-qualifying rows expose iRacing Result links + non-counted clarification
+    expect(table.getAllByText('Not counted toward SRG team participation')).toHaveLength(2)
+    expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(5)
+    unmount()
+
+    // Outcome filtering via URL query param against real DB
+    const filteredJsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: alice.id }),
+      searchParams: Promise.resolve({ filter: 'completed', outcome: 'non-qualifying' }),
+    })
+    render(filteredJsx)
+
+    expect(screen.getByText('Showing 2 of 8')).toBeInTheDocument()
+    expect(screen.getByText('Nurburgring 4hr')).toBeInTheDocument()
+    expect(screen.getByText('Imola 6hr')).toBeInTheDocument()
+    expect(screen.queryByText('Bathurst 12hr')).not.toBeInTheDocument()
+  })
+
+  it('aligns /roster Completed counts strictly to qualifying SRG team finishes against real PostgreSQL', async () => {
+    await seedScenario()
+
+    const jsx = await RosterPage({
+      searchParams: Promise.resolve({ sort: 'completed' }),
+    })
+    render(jsx)
+
+    // Alice: 3 qualifying SRG team finishes (Bathurst, Watkins Glen swap, Standalone Import)
+    //        and 1 upcoming (Sebring). Excludes backup slot, Solo, No SRG Teammate, DNS, No Team Formed, Pending Sync.
+    // Bob:   1 qualifying SRG team finish (Bathurst), 0 upcoming (excludes Silverstone DNS).
+    const upcomingLinks = screen.getAllByRole('link', { name: /upcoming/i })
+    const completedLinks = screen.getAllByRole('link', { name: /completed/i })
+
+    expect(upcomingLinks.map((el) => el.textContent)).toEqual(['1Upcoming', '0Upcoming'])
+    expect(completedLinks.map((el) => el.textContent)).toEqual(['3Completed', '1Completed'])
+  })
+})

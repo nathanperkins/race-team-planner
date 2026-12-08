@@ -13,6 +13,7 @@ export default function CompletedEventsButton({ userId, completedCount, classNam
     <Link
       href={`/users/${userId}/registrations?filter=completed`}
       className={`${styles.statItem}${className ? ` ${className}` : ''}`}
+      title="Qualifying SRG team race finishes"
     >
       <span className={styles.statValue}>{completedCount}</span>
       <span className={styles.statLabel}>

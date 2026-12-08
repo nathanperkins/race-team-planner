@@ -6,11 +6,15 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-08">December 8, 2026</time>**
 
-[5 issues completed][Milestone 15] by **[Nathan]**.
+[6 issues completed][Milestone 15] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.9 graduates **Hall of Fame** from admin preview to all team members (keeping Trophy Room and Dentistry Awards admin-only for 1.10) while adding URL-synced filters (My Trophies, type, cumulative tier, car class, and event/track search) to the **Trophy Room** preview, expands race results ingestion to store all official SRG team runs and registered-user races (including solo and non-qualifying runs) with automatic SRG participation qualification, finalized registration outcomes, and zero-API retroactive qualification, moves **Verified Race Results** front-and-center in Event Details, and refines the Merge Manual Event dropdown to default to a ±3-day window with an unrestricted **Show all events** toggle.
+Version 1.9 graduates **Hall of Fame** from admin preview to all team members (keeping Trophy Room and Dentistry Awards admin-only for 1.10) while adding URL-synced filters (My Trophies, type, cumulative tier, car class, and event/track search) to the **Trophy Room** preview, expands race results ingestion to store all official SRG team runs and registered-user races (including solo and non-qualifying runs) with automatic SRG participation qualification, finalized registration outcomes, and zero-API retroactive qualification, upgrades **My Registrations** and **Roster** with URL-synced timeframe/outcome filters, neutral outcome badges, and backup timeslot collapsing, moves **Verified Race Results** front-and-center in Event Details, and refines the Merge Manual Event dropdown to default to a ±3-day window with an unrestricted **Show all events** toggle.
+
+### Registrations & Roster
+
+- **Outcome filtering, neutral badges, and backup slot collapsing on My Registrations & Roster** - Upgraded `/users/[userId]/registrations` to default to **Upcoming & Recent** (showing upcoming races plus the last 14 days of completed races alongside timeframe tabs, URL-synced outcome/search/car-class/team filters, neutral slate outcome badges for `Solo Race` / `No SRG Teammate` / `No Team Formed` / `DNS` / `Pending Sync` with subsession links, and automatic collapsing of unused backup timeslots in multi-timeslot events), and clarified verified SRG participation vs. non-qualifying runs on `/roster` ([#407](https://github.com/nathanperkins/race-team-planner/issues/407) by [Nathan])
 
 ### Hall of Fame & Trophy Room
 

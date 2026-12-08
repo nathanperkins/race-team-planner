@@ -1,6 +1,7 @@
 import React from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { RegistrationOutcome } from '@/lib/generated/prisma/enums'
 import RosterPage from './page'
 
 vi.mock('next/navigation', () => ({
@@ -47,7 +48,7 @@ vi.mock('./RosterSortControls', () => ({
 }))
 
 describe('RosterPage', () => {
-  it('displays iRacing customer ID and links upcoming & completed pills in grid view', async () => {
+  it('displays iRacing customer ID, strictly counts qualifying SRG team finishes (excluding DNS/No Team Formed/non-qualifying/backups), and links upcoming & completed pills in grid view', async () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
@@ -64,17 +65,65 @@ describe('RosterPage', () => {
         iracingCustomerId: 123456,
         racerStats: [],
         registrations: [
-          { raceId: 'race-upcoming', race: { endTime: new Date('2099-01-01T00:00:00Z') } },
-          { raceId: 'race-past-1', race: { endTime: new Date('2020-01-01T00:00:00Z') } },
-          { raceId: 'race-past-2', race: { endTime: new Date('2020-02-01T00:00:00Z') } },
+          {
+            raceId: 'race-upcoming',
+            resultOutcome: null,
+            race: { endTime: new Date('2099-01-01T00:00:00Z'), eventId: 'evt-up' },
+          },
+          {
+            raceId: 'race-past-1',
+            resultOutcome: RegistrationOutcome.VERIFIED,
+            race: { endTime: new Date('2020-01-01T00:00:00Z'), eventId: 'evt-1' },
+          },
+          // Backup timeslot for evt-1 must be collapsed (not double counted)
+          {
+            raceId: 'race-past-1-backup',
+            resultOutcome: RegistrationOutcome.VERIFIED,
+            race: { endTime: new Date('2020-01-02T00:00:00Z'), eventId: 'evt-1' },
+          },
+          // Non-qualifying and did-not-race outcomes must be excluded
+          {
+            raceId: 'race-dns',
+            resultOutcome: RegistrationOutcome.DNS,
+            race: { endTime: new Date('2020-02-01T00:00:00Z'), eventId: 'evt-dns' },
+          },
+          {
+            raceId: 'race-no-team',
+            resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+            race: { endTime: new Date('2020-02-02T00:00:00Z'), eventId: 'evt-no-team' },
+          },
+          {
+            raceId: 'race-solo',
+            resultOutcome: RegistrationOutcome.SOLO_RACE,
+            race: { endTime: new Date('2020-02-03T00:00:00Z'), eventId: 'evt-solo' },
+          },
+          {
+            raceId: 'race-no-mate',
+            resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+            race: { endTime: new Date('2020-02-04T00:00:00Z'), eventId: 'evt-no-mate' },
+          },
+          {
+            raceId: 'race-pending',
+            resultOutcome: null,
+            race: { endTime: new Date('2020-02-05T00:00:00Z'), eventId: 'evt-pending' },
+          },
         ],
         raceResultDrivers: [
-          // Matches completed registration -> must NOT double count
-          { raceResult: { raceId: 'race-past-1' } },
+          // Matches completed registration -> counted once
+          {
+            raceResult: { id: 'rr-1', subsessionId: 1001, raceId: 'race-past-1', eventId: 'evt-1' },
+          },
           // Standalone admin-imported result (raceId: null) -> +1 completed
-          { raceResult: { raceId: null } },
+          { raceResult: { id: 'rr-2', subsessionId: 1002, raceId: null, eventId: null } },
           // Unregistered fill-in driver result -> +1 completed
-          { raceResult: { raceId: 'race-unregistered' } },
+          {
+            raceResult: {
+              id: 'rr-3',
+              subsessionId: 1003,
+              raceId: 'race-unregistered',
+              eventId: 'evt-unreg',
+            },
+          },
         ],
         teams: [],
       },
@@ -89,17 +138,38 @@ describe('RosterPage', () => {
     const upcomingLink = screen.getByRole('link', { name: /1\s*upcoming/i })
     expect(upcomingLink).toHaveAttribute('href', '/users/u1/registrations?filter=upcoming')
 
-    // 2 completed registrations + 2 unmatched verified-only results = 4
-    const completedLink = screen.getByRole('link', { name: /4\s*completed/i })
+    // Strictly 3 qualifying SRG team finishes (race-past-1 + standalone + unregistered; excludes backup/DNS/No Team Formed/Solo/No SRG Teammate/Pending)
+    const completedLink = screen.getByRole('link', { name: /3\s*completed/i })
     expect(completedLink).toHaveAttribute('href', '/users/u1/registrations?filter=completed')
 
     expect(prisma.user.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
+          registrations: expect.objectContaining({
+            select: expect.objectContaining({
+              resultOutcome: true,
+              race: expect.objectContaining({
+                select: expect.objectContaining({
+                  endTime: true,
+                  eventId: true,
+                }),
+              }),
+            }),
+          }),
           raceResultDrivers: expect.objectContaining({
             where: {
               raceResult: {
                 countsForParticipation: true,
+              },
+            },
+            select: {
+              raceResult: {
+                select: {
+                  id: true,
+                  subsessionId: true,
+                  raceId: true,
+                  eventId: true,
+                },
               },
             },
           }),
@@ -153,10 +223,22 @@ describe('RosterPage', () => {
         iracingCustomerId: 654321,
         racerStats: [],
         registrations: [
-          { raceId: 'race-upcoming', race: { endTime: new Date('2099-01-01T00:00:00Z') } },
-          { raceId: 'race-past-1', race: { endTime: new Date('2020-01-01T00:00:00Z') } },
+          {
+            raceId: 'race-upcoming',
+            resultOutcome: null,
+            race: { endTime: new Date('2099-01-01T00:00:00Z'), eventId: 'evt-up' },
+          },
+          {
+            raceId: 'race-past-1',
+            resultOutcome: RegistrationOutcome.VERIFIED,
+            race: { endTime: new Date('2020-01-01T00:00:00Z'), eventId: 'evt-1' },
+          },
         ],
-        raceResultDrivers: [{ raceResult: { raceId: 'race-past-1' } }],
+        raceResultDrivers: [
+          {
+            raceResult: { id: 'rr-1', subsessionId: 1001, raceId: 'race-past-1', eventId: 'evt-1' },
+          },
+        ],
         teams: [],
       },
     ] as any)
@@ -176,7 +258,7 @@ describe('RosterPage', () => {
     )
   })
 
-  it('sorts by total and completed including verified-only results', async () => {
+  it('sorts by total and completed strictly using qualifying SRG finishes', async () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
@@ -193,8 +275,16 @@ describe('RosterPage', () => {
         iracingCustomerId: 1001,
         racerStats: [],
         registrations: [
-          { raceId: 'r1', race: { endTime: new Date('2020-01-01T00:00:00Z') } },
-          { raceId: 'r2', race: { endTime: new Date('2020-02-01T00:00:00Z') } },
+          {
+            raceId: 'r1',
+            resultOutcome: RegistrationOutcome.DNS,
+            race: { endTime: new Date('2020-01-01T00:00:00Z'), eventId: 'e1' },
+          },
+          {
+            raceId: 'r2',
+            resultOutcome: RegistrationOutcome.SOLO_RACE,
+            race: { endTime: new Date('2020-02-01T00:00:00Z'), eventId: 'e2' },
+          },
         ],
         raceResultDrivers: [],
         teams: [],
@@ -205,20 +295,26 @@ describe('RosterPage', () => {
         role: 'USER',
         iracingCustomerId: 1002,
         racerStats: [],
-        registrations: [{ raceId: 'r1', race: { endTime: new Date('2020-01-01T00:00:00Z') } }],
+        registrations: [
+          {
+            raceId: 'r1',
+            resultOutcome: RegistrationOutcome.VERIFIED,
+            race: { endTime: new Date('2020-01-01T00:00:00Z'), eventId: 'e1' },
+          },
+        ],
         raceResultDrivers: [
-          { raceResult: { raceId: 'r1' } },
-          { raceResult: { raceId: null } },
-          { raceResult: { raceId: null } },
+          { raceResult: { id: 'rr1', subsessionId: 5001, raceId: 'r1', eventId: 'e1' } },
+          { raceResult: { id: 'rr2', subsessionId: 5002, raceId: null, eventId: null } },
+          { raceResult: { id: 'rr3', subsessionId: 5003, raceId: null, eventId: null } },
         ],
         teams: [],
       },
     ] as any)
 
-    const jsx = await RosterPage({ searchParams: Promise.resolve({ sort: 'total' }) })
+    const jsx = await RosterPage({ searchParams: Promise.resolve({ sort: 'completed' }) })
     render(jsx)
 
-    // Beta has 1 reg + 2 verified-only = 3 total vs Alpha's 2 total
+    // Beta has 3 qualifying finishes vs Alpha's 0 (DNS + SOLO_RACE excluded)
     const headings = screen.getAllByRole('heading', { level: 2 }).map((el) => el.textContent)
     expect(headings).toEqual(['Beta VerifiedHeavy', 'Alpha RegOnly'])
   })
