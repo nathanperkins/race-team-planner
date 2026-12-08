@@ -1,5 +1,5 @@
 # Dockerfile for database tools (backup, restore, test-restore)
-FROM google/cloud-sdk:slim@sha256:d4ae364d5c6c3167de01f9de269c7d1e105b67fcfe104c7ecf8d2acd81e14e7d
+FROM google/cloud-sdk:slim@sha256:ba84c32b9308df4227cb71f5d26f6a06b3a6c12deace6595cf5b87fbac9739f0
 
 # Install PostgreSQL 17 from official repository over HTTPS with a scoped keyring
 RUN apt-get update && \
