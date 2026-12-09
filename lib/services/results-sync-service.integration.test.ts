@@ -1278,4 +1278,182 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
     expect(fetchSubsessionResult).not.toHaveBeenCalled()
     expect(sendRaceResultNotification).not.toHaveBeenCalled()
   })
+
+  it('reconcileExistingRaceResultsAndOutcomes bounds reconciliation to [since, until] without touching earlier or later rows (#439)', async () => {
+    const carClass = await testPrisma.carClass.create({
+      data: { externalId: 2708, name: 'GT3 Class', shortName: 'GT3' },
+    })
+    const officialTeam = await testPrisma.team.create({
+      data: {
+        name: 'SRG Endurance Official',
+        iracingTeamId: -330963,
+        isManualPlaceholder: false,
+      },
+    })
+
+    const alice = await testPrisma.user.create({
+      data: { email: 'alice-window@example.com', name: 'Alice', iracingCustomerId: 100301 },
+    })
+    const bob = await testPrisma.user.create({
+      data: { email: 'bob-window@example.com', name: 'Bob', iracingCustomerId: 100302 },
+    })
+
+    const fixtures = [
+      {
+        label: 'before',
+        name: 'Feb Event Before Window',
+        startTime: new Date('2025-02-15T12:00:00.000Z'),
+        endTime: new Date('2025-02-15T16:00:00.000Z'),
+        subsessionId: 89200001,
+      },
+      {
+        label: 'inside',
+        name: 'Apr Event Inside Window',
+        startTime: new Date('2025-04-15T12:00:00.000Z'),
+        endTime: new Date('2025-04-15T16:00:00.000Z'),
+        subsessionId: 89200002,
+      },
+      {
+        label: 'after',
+        name: 'Aug Event After Window',
+        startTime: new Date('2025-08-15T12:00:00.000Z'),
+        endTime: new Date('2025-08-15T16:00:00.000Z'),
+        subsessionId: 89200003,
+      },
+    ] as const
+
+    const created: Array<{
+      label: string
+      raceId: string
+      regId: string
+      raceResultId: string
+    }> = []
+
+    for (const f of fixtures) {
+      const event = await testPrisma.event.create({
+        data: {
+          name: f.name,
+          track: 'Spa',
+          startTime: f.startTime,
+          endTime: f.endTime,
+          customCarClasses: [],
+        },
+      })
+      const race = await testPrisma.race.create({
+        data: {
+          eventId: event.id,
+          startTime: f.startTime,
+          endTime: f.endTime,
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        },
+      })
+      const reg = await testPrisma.registration.create({
+        data: {
+          userId: alice.id,
+          raceId: race.id,
+          carClassId: carClass.id,
+          teamId: officialTeam.id,
+          resultOutcome: null,
+        },
+      })
+      const rr = await testPrisma.raceResult.create({
+        data: {
+          subsessionId: f.subsessionId,
+          iracingTeamId: -330963,
+          raceId: race.id,
+          eventId: event.id,
+          teamId: officialTeam.id,
+          carClassId: carClass.id,
+          eventName: f.name,
+          seriesName: 'Endurance',
+          trackName: 'Spa',
+          carClassName: 'GT3',
+          teamName: 'SRG Endurance Official',
+          startTime: f.startTime,
+          finishPosition: 3,
+          finishPositionInClass: 2,
+          carsInClass: 20,
+          carsOverall: 40,
+          strengthOfField: 2200,
+          lapsComplete: 100,
+          incidents: 4,
+          countsForParticipation: false,
+          qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+          drivers: {
+            create: [
+              // Deliberately leave Alice unlinked to verify Step A scoping too
+              { custId: 100301, userId: null, displayName: 'Alice' },
+              { custId: 100302, userId: bob.id, displayName: 'Bob' },
+            ],
+          },
+        },
+      })
+      created.push({ label: f.label, raceId: race.id, regId: reg.id, raceResultId: rr.id })
+    }
+
+    const res = await reconcileExistingRaceResultsAndOutcomes({
+      since: new Date('2025-04-01T00:00:00.000Z'),
+      until: new Date('2025-04-30T23:59:59.999Z'),
+      db: testPrisma,
+    })
+
+    expect(res).toMatchObject({
+      success: true,
+      dryRun: false,
+      driverLinksUpdated: 1,
+      resultsChecked: 1,
+      resultsUpgraded: 1,
+      resultsDowngraded: 0,
+      resultsReclassified: 0,
+      racesChecked: 1,
+      outcomesUpdated: 1,
+      outcomesByTarget: {
+        [RegistrationOutcome.VERIFIED]: 1,
+      },
+    })
+
+    const [beforeFixture, insideFixture, afterFixture] = created
+
+    for (const untouched of [beforeFixture, afterFixture]) {
+      const rr = await testPrisma.raceResult.findUniqueOrThrow({
+        where: { id: untouched.raceResultId },
+        include: { drivers: true },
+      })
+      const reg = await testPrisma.registration.findUniqueOrThrow({
+        where: { id: untouched.regId },
+      })
+      expect(rr.countsForParticipation).toBe(false)
+      expect(rr.qualificationReason).toBe(ParticipationQualification.INSUFFICIENT_SRG_DRIVERS)
+      expect(rr.drivers.find((d) => d.custId === 100301)?.userId).toBeNull()
+      expect(reg.resultOutcome).toBeNull()
+    }
+
+    const rrInside = await testPrisma.raceResult.findUniqueOrThrow({
+      where: { id: insideFixture.raceResultId },
+      include: { drivers: true },
+    })
+    const regInside = await testPrisma.registration.findUniqueOrThrow({
+      where: { id: insideFixture.regId },
+    })
+    expect(rrInside.countsForParticipation).toBe(true)
+    expect(rrInside.qualificationReason).toBe(ParticipationQualification.QUALIFIED)
+    expect(rrInside.drivers.find((d) => d.custId === 100301)?.userId).toBe(alice.id)
+    expect(regInside.resultOutcome).toBe(RegistrationOutcome.VERIFIED)
+
+    // Inverted range fails cleanly and writes nothing
+    const invalidRes = await reconcileExistingRaceResultsAndOutcomes({
+      since: new Date('2025-05-01T00:00:00.000Z'),
+      until: new Date('2025-04-30T23:59:59.999Z'),
+      db: testPrisma,
+    })
+    expect(invalidRes).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/since.*must be on or before until/i),
+    })
+
+    const regBeforeAfterInvalid = await testPrisma.registration.findUniqueOrThrow({
+      where: { id: beforeFixture.regId },
+    })
+    expect(regBeforeAfterInvalid.resultOutcome).toBeNull()
+  })
 })

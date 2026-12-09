@@ -6,15 +6,16 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-08">December 8, 2026</time>**
 
-[1 issue completed][Milestone 20] by **[Nathan]**.
+[2 issues completed][Milestone 20] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.9.1 fixes solo race classification in team-enabled iRacing endurance series that allow single-driver entries (such as Production Endurance Challenge, GT Endurance, and Nürburgring Endurance Championship) so they display cleanly as **Solo Race** rather than **No SRG Teammate**, renames `ParticipationQualification.SOLO_EVENT` to `SOLO_ENTRY` across the database and app, and automatically reclassifies existing stored rows during zero-API reconciliation.
+Version 1.9.1 fixes solo race classification in team-enabled iRacing endurance series that allow single-driver entries (such as Production Endurance Challenge, GT Endurance, and Nürburgring Endurance Championship) so they display cleanly as **Solo Race** rather than **No SRG Teammate**, renames `ParticipationQualification.SOLO_EVENT` to `SOLO_ENTRY` across the database and app, automatically reclassifies existing stored rows during zero-API reconciliation, and adds an upper `--until` date bound and `--include-complete` re-check flag to the historical race results backfill CLI.
 
 ### Race Results & Sync
 
 - **Classify 1-driver solo runs in team-enabled series as Solo Race (`SOLO_ENTRY`)** - Renamed `ParticipationQualification.SOLO_EVENT` to `SOLO_ENTRY` (via PostgreSQL enum migration), updated `evaluateParticipationQualification` in `lib/services/results-sync-service.ts` so single-driver entries in team-enabled iRacing series classify as `SOLO_ENTRY` (**Solo Race**) instead of `INSUFFICIENT_SRG_DRIVERS` (**No SRG Teammate**), preserved synced SRG team names on 1-driver SRG team entries in My Registrations, and added `resultsReclassified` reporting to zero-API `--reconcile-existing` runs so historical 1-driver entries update automatically without iRacing API calls ([#438](https://github.com/nathanperkins/race-team-planner/issues/438) by [Nathan])
+- **Add `--until` date bound and `--include-complete` to backfill CLI** - Added `--until=YYYY-MM-DD` (inclusive end-of-day UTC, capped at `now`, validating `--since <= --until`) to both `BACKFILL` sync and zero-API `--reconcile-existing` reconciliation, plus `--include-complete` to re-check already-`COMPLETE` races for unlinked or solo entries without ever downgrading `COMPLETE` status to `EXHAUSTED` ([#439](https://github.com/nathanperkins/race-team-planner/issues/439) by [Nathan])
 
 ## Version 1.9 {#version-1.9}
 

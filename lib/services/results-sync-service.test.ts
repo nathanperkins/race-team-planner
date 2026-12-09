@@ -2684,4 +2684,191 @@ describe('results-sync-service', () => {
       })
     })
   })
+
+  describe('backfill --until bounds, validation, and COMPLETE preservation (#439)', () => {
+    it('rejects invalid Date values and inverted since > until ranges with zero DB or API calls', async () => {
+      const invalidSince = await runRaceResultsSync({
+        source: RaceResultSource.BACKFILL,
+        since: new Date('not-a-date'),
+        skipRevalidate: true,
+      })
+      expect(invalidSince).toEqual({ success: false, error: 'Invalid since date.' })
+
+      const invalidUntil = await runRaceResultsSync({
+        source: RaceResultSource.BACKFILL,
+        until: new Date('not-a-date'),
+        skipRevalidate: true,
+      })
+      expect(invalidUntil).toEqual({ success: false, error: 'Invalid until date.' })
+
+      const inverted = await runRaceResultsSync({
+        source: RaceResultSource.BACKFILL,
+        since: new Date('2025-05-01T00:00:00.000Z'),
+        until: new Date('2025-04-30T23:59:59.999Z'),
+        skipRevalidate: true,
+      })
+      expect(inverted).toMatchObject({
+        success: false,
+        error: expect.stringMatching(/since.*must be on or before until/i),
+      })
+
+      expect(prisma.race.findMany).not.toHaveBeenCalled()
+      expect(searchSeriesResults).not.toHaveBeenCalled()
+    })
+
+    it('caps candidateRaces endTime.lte and Pass 1 sweepEnd at until when until < now', async () => {
+      const now = new Date('2026-12-09T00:00:00.000Z')
+      const since = new Date('2025-01-01T00:00:00.000Z')
+      const until = new Date('2025-06-30T23:59:59.999Z')
+      vi.mocked(searchSeriesResults).mockResolvedValue([])
+
+      const res = await runRaceResultsSync({
+        now,
+        source: RaceResultSource.BACKFILL,
+        lookbackHours: null,
+        since,
+        until,
+        skipRevalidate: true,
+      })
+
+      expect(res).toMatchObject({ success: true, skipped: false })
+      expect(prisma.race.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            endTime: {
+              lte: until,
+              gte: since,
+            },
+          }),
+        })
+      )
+      expect(searchSeriesResults).toHaveBeenCalledWith(
+        expect.objectContaining({
+          startRangeBegin: since,
+          startRangeEnd: until,
+        })
+      )
+    })
+
+    it('clamps until > now down to now for candidateRaces endTime.lte and Pass 1 sweepEnd', async () => {
+      const now = new Date('2026-06-20T12:00:00.000Z')
+      const since = new Date('2026-06-01T00:00:00.000Z')
+      const futureUntil = new Date('2026-12-31T23:59:59.999Z')
+      vi.mocked(searchSeriesResults).mockResolvedValue([])
+
+      const res = await runRaceResultsSync({
+        now,
+        source: RaceResultSource.BACKFILL,
+        lookbackHours: null,
+        since,
+        until: futureUntil,
+        skipRevalidate: true,
+      })
+
+      expect(res).toMatchObject({ success: true, skipped: false })
+      expect(prisma.race.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            endTime: {
+              lte: now,
+              gte: since,
+            },
+          }),
+        })
+      )
+      expect(searchSeriesResults).toHaveBeenCalledWith(
+        expect.objectContaining({
+          startRangeBegin: since,
+          startRangeEnd: now,
+        })
+      )
+    })
+
+    it('skips cleanly with zero iRacing API calls when since > now', async () => {
+      const now = new Date('2026-06-20T12:00:00.000Z')
+      const futureSince = new Date('2026-07-01T00:00:00.000Z')
+
+      const res = await runRaceResultsSync({
+        now,
+        source: RaceResultSource.BACKFILL,
+        lookbackHours: null,
+        since: futureSince,
+        skipRevalidate: true,
+      })
+
+      expect(res).toMatchObject({
+        success: true,
+        skipped: true,
+        subsessionsFetched: 0,
+      })
+      expect(searchSeriesResults).not.toHaveBeenCalled()
+      expect(fetchSubsessionResult).not.toHaveBeenCalled()
+    })
+
+    it('never downgrades a COMPLETE race to EXHAUSTED when re-scanning with COMPLETE included', async () => {
+      const raceStart = new Date('2025-05-01T12:00:00.000Z')
+      const raceEnd = new Date('2025-05-01T16:00:00.000Z')
+      const now = new Date('2026-06-20T12:00:00.000Z')
+
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+        {
+          id: 'race-complete-old',
+          startTime: raceStart,
+          endTime: raceEnd,
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+          event: {
+            id: 'ev-complete-old',
+            name: 'Past Special Event',
+            track: 'Sebring International Raceway',
+            trackConfig: null,
+            seriesId: 444,
+            seasonId: 5100,
+            durationMins: 240,
+            races: [
+              {
+                id: 'race-complete-old',
+                startTime: raceStart,
+                registrations: [{ userId: 'user-alice', user: { iracingCustomerId: 1001 } }],
+              },
+            ],
+          },
+          registrations: [
+            {
+              id: 'reg-complete-alice',
+              userId: 'user-alice',
+              resultOutcome: RegistrationOutcome.DNS,
+              user: { iracingCustomerId: 1001 },
+              team: null,
+            },
+          ],
+          raceResults: [],
+        },
+      ] as never)
+
+      vi.mocked(searchSeriesResults).mockResolvedValue([])
+      vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([] as never)
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+
+      const res = await runRaceResultsSync({
+        now,
+        source: RaceResultSource.BACKFILL,
+        lookbackHours: null,
+        includeStatuses: [ResultsSyncStatus.PENDING, ResultsSyncStatus.COMPLETE],
+        skipRevalidate: true,
+      })
+
+      expect(res).toMatchObject({
+        success: true,
+        racesChecked: 1,
+        racesCompleted: 0,
+        racesExhausted: 0,
+      })
+      expect(prisma.race.update).toHaveBeenCalledWith({
+        where: { id: 'race-complete-old' },
+        data: {
+          resultsLastCheckedAt: now,
+        },
+      })
+    })
+  })
 })

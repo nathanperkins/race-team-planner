@@ -13,11 +13,14 @@ import type {
 const logger = createLogger('backfill-race-results')
 
 export const DEFAULT_BACKFILL_PACE_MS = 500
+const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 export interface BackfillCliOptions {
   dryRun: boolean
   since?: Date
+  until?: Date
   includeExhausted: boolean
+  includeComplete: boolean
   reconcileExisting: boolean
   paceMs: number
   help: boolean
@@ -25,10 +28,10 @@ export interface BackfillCliOptions {
 
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 
-export function parseIsoDateOnlyUtc(value: string): Date {
+export function parseIsoDateOnlyUtc(value: string, flagName = '--since'): Date {
   const match = DATE_ONLY_PATTERN.exec(value)
   if (!match) {
-    throw new Error(`Invalid --since date "${value}". Expected YYYY-MM-DD format.`)
+    throw new Error(`Invalid ${flagName} date "${value}". Expected YYYY-MM-DD format.`)
   }
   const year = Number(match[1])
   const month = Number(match[2])
@@ -39,15 +42,21 @@ export function parseIsoDateOnlyUtc(value: string): Date {
     parsed.getUTCMonth() !== month - 1 ||
     parsed.getUTCDate() !== day
   ) {
-    throw new Error(`Invalid calendar date for --since: "${value}".`)
+    throw new Error(`Invalid calendar date for ${flagName}: "${value}".`)
   }
   return parsed
+}
+
+export function parseIsoDateEndOfDayUtc(value: string, flagName = '--until'): Date {
+  const startOfDay = parseIsoDateOnlyUtc(value, flagName)
+  return new Date(startOfDay.getTime() + MS_PER_DAY - 1)
 }
 
 export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
   const options: BackfillCliOptions = {
     dryRun: false,
     includeExhausted: false,
+    includeComplete: false,
     reconcileExisting: false,
     paceMs: DEFAULT_BACKFILL_PACE_MS,
     help: false,
@@ -59,18 +68,29 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
       options.dryRun = true
     } else if (arg === '--include-exhausted') {
       options.includeExhausted = true
+    } else if (arg === '--include-complete') {
+      options.includeComplete = true
     } else if (arg === '--reconcile-existing') {
       options.reconcileExisting = true
     } else if (arg === '--help' || arg === '-h') {
       options.help = true
     } else if (arg.startsWith('--since=')) {
-      options.since = parseIsoDateOnlyUtc(arg.slice('--since='.length))
+      options.since = parseIsoDateOnlyUtc(arg.slice('--since='.length), '--since')
     } else if (arg === '--since') {
       const next = argv[i + 1]
       if (!next) {
         throw new Error('Missing value for --since. Expected YYYY-MM-DD.')
       }
-      options.since = parseIsoDateOnlyUtc(next)
+      options.since = parseIsoDateOnlyUtc(next, '--since')
+      i += 1
+    } else if (arg.startsWith('--until=')) {
+      options.until = parseIsoDateEndOfDayUtc(arg.slice('--until='.length), '--until')
+    } else if (arg === '--until') {
+      const next = argv[i + 1]
+      if (!next) {
+        throw new Error('Missing value for --until. Expected YYYY-MM-DD.')
+      }
+      options.until = parseIsoDateEndOfDayUtc(next, '--until')
       i += 1
     } else if (arg.startsWith('--pace-ms=')) {
       const raw = arg.slice('--pace-ms='.length)
@@ -90,9 +110,15 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
     }
   }
 
-  if (options.reconcileExisting && options.includeExhausted) {
+  if (options.since && options.until && options.since.getTime() > options.until.getTime()) {
     throw new Error(
-      '--reconcile-existing performs zero-API local database reconciliation only and cannot be combined with --include-exhausted'
+      `Invalid date range: --since (${options.since.toISOString().slice(0, 10)}) must be on or before --until (${options.until.toISOString().slice(0, 10)}).`
+    )
+  }
+
+  if (options.reconcileExisting && (options.includeExhausted || options.includeComplete)) {
+    throw new Error(
+      '--reconcile-existing performs zero-API local database reconciliation only and cannot be combined with --include-exhausted or --include-complete'
     )
   }
 
@@ -112,7 +138,7 @@ export async function runBackfill(
 
   if (parsed.help) {
     logger.info(
-      'Usage: npx tsx scripts/backfill-race-results.ts [--dry-run] [--since=YYYY-MM-DD] [--include-exhausted] [--reconcile-existing] [--pace-ms=500]'
+      'Usage: npx tsx scripts/backfill-race-results.ts [--dry-run] [--since=YYYY-MM-DD] [--until=YYYY-MM-DD] [--include-exhausted] [--include-complete] [--reconcile-existing] [--pace-ms=500]'
     )
     return 0
   }
@@ -126,6 +152,7 @@ export async function runBackfill(
       {
         dryRun: parsed.dryRun,
         since: parsed.since?.toISOString() ?? null,
+        until: parsed.until?.toISOString() ?? null,
       },
       parsed.dryRun
         ? '[DRY RUN] Starting zero-API historical race results & outcomes reconciliation'
@@ -135,6 +162,7 @@ export async function runBackfill(
     const result = await reconcileFn({
       dryRun: parsed.dryRun,
       since: parsed.since,
+      until: parsed.until,
     })
 
     if (!result.success) {
@@ -167,14 +195,19 @@ export async function runBackfill(
   const syncFn =
     deps?.syncFn ?? (await import('../lib/services/results-sync-service')).runRaceResultsSync
 
-  const includeStatuses = parsed.includeExhausted
-    ? [ResultsSyncStatus.PENDING, ResultsSyncStatus.EXHAUSTED]
-    : [ResultsSyncStatus.PENDING]
+  const includeStatuses: ResultsSyncStatus[] = [ResultsSyncStatus.PENDING]
+  if (parsed.includeExhausted) {
+    includeStatuses.push(ResultsSyncStatus.EXHAUSTED)
+  }
+  if (parsed.includeComplete) {
+    includeStatuses.push(ResultsSyncStatus.COMPLETE)
+  }
 
   logger.info(
     {
       dryRun: parsed.dryRun,
       since: parsed.since?.toISOString() ?? null,
+      until: parsed.until?.toISOString() ?? null,
       includeStatuses,
       paceMs: parsed.paceMs,
     },
@@ -187,6 +220,7 @@ export async function runBackfill(
     source: RaceResultSource.BACKFILL,
     lookbackHours: null,
     since: parsed.since,
+    until: parsed.until,
     includeStatuses,
     dryRun: parsed.dryRun,
     paceDelayMs: parsed.paceMs,
