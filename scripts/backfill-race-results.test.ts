@@ -10,6 +10,7 @@ vi.mock('@/lib/logger', () => ({
 import {
   DEFAULT_BACKFILL_PACE_MS,
   parseBackfillArgs,
+  parseIsoDateEndOfDayUtc,
   parseIsoDateOnlyUtc,
   runBackfill,
 } from './backfill-race-results'
@@ -20,15 +21,21 @@ describe('backfill-race-results CLI', () => {
     resetMockLogger()
   })
 
-  describe('parseIsoDateOnlyUtc', () => {
+  describe('parseIsoDateOnlyUtc & parseIsoDateEndOfDayUtc', () => {
     it('parses valid YYYY-MM-DD dates as UTC midnight', () => {
       const date = parseIsoDateOnlyUtc('2026-01-15')
       expect(date.toISOString()).toBe('2026-01-15T00:00:00.000Z')
     })
 
+    it('parses valid --until YYYY-MM-DD dates as inclusive end-of-day UTC (23:59:59.999Z)', () => {
+      const date = parseIsoDateEndOfDayUtc('2025-03-31')
+      expect(date.toISOString()).toBe('2025-03-31T23:59:59.999Z')
+    })
+
     it('rejects malformed strings and impossible calendar dates like Feb 30', () => {
       for (const bad of ['2026-2-5', '2026/01/15', '2026-02-30', '2026-13-01', 'not-a-date']) {
-        expect(() => parseIsoDateOnlyUtc(bad)).toThrow()
+        expect(() => parseIsoDateOnlyUtc(bad)).toThrow(/--since/)
+        expect(() => parseIsoDateEndOfDayUtc(bad)).toThrow(/--until/)
       }
     })
   })
@@ -38,48 +45,70 @@ describe('backfill-race-results CLI', () => {
       expect(parseBackfillArgs([])).toEqual({
         dryRun: false,
         includeExhausted: false,
+        includeComplete: false,
         reconcileExisting: false,
         paceMs: DEFAULT_BACKFILL_PACE_MS,
         help: false,
       })
     })
 
-    it('parses --dry-run, --since=YYYY-MM-DD, --include-exhausted, and --pace-ms', () => {
+    it('parses --dry-run, --since=YYYY-MM-DD, --until=YYYY-MM-DD, --include-exhausted, --include-complete, and --pace-ms', () => {
       expect(
         parseBackfillArgs([
           '--dry-run',
           '--since=2025-11-01',
+          '--until=2025-12-31',
           '--include-exhausted',
+          '--include-complete',
           '--pace-ms=250',
         ])
       ).toEqual({
         dryRun: true,
         since: new Date('2025-11-01T00:00:00.000Z'),
+        until: new Date('2025-12-31T23:59:59.999Z'),
         includeExhausted: true,
+        includeComplete: true,
         reconcileExisting: false,
         paceMs: 250,
         help: false,
       })
     })
 
-    it('supports space-separated --since and --pace-ms flags', () => {
-      expect(parseBackfillArgs(['--since', '2026-03-01', '--pace-ms', '0'])).toEqual({
+    it('supports space-separated --since, --until, and --pace-ms flags plus same-day --since/--until bounds', () => {
+      expect(
+        parseBackfillArgs(['--since', '2026-03-01', '--until', '2026-03-01', '--pace-ms', '0'])
+      ).toEqual({
         dryRun: false,
         since: new Date('2026-03-01T00:00:00.000Z'),
+        until: new Date('2026-03-01T23:59:59.999Z'),
         includeExhausted: false,
+        includeComplete: false,
         reconcileExisting: false,
         paceMs: 0,
         help: false,
       })
     })
 
-    it('parses --reconcile-existing with --dry-run and --since and rejects combining with --include-exhausted', () => {
+    it('rejects inverted date ranges where --since is after --until', () => {
+      expect(() => parseBackfillArgs(['--since=2025-04-01', '--until=2025-03-31'])).toThrow(
+        /Invalid date range.*--since.*--until/i
+      )
+    })
+
+    it('parses --reconcile-existing with --dry-run, --since, and --until and rejects combining with --include-exhausted or --include-complete', () => {
       expect(
-        parseBackfillArgs(['--reconcile-existing', '--dry-run', '--since=2025-01-01'])
+        parseBackfillArgs([
+          '--reconcile-existing',
+          '--dry-run',
+          '--since=2025-01-01',
+          '--until=2025-06-30',
+        ])
       ).toEqual({
         dryRun: true,
         since: new Date('2025-01-01T00:00:00.000Z'),
+        until: new Date('2025-06-30T23:59:59.999Z'),
         includeExhausted: false,
+        includeComplete: false,
         reconcileExisting: true,
         paceMs: DEFAULT_BACKFILL_PACE_MS,
         help: false,
@@ -88,17 +117,21 @@ describe('backfill-race-results CLI', () => {
       expect(() => parseBackfillArgs(['--reconcile-existing', '--include-exhausted'])).toThrow(
         /cannot be combined/i
       )
+      expect(() => parseBackfillArgs(['--reconcile-existing', '--include-complete'])).toThrow(
+        /cannot be combined/i
+      )
     })
 
-    it('rejects unknown flags and invalid --pace-ms values', () => {
+    it('rejects unknown flags, invalid --pace-ms values, and missing --since/--until values', () => {
       expect(() => parseBackfillArgs(['--bogus'])).toThrow(/Unknown option/)
       expect(() => parseBackfillArgs(['--pace-ms=-5'])).toThrow(/Invalid --pace-ms/)
       expect(() => parseBackfillArgs(['--since'])).toThrow(/Missing value/)
+      expect(() => parseBackfillArgs(['--until'])).toThrow(/Missing value/)
     })
   })
 
   describe('runBackfill', () => {
-    it('invokes syncFn with BACKFILL source, unbounded lookback, dryRun, since, and skipRevalidate', async () => {
+    it('invokes syncFn with BACKFILL source, unbounded lookback, dryRun, since, until, and skipRevalidate', async () => {
       const syncFn = vi.fn().mockResolvedValue({
         success: true,
         skipped: false,
@@ -126,20 +159,32 @@ describe('backfill-race-results CLI', () => {
         ],
       })
 
-      const exitCode = await runBackfill(['--dry-run', '--since=2026-01-01', '--pace-ms=100'], {
-        syncFn,
-      })
+      const exitCode = await runBackfill(
+        ['--dry-run', '--since=2026-01-01', '--until=2026-02-01', '--pace-ms=100'],
+        {
+          syncFn,
+        }
+      )
 
       expect(exitCode).toBe(0)
       expect(syncFn).toHaveBeenCalledWith({
         source: RaceResultSource.BACKFILL,
         lookbackHours: null,
         since: new Date('2026-01-01T00:00:00.000Z'),
+        until: new Date('2026-02-01T23:59:59.999Z'),
         includeStatuses: [ResultsSyncStatus.PENDING],
         dryRun: true,
         paceDelayMs: 100,
         skipRevalidate: true,
       })
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dryRun: true,
+          since: '2026-01-01T00:00:00.000Z',
+          until: '2026-02-01T23:59:59.999Z',
+        }),
+        '[DRY RUN] Starting historical iRacing race results backfill'
+      )
       expect(mockLogger.info).toHaveBeenCalledWith(
         expect.objectContaining({
           dryRun: true,
@@ -156,7 +201,7 @@ describe('backfill-race-results CLI', () => {
       expect(infoMessages.some((msg) => msg.includes('Matched result:'))).toBe(false)
     })
 
-    it('invokes reconcileFn without calling syncFn when --reconcile-existing is passed', async () => {
+    it('invokes reconcileFn without calling syncFn when --reconcile-existing is passed and forwards since/until', async () => {
       const syncFn = vi.fn()
       const reconcileFn = vi.fn().mockResolvedValue({
         success: true,
@@ -173,7 +218,7 @@ describe('backfill-race-results CLI', () => {
       })
 
       const exitCode = await runBackfill(
-        ['--reconcile-existing', '--dry-run', '--since=2025-01-01'],
+        ['--reconcile-existing', '--dry-run', '--since=2025-01-01', '--until=2025-06-30'],
         { syncFn, reconcileFn }
       )
 
@@ -182,7 +227,16 @@ describe('backfill-race-results CLI', () => {
       expect(reconcileFn).toHaveBeenCalledWith({
         dryRun: true,
         since: new Date('2025-01-01T00:00:00.000Z'),
+        until: new Date('2025-06-30T23:59:59.999Z'),
       })
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dryRun: true,
+          since: '2025-01-01T00:00:00.000Z',
+          until: '2025-06-30T23:59:59.999Z',
+        }),
+        '[DRY RUN] Starting zero-API historical race results & outcomes reconciliation'
+      )
       expect(mockLogger.info).toHaveBeenCalledWith(
         expect.objectContaining({
           dryRun: true,
@@ -210,6 +264,44 @@ describe('backfill-race-results CLI', () => {
       })
       expect(await runBackfill(['--reconcile-existing'], { reconcileFn: failedReconcileFn })).toBe(
         1
+      )
+    })
+
+    it('forwards COMPLETE status with --include-complete alone and combined with --include-exhausted', async () => {
+      const okSync = vi.fn().mockResolvedValue({
+        success: true,
+        skipped: false,
+        dryRun: false,
+        racesChecked: 0,
+        racesCompleted: 0,
+        racesExhausted: 0,
+        subsessionsFetched: 0,
+        resultsMatched: 0,
+        resultsCreated: 0,
+        resultsUpdated: 0,
+        errorsCount: 0,
+        durationMs: 10,
+        matches: [],
+      })
+
+      expect(await runBackfill(['--include-complete'], { syncFn: okSync })).toBe(0)
+      expect(okSync).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          includeStatuses: [ResultsSyncStatus.PENDING, ResultsSyncStatus.COMPLETE],
+        })
+      )
+
+      expect(
+        await runBackfill(['--include-exhausted', '--include-complete'], { syncFn: okSync })
+      ).toBe(0)
+      expect(okSync).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          includeStatuses: [
+            ResultsSyncStatus.PENDING,
+            ResultsSyncStatus.EXHAUSTED,
+            ResultsSyncStatus.COMPLETE,
+          ],
+        })
       )
     })
 

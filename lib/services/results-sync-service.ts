@@ -274,11 +274,13 @@ export interface RunRaceResultsSyncOptions {
   source?: RaceResultSource
   /**
    * Lookback window in hours for automated polling (defaults to 24h).
-   * Pass `null` for historical backfill (optionally bounded by `since`).
+   * Pass `null` for historical backfill (optionally bounded by `since` and `until`).
    */
   lookbackHours?: number | null
   /** Optional lower bound on Race.endTime (used by CLI backfill `--since=YYYY-MM-DD`). */
   since?: Date
+  /** Optional upper bound on Race.endTime and Pass 1 sweep end (capped at `now`; used by CLI backfill `--until=YYYY-MM-DD`). */
+  until?: Date
   /** Race resultsSyncStatus values eligible to process (defaults to `[PENDING]`). */
   includeStatuses?: ResultsSyncStatus[]
   /** When true, searches and matches without writing RaceResult or Race updates to DB. */
@@ -331,6 +333,7 @@ export type RaceResultsSyncResult =
 export interface ReconcileExistingOptions {
   dryRun?: boolean
   since?: Date
+  until?: Date
   db?: PrismaClient
 }
 
@@ -1502,7 +1505,40 @@ export async function reconcileExistingRaceResultsAndOutcomes(
   const startedAt = performance.now()
   const dryRun = options?.dryRun ?? false
   const since = options?.since
+  const until = options?.until
   const db = options?.db ?? prisma
+
+  const buildInvalidResult = (error: string): ReconcileExistingResult => ({
+    success: false,
+    dryRun,
+    driverLinksUpdated: 0,
+    resultsChecked: 0,
+    resultsUpgraded: 0,
+    resultsDowngraded: 0,
+    resultsReclassified: 0,
+    racesChecked: 0,
+    outcomesUpdated: 0,
+    outcomesByTarget: {},
+    durationMs: Math.round(performance.now() - startedAt),
+    error,
+  })
+
+  if (since !== undefined && Number.isNaN(since.getTime())) {
+    return buildInvalidResult('Invalid since date.')
+  }
+  if (until !== undefined && Number.isNaN(until.getTime())) {
+    return buildInvalidResult('Invalid until date.')
+  }
+  if (since && until && since.getTime() > until.getTime()) {
+    return buildInvalidResult(
+      `Invalid date range: since (${since.toISOString()}) must be on or before until (${until.toISOString()}).`
+    )
+  }
+
+  const startTimeFilter =
+    since || until
+      ? { ...(since ? { gte: since } : {}), ...(until ? { lte: until } : {}) }
+      : undefined
 
   try {
     let driverLinksUpdated = 0
@@ -1536,7 +1572,7 @@ export async function reconcileExistingRaceResultsAndOutcomes(
           where: {
             userId: null,
             custId: { in: Array.from(userIdByCustId.keys()) },
-            ...(since ? { raceResult: { startTime: { gte: since } } } : {}),
+            ...(startTimeFilter ? { raceResult: { startTime: startTimeFilter } } : {}),
           },
           select: { id: true, custId: true },
         })
@@ -1567,7 +1603,7 @@ export async function reconcileExistingRaceResultsAndOutcomes(
       // Step B: Re-evaluate RaceResult qualification against current SRG membership
       const srgCustIds = await loadSrgCustIds(tx)
       const storedResults = await tx.raceResult.findMany({
-        where: since ? { startTime: { gte: since } } : undefined,
+        where: startTimeFilter ? { startTime: startTimeFilter } : undefined,
         select: {
           id: true,
           subsessionId: true,
@@ -1643,7 +1679,7 @@ export async function reconcileExistingRaceResultsAndOutcomes(
           resultsSyncStatus: {
             in: [ResultsSyncStatus.COMPLETE, ResultsSyncStatus.EXHAUSTED],
           },
-          ...(since ? { startTime: { gte: since } } : {}),
+          ...(startTimeFilter ? { startTime: startTimeFilter } : {}),
         },
         select: { id: true, eventId: true },
       })
@@ -1889,6 +1925,28 @@ async function executeRaceResultsSync(
   const isAutoSyncGlobal = source === RaceResultSource.AUTO_SYNC && !isTargetedEvent
 
   try {
+    if (options?.since !== undefined && Number.isNaN(options.since.getTime())) {
+      return {
+        success: false as const,
+        error: 'Invalid since date.',
+      }
+    }
+    if (options?.until !== undefined && Number.isNaN(options.until.getTime())) {
+      return {
+        success: false as const,
+        error: 'Invalid until date.',
+      }
+    }
+    if (options?.since && options?.until && options.since.getTime() > options.until.getTime()) {
+      return {
+        success: false as const,
+        error: `Invalid date range: since (${options.since.toISOString()}) must be on or before until (${options.until.toISOString()}).`,
+      }
+    }
+
+    const queryCeilingDate =
+      options?.until && options.until.getTime() < now.getTime() ? options.until : now
+
     const activeLookbackCutoff =
       lookbackHours !== null ? new Date(now.getTime() - lookbackHours * MS_PER_HOUR) : null
 
@@ -1909,7 +1967,7 @@ async function executeRaceResultsSync(
         ...(options?.eventId !== undefined ? { eventId: options.eventId } : {}),
         resultsSyncStatus: { in: includeStatuses },
         endTime: {
-          lte: now,
+          lte: queryCeilingDate,
           ...(queryFloorDate ? { gte: queryFloorDate } : {}),
         },
         event: {
@@ -2001,21 +2059,26 @@ async function executeRaceResultsSync(
     if (!dryRun && expiredRaces.length > 0) {
       for (const race of expiredRaces) {
         const hasExistingResults = race.raceResults.length > 0
-        const nextStatus = hasExistingResults
-          ? ResultsSyncStatus.COMPLETE
-          : ResultsSyncStatus.EXHAUSTED
+        const nextStatus =
+          hasExistingResults || race.resultsSyncStatus === ResultsSyncStatus.COMPLETE
+            ? ResultsSyncStatus.COMPLETE
+            : ResultsSyncStatus.EXHAUSTED
         await db.race.update({
           where: { id: race.id },
           data: {
-            resultsSyncStatus: nextStatus,
+            ...(nextStatus !== race.resultsSyncStatus ? { resultsSyncStatus: nextStatus } : {}),
             resultsLastCheckedAt: now,
-            ...(hasExistingResults ? { resultsSyncedAt: now } : {}),
+            ...(nextStatus === ResultsSyncStatus.COMPLETE && nextStatus !== race.resultsSyncStatus
+              ? { resultsSyncedAt: now }
+              : {}),
           },
         })
-        if (hasExistingResults) {
-          racesCompleted += 1
-        } else {
-          racesExhausted += 1
+        if (nextStatus !== race.resultsSyncStatus) {
+          if (nextStatus === ResultsSyncStatus.COMPLETE) {
+            racesCompleted += 1
+          } else {
+            racesExhausted += 1
+          }
         }
       }
 
@@ -2027,7 +2090,7 @@ async function executeRaceResultsSync(
 
     // 3. Determine whether Pass 1 (team_id sweep) should execute:
     //    - Targeted event sync: only when activeRaces exist
-    //    - Backfill: when activeRaces exist OR --since is explicitly specified
+    //    - Backfill: when activeRaces exist OR a valid --since <= queryCeilingDate range is specified
     //    - Automated cron: when activeRaces exist OR >= 4 hours elapsed since last DB RESULTS_SWEEP
     let shouldRunTeamSweep = false
     let isPeriodicCatchAllOnly = false
@@ -2035,7 +2098,9 @@ async function executeRaceResultsSync(
     if (isTargetedEvent) {
       shouldRunTeamSweep = activeRaces.length > 0
     } else if (isBackfill) {
-      shouldRunTeamSweep = activeRaces.length > 0 || options?.since !== undefined
+      const hasValidSinceRange =
+        options?.since !== undefined && options.since.getTime() <= queryCeilingDate.getTime()
+      shouldRunTeamSweep = activeRaces.length > 0 || hasValidSinceRange
     } else if (activeRaces.length > 0) {
       shouldRunTeamSweep = true
     } else {
@@ -2476,7 +2541,9 @@ async function executeRaceResultsSync(
     let pass1GlobalSearchError = false
     const activeRaceById = new Map(activeRaces.map((r) => [r.id, r]))
 
-    if (shouldRunTeamSweep && registeredTeams.length > 0) {
+    const sweepRange = (() => {
+      if (!shouldRunTeamSweep || registeredTeams.length === 0) return null
+
       const activeMinStartMs =
         activeRaces.length > 0
           ? Math.min(...activeRaces.map((r) => r.startTime.getTime())) - windowBeforeMs
@@ -2486,24 +2553,22 @@ async function executeRaceResultsSync(
           ? Math.max(...activeRaces.map((r) => r.startTime.getTime())) + windowAfterMs
           : null
 
-      let sweepStart: Date
-      let sweepEnd: Date
-
       if (isTargetedEvent && activeMinStartMs !== null && activeMaxStartMs !== null) {
-        sweepStart = new Date(activeMinStartMs)
-        sweepEnd = new Date(activeMaxStartMs)
-      } else if (isBackfill) {
-        const startMs = options?.since?.getTime() ?? activeMinStartMs ?? now.getTime()
-        sweepStart = new Date(startMs)
-        sweepEnd = now
-      } else {
-        const lookbackMs = (lookbackHours ?? RESULTS_SYNC_LOOKBACK_HOURS) * MS_PER_HOUR
-        const lookbackStartMs = now.getTime() - lookbackMs
-        const startMs =
-          activeMinStartMs !== null ? Math.min(lookbackStartMs, activeMinStartMs) : lookbackStartMs
-        sweepStart = new Date(startMs)
-        sweepEnd = now
+        return { sweepStart: new Date(activeMinStartMs), sweepEnd: new Date(activeMaxStartMs) }
       }
+      if (isBackfill) {
+        const startMs = options?.since?.getTime() ?? activeMinStartMs ?? queryCeilingDate.getTime()
+        return { sweepStart: new Date(startMs), sweepEnd: queryCeilingDate }
+      }
+      const lookbackMs = (lookbackHours ?? RESULTS_SYNC_LOOKBACK_HOURS) * MS_PER_HOUR
+      const lookbackStartMs = now.getTime() - lookbackMs
+      const startMs =
+        activeMinStartMs !== null ? Math.min(lookbackStartMs, activeMinStartMs) : lookbackStartMs
+      return { sweepStart: new Date(startMs), sweepEnd: now }
+    })()
+
+    if (sweepRange && sweepRange.sweepStart.getTime() <= sweepRange.sweepEnd.getTime()) {
+      const { sweepStart, sweepEnd } = sweepRange
 
       const targetedSeriesIds = new Set(
         activeRaces.map((r) => r.event.seriesId).filter((id): id is number => id !== null)
@@ -3189,7 +3254,7 @@ async function executeRaceResultsSync(
         if (nextStatus !== race.resultsSyncStatus) {
           racesCompleted += 1
         }
-      } else if (pastExhaustCutoff) {
+      } else if (pastExhaustCutoff && race.resultsSyncStatus !== ResultsSyncStatus.COMPLETE) {
         nextStatus = ResultsSyncStatus.EXHAUSTED
         if (nextStatus !== race.resultsSyncStatus) {
           racesExhausted += 1
