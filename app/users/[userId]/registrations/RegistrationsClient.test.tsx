@@ -504,7 +504,7 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
             startTime: pastStart,
             source: RaceResultSource.AUTO_SYNC,
             countsForParticipation: false,
-            qualificationReason: ParticipationQualification.SOLO_EVENT,
+            qualificationReason: ParticipationQualification.SOLO_ENTRY,
             team: null,
             carClass: { shortName: 'GT3', name: 'GT3 Class' },
           },

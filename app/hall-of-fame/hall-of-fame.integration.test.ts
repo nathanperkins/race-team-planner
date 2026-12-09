@@ -126,7 +126,7 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
       within(yourStanding).queryByRole('button', { name: /show in list/i })
     ).not.toBeInTheDocument()
 
-    // Full standings strictly enforce countsForParticipation: true (Alice has 5, NOT 7 from SOLO_EVENT / INSUFFICIENT_SRG_DRIVERS)
+    // Full standings strictly enforce countsForParticipation: true (Alice has 5, NOT 7 from SOLO_ENTRY / INSUFFICIENT_SRG_DRIVERS)
     const standings = screen.getByLabelText('Driver standings')
     const rows = within(standings).getAllByRole('listitem')
     expect(rows).toHaveLength(8)

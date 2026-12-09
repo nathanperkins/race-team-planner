@@ -3,7 +3,7 @@
  *
  * Real PostgreSQL integration tests for Trophy Room filters, `My Trophies`
  * server-side `userId`/`iracingCustomerId` matching, and strict exclusion of
- * `SOLO_EVENT` & `INSUFFICIENT_SRG_DRIVERS` (`countsForParticipation: false`) (#414).
+ * `SOLO_ENTRY` & `INSUFFICIENT_SRG_DRIVERS` (`countsForParticipation: false`) (#414).
  *
  * Run with: npm run db:test && npm run test:integration
  */
@@ -107,7 +107,7 @@ afterAll(async () => {
 })
 
 describe('Trophy Room real PostgreSQL integration (#414)', () => {
-  it('filters seeded multi-class/multi-tier trophies, honors My Trophies, and excludes non-qualifying SOLO_EVENT and INSUFFICIENT_SRG_DRIVERS rows', async () => {
+  it('filters seeded multi-class/multi-tier trophies, honors My Trophies, and excludes non-qualifying SOLO_ENTRY and INSUFFICIENT_SRG_DRIVERS rows', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'))
 
@@ -303,7 +303,7 @@ describe('Trophy Room real PostgreSQL integration (#414)', () => {
       },
     })
 
-    // 4. Non-qualifying SOLO_EVENT with Alice's custId (must NEVER appear at all)
+    // 4. Non-qualifying SOLO_ENTRY with Alice's custId (must NEVER appear at all)
     await testPrisma.raceResult.create({
       data: {
         subsessionId: 991004,
@@ -323,7 +323,7 @@ describe('Trophy Room real PostgreSQL integration (#414)', () => {
         lapsComplete: 90,
         incidents: 1,
         countsForParticipation: false,
-        qualificationReason: ParticipationQualification.SOLO_EVENT,
+        qualificationReason: ParticipationQualification.SOLO_ENTRY,
         drivers: {
           create: [{ custId: 412890, userId: alice.id, displayName: 'Alice Trophy' }],
         },

@@ -908,7 +908,7 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
           startTime: new Date('2026-11-25T14:00:00Z'),
           source: RaceResultSource.AUTO_SYNC,
           countsForParticipation: false,
-          qualificationReason: ParticipationQualification.SOLO_EVENT,
+          qualificationReason: ParticipationQualification.SOLO_ENTRY,
           team: null,
           carClass: { shortName: 'GT3', name: 'GT3 Class' },
         },

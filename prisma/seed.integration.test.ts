@@ -14,7 +14,7 @@
  * 6. Milestone 1.9 outcomes & `countsForParticipation` isolation (#406, #407, #414, #384):
  *    - All 5 `RegistrationOutcome` states + `null` (`Pending Sync`)
  *    - Backup timeslot collapse on `bathurstCompleted`
- *    - Non-qualifying `SOLO_EVENT` & `INSUFFICIENT_SRG_DRIVERS` exclusion from Trophy Room,
+ *    - Non-qualifying `SOLO_ENTRY` & `INSUFFICIENT_SRG_DRIVERS` exclusion from Trophy Room,
  *      Hall of Fame, and Event Verified Results (`getEvent`)
  *    - Multi-class / multi-tier Trophy Room (`GT3`/`GTP`/`LMP2`, `GOLD`/`SILVER`/`BRONZE`,
  *      with & without Alice) and Hall of Fame ties (`1, =2, =2, 4`)
@@ -403,7 +403,7 @@ describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)',
     expect(nonQualifyingResults).toHaveLength(2)
 
     const soloResult = nonQualifyingResults.find(
-      (rr) => rr.qualificationReason === ParticipationQualification.SOLO_EVENT
+      (rr) => rr.qualificationReason === ParticipationQualification.SOLO_ENTRY
     )
     const insufficientResult = nonQualifyingResults.find(
       (rr) => rr.qualificationReason === ParticipationQualification.INSUFFICIENT_SRG_DRIVERS

@@ -165,6 +165,7 @@ describe('backfill-race-results CLI', () => {
         resultsChecked: 10,
         resultsUpgraded: 1,
         resultsDowngraded: 2,
+        resultsReclassified: 0,
         racesChecked: 5,
         outcomesUpdated: 4,
         outcomesByTarget: { NO_TEAM_FORMED: 3, NO_SRG_TEAMMATE: 1 },
@@ -187,6 +188,7 @@ describe('backfill-race-results CLI', () => {
           dryRun: true,
           driverLinksUpdated: 2,
           resultsDowngraded: 2,
+          resultsReclassified: 0,
           outcomesUpdated: 4,
         }),
         '[DRY RUN] Historical race results & outcomes reconciliation complete'
@@ -199,6 +201,7 @@ describe('backfill-race-results CLI', () => {
         resultsChecked: 0,
         resultsUpgraded: 0,
         resultsDowngraded: 0,
+        resultsReclassified: 0,
         racesChecked: 0,
         outcomesUpdated: 0,
         outcomesByTarget: {},

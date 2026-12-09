@@ -586,6 +586,19 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
       ])
     )
 
+    const enumLabels = await testPrisma.$queryRaw<{ enumlabel: string }[]>`
+      SELECT e.enumlabel
+      FROM pg_enum e
+      JOIN pg_type t ON t.oid = e.enumtypid
+      WHERE t.typname = 'ParticipationQualification'
+      ORDER BY e.enumsortorder ASC
+    `
+    expect(enumLabels.map((row) => row.enumlabel)).toEqual([
+      'QUALIFIED',
+      'SOLO_ENTRY',
+      'INSUFFICIENT_SRG_DRIVERS',
+    ])
+
     // Verify default RaceResult qualification fields and all enum variants
     const rr = await testPrisma.raceResult.create({
       data: makeRaceResultData({ subsessionId: 950001, iracingTeamId: 123456 }),
@@ -594,7 +607,7 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     expect(rr.qualificationReason).toBe(ParticipationQualification.QUALIFIED)
 
     for (const reason of [
-      ParticipationQualification.SOLO_EVENT,
+      ParticipationQualification.SOLO_ENTRY,
       ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
       ParticipationQualification.QUALIFIED,
     ]) {

@@ -449,7 +449,7 @@ const TEAM_SPECS: readonly SeedTeamSpec[] = [
  * - Canonical RaceTeam slots & iRacePlan strategy URLs (#118, #16), including a pre-allocated
  *   empty team slot
  * - All 5 Registration.resultOutcome states + Pending Sync (#406, #407) plus backup timeslot collapse
- * - Non-qualifying RaceResults (SOLO_EVENT and INSUFFICIENT_SRG_DRIVERS) excluded from HoF/Trophy/Roster
+ * - Non-qualifying RaceResults (SOLO_ENTRY and INSUFFICIENT_SRG_DRIVERS) excluded from HoF/Trophy/Roster
  * - Multi-class / multi-tier Trophy Room (#414) across GT3/GTP/LMP2 and GOLD/SILVER/BRONZE
  *   both WITH and WITHOUT the signed-in dev user, plus Hall of Fame ties (#384)
  */
@@ -2072,7 +2072,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
   // 5i–5m. Recent completed races covering all remaining outcome states (#406, #407):
   //        SOLO_RACE, NO_SRG_TEAMMATE, DNS, NO_TEAM_FORMED, and Pending Sync (null).
 
-  // 5i. Nürburgring 4hr Solo (SOLO_RACE / SOLO_EVENT — countsForParticipation: false)
+  // 5i. Nürburgring 4hr Solo (SOLO_RACE / SOLO_ENTRY — countsForParticipation: false)
   const nurbSoloStart = dateWithTime(-5, 14, 0)
   const nurbSoloEnd = new Date(nurbSoloStart.getTime() + 4 * HOUR_MS)
 
@@ -2984,7 +2984,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         },
       ],
     },
-    // 10. Non-qualifying SOLO_EVENT (#406) — positive custId key, teamId: null, countsForParticipation: false
+    // 10. Non-qualifying SOLO_ENTRY (#406) — positive custId key, teamId: null, countsForParticipation: false
     //     Shown in Alice's My Registrations (Solo Race), strictly excluded from HoF/Trophy/Roster/Event Results.
     {
       subsessionId: SEED_IDS.subsessions.nurbSoloNonQualifying,
@@ -3013,7 +3013,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       isDisqualified: false,
       isFinished: true,
       countsForParticipation: false,
-      qualificationReason: ParticipationQualification.SOLO_EVENT,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
       source: RaceResultSource.AUTO_SYNC,
       drivers: [
         {

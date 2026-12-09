@@ -485,7 +485,7 @@ describe('mergeAndCollapseRegistrations', () => {
       team: null,
       teamName: 'Alice Solo',
       countsForParticipation: false,
-      qualificationReason: ParticipationQualification.SOLO_EVENT,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
     })
 
     const noMateParticipation = makeParticipation({
@@ -596,6 +596,79 @@ describe('mergeAndCollapseRegistrations', () => {
     })
   })
 
+  it('preserves synced SRG team name for 1-driver SRG SOLO_ENTRY runs while using Solo Entry when rr.team and reg.team are null', () => {
+    const srgSoloReg = makeReg({
+      id: 'reg-srg-solo',
+      raceId: 'r-srg-solo',
+      teamId: null,
+      team: null,
+      resultOutcome: RegistrationOutcome.SOLO_RACE,
+      race: {
+        id: 'r-srg-solo',
+        eventId: 'evt-srg-solo',
+        startTime: new Date('2026-12-07T08:00:00Z'),
+        endTime: new Date('2026-12-07T10:00:00Z'),
+        teamsAssigned: true,
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+        event: {
+          id: 'evt-srg-solo',
+          name: 'GT Endurance Solo in SRG Team',
+          track: 'Spa',
+          trackConfig: null,
+          discordTeamsThreadId: null,
+          carClasses: [],
+          races: [],
+          durationMins: 180,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+        },
+      },
+    })
+
+    const srgSoloParticipation = makeParticipation({
+      subsessionId: 8010,
+      raceId: 'r-srg-solo',
+      eventId: 'evt-srg-solo',
+      teamId: 'team-carbon',
+      team: { name: 'SRG - Carbon', alias: 'Carbon' },
+      teamName: 'SRG - Carbon',
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
+    })
+
+    const pureSoloParticipation = makeParticipation({
+      subsessionId: 8011,
+      raceId: null,
+      eventId: null,
+      teamId: null,
+      team: null,
+      teamName: 'Team Alice',
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
+    })
+
+    const res = mergeAndCollapseRegistrations(
+      [srgSoloReg],
+      [srgSoloParticipation, pureSoloParticipation],
+      'desc',
+      NOW
+    )
+
+    const byKey = new Map(res.items.map((item) => [item.key, item]))
+    expect(byKey.get('reg-reg-srg-solo')).toMatchObject({
+      outcome: 'SOLO_RACE',
+      teamDisplayName: 'Carbon',
+      teamFilterValue: 'Carbon',
+    })
+    expect(byKey.get('result-rrd-8011')).toMatchObject({
+      kind: 'result-only',
+      outcome: 'SOLO_RACE',
+      teamDisplayName: 'Solo Entry',
+      teamFilterValue: null,
+    })
+  })
+
   it('does not consume a RaceResult in Pass 1 for an uncompleted registration (endTime > now)', () => {
     const regFutureEnd = makeReg({
       id: 'reg-early',
@@ -681,7 +754,7 @@ describe('mergeAndCollapseRegistrations', () => {
       raceId: 'r-solo-slot',
       eventId: 'evt-mixed',
       countsForParticipation: false,
-      qualificationReason: ParticipationQualification.SOLO_EVENT,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
     })
 
     const res = mergeAndCollapseRegistrations(
@@ -743,7 +816,7 @@ describe('mergeAndCollapseRegistrations', () => {
       team: null,
       teamName: 'Alice Solo',
       countsForParticipation: false,
-      qualificationReason: ParticipationQualification.SOLO_EVENT,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
     })
 
     const res = mergeAndCollapseRegistrations([slot1, slot2], [soloResult], 'desc', NOW)
@@ -823,7 +896,7 @@ describe('mergeAndCollapseRegistrations', () => {
     })
   })
 
-  it('collapses backup slots for fallback-only SOLO_RACE and unconsumed result-only SOLO_EVENT runs', () => {
+  it('collapses backup slots for fallback-only SOLO_RACE and unconsumed result-only SOLO_ENTRY runs', () => {
     // Case A: Fallback-only (no RaceResult row) keeps primary SOLO_RACE and collapses sibling
     const fb1 = makeReg({
       id: 'reg-fb-1',
@@ -872,7 +945,7 @@ describe('mergeAndCollapseRegistrations', () => {
       collapsedBackupCount: 1,
     })
 
-    // Case B: Timeslot-swapped SOLO_EVENT matches one slot and collapses the unused backup slot
+    // Case B: Timeslot-swapped SOLO_ENTRY matches one slot and collapses the unused backup slot
     const roSlot1 = makeReg({
       id: 'reg-ro-1',
       raceId: 'r-ro-1',
@@ -905,7 +978,7 @@ describe('mergeAndCollapseRegistrations', () => {
       team: null,
       teamName: 'Solo Driver',
       countsForParticipation: false,
-      qualificationReason: ParticipationQualification.SOLO_EVENT,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
       startTime: new Date('2026-12-02T12:00:00Z'),
     })
     const swappedRes = mergeAndCollapseRegistrations([roSlot1, roSlot2], [swappedSolo], 'desc', NOW)
@@ -919,7 +992,7 @@ describe('mergeAndCollapseRegistrations', () => {
     })
   })
 
-  it('on mixed events (matched SOLO_EVENT + fallback VERIFIED + DNS), keeps SOLO_RACE and VERIFIED, collapses DNS, and attaches backup count to VERIFIED', () => {
+  it('on mixed events (matched SOLO_ENTRY + fallback VERIFIED + DNS), keeps SOLO_RACE and VERIFIED, collapses DNS, and attaches backup count to VERIFIED', () => {
     const slotSolo = makeReg({
       id: 'reg-mix-1',
       raceId: 'r-mix-1',
@@ -976,7 +1049,7 @@ describe('mergeAndCollapseRegistrations', () => {
       team: null,
       teamName: 'Solo Driver',
       countsForParticipation: false,
-      qualificationReason: ParticipationQualification.SOLO_EVENT,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
     })
 
     const res = mergeAndCollapseRegistrations(

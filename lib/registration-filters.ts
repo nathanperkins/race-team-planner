@@ -252,10 +252,11 @@ function getTeamDisplayFromResult(
 } {
   const regTeamName = fallbackReg?.team ? fallbackReg.team.alias || fallbackReg.team.name : null
 
-  if (rr.qualificationReason === ParticipationQualification.SOLO_EVENT) {
+  if (rr.qualificationReason === ParticipationQualification.SOLO_ENTRY) {
+    const soloTeamName = rr.team?.alias || rr.team?.name || regTeamName
     return {
-      displayName: regTeamName ?? 'Solo Entry',
-      filterValue: regTeamName,
+      displayName: soloTeamName ?? 'Solo Entry',
+      filterValue: soloTeamName,
       teamSwapped: false,
       teamResolvedFromUnassigned: false,
       registeredTeamName: regTeamName,
@@ -574,7 +575,7 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
         rr.countsForParticipation || rr.qualificationReason === ParticipationQualification.QUALIFIED
       const outcome: RegistrationRowOutcome = isQualifying
         ? 'VERIFIED'
-        : rr.qualificationReason === ParticipationQualification.SOLO_EVENT
+        : rr.qualificationReason === ParticipationQualification.SOLO_ENTRY
           ? 'SOLO_RACE'
           : 'NO_SRG_TEAMMATE'
       const teamInfo = getTeamDisplayFromResult(rr, reg)
@@ -682,7 +683,7 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
       rr.countsForParticipation || rr.qualificationReason === ParticipationQualification.QUALIFIED
     const outcome: RegistrationRowOutcome = isQualifying
       ? 'VERIFIED'
-      : rr.qualificationReason === ParticipationQualification.SOLO_EVENT
+      : rr.qualificationReason === ParticipationQualification.SOLO_ENTRY
         ? 'SOLO_RACE'
         : 'NO_SRG_TEAMMATE'
 
@@ -868,7 +869,7 @@ export function getRegistrationOutcomeMeta(
       }
     case 'SOLO_RACE': {
       const parts = [
-        'Not counted toward SRG team participation — stored solo iRacing entry (requires a team race with at least 2 SRG drivers).',
+        'Not counted toward SRG team participation — solo race entry (requires a team race with at least 2 SRG drivers).',
       ]
       appendTimeslotAndBackupNotes(parts, context)
       return {
