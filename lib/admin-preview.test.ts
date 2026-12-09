@@ -60,7 +60,7 @@ describe('lib/admin-preview', () => {
           JSON.stringify({
             showTrophyRoom: false,
             showDentistryAwards: false,
-            dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+            dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
           })
         )
       ).toBe(DISABLED_ADMIN_PREVIEW_SETTINGS)
@@ -148,10 +148,10 @@ describe('lib/admin-preview', () => {
 
   describe('validateDentistryThresholds re-export', () => {
     it('enforces 0 < gold < silver < bronze <= 100', () => {
-      expect(validateDentistryThresholds({ gold: 1, silver: 3, bronze: 5 }).valid).toBe(true)
-      expect(validateDentistryThresholds({ gold: 0, silver: 3, bronze: 5 }).valid).toBe(false)
-      expect(validateDentistryThresholds({ gold: 3, silver: 3, bronze: 5 }).valid).toBe(false)
-      expect(validateDentistryThresholds({ gold: 1, silver: 3, bronze: 101 }).valid).toBe(false)
+      expect(validateDentistryThresholds({ gold: 2, silver: 3, bronze: 4 }).valid).toBe(true)
+      expect(validateDentistryThresholds({ gold: 0, silver: 3, bronze: 4 }).valid).toBe(false)
+      expect(validateDentistryThresholds({ gold: 3, silver: 3, bronze: 4 }).valid).toBe(false)
+      expect(validateDentistryThresholds({ gold: 2, silver: 3, bronze: 101 }).valid).toBe(false)
     })
   })
 
@@ -233,9 +233,9 @@ describe('lib/admin-preview', () => {
         expect(bad.valid).toBe(false)
       })
       expect(hookA.result.current.settings.dentistryThresholds).toEqual({
-        gold: 1,
+        gold: 2,
         silver: 3,
-        bronze: 5,
+        bronze: 4,
       })
 
       act(() => {
@@ -256,9 +256,9 @@ describe('lib/admin-preview', () => {
         hookB.result.current.resetDentistryThresholds()
       })
       expect(hookA.result.current.settings.dentistryThresholds).toEqual({
-        gold: 1,
+        gold: 2,
         silver: 3,
-        bronze: 5,
+        bronze: 4,
       })
     })
 
@@ -266,12 +266,12 @@ describe('lib/admin-preview', () => {
       const adminHtml = renderToString(createElement(PreviewProbe, { isAdmin: true }))
       expect(adminHtml).toContain('data-trophy-room="true"')
       expect(adminHtml).toContain('data-dentistry="true"')
-      expect(adminHtml).toContain('data-gold="1"')
+      expect(adminHtml).toContain('data-gold="2"')
 
       const nonAdminHtml = renderToString(createElement(PreviewProbe, { isAdmin: false }))
       expect(nonAdminHtml).toContain('data-trophy-room="false"')
       expect(nonAdminHtml).toContain('data-dentistry="false"')
-      expect(nonAdminHtml).toContain('data-gold="1"')
+      expect(nonAdminHtml).toContain('data-gold="2"')
     })
 
     it('syncs across tabs via window storage events', () => {
@@ -308,7 +308,7 @@ describe('lib/admin-preview', () => {
         writeAdminPreviewSettings({
           showTrophyRoom: false,
           showDentistryAwards: false,
-          dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+          dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
         })
       ).not.toThrow()
     })

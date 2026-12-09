@@ -212,8 +212,8 @@ describe('ImportRaceResultModal & Button', () => {
     expect(screen.getByText('Official')).toBeInTheDocument()
     expect(screen.getByText('2,450 SOF')).toBeInTheDocument()
     expect(screen.getByText(/Silver Podium · 2nd of 22 in GT3 Class/i)).toBeInTheDocument()
-    // Dentistry preview toggle is ON by default for admins -> (Preview) badges show under 1/3/5 defaults
-    expect(screen.getByText(/Silver Dentistry · 1\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
+    // Dentistry preview toggle is ON by default for admins -> (Preview) badges show under 2/3/4 defaults
+    expect(screen.getByText(/Gold Dentistry · 1\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
     expect(screen.getByText(/Bronze Dentistry · 3\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
     expect(screen.getByText(/Already imported · will update/i)).toBeInTheDocument()
     expect(screen.getByText('Alex (Planner)')).toBeInTheDocument()
@@ -268,14 +268,12 @@ describe('ImportRaceResultModal & Button', () => {
     await user.type(screen.getByLabelText(/iracing subsession id/i), '74123456')
     await user.click(screen.getByRole('button', { name: /^preview$/i }))
 
-    // 18x / 12h = 1.50x/hr -> Silver Dentistry under 1/3/5 defaults, labeled (Preview)
-    expect(
-      await screen.findByText(/Silver Dentistry · 1\.50x\/hr \(Preview\)/i)
-    ).toBeInTheDocument()
-    // 42x / 12h = 3.50x/hr -> Bronze Dentistry under 1/3/5 defaults, labeled (Preview)
+    // 18x / 12h = 1.50x/hr -> Gold Dentistry under 2/3/4 defaults, labeled (Preview)
+    expect(await screen.findByText(/Gold Dentistry · 1\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
+    // 42x / 12h = 3.50x/hr -> Bronze Dentistry under 2/3/4 defaults, labeled (Preview)
     expect(screen.getByText(/Bronze Dentistry · 3\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
 
-    // Switch to the 3h event: 18x / 3h = 6.0x/hr (not < 5.0, so no Dentistry award)
+    // Switch to the 3h event: 18x / 3h = 6.0x/hr (not < 4.0, so no Dentistry award)
     await user.selectOptions(screen.getByLabelText(/attach to planner event/i), 'evt-short')
     expect(screen.queryByText(/Dentistry ·/i)).not.toBeInTheDocument()
 
@@ -287,7 +285,7 @@ describe('ImportRaceResultModal & Button', () => {
       JSON.stringify({
         showTrophyRoom: true,
         showDentistryAwards: false,
-        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })
     )
     vi.mocked(previewSubsessionResultAction).mockResolvedValueOnce({

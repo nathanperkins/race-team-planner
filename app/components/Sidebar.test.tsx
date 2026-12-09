@@ -182,7 +182,7 @@ describe('Sidebar Hall of Fame link and Trophy Room admin preview link', () => {
       JSON.stringify({
         showTrophyRoom: true,
         showDentistryAwards: true,
-        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })
     )
     render(<Sidebar session={completeSession as any} />)
@@ -224,7 +224,7 @@ describe('Sidebar Hall of Fame link and Trophy Room admin preview link', () => {
       JSON.stringify({
         showTrophyRoom: false,
         showDentistryAwards: true,
-        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })
     )
     setup()

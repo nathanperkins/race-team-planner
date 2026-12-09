@@ -16,9 +16,9 @@ export const MAX_DENTISTRY_THRESHOLD = 100
  * Strict upper bounds (`incidentsPerHour < threshold`) for Dentistry Award tiers.
  */
 export const DENTISTRY_THRESHOLDS = {
-  GOLD: 1,
+  GOLD: 2,
   SILVER: 3,
-  BRONZE: 5,
+  BRONZE: 4,
 } as const
 
 export const DEFAULT_DENTISTRY_THRESHOLDS: DentistryThresholds = Object.freeze({
@@ -207,7 +207,7 @@ export function getPodiumTier(result: PodiumEligibilityInput): TrophyTier | null
 /**
  * Determines whether a team race result qualifies for a clean-driving Dentistry Award.
  * Requires finishing the race without disqualification and a positive race duration.
- * Defaults to strict `<` thresholds (`< 1` Gold, `< 3` Silver, `< 5` Bronze incidents/hour),
+ * Defaults to strict `<` thresholds (`< 2` Gold, `< 3` Silver, `< 4` Bronze incidents/hour),
  * with optional custom thresholds for admin preview tuning (invalid custom thresholds safely
  * fall back to defaults).
  */
@@ -236,7 +236,7 @@ export function getDentistryAward(
   const activeThresholds = validated?.valid ? validated.thresholds : DEFAULT_DENTISTRY_THRESHOLDS
 
   // Compare via integer-preserving cross-multiplication (`incidents * 60 < tier * durationMins`)
-  // so exact boundaries like 7x in 84m (5.0x/hr) are not distorted by IEEE 754 rounding.
+  // so exact boundaries like 7x in 105m (4.0x/hr) are not distorted by IEEE 754 rounding.
   const scaledIncidents = incidents * 60
   let tier: TrophyTier | null = null
   if (scaledIncidents < activeThresholds.gold * raceDurationMins) {

@@ -162,7 +162,7 @@ export default function DentistryThresholdControls({
             className={styles.resetButton}
             onClick={handleReset}
             disabled={isDefault}
-            title="Reset Dentistry Award cutoffs to default (Gold < 1x/hr, Silver < 3x/hr, Bronze < 5x/hr)"
+            title={`Reset Dentistry Award cutoffs to default (Gold < ${DEFAULT_DENTISTRY_THRESHOLDS.gold}x/hr, Silver < ${DEFAULT_DENTISTRY_THRESHOLDS.silver}x/hr, Bronze < ${DEFAULT_DENTISTRY_THRESHOLDS.bronze}x/hr)`}
           >
             <RotateCcw size={13} aria-hidden="true" />
             <span>

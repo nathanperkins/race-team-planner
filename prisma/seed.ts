@@ -2517,7 +2517,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
   }
 
   const raceResultSpecs: readonly SeedRaceResultSpec[] = [
-    // 1. Gold Podium (1st of 18 in GT3) + Gold Dentistry (4x in 360m = 0.67x/hr < 1x/hr) -> 2 Gold cards!
+    // 1. Gold Podium (1st of 18 in GT3) + Gold Dentistry (4x in 360m = 0.67x/hr < 2x/hr) -> 2 Gold cards!
     {
       subsessionId: SEED_IDS.subsessions.petitDualGold,
       iracingTeamId: SEED_IDS.iracingTeamIds.red,
@@ -2625,7 +2625,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         },
       ],
     },
-    // 3. Bronze Podium (3rd of 10 in LMP2) + Bronze Dentistry (12x in 180m = 4.00x/hr < 5x/hr)
+    // 3. Bronze Podium (3rd of 10 in LMP2) + Bronze Dentistry (11x in 180m = 3.67x/hr < 4x/hr)
     //    Includes 0-lap registered teammate (Frank) + unregistered iRacing guest driver
     {
       subsessionId: SEED_IDS.subsessions.spaBronzeWithGuest,
@@ -2648,7 +2648,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       carsOverall: 40,
       strengthOfField: 2450,
       lapsComplete: 125,
-      incidents: 12,
+      incidents: 11,
       reasonOut: 'Running',
       reasonOutId: 0,
       isDisqualified: false,
@@ -2683,12 +2683,12 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
           userId: null, // Unregistered guest: stored in DB, omitted from Hall of Fame
           displayName: 'Guest Ringersmith',
           lapsComplete: 38,
-          incidents: 4,
+          incidents: 3,
         },
       ],
     },
     // 4. Standalone ADMIN_IMPORT (eventId: null, raceId: null, 2025 S4)
-    //    Non-podium clean finish (P7 of 22 in GT3) + Gold Dentistry (3x in 240m = 0.75x/hr < 1x/hr)
+    //    Non-podium clean finish (P7 of 22 in GT3) + Gold Dentistry (3x in 240m = 0.75x/hr < 2x/hr)
     {
       subsessionId: SEED_IDS.subsessions.fujiAdminImportGoldDentistry,
       iracingTeamId: SEED_IDS.iracingTeamIds.red,
@@ -2865,7 +2865,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       carsOverall: 46,
       strengthOfField: 2950,
       lapsComplete: 198,
-      incidents: 10, // 1.67x/hr -> Silver Dentistry
+      incidents: 14, // 2.33x/hr -> Silver Dentistry
       reasonOut: 'Running',
       reasonOutId: 0,
       isDisqualified: false,
@@ -2879,14 +2879,14 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
           userId: SEED_IDS.users.bob,
           displayName: 'Bob Builder',
           lapsComplete: 102,
-          incidents: 5,
+          incidents: 7,
         },
         {
           custId: SEED_IDS.iracingCustIds.emma,
           userId: SEED_IDS.users.emma,
           displayName: 'Emma Endurance',
           lapsComplete: 96,
-          incidents: 5,
+          incidents: 7,
         },
       ],
     },
