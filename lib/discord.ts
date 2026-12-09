@@ -310,7 +310,7 @@ export async function upsertThreadMessage(
   },
   botToken: string
 ): Promise<Response> {
-  // TODO: Store the main thread message ID in the database to avoid searching for it
+  // TODO(#435): Store the main thread message ID in the database to avoid searching for it
   // This would require adding a discordMainMessageId field to the Race model
   const existingMessageId = await findBotMessageInThread(threadId, botToken)
 
