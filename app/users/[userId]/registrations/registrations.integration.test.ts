@@ -337,7 +337,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
       },
     })
 
-    // 3. Nurburgring Solo Race (SOLO_EVENT, countsForParticipation: false)
+    // 3. Nurburgring Solo Race (SOLO_ENTRY, countsForParticipation: false)
     const nurbEvent = await testPrisma.event.create({
       data: {
         name: 'Nurburgring 4hr',
@@ -386,7 +386,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
         lapsComplete: 28,
         incidents: 5,
         countsForParticipation: false,
-        qualificationReason: ParticipationQualification.SOLO_EVENT,
+        qualificationReason: ParticipationQualification.SOLO_ENTRY,
         source: RaceResultSource.AUTO_SYNC,
       },
     })
@@ -696,7 +696,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(completedLinks.map((el) => el.textContent)).toEqual(['3Completed', '1Completed'])
   })
 
-  it('collapses unused backup timeslots against SOLO_EVENT and INSUFFICIENT_SRG_DRIVERS races in real PostgreSQL', async () => {
+  it('collapses unused backup timeslots against SOLO_ENTRY and INSUFFICIENT_SRG_DRIVERS races in real PostgreSQL', async () => {
     const now = new Date()
     const hour = 60 * 60 * 1000
     const day = 24 * hour
@@ -778,7 +778,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
         lapsComplete: 95,
         incidents: 3,
         countsForParticipation: false,
-        qualificationReason: ParticipationQualification.SOLO_EVENT,
+        qualificationReason: ParticipationQualification.SOLO_ENTRY,
         source: RaceResultSource.AUTO_SYNC,
       },
     })

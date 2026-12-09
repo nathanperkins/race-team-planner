@@ -152,6 +152,7 @@ export async function runBackfill(
         resultsChecked: result.resultsChecked,
         resultsUpgraded: result.resultsUpgraded,
         resultsDowngraded: result.resultsDowngraded,
+        resultsReclassified: result.resultsReclassified,
         racesChecked: result.racesChecked,
         outcomesUpdated: result.outcomesUpdated,
         outcomesByTarget: result.outcomesByTarget,

@@ -98,7 +98,8 @@ const SAMPLE_SUBSESSION: IRacingSubsessionResult = {
       isDisqualified: false,
       isFinished: true,
       driverResults: [
-        { custId: 888001, displayName: 'Rival Driver', lapsComplete: 312, incidents: 42 },
+        { custId: 888001, displayName: 'Rival Driver', lapsComplete: 156, incidents: 21 },
+        { custId: 888002, displayName: 'Rival Teammate', lapsComplete: 156, incidents: 21 },
       ],
     },
     {
@@ -432,7 +433,7 @@ describe('importRaceResultActions', () => {
           eventName: 'iRacing Bathurst 12 Hour',
         } as never,
         created: false,
-        driversCount: 1,
+        driversCount: 2,
       })
 
       const res = await importSubsessionResultAction({
@@ -456,7 +457,7 @@ describe('importRaceResultActions', () => {
         importedCount: 1,
         createdCount: 0,
         updatedCount: 1,
-        driversCount: 1,
+        driversCount: 2,
         eventName: 'iRacing Bathurst 12 Hour',
         linkedEventId: null,
         results: [
@@ -464,7 +465,7 @@ describe('importRaceResultActions', () => {
             iracingTeamId: -999001,
             teamName: 'External Rival Racing',
             created: false,
-            driversCount: 1,
+            driversCount: 2,
           },
         ],
       })

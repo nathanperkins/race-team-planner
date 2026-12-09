@@ -97,10 +97,12 @@ export interface ParticipationQualificationResult {
  * (Hall of Fame, Trophy Room, Events results, Roster completed counts).
  *
  * Rules:
- * - Solo entries (`!isTeamEvent`) never qualify (`SOLO_EVENT`).
- * - Team entries require >= 2 distinct SRG drivers (`custId > 0 && srgCustIds.has(custId)`),
+ * - Solo entries (`!isTeamEvent`) never qualify (`SOLO_ENTRY`).
+ * - Single-driver entries in team-enabled iRacing series that allow min-1 driver
+ *   (e.g. Production Endurance Challenge, GT Endurance, NEC) also classify as `SOLO_ENTRY`.
+ * - Multi-driver team entries require >= 2 distinct SRG drivers (`custId > 0 && srgCustIds.has(custId)`),
  *   including 0-lap registered drivers (rule 2B).
- * - Team entries with < 2 distinct SRG drivers are still stored with
+ * - Multi-driver team entries with < 2 distinct SRG drivers are still stored with
  *   `countsForParticipation = false` and `INSUFFICIENT_SRG_DRIVERS`.
  */
 export function evaluateParticipationQualification(
@@ -111,14 +113,25 @@ export function evaluateParticipationQualification(
   if (!isTeamEvent) {
     return {
       countsForParticipation: false,
-      qualificationReason: ParticipationQualification.SOLO_EVENT,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
     }
   }
 
+  const distinctAllCustIds = new Set<number>()
   const distinctSrgCustIds = new Set<number>()
   for (const driver of driverResults) {
-    if (Number.isSafeInteger(driver.custId) && driver.custId > 0 && srgCustIds.has(driver.custId)) {
-      distinctSrgCustIds.add(driver.custId)
+    if (Number.isSafeInteger(driver.custId) && driver.custId > 0) {
+      distinctAllCustIds.add(driver.custId)
+      if (srgCustIds.has(driver.custId)) {
+        distinctSrgCustIds.add(driver.custId)
+      }
+    }
+  }
+
+  if (distinctAllCustIds.size === 1) {
+    return {
+      countsForParticipation: false,
+      qualificationReason: ParticipationQualification.SOLO_ENTRY,
     }
   }
 
@@ -328,6 +341,7 @@ export interface ReconcileExistingResult {
   resultsChecked: number
   resultsUpgraded: number
   resultsDowngraded: number
+  resultsReclassified: number
   racesChecked: number
   outcomesUpdated: number
   outcomesByTarget: Partial<Record<RegistrationOutcome, number>>
@@ -545,7 +559,7 @@ export function computeRegistrationOutcome(params: {
     eventRaceResults.some(
       (rr) =>
         matchesRaceOrEvent(rr) &&
-        rr.qualificationReason === ParticipationQualification.SOLO_EVENT &&
+        rr.qualificationReason === ParticipationQualification.SOLO_ENTRY &&
         matchesDriver(rr)
     )
   ) {
@@ -1106,7 +1120,7 @@ async function reconcileQualificationForResultIds(
   }
 
   const hasNonSolo = results.some(
-    (rr) => rr.qualificationReason !== ParticipationQualification.SOLO_EVENT
+    (rr) => rr.qualificationReason !== ParticipationQualification.SOLO_ENTRY
   )
   const srgCustIds = hasNonSolo ? await loadSrgCustIds(db) : new Set<number>()
   const affectedEventIds = new Set<string>()
@@ -1115,7 +1129,7 @@ async function reconcileQualificationForResultIds(
 
   for (const rr of results) {
     let qualificationChanged = false
-    if (rr.qualificationReason !== ParticipationQualification.SOLO_EVENT) {
+    if (rr.qualificationReason !== ParticipationQualification.SOLO_ENTRY) {
       const evalRes = evaluateParticipationQualification(true, rr.drivers, srgCustIds)
       if (
         evalRes.countsForParticipation !== rr.countsForParticipation ||
@@ -1495,6 +1509,7 @@ export async function reconcileExistingRaceResultsAndOutcomes(
     let resultsChecked = 0
     let resultsUpgraded = 0
     let resultsDowngraded = 0
+    let resultsReclassified = 0
     let racesChecked = 0
     let outcomesUpdated = 0
     let outcomesByTarget: Partial<Record<RegistrationOutcome, number>> = {}
@@ -1573,7 +1588,7 @@ export async function reconcileExistingRaceResultsAndOutcomes(
 
       for (const rr of storedResults) {
         const isTeamEvent =
-          rr.qualificationReason !== ParticipationQualification.SOLO_EVENT && rr.iracingTeamId < 0
+          rr.qualificationReason !== ParticipationQualification.SOLO_ENTRY && rr.iracingTeamId < 0
         const evalRes = evaluateParticipationQualification(isTeamEvent, rr.drivers, srgCustIds)
 
         if (
@@ -1581,10 +1596,12 @@ export async function reconcileExistingRaceResultsAndOutcomes(
           evalRes.qualificationReason !== rr.qualificationReason
         ) {
           resultOverrides.set(rr.id, evalRes)
-          if (evalRes.countsForParticipation) {
+          if (evalRes.countsForParticipation && !rr.countsForParticipation) {
             resultsUpgraded += 1
-          } else {
+          } else if (!evalRes.countsForParticipation && rr.countsForParticipation) {
             resultsDowngraded += 1
+          } else {
+            resultsReclassified += 1
           }
 
           const bucket = resultIdsByTarget.get(evalRes.qualificationReason)
@@ -1653,6 +1670,7 @@ export async function reconcileExistingRaceResultsAndOutcomes(
       resultsChecked,
       resultsUpgraded,
       resultsDowngraded,
+      resultsReclassified,
       racesChecked,
       outcomesUpdated,
       outcomesByTarget,
@@ -1668,6 +1686,7 @@ export async function reconcileExistingRaceResultsAndOutcomes(
       resultsChecked: 0,
       resultsUpgraded: 0,
       resultsDowngraded: 0,
+      resultsReclassified: 0,
       racesChecked: 0,
       outcomesUpdated: 0,
       outcomesByTarget: {},

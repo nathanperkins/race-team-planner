@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.9.1 {#version-1.9.1}
+
+**Released on <time datetime="2026-12-08">December 8, 2026</time>**
+
+[1 issue completed][Milestone 20] by **[Nathan]**.
+
+### Highlights
+
+Version 1.9.1 fixes solo race classification in team-enabled iRacing endurance series that allow single-driver entries (such as Production Endurance Challenge, GT Endurance, and Nürburgring Endurance Championship) so they display cleanly as **Solo Race** rather than **No SRG Teammate**, renames `ParticipationQualification.SOLO_EVENT` to `SOLO_ENTRY` across the database and app, and automatically reclassifies existing stored rows during zero-API reconciliation.
+
+### Race Results & Sync
+
+- **Classify 1-driver solo runs in team-enabled series as Solo Race (`SOLO_ENTRY`)** - Renamed `ParticipationQualification.SOLO_EVENT` to `SOLO_ENTRY` (via PostgreSQL enum migration), updated `evaluateParticipationQualification` in `lib/services/results-sync-service.ts` so single-driver entries in team-enabled iRacing series classify as `SOLO_ENTRY` (**Solo Race**) instead of `INSUFFICIENT_SRG_DRIVERS` (**No SRG Teammate**), preserved synced SRG team names on 1-driver SRG team entries in My Registrations, and added `resultsReclassified` reporting to zero-API `--reconcile-existing` runs so historical 1-driver entries update automatically without iRacing API calls ([#438](https://github.com/nathanperkins/race-team-planner/issues/438) by [Nathan])
+
 ## Version 1.9 {#version-1.9}
 
 **Released on <time datetime="2026-12-08">December 8, 2026</time>**
@@ -609,5 +623,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 16]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.5%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 17]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.8.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 18]: https://github.com/nathanperkins/race-team-planner/milestone/18
+[Milestone 20]: https://github.com/nathanperkins/race-team-planner/milestone/20
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

@@ -672,7 +672,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
         raceId: syncedRace.id,
         teamId: null,
         countsForParticipation: false,
-        qualificationReason: ParticipationQualification.SOLO_EVENT,
+        qualificationReason: ParticipationQualification.SOLO_ENTRY,
       },
       {
         subsessionId: 88500003,
@@ -694,7 +694,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       },
     ])
 
-    // Discord notifications sent ONLY for the 2 QUALIFIED results (not SOLO_EVENT or INSUFFICIENT_SRG_DRIVERS)
+    // Discord notifications sent ONLY for the 2 QUALIFIED results (not SOLO_ENTRY or INSUFFICIENT_SRG_DRIVERS)
     expect(sendRaceResultNotification).toHaveBeenCalledTimes(2)
 
     // Verify all 5 RegistrationOutcome variants persisted in PostgreSQL!
@@ -1077,7 +1077,63 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       },
     })
 
-    // 4. Stored SOLO_EVENT row (positive custId) must remain untouched
+    // 4. 1-driver entry in a team-enabled series stored as INSUFFICIENT_SRG_DRIVERS -> must reclassify to SOLO_ENTRY / SOLO_RACE
+    const pecSoloEvent = await testPrisma.event.create({
+      data: {
+        name: 'Production Endurance Challenge',
+        track: 'Oulton Park Circuit',
+        startTime: new Date('2026-05-18T12:00:00Z'),
+        endTime: new Date('2026-05-18T14:00:00Z'),
+        customCarClasses: [],
+      },
+    })
+    const pecSoloRace = await testPrisma.race.create({
+      data: {
+        eventId: pecSoloEvent.id,
+        startTime: new Date('2026-05-18T12:00:00Z'),
+        endTime: new Date('2026-05-18T14:00:00Z'),
+        resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
+      },
+    })
+    const regBobPecSolo = await testPrisma.registration.create({
+      data: {
+        userId: bob.id,
+        raceId: pecSoloRace.id,
+        carClassId: carClass.id,
+        teamId: null,
+        resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+      },
+    })
+    const rrPecSoloReclassify = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 89100004,
+        iracingTeamId: -999777,
+        raceId: pecSoloRace.id,
+        eventId: pecSoloEvent.id,
+        teamId: null,
+        carClassId: carClass.id,
+        eventName: 'Production Endurance Challenge',
+        seriesName: 'Production Endurance Challenge',
+        trackName: 'Oulton Park Circuit',
+        carClassName: 'GT3',
+        teamName: 'Team Bob',
+        startTime: new Date('2026-05-18T12:00:00Z'),
+        finishPosition: 4,
+        finishPositionInClass: 2,
+        carsInClass: 15,
+        carsOverall: 30,
+        strengthOfField: 1400,
+        lapsComplete: 75,
+        incidents: 2,
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+        drivers: {
+          create: [{ custId: 100202, userId: bob.id, displayName: 'Bob' }],
+        },
+      },
+    })
+
+    // 5. Stored SOLO_ENTRY row (positive custId) must remain untouched
     const rrSolo = await testPrisma.raceResult.create({
       data: {
         subsessionId: 89100003,
@@ -1096,7 +1152,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
         lapsComplete: 22,
         incidents: 2,
         countsForParticipation: false,
-        qualificationReason: ParticipationQualification.SOLO_EVENT,
+        qualificationReason: ParticipationQualification.SOLO_ENTRY,
         drivers: {
           create: [{ custId: 100203, userId: charlie.id, displayName: 'Charlie' }],
         },
@@ -1112,16 +1168,18 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       success: true,
       dryRun: true,
       driverLinksUpdated: 1,
-      resultsChecked: 3,
+      resultsChecked: 4,
       resultsUpgraded: 1,
       resultsDowngraded: 1,
-      racesChecked: 3,
-      outcomesUpdated: 4,
+      resultsReclassified: 1,
+      racesChecked: 4,
+      outcomesUpdated: 5,
       outcomesByTarget: {
         [RegistrationOutcome.NO_SRG_TEAMMATE]: 1,
         [RegistrationOutcome.DNS]: 1,
         [RegistrationOutcome.VERIFIED]: 1,
         [RegistrationOutcome.NO_TEAM_FORMED]: 1,
+        [RegistrationOutcome.SOLO_RACE]: 1,
       },
     })
 
@@ -1134,6 +1192,10 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       (await testPrisma.registration.findUniqueOrThrow({ where: { id: regCarolLegacy.id } }))
         .resultOutcome
     ).toBeNull()
+    expect(
+      (await testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrPecSoloReclassify.id } }))
+        .qualificationReason
+    ).toBe(ParticipationQualification.INSUFFICIENT_SRG_DRIVERS)
 
     // B. Live execution repairs all records cleanly
     const liveRes = await reconcileExistingRaceResultsAndOutcomes({
@@ -1144,33 +1206,38 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       success: true,
       dryRun: false,
       driverLinksUpdated: 1,
-      resultsChecked: 3,
+      resultsChecked: 4,
       resultsUpgraded: 1,
       resultsDowngraded: 1,
-      racesChecked: 3,
-      outcomesUpdated: 4,
+      resultsReclassified: 1,
+      racesChecked: 4,
+      outcomesUpdated: 5,
     })
 
     const [
       carolDriverAfter,
       downgradedAfter,
       upgradedAfter,
+      reclassifiedAfter,
       soloAfter,
       carolRegAfter,
       bobRegAfter,
       aliceRegAfter,
       charlieRegAfter,
+      bobPecRegAfter,
     ] = await Promise.all([
       testPrisma.raceResultDriver.findUniqueOrThrow({
         where: { raceResultId_custId: { raceResultId: rrShouldDowngrade.id, custId: 100204 } },
       }),
       testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrShouldDowngrade.id } }),
       testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrShouldUpgrade.id } }),
+      testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrPecSoloReclassify.id } }),
       testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrSolo.id } }),
       testPrisma.registration.findUniqueOrThrow({ where: { id: regCarolLegacy.id } }),
       testPrisma.registration.findUniqueOrThrow({ where: { id: regBobDns.id } }),
       testPrisma.registration.findUniqueOrThrow({ where: { id: regAliceUpgrade.id } }),
       testPrisma.registration.findUniqueOrThrow({ where: { id: regCharlieNoTeam.id } }),
+      testPrisma.registration.findUniqueOrThrow({ where: { id: regBobPecSolo.id } }),
     ])
 
     expect(carolDriverAfter.userId).toBe(carol.id)
@@ -1180,13 +1247,16 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
     )
     expect(upgradedAfter.countsForParticipation).toBe(true)
     expect(upgradedAfter.qualificationReason).toBe(ParticipationQualification.QUALIFIED)
+    expect(reclassifiedAfter.countsForParticipation).toBe(false)
+    expect(reclassifiedAfter.qualificationReason).toBe(ParticipationQualification.SOLO_ENTRY)
     expect(soloAfter.countsForParticipation).toBe(false)
-    expect(soloAfter.qualificationReason).toBe(ParticipationQualification.SOLO_EVENT)
+    expect(soloAfter.qualificationReason).toBe(ParticipationQualification.SOLO_ENTRY)
 
     expect(carolRegAfter.resultOutcome).toBe(RegistrationOutcome.NO_SRG_TEAMMATE)
     expect(bobRegAfter.resultOutcome).toBe(RegistrationOutcome.DNS)
     expect(aliceRegAfter.resultOutcome).toBe(RegistrationOutcome.VERIFIED)
     expect(charlieRegAfter.resultOutcome).toBe(RegistrationOutcome.NO_TEAM_FORMED)
+    expect(bobPecRegAfter.resultOutcome).toBe(RegistrationOutcome.SOLO_RACE)
 
     // C. Re-running is strictly idempotent with zero writes and zero iRacing/Discord calls
     const noopRes = await reconcileExistingRaceResultsAndOutcomes({
@@ -1196,10 +1266,11 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
     expect(noopRes).toMatchObject({
       success: true,
       driverLinksUpdated: 0,
-      resultsChecked: 3,
+      resultsChecked: 4,
       resultsUpgraded: 0,
       resultsDowngraded: 0,
-      racesChecked: 3,
+      resultsReclassified: 0,
+      racesChecked: 4,
       outcomesUpdated: 0,
       outcomesByTarget: {},
     })

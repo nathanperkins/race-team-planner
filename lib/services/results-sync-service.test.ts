@@ -1449,7 +1449,7 @@ describe('results-sync-service', () => {
       expect(sendRaceResultNotification).not.toHaveBeenCalled()
     })
 
-    it('NEVER sends Discord notification when countsForParticipation === false (INSUFFICIENT_SRG_DRIVERS or SOLO_EVENT)', async () => {
+    it('NEVER sends Discord notification when countsForParticipation === false (INSUFFICIENT_SRG_DRIVERS or SOLO_ENTRY)', async () => {
       vi.mocked(prisma.race.findMany).mockResolvedValueOnce([makePendingRace()] as never)
       vi.mocked(searchSeriesResults).mockImplementation(async ({ teamId }) =>
         teamId === -330963 ? [makeSummary()] : []
@@ -2075,7 +2075,7 @@ describe('results-sync-service', () => {
   })
 
   describe('evaluateParticipationQualification, manual-event guards, and registration outcomes (#406)', () => {
-    it('evaluates SOLO_EVENT, INSUFFICIENT_SRG_DRIVERS, and QUALIFIED (including 0-lap SRG drivers and duplicate custId checks)', () => {
+    it('evaluates SOLO_ENTRY, INSUFFICIENT_SRG_DRIVERS, and QUALIFIED (including 1-driver team-series solo runs, 0-lap SRG drivers, and duplicate custId checks)', () => {
       const srgCustIds = new Set([1001, 1002])
 
       // Solo event never qualifies
@@ -2083,7 +2083,21 @@ describe('results-sync-service', () => {
         evaluateParticipationQualification(false, [{ custId: 1001 }, { custId: 1002 }], srgCustIds)
       ).toEqual({
         countsForParticipation: false,
-        qualificationReason: ParticipationQualification.SOLO_EVENT,
+        qualificationReason: ParticipationQualification.SOLO_ENTRY,
+      })
+
+      // 1 driver in a team-enabled series (e.g. Production Endurance Challenge solo entry) -> SOLO_ENTRY
+      expect(evaluateParticipationQualification(true, [{ custId: 1001 }], srgCustIds)).toEqual({
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.SOLO_ENTRY,
+      })
+
+      // Same SRG driver listed twice with no other drivers -> still only 1 distinct driver -> SOLO_ENTRY
+      expect(
+        evaluateParticipationQualification(true, [{ custId: 1001 }, { custId: 1001 }], srgCustIds)
+      ).toEqual({
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.SOLO_ENTRY,
       })
 
       // 1 SRG driver + 1 non-SRG outsider -> INSUFFICIENT_SRG_DRIVERS
@@ -2094,10 +2108,20 @@ describe('results-sync-service', () => {
         qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
       })
 
-      // Same SRG driver listed twice -> only 1 distinct SRG driver -> INSUFFICIENT_SRG_DRIVERS
+      // Duplicate SRG driver + 1 non-SRG outsider -> 2 distinct drivers, 1 SRG -> INSUFFICIENT_SRG_DRIVERS
       expect(
-        evaluateParticipationQualification(true, [{ custId: 1001 }, { custId: 1001 }], srgCustIds)
+        evaluateParticipationQualification(
+          true,
+          [{ custId: 1001 }, { custId: 1001 }, { custId: 9999 }],
+          srgCustIds
+        )
       ).toEqual({
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+      })
+
+      // Empty driver list -> INSUFFICIENT_SRG_DRIVERS
+      expect(evaluateParticipationQualification(true, [], srgCustIds)).toEqual({
         countsForParticipation: false,
         qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
       })
@@ -2168,7 +2192,7 @@ describe('results-sync-service', () => {
     it('computes all 5 RegistrationOutcome variants with strict precedence', () => {
       const base = { raceId: 'race-1', eventId: 'ev-1' }
 
-      // 1. VERIFIED takes top priority over SOLO_EVENT / INSUFFICIENT
+      // 1. VERIFIED takes top priority over SOLO_ENTRY / INSUFFICIENT
       expect(
         computeRegistrationOutcome({
           ...base,
@@ -2181,7 +2205,7 @@ describe('results-sync-service', () => {
               raceId: 'race-1',
               eventId: 'ev-1',
               countsForParticipation: false,
-              qualificationReason: ParticipationQualification.SOLO_EVENT,
+              qualificationReason: ParticipationQualification.SOLO_ENTRY,
               drivers: [{ userId: 'u1', custId: 1001 }],
             },
             {
@@ -2209,7 +2233,7 @@ describe('results-sync-service', () => {
               raceId: 'race-1',
               eventId: 'ev-1',
               countsForParticipation: false,
-              qualificationReason: ParticipationQualification.SOLO_EVENT,
+              qualificationReason: ParticipationQualification.SOLO_ENTRY,
               drivers: [{ userId: 'u1', custId: 1001 }],
             },
           ],
@@ -2398,7 +2422,7 @@ describe('results-sync-service', () => {
 
       // Pass 1 (teamId) finds nothing; Pass 2 (custId 1001) finds two subsessions at Road Atlanta:
       // 80008001 is a 20m daily sprint (must be rejected by manual-event duration guard!)
-      // 80008002 is a solo 6h race at Road Atlanta (persisted as SOLO_EVENT with teamId: null)
+      // 80008002 is a solo 6h race at Road Atlanta (persisted as SOLO_ENTRY with teamId: null)
       // custId 1003 (Charlie) has no races (DNS)
       vi.mocked(searchSeriesResults).mockImplementation(async ({ custId }) => {
         if (custId === 1001) {
@@ -2487,7 +2511,7 @@ describe('results-sync-service', () => {
           raceId: 'race-manual',
           eventId: 'ev-manual',
           countsForParticipation: false,
-          qualificationReason: ParticipationQualification.SOLO_EVENT,
+          qualificationReason: ParticipationQualification.SOLO_ENTRY,
           drivers: [{ userId: 'user-alice', custId: 1001 }],
         },
       ] as never)
@@ -2501,7 +2525,7 @@ describe('results-sync-service', () => {
         racesCompleted: 1,
       })
 
-      // Solo entry persisted once (sprint 80008001 rejected!), with teamId: null and SOLO_EVENT
+      // Solo entry persisted once (sprint 80008001 rejected!), with teamId: null and SOLO_ENTRY
       expect(prisma.raceResult.upsert).toHaveBeenCalledTimes(1)
       expect(prisma.raceResult.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2511,13 +2535,13 @@ describe('results-sync-service', () => {
             eventId: 'ev-manual',
             teamId: null,
             countsForParticipation: false,
-            qualificationReason: ParticipationQualification.SOLO_EVENT,
+            qualificationReason: ParticipationQualification.SOLO_ENTRY,
           }),
         })
       )
       // NEVER queried prisma.team with positive driver custId!
       expect(prisma.team.findUnique).not.toHaveBeenCalled()
-      // NEVER sent Discord notification for non-qualifying SOLO_EVENT
+      // NEVER sent Discord notification for non-qualifying SOLO_ENTRY
       expect(sendRaceResultNotification).not.toHaveBeenCalled()
 
       // Registration outcomes updated cleanly (Alice -> SOLO_RACE, Charlie -> DNS)
@@ -2528,6 +2552,135 @@ describe('results-sync-service', () => {
       expect(prisma.registration.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ['reg-charlie'] } },
         data: { resultOutcome: RegistrationOutcome.DNS },
+      })
+    })
+
+    it('classifies 1-driver solo runs in team-enabled series (e.g. Production Endurance Challenge) as SOLO_ENTRY and SOLO_RACE', async () => {
+      const raceStart = new Date('2026-12-05T07:00:00.000Z')
+      const raceEnd = new Date('2026-12-05T09:14:00.000Z')
+      const now = new Date('2026-12-05T12:00:00.000Z')
+
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+        {
+          id: 'race-pec',
+          startTime: raceStart,
+          endTime: raceEnd,
+          resultsSyncStatus: ResultsSyncStatus.PENDING,
+          event: {
+            id: 'ev-pec',
+            name: 'Production Endurance Challenge - 2026 Season 4 - Week 12',
+            track: 'Oulton Park Circuit',
+            trackConfig: 'Island Historic',
+            seriesId: 584,
+            seasonId: 6450,
+            durationMins: 120,
+            races: [
+              {
+                id: 'race-pec',
+                startTime: raceStart,
+                registrations: [{ userId: 'user-alice', user: { iracingCustomerId: 1001 } }],
+              },
+            ],
+          },
+          registrations: [
+            {
+              id: 'reg-alice-pec',
+              userId: 'user-alice',
+              resultOutcome: null,
+              user: { iracingCustomerId: 1001 },
+              team: null,
+            },
+          ],
+          raceResults: [],
+        },
+      ] as never)
+
+      vi.mocked(searchSeriesResults).mockImplementation(async ({ custId }) =>
+        custId === 1001
+          ? [
+              makeSummary({
+                subsessionId: 90598911,
+                seriesId: 584,
+                seasonId: 6450,
+                seriesName: 'Production Endurance Challenge',
+                trackName: 'Oulton Park Circuit',
+                trackConfig: 'Island Historic',
+                startTime: '2026-12-05T07:00:00.000Z',
+                driverChanges: true,
+              }),
+            ]
+          : []
+      )
+
+      vi.mocked(fetchSubsessionResult).mockResolvedValueOnce(
+        makeSubsession({
+          subsessionId: 90598911,
+          seriesId: 584,
+          seasonId: 6450,
+          seriesName: 'Production Endurance Challenge',
+          trackName: 'Oulton Park Circuit',
+          trackConfig: 'Island Historic',
+          startTime: '2026-12-05T07:00:00.000Z',
+          raceDurationMins: 120,
+          isTeamEvent: true,
+          teamEntries: [
+            makeTeamEntry({
+              iracingTeamId: -999111,
+              teamName: 'Team Alice',
+              driverResults: [
+                { custId: 1001, displayName: 'Alice Driver', lapsComplete: 81, incidents: 3 },
+              ],
+            }),
+          ],
+          soloEntries: [],
+        })
+      )
+
+      vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([
+        {
+          id: 'reg-alice-pec',
+          raceId: 'race-pec',
+          userId: 'user-alice',
+          resultOutcome: null,
+          race: { eventId: 'ev-pec' },
+          user: { iracingCustomerId: 1001 },
+        },
+      ] as never)
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([
+        {
+          id: 'rr-pec-solo',
+          raceId: 'race-pec',
+          eventId: 'ev-pec',
+          countsForParticipation: false,
+          qualificationReason: ParticipationQualification.SOLO_ENTRY,
+          drivers: [{ userId: 'user-alice', custId: 1001 }],
+        },
+      ] as never)
+
+      const result = await runRaceResultsSync({ now })
+
+      expect(result).toMatchObject({
+        success: true,
+        resultsMatched: 1,
+        resultsCreated: 1,
+        racesCompleted: 1,
+      })
+      expect(prisma.raceResult.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { subsessionId_iracingTeamId: { subsessionId: 90598911, iracingTeamId: -999111 } },
+          create: expect.objectContaining({
+            raceId: 'race-pec',
+            eventId: 'ev-pec',
+            teamId: null,
+            countsForParticipation: false,
+            qualificationReason: ParticipationQualification.SOLO_ENTRY,
+          }),
+        })
+      )
+      expect(sendRaceResultNotification).not.toHaveBeenCalled()
+      expect(prisma.registration.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['reg-alice-pec'] } },
+        data: { resultOutcome: RegistrationOutcome.SOLO_RACE },
       })
     })
   })

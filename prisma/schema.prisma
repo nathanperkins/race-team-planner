@@ -368,7 +368,7 @@ enum RaceResultSource {
 
 enum ParticipationQualification {
   QUALIFIED
-  SOLO_EVENT
+  SOLO_ENTRY
   INSUFFICIENT_SRG_DRIVERS
 }
 
