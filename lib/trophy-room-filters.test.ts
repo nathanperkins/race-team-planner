@@ -26,7 +26,7 @@ function makeSampleCards(): TrophyCard[] {
       finishPositionInClass: 1, // Gold Podium
       carsInClass: 18,
       strengthOfField: 2180,
-      incidents: 8, // 1.33x/hr -> Silver Dentistry
+      incidents: 14, // 2.33x/hr -> Silver Dentistry
       isFinished: true,
       isDisqualified: false,
       viewerDrove: true,
@@ -65,7 +65,7 @@ function makeSampleCards(): TrophyCard[] {
       finishPositionInClass: 3, // Bronze Podium
       carsInClass: 10,
       strengthOfField: 2450,
-      incidents: 12, // 4.00x/hr -> Bronze Dentistry
+      incidents: 11, // 3.67x/hr -> Bronze Dentistry
       isFinished: true,
       isDisqualified: false,
       viewerDrove: false,

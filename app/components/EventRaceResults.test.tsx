@@ -33,7 +33,7 @@ function makeResult(overrides: Partial<EventRaceResultItem> = {}): EventRaceResu
     carsOverall: 45,
     strengthOfField: 2450,
     lapsComplete: 210,
-    incidents: 8, // 1.33x/hr -> Silver Dentistry under 1/3/5, Gold under 2/4/6
+    incidents: 14, // 2.33x/hr -> Silver Dentistry under 2/3/4, Gold under 2.5/3/4
     reasonOut: 'Running',
     isDisqualified: false,
     isFinished: true,
@@ -44,7 +44,7 @@ function makeResult(overrides: Partial<EventRaceResultItem> = {}): EventRaceResu
         custId: 1001,
         displayName: 'Alice iRacing',
         lapsComplete: 110,
-        incidents: 4,
+        incidents: 7,
         user: { id: 'u-1', name: 'Alice Planner' },
       },
       {
@@ -52,7 +52,7 @@ function makeResult(overrides: Partial<EventRaceResultItem> = {}): EventRaceResu
         custId: 1002,
         displayName: 'Bob Unlinked',
         lapsComplete: 100,
-        incidents: 4,
+        incidents: 7,
         user: null,
       },
     ],
@@ -141,17 +141,17 @@ describe('EventRaceResults', () => {
     expect(screen.getByTestId('event-dentistry-preview-bar')).toBeInTheDocument()
     const toggle = screen.getByRole('switch', { name: /enable dentistry awards preview/i })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
-    // 8x in 6h = 1.33x/hr -> Silver Dentistry under default 1/3/5 immediately
-    expect(screen.getByText(/Silver Dentistry · 1\.33x\/hr \(8x in 6h\)/)).toBeInTheDocument()
+    // 14x in 6h = 2.33x/hr -> Silver Dentistry under default 2/3/4 immediately
+    expect(screen.getByText(/Silver Dentistry · 2\.33x\/hr \(14x in 6h\)/)).toBeInTheDocument()
 
-    // Raise Gold cutoff to 2 -> promotes live to Gold Dentistry!
+    // Raise Gold cutoff to 2.5 -> promotes live to Gold Dentistry!
     const goldInput = screen.getByLabelText(/gold dentistry cutoff/i)
-    fireEvent.change(goldInput, { target: { value: '2' } })
-    expect(screen.getByText(/Gold Dentistry · 1\.33x\/hr \(8x in 6h\)/)).toBeInTheDocument()
+    fireEvent.change(goldInput, { target: { value: '2.5' } })
+    expect(screen.getByText(/Gold Dentistry · 2\.33x\/hr \(14x in 6h\)/)).toBeInTheDocument()
 
-    // Reset restores 1/3/5 -> back to Silver Dentistry
-    await user.click(screen.getByRole('button', { name: /reset \(1x \/ 3x \/ 5x\)/i }))
-    expect(screen.getByText(/Silver Dentistry · 1\.33x\/hr \(8x in 6h\)/)).toBeInTheDocument()
+    // Reset restores 2/3/4 -> back to Silver Dentistry
+    await user.click(screen.getByRole('button', { name: /reset \(2x \/ 3x \/ 4x\)/i }))
+    expect(screen.getByText(/Silver Dentistry · 2\.33x\/hr \(14x in 6h\)/)).toBeInTheDocument()
 
     // Admin can still toggle Dentistry preview OFF locally
     await user.click(toggle)

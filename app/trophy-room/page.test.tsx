@@ -84,7 +84,7 @@ const sampleResults = [
     finishPositionInClass: 1,
     carsInClass: 18,
     strengthOfField: 2180,
-    incidents: 8, // 1.33x/hr -> Silver Dentistry under default 1/3/5, Gold under 2/4/6!
+    incidents: 14, // 2.33x/hr -> Silver Dentistry under default 2/3/4, Gold under 2.5/3/4!
     isFinished: true,
     isDisqualified: false,
     drivers: [
@@ -110,7 +110,7 @@ const sampleResults = [
     finishPositionInClass: 6,
     carsInClass: 12,
     strengthOfField: 2340,
-    incidents: 19, // 3.17x/hr -> Bronze Dentistry under default 1/3/5
+    incidents: 19, // 3.17x/hr -> Bronze Dentistry under default 2/3/4
     isFinished: true,
     isDisqualified: false,
     drivers: [
@@ -186,7 +186,7 @@ describe('TrophyRoomPage', () => {
     expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
   })
 
-  it('shows Admin Preview Banner, shared timeframe filters (default Rolling 1y), Podium + Dentistry cards by default under 1/3/5 cutoffs, and live-updates cards when editing cutoffs', async () => {
+  it('shows Admin Preview Banner, shared timeframe filters (default Rolling 1y), Podium + Dentistry cards by default under 2/3/4 cutoffs, and live-updates cards when editing cutoffs', async () => {
     const user = userEvent.setup()
     const { verifyAdminSession } = await import('@/lib/auth-guards')
     const prisma = (await import('@/lib/prisma')).default
@@ -236,10 +236,10 @@ describe('TrophyRoomPage', () => {
     expect(screen.getByRole('button', { name: 'Rolling' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByLabelText('Select rolling time period')).toHaveValue('1y')
 
-    // Dentistry Preview is ON by default for admins -> all 4 cards render under 1/3/5 cutoffs:
-    // 1. race-glen-gtp Bronze Dentistry (3.17x/hr < 5)
+    // Dentistry Preview is ON by default for admins -> all 4 cards render under 2/3/4 cutoffs:
+    // 1. race-glen-gtp Bronze Dentistry (3.17x/hr < 4)
     // 2. race-glen Gold Podium
-    // 3. race-glen Silver Dentistry (1.33x/hr < 3)
+    // 3. race-glen Silver Dentistry (2.33x/hr < 3)
     // 4. race-hosted-solo Gold Podium
     const toggle = screen.getByRole('switch', { name: /dentistry awards preview/i })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
@@ -261,7 +261,7 @@ describe('TrophyRoomPage', () => {
 
     expect(cards[2]).toHaveAttribute('data-trophy-kind', 'dentistry')
     expect(cards[2]).toHaveAttribute('data-trophy-tier', 'silver')
-    expect(within(cards[2]).getByText('Silver Dentistry · 1.33x/hr')).toBeInTheDocument()
+    expect(within(cards[2]).getByText('Silver Dentistry · 2.33x/hr')).toBeInTheDocument()
 
     expect(cards[3]).toHaveAttribute('data-trophy-kind', 'podium')
     expect(within(cards[3]).getByText('1st of 1 in LMP2')).toBeInTheDocument()
@@ -281,26 +281,26 @@ describe('TrophyRoomPage', () => {
     expect(gradientIds.length).toBe(4)
     expect(new Set(gradientIds).size).toBe(gradientIds.length)
 
-    // Live-edit Gold cutoff from 1 -> 2: promotes race-glen (1.33x/hr) from Silver to Gold!
+    // Live-edit Gold cutoff from 2 -> 2.5: promotes race-glen (2.33x/hr) from Silver to Gold!
     const goldInput = screen.getByLabelText(/gold dentistry cutoff/i)
-    fireEvent.change(goldInput, { target: { value: '2' } })
+    fireEvent.change(goldInput, { target: { value: '2.5' } })
 
     cards = screen.getAllByRole('article')
     expect(cards[2]).toHaveAttribute('data-trophy-tier', 'gold')
-    expect(within(cards[2]).getByText('Gold Dentistry · 1.33x/hr')).toBeInTheDocument()
+    expect(within(cards[2]).getByText('Gold Dentistry · 2.33x/hr')).toBeInTheDocument()
 
-    // Invalid ordering (Gold = 4 >= Silver = 3) displays inline error and keeps last valid (2/3/5)
+    // Invalid ordering (Gold = 4 >= Silver = 3) displays inline error and keeps last valid (2.5/3/4)
     fireEvent.change(goldInput, { target: { value: '4' } })
     expect(screen.getByRole('alert')).toHaveTextContent(/Gold < Silver < Bronze/i)
     expect(
-      within(screen.getAllByRole('article')[2]).getByText('Gold Dentistry · 1.33x/hr')
+      within(screen.getAllByRole('article')[2]).getByText('Gold Dentistry · 2.33x/hr')
     ).toBeInTheDocument()
 
-    // Reset button restores defaults (1 / 3 / 5) -> race-glen returns to Silver Dentistry
-    await user.click(screen.getByRole('button', { name: /reset \(1x \/ 3x \/ 5x\)/i }))
+    // Reset button restores defaults (2 / 3 / 4) -> race-glen returns to Silver Dentistry
+    await user.click(screen.getByRole('button', { name: /reset \(2x \/ 3x \/ 4x\)/i }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(
-      within(screen.getAllByRole('article')[2]).getByText('Silver Dentistry · 1.33x/hr')
+      within(screen.getAllByRole('article')[2]).getByText('Silver Dentistry · 2.33x/hr')
     ).toBeInTheDocument()
   })
 
@@ -389,7 +389,7 @@ describe('TrophyRoomPage', () => {
         finishPositionInClass: 7,
         carsInClass: 20,
         strengthOfField: 2000,
-        incidents: 4, // 0.67x/hr -> Gold Dentistry under 1/3/5
+        incidents: 4, // 0.67x/hr -> Gold Dentistry under 2/3/4
         isFinished: true,
         isDisqualified: false,
         drivers: [{ custId: 4, displayName: 'Driver Four', user: null }],
@@ -557,7 +557,7 @@ describe('TrophyRoomPage', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Podium: 1st–3rd in class')).toBeInTheDocument()
     expect(
-      screen.getByText('Dentistry: Gold < 1x/hr · Silver < 3x/hr · Bronze < 5x/hr')
+      screen.getByText('Dentistry: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr')
     ).toBeInTheDocument()
 
     unmount()
@@ -567,7 +567,7 @@ describe('TrophyRoomPage', () => {
       JSON.stringify({
         showTrophyRoom: true,
         showDentistryAwards: false,
-        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })
     )
 
@@ -701,7 +701,7 @@ describe('TrophyRoomPage', () => {
     await user.selectOptions(tierSelect, 'gold')
     expect(mockPush).toHaveBeenCalledWith('/trophy-room?tier=gold', { scroll: false })
     expect(screen.getAllByRole('article')).toHaveLength(2)
-    expect(screen.queryByText('Silver Dentistry · 1.33x/hr')).not.toBeInTheDocument()
+    expect(screen.queryByText('Silver Dentistry · 2.33x/hr')).not.toBeInTheDocument()
 
     // Back to All Tiers, then filter Trophy Type to Dentistry Awards
     await user.selectOptions(tierSelect, 'all')
@@ -758,7 +758,7 @@ describe('TrophyRoomPage', () => {
       JSON.stringify({
         showHallOfFameAndTrophyRoom: true,
         showDentistryAwards: false,
-        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })
     )
     const jsx2 = await TrophyRoomPage({

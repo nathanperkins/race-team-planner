@@ -737,7 +737,7 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
       JSON.stringify({
         showTrophyRoom: false,
         showDentistryAwards: false,
-        dentistryThresholds: { gold: 1, silver: 3, bronze: 5 },
+        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })
     )
     vi.setSystemTime(now)

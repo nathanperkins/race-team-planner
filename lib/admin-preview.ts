@@ -41,7 +41,7 @@ let cachedSnapshot: AdminPreviewSettings = DEFAULT_ADMIN_PREVIEW_SETTINGS
 
 /**
  * Parses a raw `localStorage` JSON string into validated `AdminPreviewSettings`,
- * falling back to admin defaults (`true` for preview toggles, `1/3/5` for Dentistry cutoffs)
+ * falling back to admin defaults (`true` for preview toggles, `2/3/4` for Dentistry cutoffs)
  * for missing, malformed, or out-of-range fields while faithfully honoring explicit `false` values.
  * Migrates the legacy v1.8 `showHallOfFameAndTrophyRoom` flag when `showTrophyRoom` is absent.
  */
