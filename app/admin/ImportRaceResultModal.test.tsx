@@ -283,7 +283,6 @@ describe('ImportRaceResultModal & Button', () => {
     window.localStorage.setItem(
       'rtp_admin_feature_previews_v1',
       JSON.stringify({
-        showTrophyRoom: true,
         showDentistryAwards: false,
         dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })

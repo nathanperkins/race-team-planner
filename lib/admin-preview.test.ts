@@ -18,7 +18,6 @@ import {
 function PreviewProbe({ isAdmin }: { isAdmin: boolean }) {
   const { settings } = useAdminPreviewSettings(isAdmin)
   return createElement('div', {
-    'data-trophy-room': String(settings.showTrophyRoom),
     'data-dentistry': String(settings.showDentistryAwards),
     'data-gold': String(settings.dentistryThresholds.gold),
   })
@@ -31,14 +30,12 @@ describe('lib/admin-preview', () => {
   })
 
   describe('default constants', () => {
-    it('enables both previews by default for admins and disables both for non-admins', () => {
+    it('enables Dentistry preview by default for admins and disables it for non-admins', () => {
       expect(DEFAULT_ADMIN_PREVIEW_SETTINGS).toEqual({
-        showTrophyRoom: true,
         showDentistryAwards: true,
         dentistryThresholds: DEFAULT_DENTISTRY_THRESHOLDS,
       })
       expect(DISABLED_ADMIN_PREVIEW_SETTINGS).toEqual({
-        showTrophyRoom: false,
         showDentistryAwards: false,
         dentistryThresholds: DEFAULT_DENTISTRY_THRESHOLDS,
       })
@@ -46,7 +43,7 @@ describe('lib/admin-preview', () => {
   })
 
   describe('parseAdminPreviewSettings', () => {
-    it('returns admin defaults (both true) for null, empty, malformed JSON, or non-object values', () => {
+    it('returns admin defaults (true) for null, empty, malformed JSON, or non-object values', () => {
       expect(parseAdminPreviewSettings(null)).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
       expect(parseAdminPreviewSettings('')).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
       expect(parseAdminPreviewSettings('{not-json')).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
@@ -58,7 +55,6 @@ describe('lib/admin-preview', () => {
       expect(
         parseAdminPreviewSettings(
           JSON.stringify({
-            showTrophyRoom: false,
             showDentistryAwards: false,
             dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
           })
@@ -68,45 +64,18 @@ describe('lib/admin-preview', () => {
       expect(
         parseAdminPreviewSettings(
           JSON.stringify({
-            showTrophyRoom: false,
             showDentistryAwards: true,
             dentistryThresholds: { gold: 0.75, silver: 2.5, bronze: 4.5 },
           })
         )
       ).toEqual({
-        showTrophyRoom: false,
         showDentistryAwards: true,
         dentistryThresholds: { gold: 0.75, silver: 2.5, bronze: 4.5 },
       })
     })
 
-    it('migrates legacy v1.8 showHallOfFameAndTrophyRoom flag when showTrophyRoom is absent, preferring explicit showTrophyRoom', () => {
-      expect(
-        parseAdminPreviewSettings(
-          JSON.stringify({
-            showHallOfFameAndTrophyRoom: false,
-            showDentistryAwards: true,
-          })
-        )
-      ).toEqual({
-        showTrophyRoom: false,
-        showDentistryAwards: true,
-        dentistryThresholds: DEFAULT_DENTISTRY_THRESHOLDS,
-      })
-
-      expect(
-        parseAdminPreviewSettings(
-          JSON.stringify({
-            showHallOfFameAndTrophyRoom: false,
-            showTrophyRoom: true,
-            showDentistryAwards: true,
-          })
-        )
-      ).toBe(DEFAULT_ADMIN_PREVIEW_SETTINGS)
-    })
-
     it('falls back to true for missing or non-boolean flags and to default cutoffs for invalid thresholds', () => {
-      // Partial payload with only thresholds saved -> both booleans default to true
+      // Partial payload with only thresholds saved -> showDentistryAwards defaults to true
       expect(
         parseAdminPreviewSettings(
           JSON.stringify({
@@ -114,30 +83,14 @@ describe('lib/admin-preview', () => {
           })
         )
       ).toEqual({
-        showTrophyRoom: true,
         showDentistryAwards: true,
         dentistryThresholds: { gold: 1.5, silver: 3.5, bronze: 6 },
-      })
-
-      // Partial payload with one explicit false -> other flag still defaults to true
-      expect(
-        parseAdminPreviewSettings(
-          JSON.stringify({
-            showTrophyRoom: false,
-          })
-        )
-      ).toEqual({
-        showTrophyRoom: false,
-        showDentistryAwards: true,
-        dentistryThresholds: DEFAULT_DENTISTRY_THRESHOLDS,
       })
 
       // Corrupt non-boolean flag & invalid thresholds -> fallback to true + default thresholds
       expect(
         parseAdminPreviewSettings(
           JSON.stringify({
-            showTrophyRoom: 'false', // not boolean -> defaults to true
-            showHallOfFameAndTrophyRoom: 'false', // not boolean -> defaults to true
             showDentistryAwards: null, // not boolean -> defaults to true
             dentistryThresholds: { gold: 5, silver: 3, bronze: 1 }, // invalid -> defaults
           })
@@ -166,11 +119,10 @@ describe('lib/admin-preview', () => {
       expect(getItemSpy).not.toHaveBeenCalled()
       emptyHook.unmount()
 
-      // Now populate localStorage with true flags and verify non-admin STILL gets all false
+      // Now populate localStorage with true flags and verify non-admin STILL gets false
       window.localStorage.setItem(
         ADMIN_PREVIEW_STORAGE_KEY,
         JSON.stringify({
-          showTrophyRoom: true,
           showDentistryAwards: true,
           dentistryThresholds: { gold: 2, silver: 4, bronze: 6 },
         })
@@ -184,7 +136,6 @@ describe('lib/admin-preview', () => {
       expect(getItemSpy).not.toHaveBeenCalled()
 
       act(() => {
-        result.current.setShowTrophyRoom(true)
         result.current.setShowDentistryAwards(true)
         const validation = result.current.setDentistryThresholds({ gold: 2, silver: 4, bronze: 6 })
         expect(validation.valid).toBe(false)
@@ -195,34 +146,24 @@ describe('lib/admin-preview', () => {
       expect(result.current.settings).toEqual(DISABLED_ADMIN_PREVIEW_SETTINGS)
     })
 
-    it('defaults to both previews enabled for admins, supports toggling off/on with persistence, validates/resets thresholds, and syncs across hooks', () => {
+    it('defaults to Dentistry preview enabled for admins, supports toggling off/on with persistence, validates/resets thresholds, and syncs across hooks', () => {
       const hookA = renderHook(() => useAdminPreviewSettings(true))
       const hookB = renderHook(() => useAdminPreviewSettings(true))
 
       expect(hookA.result.current.settings).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
       expect(hookB.result.current.settings).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
-      expect(hookA.result.current.settings.showTrophyRoom).toBe(true)
       expect(hookA.result.current.settings.showDentistryAwards).toBe(true)
-
-      // Toggle Trophy Room OFF and verify sync + persistence
-      act(() => {
-        hookA.result.current.setShowTrophyRoom(false)
-      })
-      expect(hookA.result.current.settings.showTrophyRoom).toBe(false)
-      expect(hookB.result.current.settings.showTrophyRoom).toBe(false)
-      expect(hookA.result.current.settings.showDentistryAwards).toBe(true)
-      expect(readAdminPreviewSettings().showTrophyRoom).toBe(false)
 
       // Toggle Dentistry Awards OFF and verify sync + persistence
       act(() => {
         hookB.result.current.setShowDentistryAwards(false)
       })
       expect(hookA.result.current.settings).toEqual(DISABLED_ADMIN_PREVIEW_SETTINGS)
+      expect(hookB.result.current.settings).toEqual(DISABLED_ADMIN_PREVIEW_SETTINGS)
       expect(readAdminPreviewSettings()).toEqual(DISABLED_ADMIN_PREVIEW_SETTINGS)
 
       // Toggle back ON
       act(() => {
-        hookA.result.current.setShowTrophyRoom(true)
         hookB.result.current.setShowDentistryAwards(true)
       })
       expect(hookA.result.current.settings).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
@@ -262,14 +203,12 @@ describe('lib/admin-preview', () => {
       })
     })
 
-    it('returns matching SSR server snapshots (true/true for admins, false/false for non-admins)', () => {
+    it('returns matching SSR server snapshots (true for admins, false for non-admins)', () => {
       const adminHtml = renderToString(createElement(PreviewProbe, { isAdmin: true }))
-      expect(adminHtml).toContain('data-trophy-room="true"')
       expect(adminHtml).toContain('data-dentistry="true"')
       expect(adminHtml).toContain('data-gold="2"')
 
       const nonAdminHtml = renderToString(createElement(PreviewProbe, { isAdmin: false }))
-      expect(nonAdminHtml).toContain('data-trophy-room="false"')
       expect(nonAdminHtml).toContain('data-dentistry="false"')
       expect(nonAdminHtml).toContain('data-gold="2"')
     })
@@ -282,7 +221,6 @@ describe('lib/admin-preview', () => {
         window.localStorage.setItem(
           ADMIN_PREVIEW_STORAGE_KEY,
           JSON.stringify({
-            showTrophyRoom: false,
             showDentistryAwards: false,
             dentistryThresholds: { gold: 2, silver: 4, bronze: 6 },
           })
@@ -290,7 +228,6 @@ describe('lib/admin-preview', () => {
         window.dispatchEvent(new StorageEvent('storage', { key: ADMIN_PREVIEW_STORAGE_KEY }))
       })
 
-      expect(result.current.settings.showTrophyRoom).toBe(false)
       expect(result.current.settings.showDentistryAwards).toBe(false)
       expect(result.current.settings.dentistryThresholds).toEqual({ gold: 2, silver: 4, bronze: 6 })
     })
@@ -306,7 +243,6 @@ describe('lib/admin-preview', () => {
       expect(readAdminPreviewSettings()).toEqual(DEFAULT_ADMIN_PREVIEW_SETTINGS)
       expect(() =>
         writeAdminPreviewSettings({
-          showTrophyRoom: false,
           showDentistryAwards: false,
           dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
         })

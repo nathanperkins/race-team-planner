@@ -42,8 +42,8 @@ vi.mock('next/headers', () => ({
   })),
 }))
 
-vi.mock('@/lib/auth-guards', () => ({
-  verifyAdminSession: vi.fn(),
+vi.mock('@/lib/auth', () => ({
+  auth: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -57,19 +57,25 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-const adminGuard = {
-  authorized: true as const,
-  userId: 'admin-1',
-  session: {
-    user: {
-      id: 'admin-1',
-      name: 'Nathan Perkins',
-      role: 'ADMIN',
-      iracingCustomerId: 412890,
-    },
-    expires: '2027-01-01T00:00:00Z',
-  } as never,
-}
+const adminSession = {
+  user: {
+    id: 'admin-1',
+    name: 'Nathan Perkins',
+    role: 'ADMIN',
+    iracingCustomerId: 412890,
+  },
+  expires: '2027-01-01T00:00:00Z',
+} as never
+
+const memberSession = {
+  user: {
+    id: 'user-2',
+    name: 'Maya Lin',
+    role: 'USER',
+    iracingCustomerId: 520194,
+  },
+  expires: '2027-01-01T00:00:00Z',
+} as never
 
 const sampleResults = [
   {
@@ -156,42 +162,62 @@ describe('TrophyRoomPage', () => {
     vi.useRealTimers()
   })
 
-  it('redirects unauthenticated visitors (401) to /login without querying the database', async () => {
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+  it('redirects unauthenticated visitors and stale sessions missing user.id to /login without querying the database', async () => {
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue({
-      authorized: false,
-      status: 401,
-      error: 'Unauthorized',
-    })
+    vi.mocked(auth as any).mockResolvedValueOnce(null)
+    await expect(TrophyRoomPage({})).rejects.toThrow('NEXT_REDIRECT:/login')
+    expect(mockRedirect).toHaveBeenCalledWith('/login')
+    expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
 
+    mockRedirect.mockClear()
+    vi.mocked(auth as any).mockResolvedValueOnce({ user: { name: 'Stale User', role: 'USER' } })
     await expect(TrophyRoomPage({})).rejects.toThrow('NEXT_REDIRECT:/login')
     expect(mockRedirect).toHaveBeenCalledWith('/login')
     expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
   })
 
-  it('redirects non-admin users (403) to /events without querying the database', async () => {
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+  it('allows regular non-admin members to open Trophy Room (Podiums only) without admin preview banner or Dentistry preview even if localStorage has preview flags', async () => {
+    window.localStorage.setItem(
+      ADMIN_PREVIEW_STORAGE_KEY,
+      JSON.stringify({
+        showDentistryAwards: true,
+        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
+      })
+    )
+
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue({
-      authorized: false,
-      status: 403,
-      error: 'Forbidden',
-    })
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: 520194 } as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
-    await expect(TrophyRoomPage({})).rejects.toThrow('NEXT_REDIRECT:/events')
-    expect(mockRedirect).toHaveBeenCalledWith('/events')
-    expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
+    const jsx = await TrophyRoomPage({})
+    render(jsx)
+
+    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('admin-preview-banner')).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: /dentistry/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Dentistry/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Trophy Room' })).toBeInTheDocument()
+    expect(
+      screen.getByText("Celebrating our community's podium finishes together — newest first.")
+    ).toBeInTheDocument()
+    expect(screen.getByText('2 Podium Trophies')).toBeInTheDocument()
+
+    const cards = screen.getAllByRole('article')
+    expect(cards).toHaveLength(2)
+    expect(cards.every((c) => c.getAttribute('data-trophy-kind') === 'podium')).toBe(true)
   })
 
   it('shows Admin Preview Banner, shared timeframe filters (default Rolling 1y), Podium + Dentistry cards by default under 2/3/4 cutoffs, and live-updates cards when editing cutoffs', async () => {
     const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     const jsx = await TrophyRoomPage({})
@@ -306,10 +332,10 @@ describe('TrophyRoomPage', () => {
 
   it('allows admins to toggle Dentistry Awards Preview off to view Podium-only cards', async () => {
     const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     const jsx = await TrophyRoomPage({})
@@ -337,10 +363,10 @@ describe('TrophyRoomPage', () => {
 
   it('filters trophies by Rolling (default 1y), All-Time, Year, and iRacing Season, deriving options strictly from currently visible eligible trophies', async () => {
     const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
       {
         id: 'race-2026-s4',
@@ -470,10 +496,10 @@ describe('TrophyRoomPage', () => {
   })
 
   it('renders a period-aware empty state with a View All-Time Trophies link when a rolling window has 0 trophies', async () => {
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
       {
         id: 'race-old-podium',
@@ -510,10 +536,10 @@ describe('TrophyRoomPage', () => {
   })
 
   it('respects the viewer timezone cookie when formatting race dates', async () => {
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     // 2026-11-23T02:00:00Z is Nov 22, 2026 in America/Los_Angeles
     mockCookieGet.mockReturnValue({ value: 'America/Los_Angeles' })
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
@@ -543,10 +569,10 @@ describe('TrophyRoomPage', () => {
   })
 
   it('adapts empty state cleanly for default Dentistry-enabled vs Podium-only mode', async () => {
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
 
     const jsx = await TrophyRoomPage({})
@@ -565,7 +591,6 @@ describe('TrophyRoomPage', () => {
     window.localStorage.setItem(
       ADMIN_PREVIEW_STORAGE_KEY,
       JSON.stringify({
-        showTrophyRoom: true,
         showDentistryAwards: false,
         dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })
@@ -580,10 +605,10 @@ describe('TrophyRoomPage', () => {
 
   it('filters by My Trophies matching userId and/or iracingCustomerId without exposing other users IDs', async () => {
     const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: 412890 } as never)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
       // Match 1: matched via userId even with different custId
@@ -666,10 +691,10 @@ describe('TrophyRoomPage', () => {
 
   it('filters by Trophy Type and cumulative Award Tier (Bronze+, Silver+, Gold only) and syncs URL params', async () => {
     const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     // sampleResults yields 4 cards:
@@ -725,10 +750,10 @@ describe('TrophyRoomPage', () => {
 
   it('adapts cleanly when Dentistry Awards preview is toggled off so type=dentistry never traps the user', async () => {
     const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     // 1. Live toggle off while ?type=dentistry is active
@@ -756,7 +781,6 @@ describe('TrophyRoomPage', () => {
     window.localStorage.setItem(
       ADMIN_PREVIEW_STORAGE_KEY,
       JSON.stringify({
-        showHallOfFameAndTrophyRoom: true,
         showDentistryAwards: false,
         dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })
@@ -773,10 +797,10 @@ describe('TrophyRoomPage', () => {
 
   it('populates Car Class options dynamically and disables with explanatory tooltip when 0-1 classes exist', async () => {
     const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     const jsx = await TrophyRoomPage({})
@@ -818,10 +842,10 @@ describe('TrophyRoomPage', () => {
 
   it('searches case-insensitively by event or track name, updates URL debounced, preserves filters on timeframe switch, and resets cleanly from empty state', async () => {
     const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     const jsx = await TrophyRoomPage({})
@@ -865,10 +889,10 @@ describe('TrophyRoomPage', () => {
   })
 
   it('hydrates combined URL search params on initial server render and debounces search URL updates', async () => {
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     const jsx = await TrophyRoomPage({
@@ -917,10 +941,10 @@ describe('TrophyRoomPage', () => {
   })
 
   it('cancels pending search debounce timer when switching timeframe within 250ms', async () => {
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     const jsx = await TrophyRoomPage({})
@@ -951,10 +975,10 @@ describe('TrophyRoomPage', () => {
   })
 
   it('prevents in-flight search RSC echoes from overwriting cleared input and preserves clear dispatch', async () => {
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     const initialJsx = await TrophyRoomPage({})
@@ -990,11 +1014,11 @@ describe('TrophyRoomPage', () => {
 
   it('prefers authoritative DB null iracingCustomerId over stale session iracingCustomerId for My Trophies', async () => {
     const user = userEvent.setup()
-    const { verifyAdminSession } = await import('@/lib/auth-guards')
+    const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(verifyAdminSession).mockResolvedValue(adminGuard)
-    // DB authoritatively has null even though adminGuard.session.user.iracingCustomerId is 412890
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
+    // DB authoritatively has null even though adminSession.user.iracingCustomerId is 412890
     vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: null } as never)
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
       {

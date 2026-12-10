@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { verifyAdminSession } from '@/lib/auth-guards'
+import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import type { TrophyRoomRawSearchParams } from '@/lib/trophy-room-filters'
 import { DEFAULT_TIMEZONE, TIMEZONE_COOKIE_NAME, parseTimeZoneCookie } from '@/lib/timezone-utils'
@@ -17,10 +17,13 @@ interface Props {
 }
 
 export default async function TrophyRoomPage({ searchParams }: Props) {
-  const guard = await verifyAdminSession()
-  if (!guard.authorized) {
-    redirect(guard.status === 401 ? '/login' : '/events')
+  const session = await auth()
+  if (!session?.user?.id) {
+    redirect('/login')
   }
+
+  const userId = session.user.id
+  const isAdmin = session.user.role === 'ADMIN'
 
   const resolvedSearchParams = (await searchParams) || {}
   const filterParams: TrophyRoomRawSearchParams = {
@@ -43,7 +46,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
   const [currentUser, results] = await Promise.all([
     prisma.user?.findUnique
       ? prisma.user.findUnique({
-          where: { id: guard.userId },
+          where: { id: userId },
           select: { iracingCustomerId: true },
         })
       : Promise.resolve(null),
@@ -89,7 +92,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
   const viewerCustomerId =
     currentUser !== null && currentUser !== undefined
       ? currentUser.iracingCustomerId
-      : (guard.session.user.iracingCustomerId ?? null)
+      : (session.user.iracingCustomerId ?? null)
 
   // Evaluate whether the signed-in viewer drove on the server and strip driver.userId
   // so other users' internal account IDs are never serialized into Client Component props.
@@ -97,7 +100,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     ...result,
     viewerDrove: result.drivers.some(
       (driver) =>
-        driver.userId === guard.userId ||
+        driver.userId === userId ||
         (viewerCustomerId !== null && driver.custId === viewerCustomerId)
     ),
     drivers: result.drivers.map((driver) => ({
@@ -113,6 +116,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       results={serializedResults}
       viewerTimeZone={viewerTimeZone}
       viewerCustomerId={viewerCustomerId}
+      isAdmin={isAdmin}
       rawSearchParams={filterParams}
       serverNowIso={serverNowIso}
     />

@@ -3681,7 +3681,7 @@ describe('sendRaceResultNotification', () => {
     expect(body.embeds[0].description).not.toContain('Dentistry')
     expect(body.components).toHaveLength(1)
     const labels = (body.components[0].components as Array<{ label: string }>).map((b) => b.label)
-    expect(labels).toEqual(['iRacing Result', 'View Event'])
+    expect(labels).toEqual(['iRacing Result', 'View Event', 'View Trophy Room'])
   })
 
   it('returns false non-fatally on Discord HTTP or network errors', async () => {

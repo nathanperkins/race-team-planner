@@ -1414,9 +1414,9 @@ describe('results-sync-service', () => {
           ],
         })
       )
-      expect(
-        vi.mocked(sendRaceResultNotification).mock.calls[0]?.[0]?.trophyRoomUrl
-      ).toBeUndefined()
+      expect(vi.mocked(sendRaceResultNotification).mock.calls[0]?.[0]?.trophyRoomUrl).toBe(
+        'https://planner.example.com/trophy-room'
+      )
       vi.unstubAllEnvs()
     })
 

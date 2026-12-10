@@ -8,7 +8,6 @@ import { Session } from 'next-auth'
 import Image from 'next/image'
 import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
 import { resolveDiscordHref } from '@/lib/discord-utils'
-import { useAdminPreviewSettings } from '@/lib/admin-preview'
 import { appVersion } from '@/lib/version'
 
 interface NavLinkProps {
@@ -97,15 +96,12 @@ export default function Sidebar({
   const pathname = usePathname()
   const { data: hookSession } = useSession()
   const session = propSession || hookSession
-  const isAdmin = session?.user?.role === 'ADMIN'
-  const { settings: adminPreviews } = useAdminPreviewSettings(isAdmin)
 
   if (!session?.user) return null
 
   const onboardingStatus = getOnboardingStatus(session)
   const isSetupComplete = onboardingStatus === OnboardingStatus.COMPLETE
   const userId = session.user.id
-  const showTrophyRoomPreview = isAdmin && adminPreviews.showTrophyRoom
 
   const checkActive = (path: string) => {
     if (path === '/' && pathname === '/') return true
@@ -119,7 +115,6 @@ export default function Sidebar({
         {isSetupComplete ? (
           <MainSection
             userId={userId}
-            showTrophyRoomPreview={showTrophyRoomPreview}
             checkActive={checkActive}
             onLinkClick={onLinkClick}
             feedbackUrl={feedbackUrl}
@@ -151,14 +146,12 @@ export default function Sidebar({
 
 function MainSection({
   userId,
-  showTrophyRoomPreview,
   checkActive,
   onLinkClick,
   feedbackUrl,
   userGuideUrl,
 }: {
   userId: string
-  showTrophyRoomPreview: boolean
   checkActive: (p: string) => boolean
   onLinkClick?: () => void
   feedbackUrl?: string
@@ -190,14 +183,12 @@ function MainSection({
         isActive={checkActive('/hall-of-fame')}
         onClick={onLinkClick}
       />
-      {showTrophyRoomPreview && (
-        <NavLink href="/trophy-room" isActive={checkActive('/trophy-room')} onClick={onLinkClick}>
-          <span className={styles.previewLinkRow}>
-            <span>Trophy Room</span>
-            <span className={styles.previewBadge}>Preview</span>
-          </span>
-        </NavLink>
-      )}
+      <NavLink
+        href="/trophy-room"
+        label="Trophy Room"
+        isActive={checkActive('/trophy-room')}
+        onClick={onLinkClick}
+      />
 
       <div className={styles.navDivider} />
 
