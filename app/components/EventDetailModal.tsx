@@ -404,7 +404,7 @@ export default function EventDetailModal({
 
             {/* Verified Race Results */}
             {hasVerifiedResults && event.raceResults && (
-              <EventRaceResults raceResults={event.raceResults} isAdmin={isAdmin} />
+              <EventRaceResults raceResults={event.raceResults} />
             )}
 
             {/* Race Sessions */}

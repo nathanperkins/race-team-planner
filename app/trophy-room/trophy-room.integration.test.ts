@@ -102,20 +102,12 @@ afterAll(async () => {
   await testPrisma.$disconnect()
 })
 
-describe('Trophy Room real PostgreSQL integration (#414, #413)', () => {
-  it('allows regular non-admin members to open Trophy Room cleanly (Podiums only, no preview banner) and honors My Trophies', async () => {
+describe('Trophy Room real PostgreSQL integration (#414, #413, #385)', () => {
+  it('allows regular non-admin members to view graduated Podiums + Dentistry Awards without preview banner and honors My Trophies', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'))
 
     await seedDatabase(testPrisma)
-
-    window.localStorage.setItem(
-      'rtp_admin_feature_previews_v1',
-      JSON.stringify({
-        showDentistryAwards: true,
-        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
-      })
-    )
 
     mockAuth.mockResolvedValue({
       user: {
@@ -133,15 +125,15 @@ describe('Trophy Room real PostgreSQL integration (#414, #413)', () => {
 
     expect(mockRedirect).not.toHaveBeenCalled()
     expect(screen.queryByTestId('admin-preview-banner')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Dentistry/i)).not.toBeInTheDocument()
-    expect(screen.getAllByRole('article')).toHaveLength(6)
-    expect(screen.getByText('6 Podium Trophies')).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(12)
+    expect(screen.getByText('12 trophies · 6 Podiums · 6 Dentistry')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /my trophies/i }))
-    expect(screen.getAllByRole('article').length).toBeGreaterThan(0)
-    expect(
-      screen.getAllByRole('article').every((c) => c.getAttribute('data-trophy-kind') === 'podium')
-    ).toBe(true)
+    const bobCards = screen.getAllByRole('article')
+    expect(bobCards).toHaveLength(6)
+    expect(bobCards.some((c) => c.getAttribute('data-trophy-kind') === 'podium')).toBe(true)
+    expect(bobCards.some((c) => c.getAttribute('data-trophy-kind') === 'dentistry')).toBe(true)
+    expect(screen.queryByText('[MOCK] Imola 4hr Endurance')).not.toBeInTheDocument()
   })
 
   it('filters seeded multi-class/multi-tier trophies, honors My Trophies, and excludes non-qualifying SOLO_ENTRY and INSUFFICIENT_SRG_DRIVERS rows', async () => {
@@ -201,6 +193,16 @@ describe('Trophy Room real PostgreSQL integration (#414, #413)', () => {
     expect(screen.getAllByRole('article')).toHaveLength(2)
     expect(screen.getAllByText('[MOCK] Imola 4hr Endurance')).toHaveLength(2)
     unmount()
+
+    // All-Time unfiltered render confirms 2025 DQ ([MOCK] Sebring 12hr (2025)) is still excluded
+    const allTimeUnfilteredJsx = await TrophyRoomPage({
+      searchParams: Promise.resolve({ timeframe: 'all' }),
+    })
+    const { unmount: unmountAllTime } = render(allTimeUnfilteredJsx)
+    expect(screen.getAllByRole('article')).toHaveLength(13)
+    expect(screen.getByText('[MOCK] Fuji 4hr Hosted Invitational')).toBeInTheDocument()
+    expect(screen.queryByText('[MOCK] Sebring 12hr (2025)')).not.toBeInTheDocument()
+    unmountAllTime()
 
     // Hydrate combined URL searchParams against All-Time dataset (includes 2025 Fuji ADMIN_IMPORT)
     const hydratedJsx = await TrophyRoomPage({
@@ -336,7 +338,7 @@ describe('Trophy Room real PostgreSQL integration (#414, #413)', () => {
       },
     })
 
-    // 4. Non-qualifying SOLO_ENTRY with Alice's custId (must NEVER appear at all)
+    // 4. Non-qualifying SOLO_ENTRY, DNF, and DQ with Alice's custId (must NEVER appear at all)
     await testPrisma.raceResult.create({
       data: {
         subsessionId: 991004,
@@ -363,6 +365,60 @@ describe('Trophy Room real PostgreSQL integration (#414, #413)', () => {
       },
     })
 
+    await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 991005,
+        iracingTeamId: -41005,
+        eventName: 'DNF Podium Excluded',
+        seriesName: 'Special Events',
+        trackName: 'Daytona',
+        carClassName: 'GT3',
+        teamName: 'Team DNF',
+        startTime: new Date('2026-11-12T12:00:00.000Z'),
+        raceDurationMins: 180,
+        finishPosition: 1,
+        finishPositionInClass: 1,
+        carsInClass: 14,
+        carsOverall: 28,
+        strengthOfField: 2100,
+        lapsComplete: 90,
+        incidents: 0,
+        isFinished: false,
+        countsForParticipation: true,
+        qualificationReason: ParticipationQualification.QUALIFIED,
+        drivers: {
+          create: [{ custId: 412890, userId: alice.id, displayName: 'Alice Trophy' }],
+        },
+      },
+    })
+
+    await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 991006,
+        iracingTeamId: -41006,
+        eventName: 'DQ Podium Excluded',
+        seriesName: 'Special Events',
+        trackName: 'Suzuka',
+        carClassName: 'GT3',
+        teamName: 'Team DQ',
+        startTime: new Date('2026-11-14T12:00:00.000Z'),
+        raceDurationMins: 180,
+        finishPosition: 1,
+        finishPositionInClass: 1,
+        carsInClass: 14,
+        carsOverall: 28,
+        strengthOfField: 2100,
+        lapsComplete: 90,
+        incidents: 0,
+        isDisqualified: true,
+        countsForParticipation: true,
+        qualificationReason: ParticipationQualification.QUALIFIED,
+        drivers: {
+          create: [{ custId: 412890, userId: alice.id, displayName: 'Alice Trophy' }],
+        },
+      },
+    })
+
     // With DB iracingCustomerId = 412890 -> matches both UserId Linked + CustId Retroactive
     const jsx1 = await TrophyRoomPage({
       searchParams: Promise.resolve({ timeframe: 'all', mine: '1' }),
@@ -375,6 +431,8 @@ describe('Trophy Room real PostgreSQL integration (#414, #413)', () => {
     expect(screen.getByText('CustId Retroactive Race')).toBeInTheDocument()
     expect(screen.queryByText('Other Squad Podium')).not.toBeInTheDocument()
     expect(screen.queryByText('Solo Podium Excluded')).not.toBeInTheDocument()
+    expect(screen.queryByText('DNF Podium Excluded')).not.toBeInTheDocument()
+    expect(screen.queryByText('DQ Podium Excluded')).not.toBeInTheDocument()
     unmount()
 
     // Clear DB iracingCustomerId to null while JWT session still has stale 412890

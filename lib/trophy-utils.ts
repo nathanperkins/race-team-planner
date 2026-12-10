@@ -4,14 +4,6 @@ export type TrophyTier = 'GOLD' | 'SILVER' | 'BRONZE'
 
 export type TrophyKind = 'PODIUM' | 'DENTISTRY'
 
-export interface DentistryThresholds {
-  gold: number
-  silver: number
-  bronze: number
-}
-
-export const MAX_DENTISTRY_THRESHOLD = 100
-
 /**
  * Strict upper bounds (`incidentsPerHour < threshold`) for Dentistry Award tiers.
  */
@@ -20,66 +12,6 @@ export const DENTISTRY_THRESHOLDS = {
   SILVER: 3,
   BRONZE: 4,
 } as const
-
-export const DEFAULT_DENTISTRY_THRESHOLDS: DentistryThresholds = Object.freeze({
-  gold: DENTISTRY_THRESHOLDS.GOLD,
-  silver: DENTISTRY_THRESHOLDS.SILVER,
-  bronze: DENTISTRY_THRESHOLDS.BRONZE,
-})
-
-export type ValidateDentistryThresholdsResult =
-  { valid: true; thresholds: DentistryThresholds } | { valid: false; error: string }
-
-/**
- * Validates custom Dentistry Award `incidentsPerHour` thresholds.
- * Enforces finite numbers with `0 < gold < silver < bronze <= MAX_DENTISTRY_THRESHOLD`.
- */
-export function validateDentistryThresholds(
-  thresholds: Partial<DentistryThresholds> | null | undefined
-): ValidateDentistryThresholdsResult {
-  if (!thresholds || typeof thresholds !== 'object') {
-    return { valid: false, error: 'All cutoffs must be valid numbers.' }
-  }
-
-  const { gold, silver, bronze } = thresholds
-  if (
-    typeof gold !== 'number' ||
-    typeof silver !== 'number' ||
-    typeof bronze !== 'number' ||
-    !Number.isFinite(gold) ||
-    !Number.isFinite(silver) ||
-    !Number.isFinite(bronze)
-  ) {
-    return { valid: false, error: 'All cutoffs must be valid numbers.' }
-  }
-
-  if (gold <= 0 || silver <= 0 || bronze <= 0) {
-    return { valid: false, error: 'All cutoffs must be greater than 0 x/hr.' }
-  }
-
-  if (
-    gold > MAX_DENTISTRY_THRESHOLD ||
-    silver > MAX_DENTISTRY_THRESHOLD ||
-    bronze > MAX_DENTISTRY_THRESHOLD
-  ) {
-    return {
-      valid: false,
-      error: `Cutoffs must be ${MAX_DENTISTRY_THRESHOLD} x/hr or less.`,
-    }
-  }
-
-  if (!(gold < silver && silver < bronze)) {
-    return {
-      valid: false,
-      error: 'Cutoffs must increase strictly: Gold < Silver < Bronze.',
-    }
-  }
-
-  return {
-    valid: true,
-    thresholds: { gold, silver, bronze },
-  }
-}
 
 export interface PodiumEligibilityInput {
   isFinished: boolean
@@ -171,8 +103,6 @@ export interface DentistryTrophyCard extends TrophyCardBase {
 export type TrophyCard = PodiumTrophyCard | DentistryTrophyCard
 
 export interface ExpandTrophyCardsOptions {
-  includeDentistry?: boolean
-  dentistryThresholds?: DentistryThresholds
   viewerUserId?: string | null
   viewerCustomerId?: number | null
 }
@@ -207,14 +137,9 @@ export function getPodiumTier(result: PodiumEligibilityInput): TrophyTier | null
 /**
  * Determines whether a team race result qualifies for a clean-driving Dentistry Award.
  * Requires finishing the race without disqualification and a positive race duration.
- * Defaults to strict `<` thresholds (`< 2` Gold, `< 3` Silver, `< 4` Bronze incidents/hour),
- * with optional custom thresholds for admin preview tuning (invalid custom thresholds safely
- * fall back to defaults).
+ * Uses strict `<` thresholds (`< 2` Gold, `< 3` Silver, `< 4` Bronze incidents/hour).
  */
-export function getDentistryAward(
-  result: DentistryEligibilityInput,
-  customThresholds?: DentistryThresholds
-): DentistryAward | null {
+export function getDentistryAward(result: DentistryEligibilityInput): DentistryAward | null {
   if (!result.isFinished || result.isDisqualified) {
     return null
   }
@@ -232,18 +157,15 @@ export function getDentistryAward(
     return null
   }
 
-  const validated = customThresholds ? validateDentistryThresholds(customThresholds) : null
-  const activeThresholds = validated?.valid ? validated.thresholds : DEFAULT_DENTISTRY_THRESHOLDS
-
   // Compare via integer-preserving cross-multiplication (`incidents * 60 < tier * durationMins`)
   // so exact boundaries like 7x in 105m (4.0x/hr) are not distorted by IEEE 754 rounding.
   const scaledIncidents = incidents * 60
   let tier: TrophyTier | null = null
-  if (scaledIncidents < activeThresholds.gold * raceDurationMins) {
+  if (scaledIncidents < DENTISTRY_THRESHOLDS.GOLD * raceDurationMins) {
     tier = 'GOLD'
-  } else if (scaledIncidents < activeThresholds.silver * raceDurationMins) {
+  } else if (scaledIncidents < DENTISTRY_THRESHOLDS.SILVER * raceDurationMins) {
     tier = 'SILVER'
-  } else if (scaledIncidents < activeThresholds.bronze * raceDurationMins) {
+  } else if (scaledIncidents < DENTISTRY_THRESHOLDS.BRONZE * raceDurationMins) {
     tier = 'BRONZE'
   }
 
@@ -411,8 +333,6 @@ export function expandTrophyCards(
   results: readonly TrophyRaceResultInput[],
   options?: ExpandTrophyCardsOptions
 ): TrophyCard[] {
-  const includeDentistry = options?.includeDentistry ?? true
-  const dentistryThresholds = options?.dentistryThresholds
   const viewerUserId =
     typeof options?.viewerUserId === 'string' && options.viewerUserId.length > 0
       ? options.viewerUserId
@@ -436,7 +356,7 @@ export function expandTrophyCards(
 
   for (const result of sortedResults) {
     const podiumTier = getPodiumTier(result)
-    const dentistryAward = includeDentistry ? getDentistryAward(result, dentistryThresholds) : null
+    const dentistryAward = getDentistryAward(result)
 
     if (!podiumTier && !dentistryAward) {
       continue

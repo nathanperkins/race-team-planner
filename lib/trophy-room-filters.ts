@@ -113,13 +113,6 @@ export function parseTrophyRoomFilters(
   }
 }
 
-export function resolveEffectiveTrophyType(
-  type: TrophyRoomTypeFilter,
-  includeDentistry: boolean
-): TrophyRoomTypeFilter {
-  return includeDentistry ? type : 'all'
-}
-
 export function matchesTrophyTier(cardTier: TrophyTier, filterTier: TrophyRoomTierFilter): boolean {
   if (filterTier === 'gold') return cardTier === 'GOLD'
   if (filterTier === 'silver') return cardTier === 'GOLD' || cardTier === 'SILVER'
@@ -166,7 +159,6 @@ export function matchesTrophyCarClass(
 }
 
 export interface ApplyTrophyRoomFiltersOptions {
-  includeDentistry?: boolean
   viewerCustomerId?: number | null
 }
 
@@ -177,7 +169,6 @@ export interface AppliedTrophyRoomFiltersResult<T extends TrophyCard = TrophyCar
   resolvedCarClass: string
   isCarClassDisabled: boolean
   carClassDisabledReason: string | null
-  effectiveType: TrophyRoomTypeFilter
   activeFilterCount: number
   hasActiveFilters: boolean
 }
@@ -187,14 +178,12 @@ export function applyTrophyRoomFilters<T extends TrophyCard>(
   filters: TrophyRoomFilterState,
   options?: ApplyTrophyRoomFiltersOptions
 ): AppliedTrophyRoomFiltersResult<T> {
-  const includeDentistry = options?.includeDentistry ?? true
   const viewerCustomerId = options?.viewerCustomerId ?? null
-  const effectiveType = resolveEffectiveTrophyType(filters.type, includeDentistry)
 
   const cardsBeforeClass = cards.filter((card) => {
     if (filters.mine && !matchesMyTrophies(card, viewerCustomerId)) return false
-    if (effectiveType === 'podium' && card.kind !== 'PODIUM') return false
-    if (effectiveType === 'dentistry' && card.kind !== 'DENTISTRY') return false
+    if (filters.type === 'podium' && card.kind !== 'PODIUM') return false
+    if (filters.type === 'dentistry' && card.kind !== 'DENTISTRY') return false
     if (!matchesTrophyTier(card.tier, filters.tier)) return false
     if (!matchesTrophySearch(card, filters.search)) return false
     return true
@@ -239,7 +228,7 @@ export function applyTrophyRoomFilters<T extends TrophyCard>(
 
   const activeFilterCount = [
     filters.mine,
-    effectiveType !== 'all',
+    filters.type !== 'all',
     filters.tier !== 'all',
     Boolean(resolvedCarClass),
     Boolean(filters.search.trim()),
@@ -252,25 +241,19 @@ export function applyTrophyRoomFilters<T extends TrophyCard>(
     resolvedCarClass,
     isCarClassDisabled,
     carClassDisabledReason,
-    effectiveType,
     activeFilterCount,
     hasActiveFilters: activeFilterCount > 0,
   }
 }
 
-export function toTrophyRoomQueryParams(
-  filters: TrophyRoomFilterState,
-  options?: { includeDentistry?: boolean }
-): Record<string, string> {
-  const includeDentistry = options?.includeDentistry ?? true
-  const effectiveType = resolveEffectiveTrophyType(filters.type, includeDentistry)
+export function toTrophyRoomQueryParams(filters: TrophyRoomFilterState): Record<string, string> {
   const params: Record<string, string> = {}
 
   if (filters.mine) {
     params.mine = '1'
   }
-  if (effectiveType !== 'all') {
-    params.type = effectiveType
+  if (filters.type !== 'all') {
+    params.type = filters.type
   }
   if (filters.tier !== 'all') {
     params.tier = filters.tier
@@ -289,12 +272,11 @@ export function toTrophyRoomQueryParams(
 
 export function buildTrophyRoomHref(
   timeframeSelection: TrophyRoomTimeframeSelection,
-  filters: TrophyRoomFilterState,
-  options?: { includeDentistry?: boolean }
+  filters: TrophyRoomFilterState
 ): string {
   return buildResultsTimeframeHref(
     '/trophy-room',
     timeframeSelection,
-    toTrophyRoomQueryParams(filters, options)
+    toTrophyRoomQueryParams(filters)
   )
 }

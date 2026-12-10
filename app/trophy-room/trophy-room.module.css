@@ -23,84 +23,6 @@
   margin: 0 auto;
 }
 
-.bannerWrap {
-  margin-bottom: 1.5rem;
-}
-
-.previewControlsHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.previewToggleGroup {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.previewToggleText {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.previewToggleLabel {
-  font-size: 0.86rem;
-  font-weight: 700;
-  color: #f8fafc;
-}
-
-.previewToggleHint {
-  font-size: 0.78rem;
-  color: #cbd5e1;
-}
-
-.switchTrack {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  width: 2.6rem;
-  height: 1.45rem;
-  padding: 0.15rem;
-  border-radius: 9999px;
-  border: 1px solid #475569;
-  background: #0f172a;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease;
-}
-
-.switchTrack:focus-visible {
-  outline: 2px solid #fbbf24;
-  outline-offset: 2px;
-}
-
-.switchTrackOn {
-  background: rgba(16, 185, 129, 0.35);
-  border-color: rgba(52, 211, 153, 0.8);
-}
-
-.switchThumb {
-  width: 1.05rem;
-  height: 1.05rem;
-  border-radius: 9999px;
-  background: #94a3b8;
-  transform: translateX(0);
-  transition:
-    transform 0.18s ease,
-    background-color 0.18s ease;
-}
-
-.switchThumbOn {
-  background: #6ee7b7;
-  transform: translateX(1.12rem);
-}
-
 .header {
   display: flex;
   flex-direction: column;
@@ -471,6 +393,10 @@
   .selectField {
     width: 100%;
     justify-content: space-between;
+  }
+
+  .filterLabel {
+    min-width: 3.1rem;
   }
 
   .classTooltipWrap {
@@ -956,6 +882,14 @@
 .emptySecondaryButton:focus-visible {
   outline: 2px solid #93c5fd;
   outline-offset: 2px;
+}
+
+.footnote {
+  margin: 1.5rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: #94a3b8;
+  text-align: center;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -7,7 +7,6 @@ import {
   matchesTrophySearch,
   matchesTrophyTier,
   parseTrophyRoomFilters,
-  resolveEffectiveTrophyType,
   toTrophyRoomQueryParams,
 } from './trophy-room-filters'
 import { expandTrophyCards, type TrophyCard, type TrophyRaceResultInput } from './trophy-utils'
@@ -161,12 +160,6 @@ describe('individual filter predicates', () => {
     expect(matchesTrophySearch(glenCard, 'Alice')).toBe(false)
     expect(matchesTrophySearch(glenCard, '   ')).toBe(true)
   })
-
-  it('resolves Trophy Type to all when Dentistry preview is turned off', () => {
-    expect(resolveEffectiveTrophyType('dentistry', true)).toBe('dentistry')
-    expect(resolveEffectiveTrophyType('dentistry', false)).toBe('all')
-    expect(resolveEffectiveTrophyType('podium', false)).toBe('all')
-  })
 })
 
 describe('applyTrophyRoomFilters', () => {
@@ -247,40 +240,6 @@ describe('applyTrophyRoomFilters', () => {
       'No car classes available in the active trophies.'
     )
   })
-
-  it('prevents unreachable empty state when type=dentistry is active and Dentistry preview is off', () => {
-    const podiumOnlyCards = expandTrophyCards(
-      [
-        {
-          id: 'glen-gt3',
-          subsessionId: 81492031,
-          eventName: 'Glen 6hr',
-          trackName: 'Watkins Glen',
-          carClassName: 'GT3',
-          startTime: new Date('2026-11-22T18:00:00Z'),
-          raceDurationMins: 360,
-          finishPositionInClass: 1,
-          carsInClass: 18,
-          strengthOfField: 2180,
-          incidents: 8,
-          isFinished: true,
-          isDisqualified: false,
-          drivers: [],
-        },
-      ],
-      { includeDentistry: false }
-    )
-
-    const result = applyTrophyRoomFilters(
-      podiumOnlyCards,
-      { ...DEFAULT_TROPHY_ROOM_FILTERS, type: 'dentistry' },
-      { includeDentistry: false }
-    )
-
-    expect(result.effectiveType).toBe('all')
-    expect(result.filteredCards).toHaveLength(1)
-    expect(result.hasActiveFilters).toBe(false)
-  })
 })
 
 describe('URL serialization round-trip', () => {
@@ -310,12 +269,10 @@ describe('URL serialization round-trip', () => {
     )
     expect(parsedBack).toEqual(custom)
 
-    // Omitting type=dentistry when Dentistry preview is off
-    expect(
-      toTrophyRoomQueryParams(
-        { ...DEFAULT_TROPHY_ROOM_FILTERS, type: 'dentistry', mine: true },
-        { includeDentistry: false }
-      )
-    ).toEqual({ mine: '1' })
+    const dentistryHref = buildTrophyRoomHref(
+      { timeframe: 'rolling', rollingWindow: '1y' },
+      { ...DEFAULT_TROPHY_ROOM_FILTERS, type: 'dentistry', mine: true }
+    )
+    expect(dentistryHref).toBe('/trophy-room?mine=1&type=dentistry')
   })
 })

@@ -1726,6 +1726,8 @@ describe('Discord Utils', () => {
       expect(isSafeHttpUrl('data:text/html,<h1>x</h1>')).toBe(false)
       expect(isSafeHttpUrl('discord://-/channels/1/2')).toBe(false)
       expect(isSafeHttpUrl('not-a-url')).toBe(false)
+      expect(isSafeHttpUrl('https://example.com/\npath')).toBe(false)
+      expect(isSafeHttpUrl('https://example.com/has space')).toBe(false)
       expect(isSafeHttpUrl('')).toBe(false)
       expect(isSafeHttpUrl(null)).toBe(false)
     })
@@ -1762,8 +1764,8 @@ describe('Discord Utils', () => {
       ...overrides,
     })
 
-    it('celebrates Podium Trophy with View Trophy Room button while still suppressing Dentistry Awards in public Discord embeds', () => {
-      const data = makeResultData({ incidents: 2 }) // 0.33x/hr clean podium
+    it('celebrates both Podium Trophy and Dentistry Award with View Trophy Room button', () => {
+      const data = makeResultData({ incidents: 2 }) // 0.33x/hr -> Gold Dentistry + Gold Podium
       const embed = buildRaceResultEmbed(data, 'Race Team Planner')
       const buttons = buildRaceResultButtons(data)
 
@@ -1773,8 +1775,8 @@ describe('Discord Utils', () => {
       expect(embed.description).toContain('Watkins Glen International (Boot)')
       expect(embed.description).toContain('Podium Trophy:')
       expect(embed.description).toContain('1st of 18 in GT3')
-      expect(embed.description).not.toContain('Dentistry')
-      expect(embed.title).not.toContain('🦷')
+      expect(embed.description).toContain('Dentistry Award:')
+      expect(embed.description).toContain('Gold Dentistry · 0.33x/hr (2x in 6h)')
 
       const driversField = embed.fields.find((f) => f.name.includes('Drivers'))
       expect(driversField?.value).toContain('Alice Planner')
@@ -1803,22 +1805,23 @@ describe('Discord Utils', () => {
       expect(labels).toEqual(['iRacing Result', 'View Event', 'View Trophy Room'])
     })
 
-    it('treats clean non-podium finish as a standard blue finish without Dentistry Award, tooth emoji, emerald color, or View Trophy Room button', () => {
+    it('celebrates Dentistry-only finish with tooth emoji title, emerald color, and View Trophy Room button', () => {
       const data = makeResultData({
         finishPosition: 12,
         finishPositionInClass: 6,
-        incidents: 2, // 0.33x/hr -> clean driving, but suppressed in public Discord until Dentistry graduates
+        incidents: 2, // 0.33x/hr -> Gold Dentistry (no Podium)
       })
       const embed = buildRaceResultEmbed(data, 'Race Team Planner')
       const buttons = buildRaceResultButtons(data)
 
-      expect(embed.title).toBe('🏁 APEX Blue — Watkins Glen 6 Hours')
-      expect(embed.title).not.toContain('🦷')
-      expect(embed.color).toBe(0x3b82f6)
+      expect(embed.title).toBe('🦷✨ APEX Blue — Watkins Glen 6 Hours')
+      expect(embed.color).toBe(0x10b981)
       expect(embed.description).not.toContain('Podium Trophy:')
-      expect(embed.description).not.toContain('Dentistry')
+      expect(embed.description).toContain(
+        '🦷✨ **Dentistry Award:** Gold Dentistry · 0.33x/hr (2x in 6h)'
+      )
       const labels = (buttons![0].components as Array<{ label: string }>).map((b) => b.label)
-      expect(labels).toEqual(['iRacing Result', 'View Event'])
+      expect(labels).toEqual(['iRacing Result', 'View Event', 'View Trophy Room'])
     })
 
     it('renders regular non-award finish cleanly without View Trophy Room button', () => {

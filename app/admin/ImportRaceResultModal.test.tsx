@@ -99,7 +99,7 @@ const SAMPLE_PREVIEW: SubsessionPreviewData = {
       isFinished: true,
       podiumTier: null,
       dentistryAward: {
-        tier: 'SILVER',
+        tier: 'BRONZE',
         incidentsPerHour: 3.5,
         incidents: 42,
         durationHours: 12,
@@ -176,7 +176,7 @@ describe('ImportRaceResultModal & Button', () => {
     expect(previewSubsessionResultAction).not.toHaveBeenCalled()
   })
 
-  it('displays preview summary, Podium + default (Preview) Dentistry badges, linked/unlinked drivers, and imports selected teams', async () => {
+  it('displays preview summary, Podium + Dentistry award badges, linked/unlinked drivers, and imports selected teams', async () => {
     const user = userEvent.setup()
     vi.mocked(previewSubsessionResultAction).mockResolvedValueOnce({
       success: true,
@@ -212,9 +212,8 @@ describe('ImportRaceResultModal & Button', () => {
     expect(screen.getByText('Official')).toBeInTheDocument()
     expect(screen.getByText('2,450 SOF')).toBeInTheDocument()
     expect(screen.getByText(/Silver Podium · 2nd of 22 in GT3 Class/i)).toBeInTheDocument()
-    // Dentistry preview toggle is ON by default for admins -> (Preview) badges show under 2/3/4 defaults
-    expect(screen.getByText(/Gold Dentistry · 1\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
-    expect(screen.getByText(/Bronze Dentistry · 3\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
+    expect(screen.getByText('Gold Dentistry · 1.50x/hr')).toBeInTheDocument()
+    expect(screen.getByText('Bronze Dentistry · 3.50x/hr')).toBeInTheDocument()
     expect(screen.getByText(/Already imported · will update/i)).toBeInTheDocument()
     expect(screen.getByText('Alex (Planner)')).toBeInTheDocument()
     expect(screen.getByText('Jamie Stint')).toBeInTheDocument()
@@ -256,50 +255,28 @@ describe('ImportRaceResultModal & Button', () => {
     )
   })
 
-  it('recalculates (Preview) Dentistry badges on duration change and hides them when Dentistry preview is turned off', async () => {
+  it('recalculates Dentistry badges cleanly when switching attached planner event duration', async () => {
     const user = userEvent.setup()
     vi.mocked(previewSubsessionResultAction).mockResolvedValueOnce({
       success: true,
       preview: SAMPLE_PREVIEW,
     })
 
-    const { unmount } = render(<ImportRaceResultModal onClose={vi.fn()} />)
+    render(<ImportRaceResultModal onClose={vi.fn()} />)
 
     await user.type(screen.getByLabelText(/iracing subsession id/i), '74123456')
     await user.click(screen.getByRole('button', { name: /^preview$/i }))
 
-    // 18x / 12h = 1.50x/hr -> Gold Dentistry under 2/3/4 defaults, labeled (Preview)
-    expect(await screen.findByText(/Gold Dentistry · 1\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
-    // 42x / 12h = 3.50x/hr -> Bronze Dentistry under 2/3/4 defaults, labeled (Preview)
-    expect(screen.getByText(/Bronze Dentistry · 3\.50x\/hr \(Preview\)/i)).toBeInTheDocument()
+    // 18x / 12h = 1.50x/hr -> Gold Dentistry under locked 2/3/4 cutoffs
+    expect(await screen.findByText('Gold Dentistry · 1.50x/hr')).toBeInTheDocument()
+    // 42x / 12h = 3.50x/hr -> Bronze Dentistry under locked 2/3/4 cutoffs
+    expect(screen.getByText('Bronze Dentistry · 3.50x/hr')).toBeInTheDocument()
 
     // Switch to the 3h event: 18x / 3h = 6.0x/hr (not < 4.0, so no Dentistry award)
     await user.selectOptions(screen.getByLabelText(/attach to planner event/i), 'evt-short')
     expect(screen.queryByText(/Dentistry ·/i)).not.toBeInTheDocument()
-
-    unmount()
-
-    // When admin explicitly disables Dentistry preview, Dentistry badges stay hidden
-    window.localStorage.setItem(
-      'rtp_admin_feature_previews_v1',
-      JSON.stringify({
-        showDentistryAwards: false,
-        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
-      })
-    )
-    vi.mocked(previewSubsessionResultAction).mockResolvedValueOnce({
-      success: true,
-      preview: SAMPLE_PREVIEW,
-    })
-
-    render(<ImportRaceResultModal onClose={vi.fn()} />)
-    await user.type(screen.getByLabelText(/iracing subsession id/i), '74123456')
-    await user.click(screen.getByRole('button', { name: /^preview$/i }))
-
-    expect(await screen.findByText(/Silver Podium · 2nd of 22 in GT3 Class/i)).toBeInTheDocument()
-    expect(screen.queryByText(/Dentistry/i)).not.toBeInTheDocument()
     expect(
-      screen.getByText(/No Podium Trophy \(result is still saved to race history\)/i)
+      screen.getByText(/No Podium or Dentistry awards \(result is still saved to race history\)/i)
     ).toBeInTheDocument()
   })
 

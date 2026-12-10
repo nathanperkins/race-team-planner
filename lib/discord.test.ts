@@ -3678,8 +3678,31 @@ describe('sendRaceResultNotification', () => {
     expect(body.flags).toBe(4096)
     expect(body.embeds).toHaveLength(1)
     expect(body.embeds[0].title).toContain('🥇 APEX Blue')
-    expect(body.embeds[0].description).not.toContain('Dentistry')
+    expect(body.embeds[0].description).toContain('Dentistry Award:')
+    expect(body.embeds[0].description).toContain('Gold Dentistry')
     expect(body.components).toHaveLength(1)
+    const labels = (body.components[0].components as Array<{ label: string }>).map((b) => b.label)
+    expect(labels).toEqual(['iRacing Result', 'View Event', 'View Trophy Room'])
+  })
+
+  it('celebrates Dentistry-only non-podium finishes with tooth emoji title, emerald color, and View Trophy Room button', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+
+    const ok = await sendRaceResultNotification(
+      sampleResult({
+        finishPosition: 10,
+        finishPositionInClass: 5,
+        incidents: 14, // 2.33x/hr -> Silver Dentistry (no Podium)
+      })
+    )
+
+    expect(ok).toBe(true)
+    const [, init] = vi.mocked(fetch).mock.calls[0]
+    const body = JSON.parse(init!.body as string)
+    expect(body.embeds[0].title).toBe('🦷✨ APEX Blue — Watkins Glen 6 Hours')
+    expect(body.embeds[0].color).toBe(0x10b981)
+    expect(body.embeds[0].description).not.toContain('Podium Trophy:')
+    expect(body.embeds[0].description).toContain('Silver Dentistry · 2.33x/hr (14x in 6h)')
     const labels = (body.components[0].components as Array<{ label: string }>).map((b) => b.label)
     expect(labels).toEqual(['iRacing Result', 'View Event', 'View Trophy Room'])
   })

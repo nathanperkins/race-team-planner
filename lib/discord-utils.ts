@@ -1,7 +1,10 @@
 import {
+  formatDentistryBadge,
+  formatDentistrySummary,
   formatOrdinal,
   formatPodiumBadge,
   formatTrophyDuration,
+  getDentistryAward,
   getIracingResultUrl,
   getPodiumTier,
   type TrophyTier,
@@ -1313,7 +1316,7 @@ const DISCORD_MAX_EMBED_FOOTER_LENGTH = 2048
 export function isSafeHttpUrl(url: string | null | undefined): url is string {
   if (!url) return false
   const trimmed = url.trim()
-  if (!trimmed) return false
+  if (!trimmed || hasControlOrWhitespace(trimmed)) return false
   try {
     const parsed = new URL(trimmed)
     return parsed.protocol === 'https:' || parsed.protocol === 'http:'
@@ -1406,9 +1409,8 @@ function formatRaceResultDriversField(drivers: readonly RaceResultNotificationDr
 
 /**
  * Builds a celebratory post-race result Discord embed for the main notifications channel.
- * Celebrates Podium Trophies using `lib/trophy-utils.ts` and handles regular finishes,
- * DNF, and DQ cleanly while respecting Discord embed character limits.
- * (Dentistry Awards remain suppressed in public Discord embeds while in admin-only preview.)
+ * Celebrates Podium Trophies and clean-driving Dentistry Awards using `lib/trophy-utils.ts`
+ * and handles regular finishes, DNF, and DQ cleanly while respecting Discord embed character limits.
  */
 export function buildRaceResultEmbed(
   data: RaceResultNotificationData,
@@ -1423,8 +1425,12 @@ export function buildRaceResultEmbed(
   timestamp: string
 } {
   const podiumTier = getPodiumTier(data)
+  const dentistryAward = getDentistryAward({
+    ...data,
+    raceDurationMins: data.raceDurationMins ?? null,
+  })
 
-  const titlePrefix = podiumTier ? PODIUM_MEDAL_EMOJI[podiumTier] : '🏁'
+  const titlePrefix = podiumTier ? PODIUM_MEDAL_EMOJI[podiumTier] : dentistryAward ? '🦷✨' : '🏁'
   const title = clampDiscordText(
     `${titlePrefix} ${data.teamName} — ${data.eventName}`,
     DISCORD_MAX_EMBED_TITLE_LENGTH
@@ -1433,6 +1439,8 @@ export function buildRaceResultEmbed(
   let color = 0x3b82f6 // Blue for completed regular finishes
   if (podiumTier) {
     color = PODIUM_EMBED_COLORS[podiumTier]
+  } else if (dentistryAward) {
+    color = 0x10b981 // Emerald for clean-driving Dentistry Awards
   } else if (data.isDisqualified || !data.isFinished) {
     color = 0x64748b // Slate for DNF / DQ
   }
@@ -1460,15 +1468,25 @@ export function buildRaceResultEmbed(
     descriptionLines.push(`⚠️ **Status:** DNF${reason ? ` (${reason})` : ''}`)
   }
 
-  if (podiumTier) {
+  if (podiumTier || dentistryAward) {
     descriptionLines.push('')
-    descriptionLines.push(
-      `${PODIUM_MEDAL_EMOJI[podiumTier]} **Podium Trophy:** ${formatPodiumBadge(
-        data.finishPositionInClass,
-        data.carsInClass,
-        data.carClassName
-      )}`
-    )
+    if (podiumTier) {
+      descriptionLines.push(
+        `${PODIUM_MEDAL_EMOJI[podiumTier]} **Podium Trophy:** ${formatPodiumBadge(
+          data.finishPositionInClass,
+          data.carsInClass,
+          data.carClassName
+        )}`
+      )
+    }
+    if (dentistryAward && typeof data.raceDurationMins === 'number') {
+      descriptionLines.push(
+        `🦷✨ **Dentistry Award:** ${formatDentistryBadge(dentistryAward)} (${formatDentistrySummary(
+          data.incidents,
+          data.raceDurationMins
+        )})`
+      )
+    }
   }
 
   const classFinishValue = formatPodiumBadge(
@@ -1541,7 +1559,7 @@ export function buildRaceResultEmbed(
 /**
  * Builds action-row link buttons for a post-race result Discord notification.
  * Validates all target URLs with `isSafeHttpUrl` before emitting components.
- * Emits a View Trophy Room link button on podium finishes (Dentistry remains suppressed until graduation).
+ * Emits a View Trophy Room link button when the result earned a Podium Trophy or Dentistry Award.
  */
 export function buildRaceResultButtons(
   data: RaceResultNotificationData
@@ -1562,7 +1580,14 @@ export function buildRaceResultButtons(
     buttons.push(buildViewEventButton(data.eventUrl.trim()))
   }
 
-  if (getPodiumTier(data) && isSafeHttpUrl(data.trophyRoomUrl)) {
+  const hasAward = Boolean(
+    getPodiumTier(data) ||
+    getDentistryAward({
+      ...data,
+      raceDurationMins: data.raceDurationMins ?? null,
+    })
+  )
+  if (hasAward && isSafeHttpUrl(data.trophyRoomUrl)) {
     buttons.push({
       type: 2,
       style: 5,
