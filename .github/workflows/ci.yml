@@ -15,7 +15,10 @@ concurrency:
 
 # NOTE: If you add, rename, or remove a job (or docker-build matrix entry) below,
 # update the `main branch` and `version branches` repository rulesets' required
-# status checks to match.
+# status checks to match. `dependency-review` is PR-diff-only and currently
+# non-required unless added to the rulesets. Out-of-band scans (CodeQL and Trivy
+# container/config scans) live in codeql.yml and security-scans.yml and do not
+# run on pull_request events so PRs are never blocked by upstream CVE or HEAD issues.
 jobs:
   format:
     runs-on: ubuntu-latest
@@ -227,26 +230,18 @@ jobs:
           cache-from: type=gha,scope=docker-${{ matrix.name }}
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=docker-{0}', matrix.name) || '' }}
 
-      - name: Scan ${{ matrix.name }} image for HIGH/CRITICAL vulnerabilities (report)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          scan-type: 'image'
-          image-ref: 'race-team-planner-${{ matrix.name }}:ci'
-          format: 'table'
-          ignore-unfixed: true
-          severity: 'CRITICAL,HIGH'
-          exit-code: '0'
+          persist-credentials: false
 
-      - name: Fail on fixable CRITICAL vulnerabilities in ${{ matrix.name }} image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_SKIP_DB_UPDATE: 'true'
-          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+      - name: Dependency Review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
-          scan-type: 'image'
-          image-ref: 'race-team-planner-${{ matrix.name }}:ci'
-          format: 'table'
-          ignore-unfixed: true
-          severity: 'CRITICAL'
-          exit-code: '1'
-          cache: 'false'
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+          show-patched-versions: true
