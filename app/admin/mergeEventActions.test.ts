@@ -23,6 +23,9 @@ const mockPrisma = vi.hoisted(() => ({
   race: {
     update: vi.fn(),
   },
+  raceTeam: {
+    upsert: vi.fn(),
+  },
   raceResult: {
     findMany: vi.fn(),
     updateMany: vi.fn(),
@@ -784,6 +787,176 @@ describe('mergeEventActions', () => {
             teamId: 'team-1',
           },
         ],
+      })
+    })
+
+    it('carries over source Event.discordMainMessageId when keeping the source event thread (#435)', async () => {
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordMainMessageId: 'msg-src-event',
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: 'thread-tgt-event',
+          discordMainMessageId: 'msg-tgt-event',
+          discordTeamThreads: { 'tgt-r1': { 'team-1': 'thread-tgt-team-1' } },
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const result = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(result.success).toBe(true)
+      expect(mockPrisma.event.update).toHaveBeenCalledWith({
+        where: { id: 'evt_tgt' },
+        data: {
+          discordTeamsThreadId: 'thread-src-event',
+          discordMainMessageId: 'msg-src-event',
+          discordTeamThreads: { 'tgt-r1': { 'team-1': 'thread-team-1' } },
+        },
+      })
+    })
+
+    it('clears stale target Event.discordMainMessageId when switching to source thread with null message ID, carries over when sharing same thread ID, and reconciles RaceTeam.discordMainMessageId (#435)', async () => {
+      // 1. Target has stale msg-tgt-event, source thread has discordMainMessageId: null -> cleared to null.
+      //    RaceTeam team-1 keeps source thread-team-1 (carrying msg-src-team-1);
+      //    RaceTeam team-2 switches from target thread (msg-tgt-team-2) to source thread with null message ID -> reset to null.
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordMainMessageId: null,
+          discordTeamThreads: {
+            'src-r1': { 'team-1': 'thread-team-1', 'team-2': 'thread-src-team-2' },
+          },
+          races: [
+            {
+              ...baseSourceEvent.races[0],
+              raceTeams: [
+                {
+                  id: 'rt-src-1',
+                  teamId: 'team-1',
+                  carClassId: 'cls_src_gt3',
+                  discordThreadId: 'thread-team-1',
+                  discordMainMessageId: 'msg-src-team-1',
+                  iracePlanUrl: null,
+                  carClass: { id: 'cls_src_gt3', externalId: -1 },
+                },
+                {
+                  id: 'rt-src-2',
+                  teamId: 'team-2',
+                  carClassId: 'cls_src_gt3',
+                  discordThreadId: 'thread-src-team-2',
+                  discordMainMessageId: null,
+                  iracePlanUrl: null,
+                  carClass: { id: 'cls_src_gt3', externalId: -1 },
+                },
+              ],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: 'thread-tgt-event',
+          discordMainMessageId: 'msg-tgt-event',
+          discordTeamThreads: {
+            'tgt-r1': { 'team-2': 'thread-tgt-team-2' },
+          },
+          races: [
+            {
+              ...baseTargetEvent.races[0],
+              raceTeams: [
+                {
+                  id: 'rt-tgt-2',
+                  teamId: 'team-2',
+                  carClassId: 'cls_tgt_gt3',
+                  discordThreadId: 'thread-tgt-team-2',
+                  discordMainMessageId: 'msg-tgt-team-2',
+                  iracePlanUrl: null,
+                },
+              ],
+            },
+          ],
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const res1 = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(res1.success).toBe(true)
+      expect(mockPrisma.event.update).toHaveBeenCalledWith({
+        where: { id: 'evt_tgt' },
+        data: {
+          discordTeamsThreadId: 'thread-src-event',
+          discordMainMessageId: null,
+          discordTeamThreads: {
+            'tgt-r1': { 'team-1': 'thread-team-1', 'team-2': 'thread-src-team-2' },
+          },
+        },
+      })
+      expect(mockPrisma.raceTeam.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { raceId_teamId: { raceId: 'tgt-r1', teamId: 'team-1' } },
+          create: expect.objectContaining({
+            discordThreadId: 'thread-team-1',
+            discordMainMessageId: 'msg-src-team-1',
+          }),
+          update: expect.objectContaining({
+            discordThreadId: 'thread-team-1',
+            discordMainMessageId: 'msg-src-team-1',
+          }),
+        })
+      )
+      expect(mockPrisma.raceTeam.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { raceId_teamId: { raceId: 'tgt-r1', teamId: 'team-2' } },
+          update: expect.objectContaining({
+            discordThreadId: 'thread-src-team-2',
+            discordMainMessageId: null,
+          }),
+        })
+      )
+
+      // 2. When source and target share the same discordTeamsThreadId and target has null message ID,
+      //    source's non-null discordMainMessageId is carried over.
+      vi.clearAllMocks()
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordTeamsThreadId: 'shared-event-thread',
+          discordMainMessageId: 'shared-event-msg',
+          discordTeamThreads: null,
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: 'shared-event-thread',
+          discordMainMessageId: null,
+          discordTeamThreads: null,
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const res2 = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(res2.success).toBe(true)
+      expect(mockPrisma.event.update).toHaveBeenCalledWith({
+        where: { id: 'evt_tgt' },
+        data: {
+          discordTeamsThreadId: 'shared-event-thread',
+          discordMainMessageId: 'shared-event-msg',
+        },
       })
     })
 

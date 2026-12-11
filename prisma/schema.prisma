@@ -8,21 +8,21 @@ datasource db {
 }
 
 model User {
-  id                  String         @id @default(cuid())
-  name                String?
-  email               String         @unique
-  emailVerified       DateTime?
-  image               String?
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
-  expectationsVersion Int            @default(0)
-  role                UserRole       @default(USER)
-  iracingName         String?
-  onboardedAnnounced  Boolean        @default(false)
-  iracingCustomerId   Int?           @unique
-  accounts            Account[]
-  racerStats          RacerStats[]
-  registrations       Registration[]
+  id                     String             @id @default(cuid())
+  name                   String?
+  email                  String             @unique
+  emailVerified          DateTime?
+  image                  String?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  expectationsVersion    Int                @default(0)
+  role                   UserRole           @default(USER)
+  iracingName            String?
+  onboardedAnnounced     Boolean            @default(false)
+  iracingCustomerId      Int?               @unique
+  accounts               Account[]
+  racerStats             RacerStats[]
+  registrations          Registration[]
   teams                  Team[]             @relation("UserTeams")
   raceResultDrivers      RaceResultDriver[]
   maintenanceActivations MaintenanceMode[]
@@ -62,25 +62,25 @@ model Account {
 }
 
 model Event {
-  id               String     @id @default(cuid())
-  name             String
+  id                   String       @id @default(cuid())
+  name                 String
   /// Derived from the earliest Race
-  startTime        DateTime
-  track            String
-  description      String?
-  createdAt        DateTime   @default(now())
-  updatedAt        DateTime   @updatedAt
-  externalId       String?    @unique
+  startTime            DateTime
+  track                String
+  description          String?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  externalId           String?      @unique
   /// Derived from the latest Race
-  endTime          DateTime
-  licenseGroup     Int?
-  relHumidity      Int?
-  skies            Int?
-  tempUnits        Int?
-  tempValue        Int?
+  endTime              DateTime
+  licenseGroup         Int?
+  relHumidity          Int?
+  skies                Int?
+  tempUnits            Int?
+  tempValue            Int?
   /// In minutes
-  durationMins     Int?
-  precipChance     Int?
+  durationMins         Int?
+  precipChance         Int?
   /// e.g., "Grand Prix", "Road Course"
   trackConfig          String?
   /// 1-based iRacing series race week number (differs from calendar week for biweekly/non-weekly series)
@@ -92,6 +92,7 @@ model Event {
   /// For custom events, user-typed car class names
   customCarClasses     String[]
   discordTeamsThreadId String?
+  discordMainMessageId String?
   /// Deprecated: dual-written alongside RaceTeam.discordThreadId for zero-downtime expand-and-contract safety; will be dropped in a follow-up release.
   discordTeamThreads   Json?
   races                Race[]
@@ -124,18 +125,19 @@ model Race {
 }
 
 model RaceTeam {
-  id              String         @id @default(cuid())
-  raceId          String
-  teamId          String
-  carClassId      String
-  discordThreadId String?
-  iracePlanUrl    String?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  race            Race           @relation(fields: [raceId], references: [id], onDelete: Cascade)
-  team            Team           @relation(fields: [teamId], references: [id], onDelete: Restrict)
-  carClass        CarClass       @relation(fields: [carClassId], references: [id], onDelete: Restrict)
-  registrations   Registration[]
+  id                   String         @id @default(cuid())
+  raceId               String
+  teamId               String
+  carClassId           String
+  discordThreadId      String?
+  discordMainMessageId String?
+  iracePlanUrl         String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  race                 Race           @relation(fields: [raceId], references: [id], onDelete: Cascade)
+  team                 Team           @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  carClass             CarClass       @relation(fields: [carClassId], references: [id], onDelete: Restrict)
+  registrations        Registration[]
 
   @@unique([raceId, teamId])
   @@index([teamId])

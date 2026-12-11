@@ -1124,7 +1124,156 @@ describe('upsertThreadMessage', () => {
     vi.restoreAllMocks()
   })
 
-  it('edits existing message when bot message is found', async () => {
+  it('edits existing message directly via PATCH when existingMessageId is provided without searching thread', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ id: 'stored-msg-1' }),
+    } as Response)
+
+    const result = await upsertThreadMessage(threadId, payload, botToken, 'stored-msg-1')
+
+    expect(result.response.ok).toBe(true)
+    expect(result.messageId).toBe('stored-msg-1')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('/channels/thread-123/messages/stored-msg-1'),
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      })
+    )
+    const searchCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([url, opts]) =>
+          url.toString().includes('/users/@me') ||
+          (url.toString().includes('/messages') && (!opts?.method || opts.method === 'GET'))
+      )
+    expect(searchCalls).toHaveLength(0)
+  })
+
+  it('falls back to findBotMessageInThread when stored existingMessageId returns 404 (10008 Unknown Message) and edits discovered message', async () => {
+    vi.mocked(fetch)
+      // Direct PATCH with stale stored ID returns 404 Unknown Message
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10008, message: 'Unknown Message' }),
+      } as Response)
+      // Fallback findBotMessageInThread: bot user ID
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'bot-user-123' }),
+      } as Response)
+      // Starter message check (found bot starter message)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: threadId, author: { id: 'bot-user-123' } }),
+      } as Response)
+      // PATCH discovered message succeeds
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: threadId }),
+      } as Response)
+
+    const result = await upsertThreadMessage(threadId, payload, botToken, 'stale-msg-999')
+
+    expect(result.response.ok).toBe(true)
+    expect(result.messageId).toBe(threadId)
+    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('/channels/thread-123/messages/stale-msg-999'),
+      expect.objectContaining({ method: 'PATCH' })
+    )
+    expect(fetch).toHaveBeenNthCalledWith(
+      4,
+      expect.stringContaining(`/channels/thread-123/messages/${threadId}`),
+      expect.objectContaining({ method: 'PATCH' })
+    )
+  })
+
+  it('short-circuits immediately on 404 (10003 Unknown Channel) without searching thread or posting', async () => {
+    const unknownChannelResp = {
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+      clone: () =>
+        ({
+          json: async () => ({ code: 10003, message: 'Unknown Channel' }),
+        }) as Response,
+      json: async () => ({ code: 10003, message: 'Unknown Channel' }),
+    } as Response
+
+    vi.mocked(fetch).mockResolvedValueOnce(unknownChannelResp)
+
+    const result = await upsertThreadMessage(threadId, payload, botToken, 'stored-msg-1')
+
+    expect(result.response.ok).toBe(false)
+    expect(result.response.status).toBe(404)
+    expect(result.messageId).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('/channels/thread-123/messages/stored-msg-1'),
+      expect.objectContaining({ method: 'PATCH' })
+    )
+  })
+
+  it('falls back to POST new message and returns created messageId when stored ID 404s (10008) and no bot message is found', async () => {
+    vi.mocked(fetch)
+      // Direct PATCH with stale stored ID returns 404 Unknown Message
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10008, message: 'Unknown Message' }),
+      } as Response)
+      // Fallback findBotMessageInThread: bot user ID
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'bot-user-123' }),
+      } as Response)
+      // Starter message check returns 404
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10008, message: 'Unknown Message' }),
+      } as Response)
+      // after=0 returns no bot messages
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => [],
+      } as Response)
+      // POST new message returns newly created message ID
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'newly-created-msg-42' }),
+      } as Response)
+
+    const result = await upsertThreadMessage(threadId, payload, botToken, 'deleted-msg-1')
+
+    expect(result.response.ok).toBe(true)
+    expect(result.messageId).toBe('newly-created-msg-42')
+    expect(fetch).toHaveBeenCalledTimes(5)
+    expect(fetch).toHaveBeenNthCalledWith(
+      5,
+      expect.stringContaining('/channels/thread-123/messages'),
+      expect.objectContaining({ method: 'POST' })
+    )
+  })
+
+  it('edits existing message when bot message is found via fallback (no stored messageId)', async () => {
     vi.mocked(fetch)
       // Get bot user ID
       .mockResolvedValueOnce({
@@ -1150,9 +1299,10 @@ describe('upsertThreadMessage', () => {
         status: 200,
       } as Response)
 
-    const result = await upsertThreadMessage(threadId, payload, botToken)
+    const result = await upsertThreadMessage(threadId, payload, botToken, null)
 
-    expect(result.ok).toBe(true)
+    expect(result.response.ok).toBe(true)
+    expect(result.messageId).toBe('msg-1')
     expect(fetch).toHaveBeenCalledTimes(4)
     expect(fetch).toHaveBeenNthCalledWith(
       4,
@@ -1188,11 +1338,13 @@ describe('upsertThreadMessage', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
+        json: async () => ({ id: 'created-msg-1' }),
       } as Response)
 
     const result = await upsertThreadMessage(threadId, payload, botToken)
 
-    expect(result.ok).toBe(true)
+    expect(result.response.ok).toBe(true)
+    expect(result.messageId).toBe('created-msg-1')
     expect(fetch).toHaveBeenCalledTimes(4)
     expect(fetch).toHaveBeenNthCalledWith(
       4,
@@ -1240,11 +1392,13 @@ describe('upsertThreadMessage', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
+        json: async () => ({ id: 'posted-after-500' }),
       } as Response)
 
     const result = await upsertThreadMessage(threadId, payload, botToken)
 
-    expect(result.ok).toBe(true)
+    expect(result.response.ok).toBe(true)
+    expect(result.messageId).toBe('posted-after-500')
     // Get bot ID + starter(404) + Get messages + 4 edit attempts + 1 post = 8 total
     expect(fetch).toHaveBeenCalledTimes(8)
     expect(mockLogger.warn).toHaveBeenCalledWith(
@@ -1282,11 +1436,13 @@ describe('upsertThreadMessage', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
+        json: async () => ({ id: 'recreated-msg-2' }),
       } as Response)
 
     const result = await upsertThreadMessage(threadId, payload, botToken)
 
-    expect(result.ok).toBe(true)
+    expect(result.response.ok).toBe(true)
+    expect(result.messageId).toBe('recreated-msg-2')
     expect(fetch).toHaveBeenCalledTimes(5)
     expect(fetch).toHaveBeenNthCalledWith(
       5,
@@ -1326,8 +1482,9 @@ describe('upsertThreadMessage', () => {
 
     const result = await upsertThreadMessage(threadId, payload, botToken)
 
-    expect(result.ok).toBe(false)
-    expect(result.status).toBe(404)
+    expect(result.response.ok).toBe(false)
+    expect(result.response.status).toBe(404)
+    expect(result.messageId).toBeNull()
     expect(mockLogger.warn).toHaveBeenCalledWith(
       expect.stringContaining('Failed to create message in thread thread-123')
     )
@@ -2079,7 +2236,7 @@ describe('createOrUpdateTeamThread', () => {
       members: ['Alice', 'Bob'],
     })
 
-    expect(result).toBe(mockThreadId)
+    expect(result).toEqual({ threadId: mockThreadId, mainMessageId: mockThreadId })
 
     // Verify addUsersToThread was called for all members
     const addUsersCalls = vi
@@ -2167,13 +2324,20 @@ describe('createOrUpdateTeamThread', () => {
         status: 200,
         json: async () => ({ id: existingThreadId, parent_id: forumId }),
       } as Response)
-      // Extract existing Created By: bot identity
+      // Single fallback search: bot identity
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
         json: async () => ({ id: mockBotUserId }),
       } as Response)
-      // Extract existing Created By: thread messages
+      // Starter message check (404 -> falls through to messages list)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10008, message: 'Unknown Message' }),
+      } as Response)
+      // Thread messages list finds bot message + Created By
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -2185,30 +2349,13 @@ describe('createOrUpdateTeamThread', () => {
           },
         ],
       } as Response)
-      // upsertThreadMessage -> findBotMessageInThread: bot identity
+      // upsertThreadMessage reuses discovered message-1 for direct PATCH (no second search)
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ id: mockBotUserId }),
+        json: async () => ({ id: 'message-1' }),
       } as Response)
-      // upsertThreadMessage -> findBotMessageInThread: starter message check (404 fallback)
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        statusText: 'Not Found',
-      } as Response)
-      // upsertThreadMessage -> find bot message via after=0
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => [{ id: 'message-1', author: { id: mockBotUserId } }],
-      } as Response)
-      // upsertThreadMessage -> patch
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({}),
-      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
 
     await createOrUpdateTeamThread({
       teamName: 'Team Alpha',
@@ -2220,7 +2367,11 @@ describe('createOrUpdateTeamThread', () => {
 
     const patchCall = vi
       .mocked(fetch)
-      .mock.calls.find((call) => call[0]?.toString().includes(`/messages/message-1`))
+      .mock.calls.find(
+        (call) =>
+          call[0]?.toString().includes(`/messages/message-1`) &&
+          (call[1] as RequestInit | undefined)?.method === 'PATCH'
+      )
     const patchBody = JSON.parse((patchCall?.[1] as RequestInit).body as string)
     const fields = patchBody.embeds[0].fields as Array<{ name: string; value: string }>
     expect(fields).toEqual(
@@ -2229,13 +2380,16 @@ describe('createOrUpdateTeamThread', () => {
         expect.objectContaining({ name: 'Edited By', value: 'Steven Case1' }),
       ])
     )
+    expect(
+      vi.mocked(fetch).mock.calls.filter(([url]) => url.toString().includes('/users/@me'))
+    ).toHaveLength(1)
   })
 
   it('should add all users when updating an existing team thread', async () => {
     const existingThreadId = 'existing-team-thread-123'
     const mockBotUserId = 'bot-user-id'
 
-    // Mock existing thread lookup + upsert flow
+    // Mock existing thread lookup + single fallback search + direct PATCH
     vi.mocked(fetch)
       // Existing thread parent lookup
       .mockResolvedValueOnce({
@@ -2243,13 +2397,20 @@ describe('createOrUpdateTeamThread', () => {
         status: 200,
         json: async () => ({ id: existingThreadId, parent_id: forumId }),
       } as Response)
-      // Extract existing Created By: bot identity
+      // Bot identity
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
         json: async () => ({ id: mockBotUserId }),
       } as Response)
-      // Extract existing Created By: thread messages
+      // Starter message check (404 -> falls through to messages list)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10008, message: 'Unknown Message' }),
+      } as Response)
+      // Thread messages list finds bot message + Created By
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -2261,31 +2422,13 @@ describe('createOrUpdateTeamThread', () => {
           },
         ],
       } as Response)
-      // upsertThreadMessage -> findBotMessageInThread: bot identity
+      // upsertThreadMessage directly PATCHes discovered message-1
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ id: mockBotUserId }),
+        json: async () => ({ id: 'message-1' }),
       } as Response)
-      // upsertThreadMessage -> findBotMessageInThread: starter message check (404 fallback)
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        statusText: 'Not Found',
-      } as Response)
-      // upsertThreadMessage -> find bot message via after=0
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => [{ id: 'message-1', author: { id: mockBotUserId } }],
-      } as Response)
-      // upsertThreadMessage -> patch
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({}),
-      } as Response)
-      // Mock addUsersToThread calls
+      // Mock pin + addUsersToThread calls
       .mockResolvedValue({
         ok: true,
         status: 204,
@@ -2300,7 +2443,7 @@ describe('createOrUpdateTeamThread', () => {
       members: ['Alice', 'Bob', 'Charlie'],
     })
 
-    expect(result).toBe(existingThreadId)
+    expect(result).toEqual({ threadId: existingThreadId, mainMessageId: 'message-1' })
 
     // Verify addUsersToThread was called for all current members
     const addUsersCalls = vi
@@ -2341,7 +2484,10 @@ describe('createOrUpdateTeamThread', () => {
       members: ['Alice', 'Bob'],
     })
 
-    expect(result).toBe(replacementThreadId)
+    expect(result).toEqual({
+      threadId: replacementThreadId,
+      mainMessageId: replacementThreadId,
+    })
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining(`/channels/${forumId}/threads`),
       expect.objectContaining({ method: 'POST' })
@@ -2365,7 +2511,7 @@ describe('createOrUpdateTeamThread', () => {
       members: ['Alice', 'Bob'], // No discordIds
     })
 
-    expect(result).toBe(mockThreadId)
+    expect(result).toEqual({ threadId: mockThreadId, mainMessageId: mockThreadId })
 
     // Verify no addUsersToThread calls were made
     const addUsersCalls = vi
@@ -2450,7 +2596,7 @@ describe('createOrUpdateTeamThread', () => {
       members: ['Alice'],
     })
 
-    expect(result).toBe('thread-plan-1')
+    expect(result).toEqual({ threadId: 'thread-plan-1', mainMessageId: 'thread-plan-1' })
     const createCallBody = JSON.parse(
       (vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string
     )
@@ -2524,24 +2670,13 @@ describe('createOrUpdateTeamThread', () => {
         status: 200,
         json: async () => ({ id: 'bot-1' }),
       } as Response)
-      // starter message lookup
+      // starter message lookup (reused by upsertThreadMessage — no duplicate search!)
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
         json: async () => ({ id: 'existing-thread-1', author: { id: 'bot-1' }, embeds: [] }),
       } as Response)
-      // upsertThreadMessage -> get starter
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 'bot-1' }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 'existing-thread-1', author: { id: 'bot-1' } }),
-      } as Response)
-      // PATCH starter message
+      // PATCH starter message directly
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -2558,7 +2693,10 @@ describe('createOrUpdateTeamThread', () => {
       members: ['Alice'],
     })
 
-    expect(updated).toBe('existing-thread-1')
+    expect(updated).toEqual({
+      threadId: 'existing-thread-1',
+      mainMessageId: 'existing-thread-1',
+    })
     const patchCall = vi
       .mocked(fetch)
       .mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
@@ -2568,6 +2706,214 @@ describe('createOrUpdateTeamThread', () => {
     expect(
       patchBody.embeds[0].fields.some((f: { name: string }) => f.name === '📋 Strategy Plan')
     ).toBe(false)
+  })
+
+  it('captures message.id from thread creation response and uses stored existingMainMessageId to PATCH directly without searching', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'team-thread-new', message: { id: 'starter-msg-777' } }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    const created = await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      actorName: 'Nathan',
+      members: ['Alice'],
+    })
+
+    expect(created).toEqual({
+      threadId: 'team-thread-new',
+      mainMessageId: 'starter-msg-777',
+    })
+
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch)
+      // Parent check
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'team-thread-new', parent_id: forumId }),
+      } as Response)
+      // Direct GET of stored message to preserve Created By
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 'starter-msg-777',
+          embeds: [{ fields: [{ name: 'Created By', value: 'Nathan' }] }],
+        }),
+      } as Response)
+      // Direct PATCH of stored message
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'starter-msg-777' }),
+      } as Response)
+      // Pin starter message
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    const updated = await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      existingThreadId: 'team-thread-new',
+      existingMainMessageId: 'starter-msg-777',
+      actorName: 'Editor Admin',
+      members: ['Alice', 'Bob'],
+    })
+
+    expect(updated).toEqual({
+      threadId: 'team-thread-new',
+      mainMessageId: 'starter-msg-777',
+    })
+    const calls = vi.mocked(fetch).mock.calls
+    // Zero GET /users/@me or GET /messages?limit=... thread search calls
+    expect(
+      calls.filter(
+        ([url]) => url.toString().includes('/users/@me') || url.toString().includes('/messages?')
+      )
+    ).toHaveLength(0)
+    const patchCall = calls.find(
+      ([url, init]) =>
+        url.toString().endsWith('/channels/team-thread-new/messages/starter-msg-777') &&
+        (init as RequestInit | undefined)?.method === 'PATCH'
+    )
+    expect(patchCall).toBeDefined()
+    const patchBody = JSON.parse((patchCall![1] as RequestInit).body as string)
+    expect(patchBody.embeds[0].fields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Created By', value: 'Nathan' }),
+        expect.objectContaining({ name: 'Edited By', value: 'Editor Admin' }),
+      ])
+    )
+  })
+
+  it('recovers from 404 (10008 Unknown Message) on stored team message ID with a single search, preserving Created By and avoiding duplicate PATCH/search', async () => {
+    vi.mocked(fetch)
+      // Parent check
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'team-thread-1', parent_id: forumId }),
+      } as Response)
+      // Direct GET of stale stored ID returns 404 10008 Unknown Message
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10008, message: 'Unknown Message' }),
+      } as Response)
+      // Single fallback search: GET /users/@me
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'bot-1' }),
+      } as Response)
+      // Starter message check finds bot starter message with Created By
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 'team-thread-1',
+          author: { id: 'bot-1' },
+          embeds: [{ fields: [{ name: 'Created By', value: 'Original Admin' }] }],
+        }),
+      } as Response)
+      // Direct PATCH on discovered starter message (no doomed PATCH on stale ID, no 2nd /users/@me!)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'team-thread-1' }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    const result = await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      existingThreadId: 'team-thread-1',
+      existingMainMessageId: 'stale-deleted-msg',
+      actorName: 'New Editor',
+      members: ['Alice'],
+    })
+
+    expect(result).toEqual({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
+    const calls = vi.mocked(fetch).mock.calls
+    // Exactly 1 /users/@me lookup, zero PATCHes to stale-deleted-msg
+    expect(calls.filter(([url]) => url.toString().includes('/users/@me'))).toHaveLength(1)
+    expect(
+      calls.filter(
+        ([url, init]) =>
+          url.toString().includes('/messages/stale-deleted-msg') &&
+          (init as RequestInit | undefined)?.method === 'PATCH'
+      )
+    ).toHaveLength(0)
+    const patchCall = calls.find(
+      ([url, init]) =>
+        url.toString().endsWith('/channels/team-thread-1/messages/team-thread-1') &&
+        (init as RequestInit | undefined)?.method === 'PATCH'
+    )
+    expect(patchCall).toBeDefined()
+    const patchBody = JSON.parse((patchCall![1] as RequestInit).body as string)
+    expect(patchBody.embeds[0].fields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Created By', value: 'Original Admin' }),
+        expect.objectContaining({ name: 'Edited By', value: 'New Editor' }),
+      ])
+    )
+  })
+
+  it('recreates team thread cleanly when direct message GET hits 404 (10003 Unknown Channel) after parent check', async () => {
+    vi.mocked(fetch)
+      // Parent check succeeds just before thread is deleted
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'raced-deleted-thread', parent_id: forumId }),
+      } as Response)
+      // Direct GET of stored message returns 404 10003 Unknown Channel
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10003, message: 'Unknown Channel' }),
+      } as Response)
+      // Creates replacement thread directly without calling /users/@me or upsertThreadMessage
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 'replacement-team-thread',
+          message: { id: 'replacement-team-starter' },
+        }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    const result = await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      existingThreadId: 'raced-deleted-thread',
+      existingMainMessageId: 'stored-msg-1',
+      members: ['Alice'],
+    })
+
+    expect(result).toEqual({
+      threadId: 'replacement-team-thread',
+      mainMessageId: 'replacement-team-starter',
+    })
+    const calls = vi.mocked(fetch).mock.calls
+    expect(calls.filter(([url]) => url.toString().includes('/users/@me'))).toHaveLength(0)
+    expect(
+      calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
+    ).toHaveLength(0)
   })
 
   it('recreates event thread in forum when existing thread has wrong parent', async () => {
@@ -2585,7 +2931,7 @@ describe('createOrUpdateTeamThread', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => ({ id: replacementThreadId }),
+        json: async () => ({ id: replacementThreadId, message: { id: 'forum-starter-123' } }),
       } as Response)
 
     const result = await createOrUpdateEventThread({
@@ -2593,6 +2939,7 @@ describe('createOrUpdateTeamThread', () => {
       raceUrl: 'https://example.com/race',
       carClasses: ['GT3'],
       threadId: existingThreadId,
+      mainMessageId: 'stale-legacy-msg',
       timeslots: [
         {
           raceStartTime: new Date('2026-02-15T18:00:00Z'),
@@ -2603,6 +2950,7 @@ describe('createOrUpdateTeamThread', () => {
 
     expect(result.ok).toBe(true)
     expect(result.threadId).toBe(replacementThreadId)
+    expect(result.mainMessageId).toBe('forum-starter-123')
     expect(fetch).toHaveBeenNthCalledWith(
       2,
       expect.stringContaining(`/channels/${forumId}/threads`),
@@ -2974,6 +3322,117 @@ describe('createOrUpdateEventThread', () => {
       url: raceUrl,
     })
   })
+
+  it('directly PATCHes stored mainMessageId on event thread update without searching messages', async () => {
+    const existingThreadId = 'existing-event-thread-direct'
+    const storedMessageId = 'stored-event-msg-123'
+
+    vi.mocked(fetch)
+      // Parent check
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: existingThreadId, parent_id: forumId }),
+      } as Response)
+      // Direct PATCH of stored mainMessageId
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: storedMessageId }),
+      } as Response)
+      // Pin starter message
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    const result = await createOrUpdateEventThread({
+      eventName: 'GT3 Challenge',
+      raceUrl: 'https://example.com/race',
+      carClasses: ['GT3'],
+      threadId: existingThreadId,
+      mainMessageId: storedMessageId,
+      timeslots: [
+        {
+          raceStartTime: new Date('2026-02-15T18:00:00Z'),
+          teams: [{ name: 'Team Alpha', members: [] }],
+        },
+      ],
+    })
+
+    expect(result).toEqual({
+      ok: true,
+      threadId: existingThreadId,
+      mainMessageId: storedMessageId,
+    })
+    const calls = vi.mocked(fetch).mock.calls
+    const searchCalls = calls.filter(
+      ([url, init]) =>
+        url.toString().includes('/users/@me') ||
+        (url.toString().includes('/messages') &&
+          (!(init as RequestInit | undefined)?.method ||
+            (init as RequestInit | undefined)?.method === 'GET'))
+    )
+    expect(searchCalls).toHaveLength(0)
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        [
+          expect.stringContaining(`/channels/${existingThreadId}/messages/${storedMessageId}`),
+          expect.objectContaining({ method: 'PATCH' }),
+        ],
+      ])
+    )
+  })
+
+  it('recreates event thread and returns replacement mainMessageId when direct PATCH hits 404 (10003 Unknown Channel) after parent check', async () => {
+    const existingThreadId = 'event-thread-deleted-midflight'
+
+    vi.mocked(fetch)
+      // Parent check succeeds before thread is deleted
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: existingThreadId, parent_id: forumId }),
+      } as Response)
+      // Direct PATCH returns 404 10003 Unknown Channel
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10003, message: 'Unknown Channel' }),
+      } as Response)
+      // Recreate event thread in forum
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 'replacement-event-thread',
+          message: { id: 'replacement-event-starter' },
+        }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    const result = await createOrUpdateEventThread({
+      eventName: 'GT3 Challenge',
+      raceUrl: 'https://example.com/race',
+      carClasses: ['GT3'],
+      threadId: existingThreadId,
+      mainMessageId: 'stored-event-msg',
+      timeslots: [
+        {
+          raceStartTime: new Date('2026-02-15T18:00:00Z'),
+          teams: [{ name: 'Team Alpha', members: [] }],
+        },
+      ],
+    })
+
+    expect(result).toEqual({
+      ok: true,
+      threadId: 'replacement-event-thread',
+      mainMessageId: 'replacement-event-starter',
+    })
+    // Zero findBotMessageInThread searches
+    expect(
+      vi.mocked(fetch).mock.calls.filter(([url]) => url.toString().includes('/users/@me'))
+    ).toHaveLength(0)
+  })
 })
 
 describe('refreshAllTeamThreads', () => {
@@ -2992,6 +3451,104 @@ describe('refreshAllTeamThreads', () => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it('forwards teamMainMessageIds for direct PATCH without thread search and returns TeamThreadResult map (#435)', async () => {
+    const existingThreadId = 'team-1-direct-thread'
+    const storedMsgId = 'team-1-stored-msg'
+
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = input.toString()
+      const method = init?.method ?? 'GET'
+      if (url.endsWith(`/channels/${existingThreadId}`) && method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: existingThreadId, parent_id: forumId }),
+        } as Response
+      }
+      if (
+        url.endsWith(`/channels/${existingThreadId}/messages/${storedMsgId}`) &&
+        method === 'GET'
+      ) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: storedMsgId,
+            embeds: [{ fields: [{ name: 'Created By', value: 'Creator' }] }],
+          }),
+        } as Response
+      }
+      if (
+        url.endsWith(`/channels/${existingThreadId}/messages/${storedMsgId}`) &&
+        method === 'PATCH'
+      ) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: storedMsgId }),
+        } as Response
+      }
+      return { ok: true, status: 204, json: async () => ({}) } as Response
+    })
+
+    const results = await refreshAllTeamThreads(
+      [
+        {
+          id: 'race-1',
+          startTime: new Date('2026-06-14T18:00:00Z'),
+          event: {
+            id: 'event-1',
+            name: 'IMSA Endurance',
+            track: 'Watkins Glen',
+            trackConfig: null,
+            tempValue: null,
+            precipChance: null,
+          },
+          teams: [
+            {
+              id: 'team-1',
+              name: 'Team One',
+              alias: null,
+              carClass: { name: 'GT3', shortName: 'GT3' },
+              registrations: [
+                {
+                  id: 'reg-1',
+                  user: { name: 'Alice', image: null, accounts: [] },
+                  manualDriver: null,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      { 'team-1': existingThreadId },
+      botToken,
+      'http://localhost:3000',
+      {
+        raceId: 'race-1',
+        teamMainMessageIds: { 'team-1': storedMsgId },
+        actorName: 'Admin',
+      }
+    )
+
+    expect(results).toEqual({
+      'team-1': { threadId: existingThreadId, mainMessageId: storedMsgId },
+    })
+    const calls = vi.mocked(fetch).mock.calls
+    expect(
+      calls.filter(
+        ([url]) => url.toString().includes('/users/@me') || url.toString().includes('/messages?')
+      )
+    ).toHaveLength(0)
+    expect(
+      calls.some(
+        ([url, init]) =>
+          url.toString().endsWith(`/channels/${existingThreadId}/messages/${storedMsgId}`) &&
+          init?.method === 'PATCH'
+      )
+    ).toBe(true)
   })
 
   it('updates emptied team thread to show no drivers registered when all members dropped (issue #174)', async () => {

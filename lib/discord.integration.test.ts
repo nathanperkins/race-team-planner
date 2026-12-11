@@ -318,12 +318,403 @@ describe('sendTeamsAssignmentNotificationWithData', () => {
     )
     expect(mainChannelPosts).toHaveLength(0)
 
-    // Issue #117: thread IDs are persisted on Event, keyed by raceId for team threads
+    // Issue #117 & #435: thread IDs and main message IDs are persisted on Event, keyed by raceId for team threads
     const updatedEvent = await testPrisma.event.findUniqueOrThrow({ where: { id: event.id } })
     expect(updatedEvent.discordTeamsThreadId).toBe('event-thread-id')
+    expect(updatedEvent.discordMainMessageId).toBe('event-thread-id')
     expect(updatedEvent.discordTeamThreads).toEqual({
       [race.id]: { [team.id]: 'team-thread-id' },
     })
+  })
+
+  it('persists Event and RaceTeam discordMainMessageId on creation, reuses them via direct PATCH without searching, recovers on 404, and resets on thread replacement (#435)', async () => {
+    const event = await seedEvent()
+    const race = await seedRace(event.id, { teamsAssigned: true })
+    const carClass = await seedCarClass()
+    const team = await seedTeam('Direct Patch Squad')
+    const alice = await seedUser('Alice', 'alice-discord-435')
+
+    const raceTeam = await testPrisma.raceTeam.create({
+      data: {
+        raceId: race.id,
+        teamId: team.id,
+        carClassId: carClass.id,
+      },
+    })
+    await testPrisma.registration.create({
+      data: {
+        raceId: race.id,
+        carClassId: carClass.id,
+        userId: alice.id,
+        teamId: team.id,
+        raceTeamId: raceTeam.id,
+      },
+    })
+
+    // 1. Initial creation returns explicit starter message IDs
+    vi.mocked(fetch).mockImplementation(async (url, opts) => {
+      const urlStr = typeof url === 'string' ? url : url.toString()
+      if (urlStr.endsWith('/threads') && opts?.method === 'POST') {
+        const body =
+          typeof opts.body === 'string' ? (JSON.parse(opts.body) as { name?: string }) : {}
+        const isTeamThread = typeof body.name === 'string' && body.name.includes('•')
+        return mockFetchSuccess(
+          isTeamThread
+            ? { id: 'team-thread-435', message: { id: 'team-starter-msg-435' } }
+            : { id: 'event-thread-435', message: { id: 'event-starter-msg-435' } }
+        )
+      }
+      return mockFetchSuccess()
+    })
+
+    const initialData = await loadRaceAssignmentData(race.id)
+    await sendTeamsAssignmentNotificationWithData(initialData, {
+      id: 'admin-user-id',
+      name: 'Test Admin',
+      role: 'ADMIN',
+    })
+
+    const eventAfterCreate = await testPrisma.event.findUniqueOrThrow({ where: { id: event.id } })
+    const raceTeamAfterCreate = await testPrisma.raceTeam.findUniqueOrThrow({
+      where: { id: raceTeam.id },
+    })
+    expect(eventAfterCreate.discordTeamsThreadId).toBe('event-thread-435')
+    expect(eventAfterCreate.discordMainMessageId).toBe('event-starter-msg-435')
+    expect(raceTeamAfterCreate.discordThreadId).toBe('team-thread-435')
+    expect(raceTeamAfterCreate.discordMainMessageId).toBe('team-starter-msg-435')
+
+    // 2. Subsequent update uses stored IDs to PATCH directly without calling GET /users/@me or GET /messages?
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch).mockImplementation(async (url, opts) => {
+      const urlStr = typeof url === 'string' ? url : url.toString()
+      const method = opts?.method ?? 'GET'
+      if (
+        (urlStr.endsWith('/channels/event-thread-435') ||
+          urlStr.endsWith('/channels/team-thread-435')) &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({ id: urlStr.split('/').pop(), parent_id: 'events-forum-id' })
+      }
+      if (
+        urlStr.endsWith('/channels/team-thread-435/messages/team-starter-msg-435') &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({
+          id: 'team-starter-msg-435',
+          embeds: [{ fields: [{ name: 'Created By', value: 'Test Admin' }] }],
+        })
+      }
+      if (
+        (urlStr.endsWith('/channels/event-thread-435/messages/event-starter-msg-435') ||
+          urlStr.endsWith('/channels/team-thread-435/messages/team-starter-msg-435')) &&
+        method === 'PATCH'
+      ) {
+        return mockFetchSuccess({ id: urlStr.split('/').pop() })
+      }
+      return mockFetchSuccess()
+    })
+
+    const secondData = await loadRaceAssignmentData(race.id)
+    expect(secondData.raceWithEvent.event.discordMainMessageId).toBe('event-starter-msg-435')
+    expect(secondData.raceWithEvent.raceTeams?.[0]?.discordMainMessageId).toBe(
+      'team-starter-msg-435'
+    )
+
+    await sendTeamsAssignmentNotificationWithData(secondData, {
+      id: 'admin-user-id',
+      name: 'Test Admin',
+      role: 'ADMIN',
+    })
+
+    const secondCalls = vi.mocked(fetch).mock.calls
+    // Zero findBotMessageInThread searches (GET /users/@me or GET /messages?...)
+    expect(
+      secondCalls.filter(
+        ([url]) => url.toString().includes('/users/@me') || url.toString().includes('/messages?')
+      )
+    ).toHaveLength(0)
+    expect(
+      secondCalls.some(
+        ([url, opts]) =>
+          url.toString().endsWith('/channels/event-thread-435/messages/event-starter-msg-435') &&
+          opts?.method === 'PATCH'
+      )
+    ).toBe(true)
+    expect(
+      secondCalls.some(
+        ([url, opts]) =>
+          url.toString().endsWith('/channels/team-thread-435/messages/team-starter-msg-435') &&
+          opts?.method === 'PATCH'
+      )
+    ).toBe(true)
+
+    // 3. Stale stored message IDs returning 404 fall back, recover/post, and persist new IDs
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch).mockImplementation(async (url, opts) => {
+      const urlStr = typeof url === 'string' ? url : url.toString()
+      const method = opts?.method ?? 'GET'
+      if (
+        (urlStr.endsWith('/channels/event-thread-435') ||
+          urlStr.endsWith('/channels/team-thread-435')) &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({ id: urlStr.split('/').pop(), parent_id: 'events-forum-id' })
+      }
+      if (urlStr.endsWith('/users/@me') && method === 'GET') {
+        return mockFetchSuccess({ id: 'bot-user-id' })
+      }
+      // Stored message IDs were deleted -> 404
+      if (
+        urlStr.endsWith('/messages/event-starter-msg-435') ||
+        urlStr.endsWith('/messages/team-starter-msg-435')
+      ) {
+        return {
+          ok: false,
+          status: 404,
+          statusText: 'Not Found',
+          json: async () => ({}),
+          text: async () => 'Unknown Message',
+        } as Response
+      }
+      // Fallback findBotMessageInThread finds nothing -> POST new message
+      if (
+        urlStr.endsWith('/messages/event-thread-435') ||
+        urlStr.endsWith('/messages/team-thread-435')
+      ) {
+        return {
+          ok: false,
+          status: 404,
+          statusText: 'Not Found',
+          json: async () => ({}),
+          text: async () => 'Not Found',
+        } as Response
+      }
+      if (urlStr.includes('/messages?') && method === 'GET') {
+        return mockFetchSuccess([])
+      }
+      if (urlStr.endsWith('/channels/event-thread-435/messages') && method === 'POST') {
+        return mockFetchSuccess({ id: 'event-recovered-msg-999' })
+      }
+      if (urlStr.endsWith('/channels/team-thread-435/messages') && method === 'POST') {
+        return mockFetchSuccess({ id: 'team-recovered-msg-999' })
+      }
+      return mockFetchSuccess()
+    })
+
+    const thirdData = await loadRaceAssignmentData(race.id)
+    await sendTeamsAssignmentNotificationWithData(thirdData, {
+      id: 'admin-user-id',
+      name: 'Test Admin',
+      role: 'ADMIN',
+    })
+
+    const eventAfterRecover = await testPrisma.event.findUniqueOrThrow({ where: { id: event.id } })
+    const raceTeamAfterRecover = await testPrisma.raceTeam.findUniqueOrThrow({
+      where: { id: raceTeam.id },
+    })
+    expect(eventAfterRecover.discordMainMessageId).toBe('event-recovered-msg-999')
+    expect(raceTeamAfterRecover.discordMainMessageId).toBe('team-recovered-msg-999')
+
+    // 4. Deleted threads (404 on thread parent check) recreate threads and replace stored message IDs
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch).mockImplementation(async (url, opts) => {
+      const urlStr = typeof url === 'string' ? url : url.toString()
+      const method = opts?.method ?? 'GET'
+      if (
+        (urlStr.endsWith('/channels/event-thread-435') ||
+          urlStr.endsWith('/channels/team-thread-435')) &&
+        method === 'GET'
+      ) {
+        return {
+          ok: false,
+          status: 404,
+          statusText: 'Not Found',
+          json: async () => ({}),
+          text: async () => 'Unknown Channel',
+        } as Response
+      }
+      if (urlStr.endsWith('/threads') && method === 'POST') {
+        const body =
+          typeof opts?.body === 'string' ? (JSON.parse(opts.body) as { name?: string }) : {}
+        const isTeamThread = typeof body.name === 'string' && body.name.includes('•')
+        return mockFetchSuccess(
+          isTeamThread
+            ? { id: 'team-thread-replaced', message: { id: 'team-msg-replaced' } }
+            : { id: 'event-thread-replaced', message: { id: 'event-msg-replaced' } }
+        )
+      }
+      return mockFetchSuccess()
+    })
+
+    const fourthData = await loadRaceAssignmentData(race.id)
+    await sendTeamsAssignmentNotificationWithData(fourthData, {
+      id: 'admin-user-id',
+      name: 'Test Admin',
+      role: 'ADMIN',
+    })
+
+    const eventAfterReplace = await testPrisma.event.findUniqueOrThrow({ where: { id: event.id } })
+    const raceTeamAfterReplace = await testPrisma.raceTeam.findUniqueOrThrow({
+      where: { id: raceTeam.id },
+    })
+    expect(eventAfterReplace.discordTeamsThreadId).toBe('event-thread-replaced')
+    expect(eventAfterReplace.discordMainMessageId).toBe('event-msg-replaced')
+    expect(raceTeamAfterReplace.discordThreadId).toBe('team-thread-replaced')
+    expect(raceTeamAfterReplace.discordMainMessageId).toBe('team-msg-replaced')
+  })
+
+  it('backfills discordMainMessageId on post-migration threads with null message IDs and skips thread search on subsequent updates (#435)', async () => {
+    const event = await seedEvent({
+      discordTeamsThreadId: 'preexisting-event-thread',
+      discordMainMessageId: null,
+    })
+    const race = await seedRace(event.id, { teamsAssigned: true })
+    const carClass = await seedCarClass()
+    const team = await seedTeam('Upgrade Path Squad')
+    const alice = await seedUser('Alice', 'alice-discord-upgrade')
+
+    const raceTeam = await testPrisma.raceTeam.create({
+      data: {
+        raceId: race.id,
+        teamId: team.id,
+        carClassId: carClass.id,
+        discordThreadId: 'preexisting-team-thread',
+        discordMainMessageId: null,
+      },
+    })
+    await testPrisma.registration.create({
+      data: {
+        raceId: race.id,
+        carClassId: carClass.id,
+        userId: alice.id,
+        teamId: team.id,
+        raceTeamId: raceTeam.id,
+      },
+    })
+
+    // 1. First update with null discordMainMessageId discovers bot messages via fallback and persists them
+    vi.mocked(fetch).mockImplementation(async (url, opts) => {
+      const urlStr = typeof url === 'string' ? url : url.toString()
+      const method = opts?.method ?? 'GET'
+      if (urlStr.endsWith('/users/@me') && method === 'GET') {
+        return mockFetchSuccess({ id: 'bot-user-id' })
+      }
+      if (
+        (urlStr.endsWith('/channels/preexisting-event-thread') ||
+          urlStr.endsWith('/channels/preexisting-team-thread')) &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({ id: urlStr.split('/').pop(), parent_id: 'events-forum-id' })
+      }
+      if (
+        urlStr.endsWith('/channels/preexisting-event-thread/messages/preexisting-event-thread') &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({
+          id: 'preexisting-event-thread',
+          author: { id: 'bot-user-id' },
+        })
+      }
+      if (
+        urlStr.endsWith('/channels/preexisting-team-thread/messages/preexisting-team-thread') &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({
+          id: 'preexisting-team-thread',
+          author: { id: 'bot-user-id' },
+          embeds: [{ fields: [{ name: 'Created By', value: 'Test Admin' }] }],
+        })
+      }
+      if (method === 'PATCH') {
+        return mockFetchSuccess({ id: urlStr.split('/').pop() })
+      }
+      return mockFetchSuccess()
+    })
+
+    const firstData = await loadRaceAssignmentData(race.id)
+    expect(firstData.raceWithEvent.event.discordMainMessageId).toBeNull()
+    expect(firstData.raceWithEvent.raceTeams?.[0]?.discordMainMessageId).toBeNull()
+
+    await sendTeamsAssignmentNotificationWithData(firstData, {
+      id: 'admin-user-id',
+      name: 'Test Admin',
+      role: 'ADMIN',
+    })
+
+    const eventAfterDiscover = await testPrisma.event.findUniqueOrThrow({ where: { id: event.id } })
+    const raceTeamAfterDiscover = await testPrisma.raceTeam.findUniqueOrThrow({
+      where: { id: raceTeam.id },
+    })
+    expect(eventAfterDiscover.discordMainMessageId).toBe('preexisting-event-thread')
+    expect(raceTeamAfterDiscover.discordMainMessageId).toBe('preexisting-team-thread')
+
+    // 2. Second update reuses persisted IDs via direct PATCH — zero /users/@me, zero /messages?, zero starter GET on event thread
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch).mockImplementation(async (url, opts) => {
+      const urlStr = typeof url === 'string' ? url : url.toString()
+      const method = opts?.method ?? 'GET'
+      if (
+        (urlStr.endsWith('/channels/preexisting-event-thread') ||
+          urlStr.endsWith('/channels/preexisting-team-thread')) &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({ id: urlStr.split('/').pop(), parent_id: 'events-forum-id' })
+      }
+      if (
+        urlStr.endsWith('/channels/preexisting-team-thread/messages/preexisting-team-thread') &&
+        method === 'GET'
+      ) {
+        return mockFetchSuccess({
+          id: 'preexisting-team-thread',
+          embeds: [{ fields: [{ name: 'Created By', value: 'Test Admin' }] }],
+        })
+      }
+      if (method === 'PATCH') {
+        return mockFetchSuccess({ id: urlStr.split('/').pop() })
+      }
+      return mockFetchSuccess()
+    })
+
+    const secondData = await loadRaceAssignmentData(race.id)
+    await sendTeamsAssignmentNotificationWithData(secondData, {
+      id: 'admin-user-id',
+      name: 'Test Admin',
+      role: 'ADMIN',
+    })
+
+    const secondCalls = vi.mocked(fetch).mock.calls
+    expect(
+      secondCalls.filter(
+        ([url]) => url.toString().includes('/users/@me') || url.toString().includes('/messages?')
+      )
+    ).toHaveLength(0)
+    expect(
+      secondCalls.filter(
+        ([url, opts]) =>
+          url
+            .toString()
+            .endsWith('/channels/preexisting-event-thread/messages/preexisting-event-thread') &&
+          (!opts?.method || opts.method === 'GET')
+      )
+    ).toHaveLength(0)
+    expect(
+      secondCalls.some(
+        ([url, opts]) =>
+          url
+            .toString()
+            .endsWith('/channels/preexisting-event-thread/messages/preexisting-event-thread') &&
+          opts?.method === 'PATCH'
+      )
+    ).toBe(true)
+    expect(
+      secondCalls.some(
+        ([url, opts]) =>
+          url
+            .toString()
+            .endsWith('/channels/preexisting-team-thread/messages/preexisting-team-thread') &&
+          opts?.method === 'PATCH'
+      )
+    ).toBe(true)
   })
 
   it('shows unassigned drivers in the event thread but not in any team thread', async () => {

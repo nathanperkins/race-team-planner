@@ -611,12 +611,22 @@ export async function mergeCustomEventIntoSyncedEvent(
       // 3b. Merge/upsert canonical RaceTeam slots on target races BEFORE moving registrations
       // so moved & deduplicated registrations point to target RaceTeams rather than source RaceTeams
       // (which cascade-delete when sourceEvent is deleted in Step 7).
+      const mainMessageIdByThreadId = new Map<string, string>()
+      for (const race of [...targetEvent.races, ...sourceEvent.races]) {
+        for (const rt of race.raceTeams ?? []) {
+          if (rt.discordThreadId && rt.discordMainMessageId) {
+            mainMessageIdByThreadId.set(rt.discordThreadId, rt.discordMainMessageId)
+          }
+        }
+      }
+
       const targetRaceTeamByKey = new Map<
         string,
         {
           id: string
           carClassId: string
           discordThreadId: string | null
+          discordMainMessageId?: string | null
           iracePlanUrl: string | null
         }
       >()
@@ -627,6 +637,7 @@ export async function mergeCustomEventIntoSyncedEvent(
           teamId: string
           carClassId: string
           discordThreadId: string | null
+          discordMainMessageId: string | null
           iracePlanUrl: string | null
         }
       >()
@@ -638,10 +649,14 @@ export async function mergeCustomEventIntoSyncedEvent(
             threadResolution.mergedTeamThreads[targetRace.id]?.[rt.teamId] ??
             rt.discordThreadId ??
             null
+          const resolvedMainMessageId = resolvedThreadId
+            ? (mainMessageIdByThreadId.get(resolvedThreadId) ?? null)
+            : null
           targetRaceTeamByKey.set(key, {
             id: rt.id,
             carClassId: rt.carClassId,
             discordThreadId: rt.discordThreadId,
+            discordMainMessageId: rt.discordMainMessageId ?? null,
             iracePlanUrl: rt.iracePlanUrl ?? null,
           })
           desiredTargetRaceTeams.set(key, {
@@ -649,6 +664,7 @@ export async function mergeCustomEventIntoSyncedEvent(
             teamId: rt.teamId,
             carClassId: rt.carClassId,
             discordThreadId: resolvedThreadId,
+            discordMainMessageId: resolvedMainMessageId,
             iracePlanUrl: rt.iracePlanUrl ?? null,
           })
         }
@@ -660,14 +676,18 @@ export async function mergeCustomEventIntoSyncedEvent(
           const key = `${targetRaceId}:${rt.teamId}`
           const existingDesired = desiredTargetRaceTeams.get(key)
           if (!existingDesired) {
+            const resolvedThreadId =
+              threadResolution.mergedTeamThreads[targetRaceId]?.[rt.teamId] ??
+              rt.discordThreadId ??
+              null
             desiredTargetRaceTeams.set(key, {
               raceId: targetRaceId,
               teamId: rt.teamId,
               carClassId: validatedCarClassMapping[rt.carClassId],
-              discordThreadId:
-                threadResolution.mergedTeamThreads[targetRaceId]?.[rt.teamId] ??
-                rt.discordThreadId ??
-                null,
+              discordThreadId: resolvedThreadId,
+              discordMainMessageId: resolvedThreadId
+                ? (mainMessageIdByThreadId.get(resolvedThreadId) ?? null)
+                : null,
               iracePlanUrl: rt.iracePlanUrl ?? null,
             })
           } else if (!existingDesired.iracePlanUrl && rt.iracePlanUrl) {
@@ -678,12 +698,16 @@ export async function mergeCustomEventIntoSyncedEvent(
           if (!srcReg.teamId) continue
           const key = `${targetRaceId}:${srcReg.teamId}`
           if (!desiredTargetRaceTeams.has(key)) {
+            const resolvedThreadId =
+              threadResolution.mergedTeamThreads[targetRaceId]?.[srcReg.teamId] ?? null
             desiredTargetRaceTeams.set(key, {
               raceId: targetRaceId,
               teamId: srcReg.teamId,
               carClassId: validatedCarClassMapping[srcReg.carClassId],
-              discordThreadId:
-                threadResolution.mergedTeamThreads[targetRaceId]?.[srcReg.teamId] ?? null,
+              discordThreadId: resolvedThreadId,
+              discordMainMessageId: resolvedThreadId
+                ? (mainMessageIdByThreadId.get(resolvedThreadId) ?? null)
+                : null,
               iracePlanUrl: null,
             })
           }
@@ -696,10 +720,13 @@ export async function mergeCustomEventIntoSyncedEvent(
           if (
             existing &&
             existing.discordThreadId === desired.discordThreadId &&
+            (existing.discordMainMessageId ?? null) === desired.discordMainMessageId &&
             existing.iracePlanUrl === desired.iracePlanUrl
           ) {
             continue
           }
+          const mainMessageIdChanged =
+            (existing?.discordMainMessageId ?? null) !== desired.discordMainMessageId
           const upserted = await tx.raceTeam.upsert({
             where: {
               raceId_teamId: { raceId: desired.raceId, teamId: desired.teamId },
@@ -709,13 +736,25 @@ export async function mergeCustomEventIntoSyncedEvent(
               teamId: desired.teamId,
               carClassId: desired.carClassId,
               discordThreadId: desired.discordThreadId,
+              ...(desired.discordMainMessageId !== null
+                ? { discordMainMessageId: desired.discordMainMessageId }
+                : {}),
               iracePlanUrl: desired.iracePlanUrl,
             },
             update: {
               discordThreadId: desired.discordThreadId,
+              ...(mainMessageIdChanged
+                ? { discordMainMessageId: desired.discordMainMessageId }
+                : {}),
               iracePlanUrl: desired.iracePlanUrl,
             },
-            select: { id: true, carClassId: true, discordThreadId: true, iracePlanUrl: true },
+            select: {
+              id: true,
+              carClassId: true,
+              discordThreadId: true,
+              discordMainMessageId: true,
+              iracePlanUrl: true,
+            },
           })
           if (upserted) {
             targetRaceTeamByKey.set(key, upserted)
@@ -885,11 +924,25 @@ export async function mergeCustomEventIntoSyncedEvent(
 
       // 6. Carry over Event-level Discord thread fields using validated thread selections
       const mergedEventThreadId = threadResolution.keptEventThreadId
+      const mergedEventMainMessageId =
+        mergedEventThreadId === null
+          ? null
+          : mergedEventThreadId === targetEvent.discordTeamsThreadId
+            ? (targetEvent.discordMainMessageId ??
+              (mergedEventThreadId === sourceEvent.discordTeamsThreadId
+                ? (sourceEvent.discordMainMessageId ?? null)
+                : null))
+            : mergedEventThreadId === sourceEvent.discordTeamsThreadId
+              ? (sourceEvent.discordMainMessageId ?? null)
+              : null
+      const eventMainMessageIdChanged =
+        mergedEventMainMessageId !== (targetEvent.discordMainMessageId ?? null)
       const mergedTeamThreads = threadResolution.mergedTeamThreads
       const hasMergedTeamThreads = Object.keys(mergedTeamThreads).length > 0
 
       if (
         mergedEventThreadId !== targetEvent.discordTeamsThreadId ||
+        eventMainMessageIdChanged ||
         hasMergedTeamThreads ||
         targetEvent.discordTeamThreads !== null
       ) {
@@ -897,6 +950,9 @@ export async function mergeCustomEventIntoSyncedEvent(
           where: { id: targetEvent.id },
           data: {
             discordTeamsThreadId: mergedEventThreadId,
+            ...(eventMainMessageIdChanged
+              ? { discordMainMessageId: mergedEventMainMessageId }
+              : {}),
             ...(hasMergedTeamThreads
               ? { discordTeamThreads: mergedTeamThreads as Prisma.InputJsonValue }
               : {}),

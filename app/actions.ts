@@ -935,6 +935,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                   teamId: true,
                   carClassId: true,
                   discordThreadId: true,
+                  discordMainMessageId: true,
                   iracePlanUrl: true,
                   team: { select: { id: true, name: true, alias: true } },
                   carClass: { select: { id: true, name: true, shortName: true } },
@@ -972,6 +973,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                   tempValue: true,
                   precipChance: true,
                   discordTeamsThreadId: true,
+                  discordMainMessageId: true,
                   discordTeamThreads: true,
                   carClasses: { select: { name: true } },
                   customCarClasses: true,
@@ -1009,9 +1011,30 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
             : undefined
 
           const refreshTeamThreads = Promise.all([races, teamsPromise]).then(
-            ([allRaces, teams]) => {
+            async ([allRaces, teams]) => {
               const droppedRaceOnly = allRaces.filter((r) => r.id === registration.race.id)
-              return refreshAllTeamThreads(
+              const droppedRace = droppedRaceOnly[0]
+              const raceTeamByTeamId = new Map(
+                (droppedRace?.raceTeams ?? []).map((rt) => [rt.teamId, rt])
+              )
+              const remainingMembersByTeamId = new Map<string, number>()
+              for (const reg of droppedRace?.registrations ?? []) {
+                if (reg.teamId) {
+                  remainingMembersByTeamId.set(
+                    reg.teamId,
+                    (remainingMembersByTeamId.get(reg.teamId) ?? 0) + 1
+                  )
+                }
+              }
+              const teamMainMessageIds: Record<string, string | null> = {}
+              for (const [teamId, threadId] of Object.entries(teamThreads)) {
+                const canonicalRaceTeam = raceTeamByTeamId.get(teamId)
+                if (canonicalRaceTeam?.discordThreadId === threadId) {
+                  teamMainMessageIds[teamId] = canonicalRaceTeam.discordMainMessageId ?? null
+                }
+              }
+
+              const threadResults = await refreshAllTeamThreads(
                 racesWithTeams(droppedRaceOnly),
                 teamThreads,
                 process.env.DISCORD_BOT_TOKEN || '',
@@ -1020,10 +1043,67 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                   raceId: registration.race.id,
                   allTeams: teams.map((t) => ({ id: t.id, name: t.name, alias: t.alias ?? null })),
                   fallbackCarClassByTeamId,
+                  teamMainMessageIds,
                   actorName,
                   mainEventThreadUrl,
                 }
               )
+
+              if (
+                threadResults &&
+                typeof threadResults === 'object' &&
+                typeof prisma.raceTeam?.updateMany === 'function'
+              ) {
+                const hasBotToken = Boolean(process.env.DISCORD_BOT_TOKEN)
+                const raceTeamUpdates: Promise<unknown>[] = []
+
+                for (const [teamId, result] of Object.entries(threadResults)) {
+                  const canonicalRaceTeam = raceTeamByTeamId.get(teamId)
+                  if (!canonicalRaceTeam) continue
+                  const remainingMembersForTeam = remainingMembersByTeamId.get(teamId) ?? 0
+
+                  if (result === null) {
+                    if (
+                      hasBotToken &&
+                      remainingMembersForTeam === 0 &&
+                      (canonicalRaceTeam.discordThreadId !== null ||
+                        canonicalRaceTeam.discordMainMessageId !== null)
+                    ) {
+                      raceTeamUpdates.push(
+                        prisma.raceTeam.updateMany({
+                          where: {
+                            raceId: registration.race.id,
+                            teamId,
+                            discordThreadId: canonicalRaceTeam.discordThreadId,
+                          },
+                          data: { discordThreadId: null, discordMainMessageId: null },
+                        })
+                      )
+                    }
+                  } else if (
+                    result.threadId !== canonicalRaceTeam.discordThreadId ||
+                    result.mainMessageId !== (canonicalRaceTeam.discordMainMessageId ?? null)
+                  ) {
+                    raceTeamUpdates.push(
+                      prisma.raceTeam.updateMany({
+                        where: {
+                          raceId: registration.race.id,
+                          teamId,
+                          discordThreadId: canonicalRaceTeam.discordThreadId,
+                        },
+                        data: {
+                          discordThreadId: result.threadId,
+                          discordMainMessageId: result.mainMessageId,
+                        },
+                      })
+                    )
+                  }
+                }
+
+                if (raceTeamUpdates.length > 0) {
+                  await Promise.all(raceTeamUpdates)
+                }
+              }
             }
           )
 
@@ -2493,6 +2573,7 @@ export async function updateRaceTeamIRacePlanUrl(input: {
         raceId: true,
         teamId: true,
         discordThreadId: true,
+        discordMainMessageId: true,
         team: { select: { id: true, name: true, alias: true } },
         carClass: { select: { id: true, name: true, shortName: true } },
         race: {
@@ -2575,14 +2656,19 @@ export async function updateRaceTeamIRacePlanUrl(input: {
         const memberDiscordIds = teamRegistrations
           .map((reg) => reg.user?.accounts?.[0]?.providerAccountId)
           .filter((id): id is string => Boolean(id))
+        const existingMainMessageId =
+          existingThreadId === raceTeam.discordThreadId
+            ? (raceTeam.discordMainMessageId ?? null)
+            : null
 
-        await createOrUpdateTeamThread({
+        const threadResult = await createOrUpdateTeamThread({
           teamName: raceTeam.team.alias || raceTeam.team.name,
           teamAlias: raceTeam.team.alias,
           teamOfficialName: raceTeam.team.name,
           eventName: event.name,
           raceStartTime: raceTeam.race.startTime,
           existingThreadId,
+          existingMainMessageId,
           mainEventThreadUrl,
           iracePlanUrl: validation.url,
           memberDiscordIds,
@@ -2595,6 +2681,24 @@ export async function updateRaceTeamIRacePlanUrl(input: {
           members: memberNames,
           actorName: session.user.name || 'Admin',
         })
+
+        if (
+          threadResult &&
+          (threadResult.threadId !== raceTeam.discordThreadId ||
+            threadResult.mainMessageId !== (raceTeam.discordMainMessageId ?? null))
+        ) {
+          await prisma.raceTeam.update({
+            where: { id: raceTeam.id },
+            data: {
+              ...(threadResult.threadId !== raceTeam.discordThreadId
+                ? { discordThreadId: threadResult.threadId }
+                : {}),
+              ...(threadResult.mainMessageId !== (raceTeam.discordMainMessageId ?? null)
+                ? { discordMainMessageId: threadResult.mainMessageId }
+                : {}),
+            },
+          })
+        }
       } catch (discordError) {
         logger.warn(
           { err: discordError, raceTeamId: raceTeam.id, existingThreadId },
