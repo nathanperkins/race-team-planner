@@ -1,0 +1,323 @@
+.popoverAnchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.statTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 0.3rem 0.55rem 0.3rem 0.35rem;
+  margin: -0.3rem -0.55rem -0.3rem -0.35rem;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.statTrigger:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.statTrigger:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.statIcon {
+  flex-shrink: 0;
+  color: #60a5fa;
+}
+
+.statIconAccent {
+  color: #38bdf8;
+}
+
+.statIconWarning {
+  color: #fbbf24;
+}
+
+.statIconInfo {
+  color: #a78bfa;
+}
+
+.statIconMuted {
+  color: #6b7280;
+}
+
+.statTextGroup {
+  display: flex;
+  flex-direction: column;
+}
+
+.statLabel {
+  display: block;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9ca3af;
+}
+
+.statValueRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.statValue {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.statValueAccent {
+  color: #7dd3fc;
+}
+
+.statValueWarning {
+  color: #fde68a;
+}
+
+.statValueInfo {
+  color: #c4b5fd;
+}
+
+.statValueMuted {
+  color: #9ca3af;
+  font-weight: 500;
+}
+
+.infoIcon {
+  color: #9ca3af;
+  flex-shrink: 0;
+}
+
+.popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 60;
+  width: min(340px, calc(100vw - 2.5rem));
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.55);
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.popover::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -12px;
+  height: 12px;
+}
+
+.popoverAlignRight {
+  left: auto;
+  right: 0;
+}
+
+.popoverHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.popoverTitle {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.popoverBadge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.14rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+}
+
+.popoverBadgeAccent {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.popoverBadgeWarning {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
+}
+
+.popoverBadgeInfo {
+  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(167, 139, 250, 0.16);
+  color: #c4b5fd;
+}
+
+.popoverFacts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 8px;
+}
+
+.factRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.factIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #93c5fd;
+}
+
+.factIconWarning {
+  color: #fbbf24;
+}
+
+.factLabel {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.factValue {
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.notesList {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.79rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.docLinkRow {
+  border-top: 1px solid #1e293b;
+  padding-top: 0.55rem;
+}
+
+.docLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #93c5fd;
+  text-decoration: none;
+  width: fit-content;
+}
+
+.docLink:hover {
+  color: #bfdbfe;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.docLink:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Compact non-interactive pill for Upcoming Event cards */
+.cardPillTooltip {
+  flex-shrink: 0;
+}
+
+.cardPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.cardPillAccent {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+}
+
+.cardPillWarning {
+  background: rgba(251, 191, 36, 0.15);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.cardPillInfo {
+  background: rgba(167, 139, 250, 0.15);
+  border: 1px solid rgba(167, 139, 250, 0.4);
+  color: #c4b5fd;
+}
+
+.cardPillDefault {
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+}
+
+@media (max-width: 768px) {
+  .popoverAnchor {
+    width: 100%;
+  }
+
+  .popover,
+  .popoverAlignRight {
+    left: 0;
+    right: auto;
+    width: min(340px, 100%);
+  }
+}

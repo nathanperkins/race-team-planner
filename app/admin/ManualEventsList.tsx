@@ -25,6 +25,7 @@ export interface AdminManualEventItem {
   relHumidity: number | null
   skies: number | null
   precipChance: number | null
+  sportingRuleset?: string | null
   carClasses: Array<{ id: string; name: string; shortName: string; externalId?: number }>
   races: Array<{
     id: string
@@ -51,12 +52,15 @@ export default function ManualEventsList({
   } | null>(null)
 
   const handleMerged = (result: MergeEventSuccessResult) => {
+    const rulesetSuffix = result.sportingRulesetChange
+      ? ` Ruleset: ${result.sportingRulesetChange.summary}.`
+      : ''
     setMergeFeedback({
       message: `Merged into "${result.targetEventName}" (${result.movedRegistrations} moved${
         result.deduplicatedRegistrations > 0
           ? `, ${result.deduplicatedRegistrations} deduplicated`
           : ''
-      }).`,
+      }).${rulesetSuffix}`,
       warning: result.warning,
     })
     router.refresh()
@@ -134,6 +138,7 @@ export default function ManualEventsList({
                       relHumidity: event.relHumidity,
                       skies: event.skies,
                       precipChance: event.precipChance,
+                      sportingRuleset: event.sportingRuleset ?? null,
                       carClasses: event.carClasses,
                       races: event.races.map((r) => ({
                         id: r.id,

@@ -369,14 +369,53 @@ describe('custom-event-import', () => {
         expect(parsed.validCount).toBe(1)
         expect(parsed.invalidCount).toBe(0)
         expect(parsed.items[0].event?.name).toBe('iRacing Sebring 12 Hour')
+        expect(parsed.items[0].event?.sportingRuleset).toBe('IMSA')
         expect(parsed.items[0].event?.carClassIds).toEqual(['cc-gt3', 'cc-gtp', 'cc-lmp2'])
         expect(parsed.items[0].event?.startTimesIso).toHaveLength(3)
       }
     })
 
+    it('parses sportingRuleset aliases and rejects unknown sportingRuleset codes in import input', () => {
+      const parsed = parseCustomEventImportInput(
+        JSON.stringify([
+          {
+            name: 'NEC 4h',
+            track: 'Nürburgring',
+            carClasses: ['GT3'],
+            startTimes: ['2026-07-11T13:00:00Z'],
+            ruleset: 'nec',
+          },
+          {
+            name: 'Global Sprint',
+            track: 'Spa',
+            carClasses: ['GT3'],
+            startTimes: ['2026-07-12T13:00:00Z'],
+            sportingRuleset: 'Global / Default',
+          },
+          {
+            name: 'Invalid Ruleset',
+            track: 'Monza',
+            carClasses: ['GT3'],
+            startTimes: ['2026-07-13T13:00:00Z'],
+            sportingRuleset: 'NOT_A_RULESET',
+          },
+        ]),
+        { availableCarClasses: AVAILABLE_CLASSES }
+      )
+
+      expect(parsed.fatalError).toBeNull()
+      expect(parsed.validCount).toBe(2)
+      expect(parsed.invalidCount).toBe(1)
+      expect(parsed.items[0].event?.sportingRuleset).toBe('NEC')
+      expect(parsed.items[1].event?.sportingRuleset).toBe('NONE')
+      expect(parsed.items[2].valid).toBe(false)
+      expect(parsed.items[2].errors[0]).toMatch(/Invalid sportingRuleset "NOT_A_RULESET"/i)
+    })
+
     it('includes synced car class short names in buildImportPromptTemplate and handles empty list', () => {
       const jsonPrompt = buildImportPromptTemplate('json', AVAILABLE_CLASSES)
       expect(jsonPrompt).toContain('GT3, GTP, LMP2')
+      expect(jsonPrompt).toContain('`sportingRuleset`')
       expect(jsonPrompt).toContain('```json')
       expect(jsonPrompt).toContain('[PASTE RAW IRACING EVENT DETAILS HERE]')
 
@@ -402,6 +441,7 @@ describe('custom-event-import', () => {
             track: 'Sebring',
             trackConfig: '  ',
             description: '',
+            sportingRuleset: 'imsa',
             carClassIds: ['cc-gt3'],
             customCarClasses: [],
             startTimesIso: ['2026-03-21T13:00:00.000Z'],
@@ -416,9 +456,24 @@ describe('custom-event-import', () => {
       if (validBatch.success) {
         expect(validBatch.data.events[0].trackConfig).toBeNull()
         expect(validBatch.data.events[0].description).toBeNull()
+        expect(validBatch.data.events[0].sportingRuleset).toBe('IMSA')
         expect(validBatch.data.events[0].tempUnits).toBe(0)
         expect(validBatch.data.events[0].skies).toBe(0)
       }
+
+      const invalidRulesetBatch = importCustomEventsBatchSchema.safeParse({
+        events: [
+          {
+            name: 'Bad Ruleset',
+            track: 'Sebring',
+            sportingRuleset: 'BOGUS_CODE',
+            carClassIds: ['cc-gt3'],
+            customCarClasses: [],
+            startTimesIso: ['2026-03-21T13:00:00.000Z'],
+          },
+        ],
+      })
+      expect(invalidRulesetBatch.success).toBe(false)
 
       // Rejects impossible date rollover, naive timestamps, and out-of-range overflow dates
       for (const badTs of [

@@ -89,6 +89,8 @@ model Event {
   seriesId             Int?
   /// iRacing season ID (populated during sync and backfilled from externalId)
   seasonId             Int?
+  /// iRacing series-specific sporting ruleset (e.g. "IMSA", "NEC", "NONE" for confirmed Global/Default, or null when unknown/unset)
+  sportingRuleset      String?
   /// For custom events, user-typed car class names
   customCarClasses     String[]
   discordTeamsThreadId String?

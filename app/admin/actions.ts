@@ -182,6 +182,7 @@ export async function createCustomEvent(prevState: State, formData: FormData): P
           relHumidity: data.relHumidity,
           skies: data.skies,
           precipChance: data.precipChance,
+          sportingRuleset: data.sportingRuleset,
           startTime: earliestStart,
           endTime: latestEnd,
           races: {
@@ -412,6 +413,7 @@ export async function importCustomEvents(input: {
               description: ev.description,
               durationMins: ev.durationMins,
               licenseGroup: ev.licenseGroup,
+              sportingRuleset: ev.sportingRuleset,
               tempValue: ev.tempValue,
               tempUnits: ev.tempUnits,
               relHumidity: ev.relHumidity,
@@ -535,6 +537,7 @@ export async function updateCustomEvent(prevState: State, formData: FormData): P
           description: data.description,
           durationMins: data.durationMins,
           licenseGroup: data.licenseGroup,
+          sportingRuleset: data.sportingRuleset,
           tempValue: data.tempValue,
           tempUnits: data.tempUnits,
           relHumidity: data.relHumidity,

@@ -26,6 +26,10 @@ import {
   refreshMergedEventDiscordThreads,
   type DroppedMergeDiscordThread,
 } from '@/lib/services/team-notification-service'
+import {
+  computeMergeSportingRulesetChange,
+  type MergeSportingRulesetChange,
+} from '@/lib/sporting-ruleset'
 import { isValidRouteId } from '@/lib/validation'
 import { mergeEventSchema, type MergeEventPayload } from './mergeEventSchema'
 
@@ -40,6 +44,7 @@ export interface MergeEventCandidate extends MergeEventInput {
   startTime: string
   endTime: string
   externalId: string | null
+  sportingRuleset?: string | null
   races: Array<{
     id: string
     startTime: string
@@ -85,6 +90,7 @@ export type MergeEventSuccessResult = {
   discordRefreshed: boolean
   reparentedResults?: number
   resultsMatched?: number
+  sportingRulesetChange?: MergeSportingRulesetChange
   warning?: string
 }
 
@@ -126,6 +132,7 @@ export async function getMergeTargetEvents(
         startTime: true,
         endTime: true,
         externalId: true,
+        sportingRuleset: true,
         discordTeamsThreadId: true,
         discordTeamThreads: true,
         carClasses: {
@@ -221,6 +228,7 @@ export async function getMergeTargetEvents(
         startTime: true,
         endTime: true,
         externalId: true,
+        sportingRuleset: true,
         discordTeamsThreadId: true,
         discordTeamThreads: true,
         carClasses: {
@@ -281,6 +289,7 @@ export async function getMergeTargetEvents(
       startTime: sourceEvent.startTime.toISOString(),
       endTime: sourceEvent.endTime.toISOString(),
       externalId: sourceEvent.externalId,
+      sportingRuleset: sourceEvent.sportingRuleset ?? null,
       discordTeamsThreadId: sourceEvent.discordTeamsThreadId,
       discordTeamThreads:
         Object.keys(combinedSourceThreads).length > 0
@@ -316,6 +325,7 @@ export async function getMergeTargetEvents(
         startTime: event.startTime.toISOString(),
         endTime: event.endTime.toISOString(),
         externalId: event.externalId,
+        sportingRuleset: event.sportingRuleset ?? null,
         discordTeamsThreadId: event.discordTeamsThreadId,
         discordTeamThreads:
           Object.keys(combinedTargetThreads).length > 0
@@ -922,7 +932,11 @@ export async function mergeCustomEventIntoSyncedEvent(
         })
       }
 
-      // 6. Carry over Event-level Discord thread fields using validated thread selections
+      // 6. Carry over Event-level Discord thread fields & sportingRuleset
+      const sportingRulesetChange = computeMergeSportingRulesetChange(
+        sourceEvent.sportingRuleset,
+        targetEvent.sportingRuleset
+      )
       const mergedEventThreadId = threadResolution.keptEventThreadId
       const mergedEventMainMessageId =
         mergedEventThreadId === null
@@ -944,7 +958,8 @@ export async function mergeCustomEventIntoSyncedEvent(
         mergedEventThreadId !== targetEvent.discordTeamsThreadId ||
         eventMainMessageIdChanged ||
         hasMergedTeamThreads ||
-        targetEvent.discordTeamThreads !== null
+        targetEvent.discordTeamThreads !== null ||
+        sportingRulesetChange.shouldUpdateTarget
       ) {
         await tx.event.update({
           where: { id: targetEvent.id },
@@ -955,6 +970,9 @@ export async function mergeCustomEventIntoSyncedEvent(
               : {}),
             ...(hasMergedTeamThreads
               ? { discordTeamThreads: mergedTeamThreads as Prisma.InputJsonValue }
+              : {}),
+            ...(sportingRulesetChange.shouldUpdateTarget
+              ? { sportingRuleset: sportingRulesetChange.effectiveRuleset }
               : {}),
           },
         })
@@ -1064,6 +1082,7 @@ export async function mergeCustomEventIntoSyncedEvent(
         droppedThreads,
         hasDiscordThreadsToRefresh:
           Boolean(mergedEventThreadId) || hasMergedTeamThreads || droppedThreads.length > 0,
+        sportingRulesetChange,
       }
     })
 
@@ -1192,6 +1211,7 @@ export async function mergeCustomEventIntoSyncedEvent(
       deduplicatedRegistrations: txResult.deduplicatedRegistrations,
       deletedOrphanClasses: txResult.deletedOrphanClasses,
       discordRefreshed,
+      sportingRulesetChange: txResult.sportingRulesetChange,
       ...(txResult.reparentedResults > 0 ? { reparentedResults: txResult.reparentedResults } : {}),
       ...(resultsMatched > 0 ? { resultsMatched } : {}),
       ...(warning ? { warning } : {}),

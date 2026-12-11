@@ -1147,4 +1147,31 @@ describe('EventsClient sorting (issue #19)', () => {
 
     expect(screen.getByText('No upcoming events found')).toBeInTheDocument()
   })
+
+  it('shows compact non-interactive ruleset pills only for non-default sporting rulesets on event cards', () => {
+    const weeks = buildMultiWeekFixture()
+    weeks[0].events[0].sportingRuleset = 'NEC'
+    weeks[0].events[1].sportingRuleset = 'NONE'
+    weeks[1].events[0].sportingRuleset = null
+
+    render(
+      <EventsClient
+        weeks={weeks}
+        sort="date"
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+
+    expect(screen.getByText('Ruleset: NEC (Nürburgring)')).toBeInTheDocument()
+    expect(screen.getByText('NEC')).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.queryByText(/Ruleset: Global/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Ruleset: Unknown/i)).not.toBeInTheDocument()
+
+    // Clicking the event card containing the ruleset pill still opens the modal
+    fireEvent.click(screen.getByText('NEC'))
+    expect(screen.getByTestId('event-modal')).toBeInTheDocument()
+  })
 })

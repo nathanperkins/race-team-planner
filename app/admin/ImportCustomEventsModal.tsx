@@ -15,6 +15,7 @@ import {
   Eye,
   FileUp,
   Loader2,
+  Scale,
   Shield,
   Sparkles,
   Upload,
@@ -38,6 +39,7 @@ import {
   type NormalizedImportEvent,
 } from '@/lib/custom-event-import'
 import { createLogger } from '@/lib/logger'
+import { getSportingRulesetInfo } from '@/lib/sporting-ruleset'
 import { formatShortTimeZoneName, resolveTimeZone } from '@/lib/timezone-utils'
 import { importCustomEvents, type ImportCustomEventsResult } from './actions'
 import type { SyncedCarClassOption } from './customEventSchema'
@@ -421,6 +423,7 @@ export default function ImportCustomEventsModal({
           startTimesIso: ev.startTimesIso,
           durationMins: ev.durationMins,
           licenseGroup: ev.licenseGroup,
+          sportingRuleset: ev.sportingRuleset,
           tempValue: ev.tempValue,
           tempUnits: ev.tempUnits,
           relHumidity: ev.relHumidity,
@@ -804,6 +807,12 @@ export default function ImportCustomEventsModal({
                                 <span className={styles.metaTag}>
                                   <Shield size={13} aria-hidden="true" />
                                   {licenseLabel}
+                                </span>
+                              )}
+                              {ev.sportingRuleset && (
+                                <span className={styles.metaTag}>
+                                  <Scale size={13} aria-hidden="true" />
+                                  {getSportingRulesetInfo(ev.sportingRuleset).label}
                                 </span>
                               )}
                               {weatherSummary && (

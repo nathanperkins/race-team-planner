@@ -31,6 +31,7 @@ import { formatRaceDateTime } from '@/lib/timezone-utils'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
 import type { OverlappingRaceInfo } from '@/lib/registration-utils'
+import { SportingRulesetCardPill } from '@/components/SportingRulesetBadge'
 import type { EventRaceResultItem } from './EventRaceResults'
 
 type EventWithRaces = Prisma.EventGetPayload<{
@@ -318,6 +319,7 @@ export default function EventsClient({
                   {formatDuration(event.durationMins)}
                 </span>
               )}
+              <SportingRulesetCardPill sportingRuleset={event.sportingRuleset} />
             </div>
           </div>
 

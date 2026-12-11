@@ -382,6 +382,17 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
       deduplicatedRegistrations: 3, // Alice (srcRace1 -> tgtAliceReg), Bob (srcRace2 -> srcBobReg1), Manual Mike (srcRace2 -> srcManualReg1)
       deletedOrphanClasses: 1, // orphanCustomClass deleted, sharedCustomClass preserved
       discordRefreshed: true,
+      sportingRulesetChange: {
+        status: 'both-unknown',
+        sourceRuleset: null,
+        targetRuleset: null,
+        effectiveRuleset: null,
+        shouldUpdateTarget: false,
+        sourceLabel: 'Unknown',
+        targetLabel: 'Unknown',
+        effectiveLabel: 'Unknown',
+        summary: 'Unknown on both events (stays Unknown)',
+      },
     })
 
     // Source event and its races must be deleted
@@ -1151,5 +1162,133 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
 
     expect(showAllResult.targets[0].id).toBe(SEED_IDS.events.syncedMergeInWindow)
     expect(showAllResult.targets.map((t) => t.id)).toContain(SEED_IDS.events.syncedMergeOutOfWindow)
+    expect(defaultResult.sourceEvent.sportingRuleset).toBe('IMSA')
+    expect(defaultResult.targets[0].sportingRuleset).toBe('NEC')
+  })
+
+  it('carries over manual sportingRuleset to a null synced target and preserves known synced sportingRuleset in PostgreSQL (#374)', async () => {
+    const gt3 = await testPrisma.carClass.create({
+      data: { externalId: 7701, name: 'GT3 Class', shortName: 'GT3' },
+    })
+
+    // Case 1: Target has null sportingRuleset, manual has 'IMSA' -> persists 'IMSA' onto target
+    const manual1 = await testPrisma.event.create({
+      data: {
+        name: 'Manual Sebring',
+        track: 'Sebring',
+        startTime: new Date('2026-08-01T13:00:00Z'),
+        endTime: new Date('2026-08-02T01:00:00Z'),
+        externalId: null,
+        sportingRuleset: 'IMSA',
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            startTime: new Date('2026-08-01T13:00:00Z'),
+            endTime: new Date('2026-08-02T01:00:00Z'),
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const syncedNullTarget = await testPrisma.event.create({
+      data: {
+        name: 'Synced Sebring (Legacy)',
+        track: 'Sebring',
+        startTime: new Date('2026-08-01T13:00:00Z'),
+        endTime: new Date('2026-08-02T01:00:00Z'),
+        externalId: 'ir-sebring-legacy-374',
+        sportingRuleset: null,
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            externalId: 'ir-sebring-legacy-r1',
+            startTime: new Date('2026-08-01T13:00:00Z'),
+            endTime: new Date('2026-08-02T01:00:00Z'),
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const addedMerge = await mergeCustomEventIntoSyncedEvent({
+      sourceEventId: manual1.id,
+      targetEventId: syncedNullTarget.id,
+      raceMapping: { [manual1.races[0].id]: syncedNullTarget.races[0].id },
+      carClassMapping: { [gt3.id]: gt3.id },
+    })
+    expect(addedMerge).toMatchObject({
+      success: true,
+      sportingRulesetChange: expect.objectContaining({
+        status: 'added',
+        effectiveRuleset: 'IMSA',
+        shouldUpdateTarget: true,
+      }),
+    })
+    const updatedLegacyTarget = await testPrisma.event.findUniqueOrThrow({
+      where: { id: syncedNullTarget.id },
+    })
+    expect(updatedLegacyTarget.sportingRuleset).toBe('IMSA')
+
+    // Case 2: Target has 'NEC', manual has 'IMSA' + Discord thread -> target keeps 'NEC' in PostgreSQL
+    const manual2 = await testPrisma.event.create({
+      data: {
+        name: 'Manual NEC',
+        track: 'Nürburgring',
+        startTime: new Date('2026-08-08T13:00:00Z'),
+        endTime: new Date('2026-08-08T17:00:00Z'),
+        externalId: null,
+        sportingRuleset: 'IMSA',
+        discordTeamsThreadId: 'manual-nec-thread',
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            startTime: new Date('2026-08-08T13:00:00Z'),
+            endTime: new Date('2026-08-08T17:00:00Z'),
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const syncedNecTarget = await testPrisma.event.create({
+      data: {
+        name: 'Official NEC',
+        track: 'Nürburgring',
+        startTime: new Date('2026-08-08T13:00:00Z'),
+        endTime: new Date('2026-08-08T17:00:00Z'),
+        externalId: 'ir-nec-official-374',
+        sportingRuleset: 'NEC',
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            externalId: 'ir-nec-official-r1',
+            startTime: new Date('2026-08-08T13:00:00Z'),
+            endTime: new Date('2026-08-08T17:00:00Z'),
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const changedMerge = await mergeCustomEventIntoSyncedEvent({
+      sourceEventId: manual2.id,
+      targetEventId: syncedNecTarget.id,
+      raceMapping: { [manual2.races[0].id]: syncedNecTarget.races[0].id },
+      carClassMapping: { [gt3.id]: gt3.id },
+    })
+    expect(changedMerge).toMatchObject({
+      success: true,
+      sportingRulesetChange: expect.objectContaining({
+        status: 'changed',
+        effectiveRuleset: 'NEC',
+        shouldUpdateTarget: false,
+      }),
+    })
+    const updatedNecTarget = await testPrisma.event.findUniqueOrThrow({
+      where: { id: syncedNecTarget.id },
+    })
+    expect(updatedNecTarget.sportingRuleset).toBe('NEC')
+    expect(updatedNecTarget.discordTeamsThreadId).toBe('manual-nec-thread')
   })
 })

@@ -16,6 +16,7 @@ interface EventData {
   endTime: Date | string
   durationMins?: number | null
   licenseGroup?: number | null
+  sportingRuleset?: string | null
   tempValue?: number | null
   tempUnits?: number | null
   relHumidity?: number | null

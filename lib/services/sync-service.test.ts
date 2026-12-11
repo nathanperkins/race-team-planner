@@ -1478,6 +1478,173 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
       expect.stringContaining('[CRON] Completed iRacing sync in ')
     )
   })
+
+  it('persists sportingRuleset on event upsert and updates existing events when sportingRuleset changes', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([{ carClassId: 1, name: 'GT3', shortName: 'GT3' }])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-gt3', externalId: 1, name: 'GT3', shortName: 'GT3' },
+    ] as never)
+
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ev-nec',
+        name: 'NEC 4h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Nürburgring Combined',
+        description: 'Endurance',
+        sportingRuleset: 'NEC',
+        carClassIds: [1],
+        races: [{ externalId: 'r-nec-1', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+
+    // Existing legacy event has sportingRuleset: null -> should trigger update to 'NEC'
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'db-ev-nec',
+        externalId: 'ev-nec',
+        name: 'NEC 4h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Nürburgring Combined',
+        trackConfig: null,
+        description: 'Endurance',
+        licenseGroup: null,
+        sportingRuleset: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        seriesId: null,
+        seasonId: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            id: 'db-r-nec-1',
+            externalId: 'r-nec-1',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+          },
+        ],
+      },
+    ] as never)
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'db-ev-nec' } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ev-nec' },
+        update: expect.objectContaining({ sportingRuleset: 'NEC' }),
+        create: expect.objectContaining({ sportingRuleset: 'NEC' }),
+      })
+    )
+
+    // Unchanged sportingRuleset ('NEC' === 'NEC') skips upsert; legacy null -> 'NONE' triggers upsert
+    vi.mocked(prisma.event.upsert).mockClear()
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ev-nec',
+        name: 'NEC 4h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Nürburgring Combined',
+        description: 'Endurance',
+        sportingRuleset: 'NEC',
+        carClassIds: [1],
+        races: [{ externalId: 'r-nec-1', startTime: futureStart, endTime: futureEnd }],
+      },
+      {
+        externalId: 'ev-creventic',
+        name: 'Creventic 12h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Spa',
+        description: 'Endurance',
+        sportingRuleset: 'NONE',
+        carClassIds: [1],
+        races: [{ externalId: 'r-crev-1', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'db-ev-nec',
+        externalId: 'ev-nec',
+        name: 'NEC 4h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Nürburgring Combined',
+        trackConfig: null,
+        description: 'Endurance',
+        licenseGroup: null,
+        sportingRuleset: 'NEC',
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        seriesId: null,
+        seasonId: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            id: 'db-r-nec-1',
+            externalId: 'r-nec-1',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+          },
+        ],
+      },
+      {
+        id: 'db-ev-crev',
+        externalId: 'ev-creventic',
+        name: 'Creventic 12h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Spa',
+        trackConfig: null,
+        description: 'Endurance',
+        licenseGroup: null,
+        sportingRuleset: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        seriesId: null,
+        seasonId: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            id: 'db-r-crev-1',
+            externalId: 'r-crev-1',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+          },
+        ],
+      },
+    ] as never)
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'db-ev-crev' } as never)
+
+    const secondResult = await runIRacingSync(SyncSource.CRON)
+    expect(secondResult.success).toBe(true)
+    expect(prisma.event.upsert).toHaveBeenCalledTimes(1)
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ev-creventic' },
+        update: expect.objectContaining({ sportingRuleset: 'NONE' }),
+      })
+    )
+  })
 })
 
 describe('syncUserStats standalone', () => {

@@ -1,5 +1,6 @@
 import { Plus, X } from 'lucide-react'
 import { TimeZoneOptions } from '@/components/TimeZoneSelector'
+import { SPORTING_RULESET_OPTIONS } from '@/lib/sporting-ruleset'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone-utils'
 import styles from './AddEventModal.module.css'
 import CarClassSelector from './CarClassSelector'
@@ -208,6 +209,25 @@ export default function CustomEventFormFields({
             <option value="7">PWC</option>
           </select>
         </div>
+      </div>
+
+      <div className={styles.field}>
+        <label htmlFor="sportingRuleset" className={styles.label}>
+          Sporting Ruleset
+        </label>
+        <select
+          id="sportingRuleset"
+          name="sportingRuleset"
+          className={styles.input}
+          defaultValue={event?.sportingRuleset || ''}
+        >
+          <option value="">Not specified (optional)</option>
+          {SPORTING_RULESET_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className={styles.weatherSection}>

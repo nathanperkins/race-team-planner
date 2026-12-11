@@ -228,6 +228,42 @@ describe('admin actions', () => {
       const result = await createCustomEvent({ message: '' }, formData)
       expect(result.message).toContain('are required')
     })
+
+    it('persists normalized sportingRuleset and rejects invalid sportingRuleset in createCustomEvent', async () => {
+      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce({
+        id: 'cc-gt3',
+        shortName: 'GT3',
+        externalId: 4011,
+      } as any)
+      vi.mocked(prisma.event.create).mockResolvedValueOnce({ id: 'evt-new' } as any)
+
+      const validForm = new FormData()
+      validForm.append('name', 'NEC Special')
+      validForm.append('track', 'Nürburgring')
+      validForm.append('carClasses', 'GT3')
+      validForm.append('startTimes', '2027-06-01T10:00')
+      validForm.append('sportingRuleset', 'nec')
+
+      const okRes = await createCustomEvent({ message: '' }, validForm)
+      expect(okRes).toEqual({ message: 'Success' })
+      expect(prisma.event.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ sportingRuleset: 'NEC' }),
+        })
+      )
+
+      vi.mocked(prisma.event.create).mockClear()
+      const badForm = new FormData()
+      badForm.append('name', 'Bad Ruleset')
+      badForm.append('track', 'Spa')
+      badForm.append('carClasses', 'GT3')
+      badForm.append('startTimes', '2027-06-01T10:00')
+      badForm.append('sportingRuleset', 'INVALID_RULESET')
+
+      const badRes = await createCustomEvent({ message: '' }, badForm)
+      expect(badRes.message).toContain('Invalid sporting ruleset selected')
+      expect(prisma.event.create).not.toHaveBeenCalled()
+    })
   })
 
   describe('updateCustomEvent', () => {
@@ -468,6 +504,53 @@ describe('admin actions', () => {
       expect(result).toEqual({
         message: 'Failed to update event. Please try again.',
       })
+    })
+
+    it('updates and clears sportingRuleset in updateCustomEvent', async () => {
+      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+        id: 'event-1',
+        externalId: null,
+      } as any)
+      vi.mocked(prisma.carClass.findFirst).mockResolvedValue({
+        id: 'cc-gt3',
+        shortName: 'GT3',
+        externalId: 4011,
+      } as any)
+      vi.mocked(prisma.race.findMany).mockResolvedValue([{ id: 'race-1' }] as any)
+
+      const updateForm = new FormData()
+      updateForm.append('eventId', 'event-1')
+      updateForm.append('name', 'Updated NEC')
+      updateForm.append('track', 'Nürburgring')
+      updateForm.append('carClasses', 'GT3')
+      updateForm.append('startTimes', '2027-06-01T10:00')
+      updateForm.append('raceIds', 'race-1')
+      updateForm.append('sportingRuleset', 'NEC')
+
+      expect(await updateCustomEvent({ message: '' }, updateForm)).toEqual({ message: 'Success' })
+      expect(prisma.event.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { id: 'event-1' },
+          data: expect.objectContaining({ sportingRuleset: 'NEC' }),
+        })
+      )
+
+      const clearForm = new FormData()
+      clearForm.append('eventId', 'event-1')
+      clearForm.append('name', 'Cleared Ruleset')
+      clearForm.append('track', 'Nürburgring')
+      clearForm.append('carClasses', 'GT3')
+      clearForm.append('startTimes', '2027-06-01T10:00')
+      clearForm.append('raceIds', 'race-1')
+      clearForm.append('sportingRuleset', '')
+
+      expect(await updateCustomEvent({ message: '' }, clearForm)).toEqual({ message: 'Success' })
+      expect(prisma.event.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { id: 'event-1' },
+          data: expect.objectContaining({ sportingRuleset: null }),
+        })
+      )
     })
   })
 
@@ -838,6 +921,52 @@ describe('admin actions', () => {
         error: 'Failed to import events. Please try again.',
       })
       expect(revalidatePath).not.toHaveBeenCalled()
+    })
+
+    it('persists normalized sportingRuleset and rejects invalid sportingRuleset values', async () => {
+      vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([
+        { id: 'cc-gt3', shortName: 'GT3' },
+      ] as any)
+      vi.mocked(prisma.event.create).mockResolvedValueOnce({
+        id: 'evt-ruleset',
+        name: 'NEC Custom',
+      } as any)
+
+      const okRes = await importCustomEvents({
+        events: [
+          {
+            name: 'NEC Custom',
+            track: 'Nürburgring',
+            sportingRuleset: 'nec',
+            carClassIds: ['cc-gt3'],
+            customCarClasses: [],
+            startTimesIso: ['2027-07-18T12:00:00.000Z'],
+          },
+        ],
+      })
+      expect(okRes.success).toBe(true)
+      expect(prisma.event.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ sportingRuleset: 'NEC' }),
+        })
+      )
+
+      const badRes = await importCustomEvents({
+        events: [
+          {
+            name: 'Bad Ruleset',
+            track: 'Spa',
+            sportingRuleset: 'INVALID_RULESET',
+            carClassIds: ['cc-gt3'],
+            customCarClasses: [],
+            startTimesIso: ['2027-07-18T12:00:00.000Z'],
+          },
+        ],
+      })
+      expect(badRes).toEqual({
+        success: false,
+        error: 'Event #1: Invalid sporting ruleset selected',
+      })
     })
   })
 })

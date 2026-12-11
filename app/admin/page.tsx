@@ -63,6 +63,7 @@ export default async function AdminPage() {
     relHumidity: event.relHumidity,
     skies: event.skies,
     precipChance: event.precipChance,
+    sportingRuleset: event.sportingRuleset,
     carClasses: event.carClasses,
     races: event.races.map((race) => ({
       id: race.id,

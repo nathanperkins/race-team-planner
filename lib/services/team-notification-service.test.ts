@@ -119,6 +119,7 @@ describe('refreshMergedEventDiscordThreads', () => {
       trackConfig: 'Road Course',
       tempValue: 72,
       precipChance: 15,
+      sportingRuleset: 'IMSA',
       discordTeamsThreadId: 'event-thread-1',
       discordMainMessageId: 'event-msg-1',
       discordTeamThreads: {
@@ -184,6 +185,7 @@ describe('refreshMergedEventDiscordThreads', () => {
       expect.objectContaining({
         existingThreadId: 'team-thread-1',
         eventName: 'iRacing Daytona 24 - 2026',
+        sportingRuleset: 'IMSA',
         members: ['Alice'],
         memberDiscordIds: ['disc-alice'],
         carClassName: 'GT3',
