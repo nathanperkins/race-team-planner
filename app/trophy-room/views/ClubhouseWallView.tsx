@@ -1,6 +1,6 @@
 'use client'
 
-import { Dices } from 'lucide-react'
+import { Dices, Wrench } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import type {
   TrophyClubhouseCuration,
@@ -10,6 +10,7 @@ import type {
 } from '@/lib/trophy-room-filters'
 import { formatIncidentsPerHour, type TrophyDisplayItem } from '@/lib/trophy-utils'
 import ClubhouseTrophyArtwork, { CompanionDentistryTooth } from './ClubhouseTrophyArtwork'
+import ClubhouseTrophyWorkshop from './ClubhouseTrophyWorkshop'
 import {
   CLUBHOUSE_BUCKET_LEGENDS,
   CLUBHOUSE_SHELF_CAPACITY,
@@ -189,6 +190,7 @@ export default function ClubhouseWallView({
   const [shuffleNonce, setShuffleNonce] = useState(1)
   const [pinSpecials, setPinSpecials] = useState(true)
   const [bayIndex, setBayIndex] = useState(0)
+  const [showWorkshop, setShowWorkshop] = useState(false)
 
   const allEntries = useMemo(
     () => buildClubhouseEntries(items, sizeMetric, dualLayout, typeFilter),
@@ -386,8 +388,22 @@ export default function ClubhouseWallView({
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            aria-expanded={showWorkshop}
+            onClick={() => setShowWorkshop((open) => !open)}
+            className={`${styles.workshopToggleBtn} ${
+              showWorkshop ? styles.workshopToggleBtnActive : ''
+            }`}
+          >
+            <Wrench size={13} aria-hidden="true" />
+            <span>{showWorkshop ? 'Hide Workshop' : 'Trophy Workshop'}</span>
+          </button>
         </div>
       </div>
+
+      {showWorkshop && <ClubhouseTrophyWorkshop sizeMetric={sizeMetric} />}
 
       {/* The 2D Weathered Racing Clubhouse Wall */}
       <div className={styles.clubhouseWall}>

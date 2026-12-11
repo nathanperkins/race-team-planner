@@ -802,3 +802,334 @@ export function curateClubhouseEntries(
     modeNote: `Curated highlights + zero-repeat (${picked.length} of ${allEntries.length})`,
   }
 }
+
+export type ClubhouseWorkshopStyleChoice = 'AUTO_PODIUM' | 'AUTO_DENTISTRY' | ClubhouseArchetype
+
+export interface ClubhouseWorkshopStyleOption {
+  value: ClubhouseWorkshopStyleChoice
+  label: string
+}
+
+export interface ClubhouseWorkshopStyleGroup {
+  groupLabel: string
+  options: readonly ClubhouseWorkshopStyleOption[]
+}
+
+export const CLUBHOUSE_WORKSHOP_STYLE_GROUPS: readonly ClubhouseWorkshopStyleGroup[] = [
+  {
+    groupLabel: 'Auto by Event Size',
+    options: [
+      { value: 'AUTO_PODIUM', label: 'Auto Podium (Small Shop → Monumental)' },
+      { value: 'AUTO_DENTISTRY', label: 'Auto Dentistry (Mini Tooth → Crowned Molar)' },
+    ],
+  },
+  {
+    groupLabel: 'Layer 1 · Bespoke Crown Jewels',
+    options: [
+      { value: 'daytona-24', label: 'Daytona 24h Urn + Watch Box' },
+      { value: 'lemans-24', label: 'ACO Le Mans 1.3m Gold Spire' },
+      { value: 'sebring-12', label: 'Sebring 12h Concrete Plinth & Cup' },
+      { value: 'nurburgring-24', label: 'Nürburgring 24h Green Hell Tower' },
+      { value: 'bathurst-12', label: 'Bathurst 12h Mount Panorama Chalice' },
+      { value: 'suzuka-1000', label: 'Suzuka 1000km Figure-8 Sculpture' },
+      { value: 'glen-6', label: 'Watkins Glen 6h Track Ribbon' },
+      { value: 'spa-24', label: 'Spa 24h Eau Rouge Twin-Arc' },
+    ],
+  },
+  {
+    groupLabel: 'Layer 2 · Podium Shelf Trophies',
+    options: [
+      { value: 'little-league', label: 'Little League Fluted Column Cup (Small)' },
+      { value: 'resin-piston', label: 'Cast-Resin Engine Piston (Small)' },
+      { value: 'steering-wheel', label: 'GT Steering Wheel Riser (Small)' },
+      { value: 'mini-flag-cup', label: 'Twin-Checkered Shop Riser (Small)' },
+      { value: 'pewter-loving-cup', label: 'Antique Tarnished Loving Cup (Medium)' },
+      { value: 'wood-column-chalice', label: 'Turned Wood Column Chalice (Medium)' },
+      { value: 'club-decanter', label: 'Motorsport Club Goblet (Medium)' },
+      { value: 'track-ribbon', label: 'Custom Circuit Ribbon Sculpture (Major)' },
+      { value: 'rac-fluted-cup', label: 'Tall RAC Fluted Chalice (Major)' },
+      { value: 'crystal-obelisk', label: 'Faceted Crystal Obelisk (Major)' },
+      { value: 'monumental-urn', label: 'Monumental 3-Tier Championship Urn (Massive)' },
+    ],
+  },
+  {
+    groupLabel: 'Layer 2 · Wall-Mounted Plaques',
+    options: [
+      { value: 'mini-shop-plaque', label: 'Small Local Club Plaque (Small)' },
+      { value: 'vintage-brass-wall', label: 'Oxidized Brass on Mahogany (Medium)' },
+      { value: 'walnut-wall-plaque', label: 'Beveled Walnut Club Plaque (Medium)' },
+      { value: 'brass-shield-wall', label: 'Heraldic Brass Shield on Oak (Medium)' },
+      { value: 'acrylic-podium-wall', label: 'Smoked-Glass Standoff Plaque (Major)' },
+      { value: 'walnut-dent-wall', label: 'Beveled Walnut Dentistry Plaque (Medium)' },
+      { value: 'acrylic-dent-wall', label: 'Frosted-Glass Clean-Drive Shield (Major)' },
+    ],
+  },
+  {
+    groupLabel: 'Layer 2 · Dentistry Shelf Awards',
+    options: [
+      { value: 'mini-tooth', label: 'Mini Shop Tooth (Small)' },
+      { value: 'standing-dent-plaque', label: 'Standing Walnut Dentistry Easel (Medium)' },
+      { value: 'porcelain-molar', label: 'Glazed Porcelain Molar (Medium)' },
+      { value: 'ornate-molar-chalice', label: 'Emerald-Ringed Molar Chalice (Major)' },
+      { value: 'crowned-molar', label: 'Crowned Molar Heirloom (Massive)' },
+    ],
+  },
+] as const
+
+const WALL_ARCHETYPES = new Set<ClubhouseArchetype>([
+  'vintage-brass-wall',
+  'walnut-wall-plaque',
+  'mini-shop-plaque',
+  'walnut-dent-wall',
+  'mini-dent-plaque',
+  'brass-shield-wall',
+  'acrylic-dent-wall',
+  'acrylic-podium-wall',
+])
+
+const DENTISTRY_ARCHETYPES = new Set<ClubhouseArchetype>([
+  'mini-tooth',
+  'mini-dent-plaque',
+  'standing-dent-plaque',
+  'porcelain-molar',
+  'walnut-dent-wall',
+  'acrylic-dent-wall',
+  'ornate-molar-chalice',
+  'crowned-molar',
+])
+
+const BESPOKE_ARCHETYPES = new Set<ClubhouseArchetype>([
+  'daytona-24',
+  'lemans-24',
+  'sebring-12',
+  'nurburgring-24',
+  'bathurst-12',
+  'suzuka-1000',
+  'glen-6',
+  'spa-24',
+])
+
+const WORKSHOP_STYLE_LABEL_MAP = new Map<ClubhouseWorkshopStyleChoice, string>(
+  CLUBHOUSE_WORKSHOP_STYLE_GROUPS.flatMap((g) => g.options.map((o) => [o.value, o.label] as const))
+)
+
+export interface ClubhouseWorkshopInput {
+  sizeMetric: TrophyClubhouseSizeMetric
+  sliderValue: number
+  styleChoice: ClubhouseWorkshopStyleChoice
+  tier: TrophyTier
+  variantSeed: number
+  withCompanionTooth: boolean
+}
+
+export function buildClubhouseWorkshopEntry(input: ClubhouseWorkshopInput): ClubhouseWallEntry {
+  const { sizeMetric, sliderValue, styleChoice, tier, variantSeed, withCompanionTooth } = input
+
+  // Translate the single slider value cleanly into synthetic splitCount / carsOverall / carsInClass
+  let splitCount = 1
+  let carsOverall = 40
+  let carsInClass = 16
+  if (sizeMetric === 'all-splits') {
+    if (sliderValue <= 58) {
+      splitCount = 1
+      carsOverall = Math.max(6, sliderValue)
+    } else {
+      splitCount = Math.max(2, Math.ceil(sliderValue / 58))
+      carsOverall = Math.max(10, Math.round(sliderValue / splitCount))
+    }
+    carsInClass = Math.max(6, Math.round(carsOverall * 0.4))
+  } else if (sizeMetric === 'overall') {
+    carsOverall = Math.max(6, sliderValue)
+    splitCount = carsOverall >= 52 ? 28 : carsOverall >= 40 ? 8 : carsOverall >= 20 ? 3 : 1
+    carsInClass = Math.max(4, Math.round(carsOverall * 0.45))
+  } else {
+    carsInClass = Math.max(4, sliderValue)
+    carsOverall = Math.min(60, Math.max(carsInClass, Math.round(carsInClass * 1.4)))
+    splitCount = carsInClass >= 40 ? 24 : carsInClass >= 20 ? 8 : carsInClass >= 10 ? 3 : 1
+  }
+
+  const isDentFocus =
+    styleChoice === 'AUTO_DENTISTRY' ||
+    (styleChoice !== 'AUTO_PODIUM' && DENTISTRY_ARCHETYPES.has(styleChoice))
+  const focusKind: TrophyKind = isDentFocus ? 'DENTISTRY' : 'PODIUM'
+  const finishPosition = tier === 'GOLD' ? 1 : tier === 'SILVER' ? 2 : 3
+  const dentRate = tier === 'GOLD' ? 1.5 : tier === 'SILVER' ? 2.5 : 3.5
+
+  const previewBucket: ClubhouseSizeBucket =
+    sizeMetric === 'all-splits'
+      ? sliderValue >= 900
+        ? 'monumental'
+        : sliderValue >= 250
+          ? 'major'
+          : sliderValue >= 50
+            ? 'medium'
+            : 'small'
+      : sizeMetric === 'overall'
+        ? sliderValue >= 52
+          ? 'monumental'
+          : sliderValue >= 40
+            ? 'major'
+            : sliderValue >= 20
+              ? 'medium'
+              : 'small'
+        : sliderValue >= 40
+          ? 'monumental'
+          : sliderValue >= 20
+            ? 'major'
+            : sliderValue >= 10
+              ? 'medium'
+              : 'small'
+
+  const bespokeEventTitles: Partial<Record<ClubhouseArchetype, string>> = {
+    'daytona-24': 'Daytona 24 Hours',
+    'lemans-24': '24 Hours of Le Mans',
+    'sebring-12': 'Sebring 12 Hours',
+    'nurburgring-24': 'Nürburgring 24 Hours',
+    'bathurst-12': 'Bathurst 12 Hours',
+    'suzuka-1000': 'Suzuka 1000km',
+    'glen-6': '6 Hours of the Glen',
+    'spa-24': 'Spa 24 Hours',
+  }
+
+  const bucketDefaultTitles: Record<ClubhouseSizeBucket, string> = {
+    small: 'Production Endurance Split',
+    medium: 'GT Endurance Club 4h',
+    major: 'IMSA Premier 6 Hours',
+    monumental: 'Endurance 24h Special',
+  }
+
+  const eventName =
+    styleChoice !== 'AUTO_PODIUM' && styleChoice !== 'AUTO_DENTISTRY'
+      ? (bespokeEventTitles[styleChoice] ?? 'SRG Endurance Championship')
+      : bucketDefaultTitles[previewBucket]
+
+  const startTime = new Date('2026-06-21T14:00:00.000Z')
+  const syntheticSubsessionId = 91000000 + variantSeed * 137
+
+  const syntheticItem: TrophyDisplayItem = {
+    itemId: 'workshop-preview',
+    raceResultId: 'workshop-preview',
+    subsessionId: syntheticSubsessionId,
+    eventId: null,
+    eventName,
+    seriesName: 'Trophy Workshop Preview',
+    teamName: 'SRG - Carbon',
+    trackName: 'Workshop Bench',
+    trackConfig: null,
+    carClassName: 'GT3',
+    startTime,
+    seasonLabel: '2026 S3',
+    strengthOfField: 2650,
+    carsInClass,
+    carsOverall,
+    splitCount,
+    raceDurationMins: 360,
+    lapsComplete: 210,
+    drivers: [],
+    viewerDrove: false,
+    iracingResultUrl: 'https://members-ng.iracing.com',
+    podium:
+      focusKind === 'PODIUM'
+        ? {
+            cardId: 'workshop:podium',
+            kind: 'PODIUM',
+            tier,
+            raceResultId: 'workshop-preview',
+            subsessionId: syntheticSubsessionId,
+            eventName,
+            trackName: 'Workshop Bench',
+            trackConfig: null,
+            carClassName: 'GT3',
+            startTime,
+            seasonLabel: '2026 S3',
+            strengthOfField: 2650,
+            drivers: [],
+            viewerDrove: false,
+            iracingResultUrl: 'https://members-ng.iracing.com',
+            finishPositionInClass: finishPosition,
+            carsInClass,
+          }
+        : null,
+    dentistry:
+      focusKind === 'DENTISTRY' || withCompanionTooth
+        ? {
+            cardId: 'workshop:dentistry',
+            kind: 'DENTISTRY',
+            tier,
+            raceResultId: 'workshop-preview',
+            subsessionId: syntheticSubsessionId,
+            eventName,
+            trackName: 'Workshop Bench',
+            trackConfig: null,
+            carClassName: 'GT3',
+            startTime,
+            seasonLabel: '2026 S3',
+            strengthOfField: 2650,
+            drivers: [],
+            viewerDrove: false,
+            iracingResultUrl: 'https://members-ng.iracing.com',
+            raceDurationMins: 360,
+            award: {
+              tier,
+              incidentsPerHour: dentRate,
+              incidents: Math.round(dentRate * 6),
+              durationHours: 6,
+            },
+          }
+        : null,
+    isDual: focusKind === 'PODIUM' && withCompanionTooth,
+    primaryTier: tier,
+    primaryKind: focusKind,
+    isMarquee: false,
+  }
+
+  const { bucket, metricValue, shortTag } = classifyClubhouseBucket(
+    syntheticItem,
+    sizeMetric,
+    splitCount
+  )
+
+  let visual: ClubhouseAwardVisual
+  if (styleChoice === 'AUTO_PODIUM' || styleChoice === 'AUTO_DENTISTRY') {
+    visual = resolveClubhouseAwardVisual(syntheticItem, focusKind, tier, bucket)
+  } else {
+    const seed = hashClubhouseSeed(syntheticSubsessionId)
+    const colVar = COLUMN_COLORS[seed % COLUMN_COLORS.length]
+    const baseVar = BASE_MATERIALS[(seed >>> 4) % BASE_MATERIALS.length]
+    const isWall = WALL_ARCHETYPES.has(styleChoice)
+    const isBespoke = BESPOKE_ARCHETYPES.has(styleChoice)
+    const patina: ClubhousePatina =
+      styleChoice === 'pewter-loving-cup' || styleChoice === 'vintage-brass-wall'
+        ? 'patina-antique'
+        : styleChoice === 'wood-column-chalice' || styleChoice === 'standing-dent-plaque'
+          ? 'patina-warm'
+          : ''
+    visual = {
+      layer: isBespoke ? 'Layer 1 · Bespoke Crown Jewel' : 'Layer 2 · Procedural Pool',
+      isBespoke,
+      bucket,
+      placement: isWall ? 'wall' : 'shelf',
+      archetype: styleChoice,
+      variantDesc: WORKSHOP_STYLE_LABEL_MAP.get(styleChoice) ?? styleChoice,
+      tier,
+      colVar,
+      baseVar,
+      tiltDeg: isWall ? (((seed >>> 8) % 5) - 2) * 0.7 : 0,
+      patina,
+      ribbonVariant: seed % 3,
+    }
+  }
+
+  return {
+    key: 'workshop-preview',
+    item: syntheticItem,
+    focusKind,
+    tier,
+    companionDentTier: focusKind === 'PODIUM' && withCompanionTooth ? tier : null,
+    visual,
+    estimatedSplits: splitCount,
+    splitsIsEstimated: false,
+    metricValue,
+    shortTag,
+  }
+}
