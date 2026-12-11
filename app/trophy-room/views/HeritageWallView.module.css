@@ -271,10 +271,10 @@
 
 .heroGrid {
   display: grid;
-  grid-template-columns: 144px minmax(0, 1fr) 268px;
+  grid-template-columns: auto minmax(0, 1fr) 268px;
   gap: 24px;
   align-items: center;
-  padding: 22px;
+  padding: 22px 24px;
 }
 
 .heroPedestal {
@@ -283,7 +283,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 12px 6px 8px;
+  min-width: 132px;
+  padding: 12px 8px 8px;
 }
 
 .heroHalo {
@@ -321,6 +322,10 @@
   margin-top: 8px;
   border-radius: 9999px;
   background: linear-gradient(90deg, transparent, rgba(248, 250, 252, 0.25), transparent);
+}
+
+.heroDual .pedestalBase {
+  width: 140px;
 }
 
 .heroChronicle {
@@ -1318,7 +1323,7 @@
    ===================================================================== */
 @media (max-width: 920px) {
   .heroGrid {
-    grid-template-columns: 120px minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .heroTelemetry {
