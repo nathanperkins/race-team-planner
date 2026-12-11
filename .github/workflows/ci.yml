@@ -15,9 +15,10 @@ concurrency:
 
 # NOTE: If you add, rename, or remove a job (or docker-build matrix entry) below,
 # update the `main branch` and `version branches` repository rulesets' required
-# status checks to match. `dependency-review` (PR-only) and `trivy-config`
-# (informational baseline) are currently non-required unless added to the rulesets;
-# CodeQL checks live in codeql.yml.
+# status checks to match. `dependency-review` is PR-diff-only and currently
+# non-required unless added to the rulesets. Out-of-band scans (CodeQL and Trivy
+# container/config scans) live in codeql.yml and security-scans.yml and do not
+# run on pull_request events so PRs are never blocked by upstream CVE or HEAD issues.
 jobs:
   format:
     runs-on: ubuntu-latest
@@ -198,9 +199,6 @@ jobs:
   docker-build:
     name: docker-build (${{ matrix.name }})
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
     strategy:
       fail-fast: false
       matrix:
@@ -232,57 +230,6 @@ jobs:
           cache-from: type=gha,scope=docker-${{ matrix.name }}
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=docker-{0}', matrix.name) || '' }}
 
-      - name: Scan ${{ matrix.name }} image for HIGH/CRITICAL vulnerabilities (report)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: 'image'
-          image-ref: 'race-team-planner-${{ matrix.name }}:ci'
-          format: 'table'
-          ignore-unfixed: true
-          severity: 'CRITICAL,HIGH'
-          exit-code: '0'
-
-      - name: Generate ${{ matrix.name }} image Trivy SARIF report
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_SKIP_DB_UPDATE: 'true'
-          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
-        with:
-          scan-type: 'image'
-          image-ref: 'race-team-planner-${{ matrix.name }}:ci'
-          format: 'sarif'
-          output: 'trivy-image.sarif'
-          severity: 'CRITICAL,HIGH'
-          limit-severities-for-sarif: 'true'
-          exit-code: '0'
-          cache: 'false'
-          skip-setup-trivy: 'true'
-
-      - name: Fail on fixable CRITICAL vulnerabilities in ${{ matrix.name }} image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_SKIP_DB_UPDATE: 'true'
-          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
-        with:
-          scan-type: 'image'
-          image-ref: 'race-team-planner-${{ matrix.name }}:ci'
-          format: 'table'
-          ignore-unfixed: true
-          severity: 'CRITICAL'
-          exit-code: '1'
-          cache: 'false'
-          skip-setup-trivy: 'true'
-
-      - name: Upload ${{ matrix.name }} image Trivy SARIF to GitHub Security
-        if: >-
-          always() && !cancelled() &&
-          hashFiles('trivy-image.sarif') != '' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          sarif_file: 'trivy-image.sarif'
-          category: 'trivy-image-${{ matrix.name }}'
-
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -298,60 +245,3 @@ jobs:
           fail-on-severity: high
           fail-on-scopes: runtime, development, unknown
           show-patched-versions: true
-
-  trivy-config:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      # Informational scan initially (exit-code: 0) so intentional baseline choices
-      # (e.g. public Cloud Run web app invoker, Google-managed encryption vs CMEK,
-      # disabled Artifact Registry scanning) can be reviewed and baselined in
-      # GitHub Security / .trivyignore.yaml before enforcing failures.
-      # cache: 'false' prevents trivy-config from populating the shared daily
-      # cache-trivy-<date> key without db/trivy.db (needed by docker-build), while
-      # cache-dir in runner.temp lets step 2 reuse the checks bundle outside scan-ref.
-      - name: Scan Terraform and Dockerfiles for misconfigurations (table)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: 'config'
-          scan-ref: '.'
-          skip-files: 'docker-compose.yml'
-          format: 'table'
-          severity: 'CRITICAL,HIGH,MEDIUM'
-          exit-code: '0'
-          cache: 'false'
-          cache-dir: '${{ runner.temp }}/trivy-cache'
-
-      - name: Generate Trivy config SARIF report
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_SKIP_CHECK_UPDATE: 'true'
-        with:
-          scan-type: 'config'
-          scan-ref: '.'
-          skip-files: 'docker-compose.yml'
-          format: 'sarif'
-          output: 'trivy-config.sarif'
-          severity: 'CRITICAL,HIGH,MEDIUM'
-          limit-severities-for-sarif: 'true'
-          exit-code: '0'
-          cache: 'false'
-          cache-dir: '${{ runner.temp }}/trivy-cache'
-          skip-setup-trivy: 'true'
-
-      - name: Upload Trivy config SARIF to GitHub Security
-        if: >-
-          always() && !cancelled() &&
-          hashFiles('trivy-config.sarif') != '' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          sarif_file: 'trivy-config.sarif'
-          category: 'trivy-config'

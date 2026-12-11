@@ -27,7 +27,7 @@ Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` G
 
 ### Security & CI
 
-- **Expand automated GitHub code analysis & security scanning** - Added SHA-pinned CodeQL (`javascript-typescript` & `actions`, `security-extended`) workflow, PR Dependency Review (`high`+ across `runtime`, `development`, and `unknown` scopes), Trivy container SARIF uploads to GitHub Security, and Trivy IaC/Dockerfile config scanning ([#449](https://github.com/nathanperkins/race-team-planner/issues/449) by [Nathan])
+- **Expand automated GitHub code analysis & security scanning** - Added PR-diff-only Dependency Review (`high`+ across `runtime`, `development`, and `unknown` scopes) in CI, and moved out-of-band scans—SHA-pinned CodeQL (`javascript-typescript` & `actions`, `security-extended`), Trivy container vulnerability scans + SARIF uploads, and Trivy IaC/Dockerfile config scans—to off-PR workflows (`push` to `main`/`v*.*` and weekly schedules) so unrelated PRs are never blocked by overnight CVEs or upstream rule updates ([#449](https://github.com/nathanperkins/race-team-planner/issues/449) by [Nathan])
 
 ## Version 1.9.1 {#version-1.9.1}
 

@@ -1,12 +1,11 @@
 # Uses CodeQL Advanced Setup (do not enable GitHub CodeQL Default Setup alongside
-# this workflow, as the two conflict). Job checks are `Analyze (javascript-typescript)`
-# and `Analyze (actions)` if added to repository rulesets.
+# this workflow, as the two conflict). Runs only on main / release branches and
+# weekly schedule (not on pull_request) so PRs are never blocked by upstream
+# query pack updates or pre-existing findings at HEAD.
 name: CodeQL
 
 on:
   push:
-    branches: ['main', 'v*.*']
-  pull_request:
     branches: ['main', 'v*.*']
   schedule:
     # Weekly scan on Mondays at 06:23 UTC (non-zero minute avoids top-of-hour runner contention)
@@ -18,7 +17,7 @@ permissions:
 
 concurrency:
   group: codeql-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/v') }}
+  cancel-in-progress: false
 
 jobs:
   analyze:
@@ -49,6 +48,4 @@ jobs:
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: '/language:${{ matrix.language }}'
-          # Fork PRs receive a read-only GITHUB_TOKEN without security-events: write;
-          # still run analysis, but skip SARIF upload to avoid 403 failures.
-          upload: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'always' || 'never' }}
+          upload: always
