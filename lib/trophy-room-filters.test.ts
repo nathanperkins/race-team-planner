@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_CLUBHOUSE_DUAL_LAYOUT,
   DEFAULT_TROPHY_BORDER_STYLE,
   DEFAULT_TROPHY_ICON_STYLE,
   DEFAULT_TROPHY_PLAQUES_SPECIALS,
@@ -13,6 +14,7 @@ import {
   matchesMyTrophies,
   matchesTrophySearch,
   matchesTrophyTier,
+  parseClubhouseDualLayoutParam,
   parseTrophyBorderStyleParam,
   parseTrophyDeepLinkParam,
   parseTrophyIconStyleParam,
@@ -174,6 +176,12 @@ describe('parseTrophyRoomFilters', () => {
     expect(parseTrophyPlaquesSpecialsParam('none')).toBe('none')
     expect(parseTrophyPlaquesSpecialsParam('off')).toBe('none')
     expect(parseTrophyPlaquesSpecialsParam(undefined)).toBe(DEFAULT_TROPHY_PLAQUES_SPECIALS)
+    expect(DEFAULT_CLUBHOUSE_DUAL_LAYOUT).toBe('paired-full')
+    expect(parseClubhouseDualLayoutParam('paired-full')).toBe('paired-full')
+    expect(parseClubhouseDualLayoutParam('companion')).toBe('paired-full')
+    expect(parseClubhouseDualLayoutParam('separate')).toBe('paired-full')
+    expect(parseClubhouseDualLayoutParam('own-shelf')).toBe('own-shelf')
+    expect(parseClubhouseDualLayoutParam(undefined)).toBe(DEFAULT_CLUBHOUSE_DUAL_LAYOUT)
     expect(parseTrophyDeepLinkParam('res_abc-123')).toBe('res_abc-123')
     expect(parseTrophyDeepLinkParam('../etc/passwd')).toBeNull()
   })

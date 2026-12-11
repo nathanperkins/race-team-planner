@@ -18,7 +18,7 @@ export type TrophyBorderStyle = 'ornate' | 'standard'
 export type TrophySurfaceStyle = 'gradient' | 'subtle' | 'solid' | 'carbon'
 export type TrophyPlaquesSpecialsLayout = 'hero-wide' | 'wide' | 'hero' | 'none'
 export type TrophyClubhouseSizeMetric = 'all-splits' | 'overall' | 'in-class'
-export type TrophyClubhouseDualLayout = 'companion' | 'separate' | 'own-shelf'
+export type TrophyClubhouseDualLayout = 'paired-full' | 'own-shelf'
 export type TrophyClubhouseCuration = 'curated' | 'shuffle' | 'bays' | 'all'
 
 export interface TrophyRoomViewOption {
@@ -33,7 +33,7 @@ export const DEFAULT_TROPHY_BORDER_STYLE: TrophyBorderStyle = 'ornate'
 export const DEFAULT_TROPHY_SURFACE_STYLE: TrophySurfaceStyle = 'gradient'
 export const DEFAULT_TROPHY_PLAQUES_SPECIALS: TrophyPlaquesSpecialsLayout = 'hero-wide'
 export const DEFAULT_CLUBHOUSE_SIZE_METRIC: TrophyClubhouseSizeMetric = 'all-splits'
-export const DEFAULT_CLUBHOUSE_DUAL_LAYOUT: TrophyClubhouseDualLayout = 'companion'
+export const DEFAULT_CLUBHOUSE_DUAL_LAYOUT: TrophyClubhouseDualLayout = 'paired-full'
 export const DEFAULT_CLUBHOUSE_CURATION: TrophyClubhouseCuration = 'curated'
 
 export const TROPHY_ROOM_VIEW_OPTIONS: readonly TrophyRoomViewOption[] = [
@@ -103,8 +103,7 @@ export const TROPHY_CLUBHOUSE_DUAL_OPTIONS: ReadonlyArray<{
   value: TrophyClubhouseDualLayout
   label: string
 }> = [
-  { value: 'companion', label: 'Companion Piece' },
-  { value: 'separate', label: 'Side-by-Side' },
+  { value: 'paired-full', label: 'Full-Size Pairs' },
   { value: 'own-shelf', label: 'Dentistry Shelf' },
 ]
 
@@ -293,14 +292,18 @@ export function parseClubhouseSizeMetricParam(raw: string | undefined): TrophyCl
 export function parseClubhouseDualLayoutParam(raw: string | undefined): TrophyClubhouseDualLayout {
   if (!raw) return DEFAULT_CLUBHOUSE_DUAL_LAYOUT
   const normalized = raw.trim().toLowerCase()
-  if (normalized === 'separate' || normalized === 'side-by-side' || normalized === 'split') {
-    return 'separate'
-  }
   if (normalized === 'own-shelf' || normalized === 'shelf' || normalized === 'dentistry-shelf') {
     return 'own-shelf'
   }
-  if (normalized === 'companion' || normalized === 'pair') {
-    return 'companion'
+  if (
+    normalized === 'paired-full' ||
+    normalized === 'separate' ||
+    normalized === 'side-by-side' ||
+    normalized === 'split' ||
+    normalized === 'companion' ||
+    normalized === 'pair'
+  ) {
+    return 'paired-full'
   }
   return DEFAULT_CLUBHOUSE_DUAL_LAYOUT
 }

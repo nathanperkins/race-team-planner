@@ -379,9 +379,9 @@
 .trophiesLineup {
   display: flex;
   align-items: flex-end;
-  justify-content: space-around;
-  gap: 12px;
-  padding: 16px 12px 0;
+  justify-content: safe center;
+  gap: 20px;
+  padding: 16px 14px 0;
   min-height: 220px;
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -432,17 +432,47 @@
   filter: sepia(0.14) saturate(0.88) brightness(0.96) drop-shadow(5px 9px 10px rgba(0, 0, 0, 0.68));
 }
 
-.companionPair {
+.dualPairGroup {
+  position: relative;
   display: inline-flex;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  padding: 16px 8px 0;
+  border-radius: 10px 10px 2px 2px;
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.04) 0%, rgba(16, 185, 129, 0.06) 100%);
+  border: 1px dashed rgba(214, 198, 170, 0.24);
+  border-bottom: none;
 }
 
-.companionTooth {
-  margin-left: -10px;
-  margin-bottom: 1px;
-  position: relative;
-  z-index: 4;
-  filter: drop-shadow(3px 5px 6px rgba(0, 0, 0, 0.78));
+.dualPairRibbon {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(14, 17, 22, 0.95);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  color: #fde68a;
+  white-space: nowrap;
+  z-index: 7;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.dualPairRow {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.trophySpotPaired {
+  padding: 8px 2px 0;
 }
 
 .contactShadow {
@@ -480,6 +510,12 @@
   border-color: rgba(245, 158, 11, 0.65);
   color: #fde68a;
   background: rgba(45, 29, 7, 0.92);
+}
+
+.spotTagDentistry {
+  border-color: rgba(16, 185, 129, 0.58);
+  color: #a7f3d0;
+  background: rgba(6, 46, 36, 0.92);
 }
 
 .spotMine {

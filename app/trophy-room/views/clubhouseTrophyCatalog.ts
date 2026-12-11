@@ -27,14 +27,18 @@ export type ClubhouseArchetype =
   | 'suzuka-1000'
   | 'glen-6'
   | 'spa-24'
-  // Layer 2: Monumental Fallback + Dentistry Heirlooms
+  // Layer 2: Monumental Fallback + Dentistry Shelf Awards
   | 'monumental-urn'
   | 'crowned-molar'
   | 'ornate-molar-chalice'
   | 'porcelain-molar'
   | 'standing-dent-plaque'
   | 'mini-tooth'
-  // Layer 2: Wall Plaques
+  // Layer 2: Freestanding Shelf Plaques (mixed right onto the oak shelves!)
+  | 'standing-walnut-plaque'
+  | 'standing-acrylic-block'
+  | 'standing-acrylic-dent-block'
+  // Layer 2: Wall-Mounted Plaques (nailed directly to the cinderblock wall)
   | 'vintage-brass-wall'
   | 'walnut-wall-plaque'
   | 'mini-shop-plaque'
@@ -82,6 +86,7 @@ export interface ClubhouseBucketMeta {
 export interface ClubhouseAwardVisual {
   layer: string
   isBespoke: boolean
+  isPlaque: boolean
   bucket: ClubhouseSizeBucket
   placement: ClubhousePlacement
   archetype: ClubhouseArchetype
@@ -99,7 +104,8 @@ export interface ClubhouseWallEntry {
   item: TrophyDisplayItem
   focusKind: TrophyKind
   tier: TrophyTier
-  companionDentTier: TrophyTier | null
+  /** Non-null when this award is paired side-by-side with its full-sized sibling from the same race. */
+  pairedRaceId: string | null
   visual: ClubhouseAwardVisual
   estimatedSplits: number
   splitsIsEstimated: boolean
@@ -107,21 +113,21 @@ export interface ClubhouseWallEntry {
   shortTag: string
 }
 
-export const CLUBHOUSE_SHELF_CAPACITY = 14
+export const CLUBHOUSE_SHELF_CAPACITY = 16
 
 const COLUMN_COLORS: readonly ClubhouseColumnColor[] = [
-  { name: 'Crimson Foil', hi: '#f87171', mid: '#dc2626', lo: '#7f1d1d' },
-  { name: 'Cobalt Foil', hi: '#60a5fa', mid: '#2563eb', lo: '#1e3a8a' },
-  { name: 'Emerald Foil', hi: '#34d399', mid: '#059669', lo: '#064e3b' },
-  { name: 'Onyx Fluted', hi: '#71717a', mid: '#27272a', lo: '#09090b' },
-  { name: 'Amber Foil', hi: '#fbbf24', mid: '#d97706', lo: '#78350f' },
+  { name: 'Crimson Foil', hi: '#f87171', mid: '#b91c1c', lo: '#450a0a' },
+  { name: 'Cobalt Foil', hi: '#60a5fa', mid: '#1d4ed8', lo: '#172554' },
+  { name: 'Emerald Foil', hi: '#34d399', mid: '#047857', lo: '#022c22' },
+  { name: 'Onyx Fluted', hi: '#a1a1aa', mid: '#27272a', lo: '#09090b' },
+  { name: 'Amber Foil', hi: '#fbbf24', mid: '#b45309', lo: '#451a03' },
 ]
 
 const BASE_MATERIALS: readonly ClubhouseBaseMaterial[] = [
-  { name: 'White Faux-Marble', fill1: '#f5f4f0', fill2: '#cfccc4', stroke: '#a8a29e' },
+  { name: 'White Faux-Marble', fill1: '#f5f5f4', fill2: '#a8a29e', stroke: '#57534e' },
   { name: 'Black Marble', fill1: '#353842', fill2: '#15171c', stroke: '#52525b' },
-  { name: 'Warm Walnut', fill1: '#6e4527', fill2: '#39200e', stroke: '#8c5a34' },
-  { name: 'Dark Mahogany', fill1: '#592c1e', fill2: '#2d130b', stroke: '#7c3f2c' },
+  { name: 'Warm Walnut', fill1: '#623c22', fill2: '#221208', stroke: '#1b0e06' },
+  { name: 'Dark Mahogany', fill1: '#5d2b1c', fill2: '#260f09', stroke: '#1b0a05' },
 ]
 
 export const CLUBHOUSE_BUCKET_LEGENDS: Record<
@@ -133,21 +139,21 @@ export const CLUBHOUSE_BUCKET_LEGENDS: Record<
       key: 'small',
       title: 'Small Event',
       range: '< 50 total',
-      sub: '1-split shop trophies, Little League & pistons',
+      sub: '1-split shop trophies, Little League, pistons & club plaques',
       icon: '🧒',
     },
     {
       key: 'medium',
       title: 'Regional / Club',
       range: '50–249 total',
-      sub: '2–5 splits · Vintage pewter cups & walnut plaques',
+      sub: '2–5 splits · Vintage pewter cups, walnut & easel plaques',
       icon: '🏛️',
     },
     {
       key: 'major',
       title: 'Major Event',
       range: '250–899 total',
-      sub: '6–16 splits · Track sculptures & frosted shields',
+      sub: '6–16 splits · Track sculptures, glass blocks & standoff shields',
       icon: '🏎️',
     },
     {
@@ -163,21 +169,21 @@ export const CLUBHOUSE_BUCKET_LEGENDS: Record<
       key: 'small',
       title: 'Small Split',
       range: '< 20 cars',
-      sub: 'Shop classics, Little League & resin pistons',
+      sub: 'Shop classics, Little League, resin pistons & club plaques',
       icon: '🧒',
     },
     {
       key: 'medium',
       title: 'Medium Split',
       range: '20–39 cars',
-      sub: 'Vintage pewter cups & beveled walnut plaques',
+      sub: 'Vintage pewter cups, walnut & standing easel plaques',
       icon: '🏛️',
     },
     {
       key: 'major',
       title: 'Major Split',
       range: '40–51 cars',
-      sub: 'Track-ribbon sculptures & frosted glass shields',
+      sub: 'Track-ribbon sculptures, acrylic blocks & glass shields',
       icon: '🏎️',
     },
     {
@@ -193,21 +199,21 @@ export const CLUBHOUSE_BUCKET_LEGENDS: Record<
       key: 'small',
       title: 'Small Class',
       range: '< 10 in class',
-      sub: 'Shop classics, Little League & resin pistons',
+      sub: 'Shop classics, Little League, resin pistons & club plaques',
       icon: '🧒',
     },
     {
       key: 'medium',
       title: 'Medium Class',
       range: '10–19 in class',
-      sub: 'Vintage pewter cups & beveled walnut plaques',
+      sub: 'Vintage pewter cups, walnut & standing easel plaques',
       icon: '🏛️',
     },
     {
       key: 'major',
       title: 'Large Class',
       range: '20–39 in class',
-      sub: 'Track-ribbon sculptures & frosted glass shields',
+      sub: 'Track-ribbon sculptures, acrylic blocks & glass shields',
       icon: '🏎️',
     },
     {
@@ -227,12 +233,6 @@ export function hashClubhouseSeed(n: number): number {
   return (x ^ (x >>> 16)) >>> 0
 }
 
-/**
- * Resolves split count for an event. Uses exact `splitCount` when stored (Sample Data or
- * once `associated_subsession_ids.length` is persisted), otherwise estimates cleanly from
- * event duration, special-event cues, and single-split grid size so Live DB immediately
- * shows realistic scale contrast.
- */
 export function resolveEstimatedSplits(item: TrophyDisplayItem): {
   splitCount: number
   isEstimated: boolean
@@ -249,17 +249,17 @@ export function resolveEstimatedSplits(item: TrophyDisplayItem): {
   const duration = item.raceDurationMins ?? 0
   const cars = Math.max(1, item.carsOverall)
 
-  if (duration >= 1400 || hay.includes('24 hour') || hay.includes('24h')) {
+  if (duration >= 1400 || RE_24H.test(hay)) {
     return { splitCount: 32, isEstimated: true }
   }
-  if (duration >= 700 || hay.includes('12 hour') || hay.includes('12h')) {
+  if (duration >= 700 || RE_12H.test(hay)) {
     return { splitCount: 24, isEstimated: true }
   }
   if (
     hay.includes('special event') ||
     hay.includes('petit le mans') ||
     hay.includes('suzuka 10') ||
-    hay.includes('glen 6') ||
+    RE_GLEN_6.test(hay) ||
     hay.includes('indy 6')
   ) {
     return { splitCount: 14, isEstimated: true }
@@ -304,7 +304,9 @@ export function matchBespokeCrownJewel(item: TrophyDisplayItem): ClubhouseArchet
   if (hay.includes('suzuka') && (duration >= 300 || RE_10H_OR_1000.test(hay))) {
     return 'suzuka-1000'
   }
-  if (hay.includes('watkins glen') || RE_GLEN_6.test(hay)) return 'glen-6'
+  if (hay.includes('watkins glen') || hay.includes('hours of the glen') || RE_GLEN_6.test(hay)) {
+    return 'glen-6'
+  }
   if (RE_SPA_WORD.test(hay) && (duration >= 1000 || RE_24H.test(hay))) return 'spa-24'
   return null
 }
@@ -352,12 +354,56 @@ const BESPOKE_NAMES: Partial<Record<ClubhouseArchetype, string>> = {
   'spa-24': 'Spa 24h Eau Rouge Twin-Arc Sculpture',
 }
 
+const WALL_ARCHETYPES = new Set<ClubhouseArchetype>([
+  'vintage-brass-wall',
+  'walnut-wall-plaque',
+  'mini-shop-plaque',
+  'walnut-dent-wall',
+  'mini-dent-plaque',
+  'brass-shield-wall',
+  'acrylic-dent-wall',
+  'acrylic-podium-wall',
+])
+
+const PLAQUE_ARCHETYPES = new Set<ClubhouseArchetype>([
+  ...WALL_ARCHETYPES,
+  'standing-walnut-plaque',
+  'standing-dent-plaque',
+  'standing-acrylic-block',
+  'standing-acrylic-dent-block',
+])
+
+const DENTISTRY_ARCHETYPES = new Set<ClubhouseArchetype>([
+  'mini-tooth',
+  'mini-dent-plaque',
+  'standing-dent-plaque',
+  'standing-acrylic-dent-block',
+  'porcelain-molar',
+  'walnut-dent-wall',
+  'acrylic-dent-wall',
+  'ornate-molar-chalice',
+  'crowned-molar',
+])
+
+const BESPOKE_ARCHETYPES = new Set<ClubhouseArchetype>([
+  'daytona-24',
+  'lemans-24',
+  'sebring-12',
+  'nurburgring-24',
+  'bathurst-12',
+  'suzuka-1000',
+  'glen-6',
+  'spa-24',
+])
+
 export function resolveClubhouseAwardVisual(
   item: TrophyDisplayItem,
   focusKind: TrophyKind,
   tier: TrophyTier,
-  bucket: ClubhouseSizeBucket
+  bucket: ClubhouseSizeBucket,
+  options?: { forceShelf?: boolean }
 ): ClubhouseAwardVisual {
+  const forceShelf = options?.forceShelf ?? false
   const seed = hashClubhouseSeed(item.subsessionId + (focusKind === 'DENTISTRY' ? 9973 : 0))
   const colVar = COLUMN_COLORS[seed % COLUMN_COLORS.length]
   const baseVar = BASE_MATERIALS[(seed >>> 4) % BASE_MATERIALS.length]
@@ -367,16 +413,28 @@ export function resolveClubhouseAwardVisual(
   // Layer 1: Bespoke Crown Jewels
   if (bespokeKey && (bucket === 'monumental' || bucket === 'major')) {
     if (focusKind === 'DENTISTRY') {
+      // Give monumental/major bespoke Dentistry awards full-sized distinct heirlooms (never small!)
       const arch: ClubhouseArchetype =
-        bucket === 'monumental' ? 'crowned-molar' : 'ornate-molar-chalice'
+        bucket === 'monumental'
+          ? seed % 3 === 0
+            ? 'standing-acrylic-dent-block'
+            : 'crowned-molar'
+          : seed % 2 === 0
+            ? 'ornate-molar-chalice'
+            : 'standing-acrylic-dent-block'
       return {
         layer: 'Layer 1 · Bespoke Crown Jewel',
         isBespoke: true,
+        isPlaque: PLAQUE_ARCHETYPES.has(arch),
         bucket,
         placement: 'shelf',
         archetype: arch,
         variantDesc: `${item.eventName} · ${formatTrophyTierLabel(tier)} ${
-          arch === 'crowned-molar' ? 'Crowned Molar Heirloom' : 'Emerald Molar Chalice'
+          arch === 'crowned-molar'
+            ? 'Crowned Molar Heirloom'
+            : arch === 'standing-acrylic-dent-block'
+              ? 'Optical-Crystal Clean-Drive Block'
+              : 'Emerald Molar Chalice'
         }`,
         tier,
         colVar,
@@ -389,6 +447,7 @@ export function resolveClubhouseAwardVisual(
     return {
       layer: 'Layer 1 · Bespoke Crown Jewel',
       isBespoke: true,
+      isPlaque: false,
       bucket,
       placement: 'shelf',
       archetype: bespokeKey,
@@ -402,69 +461,78 @@ export function resolveClubhouseAwardVisual(
     }
   }
 
-  // Layer 2: Dentistry procedural pool
+  // Layer 2: Dentistry procedural pool (rich mix of full-sized molars + standing & wall plaques)
   if (focusKind === 'DENTISTRY') {
     if (bucket === 'small') {
-      const opts: ClubhouseArchetype[] = ['mini-tooth', 'mini-dent-plaque']
+      const opts: ClubhouseArchetype[] = forceShelf
+        ? ['mini-tooth', 'standing-dent-plaque']
+        : ['mini-tooth', 'mini-dent-plaque', 'standing-dent-plaque']
       const arch = opts[seed % opts.length]
       return {
         layer: 'Layer 2 · Small Shop Pool',
         isBespoke: false,
+        isPlaque: PLAQUE_ARCHETYPES.has(arch),
         bucket,
-        placement: arch === 'mini-dent-plaque' ? 'wall' : 'shelf',
+        placement: WALL_ARCHETYPES.has(arch) ? 'wall' : 'shelf',
         archetype: arch,
         variantDesc:
           arch === 'mini-tooth'
-            ? `Mini Shop Tooth (${baseVar.name})`
-            : 'Humble Clean-Drive Club Plaque',
+            ? `Little League “Good Brush” Tooth (${baseVar.name})`
+            : arch === 'standing-dent-plaque'
+              ? 'Standing Walnut Dentistry Easel Plaque'
+              : 'Humble Clean-Drive Club Wall Plaque',
         tier,
         colVar,
         baseVar,
-        tiltDeg,
+        tiltDeg: WALL_ARCHETYPES.has(arch) ? tiltDeg : 0,
         patina: '',
         ribbonVariant: 0,
       }
     }
     if (bucket === 'medium') {
-      const opts: ClubhouseArchetype[] = [
-        'standing-dent-plaque',
-        'porcelain-molar',
-        'walnut-dent-wall',
-      ]
+      const opts: ClubhouseArchetype[] = forceShelf
+        ? ['standing-dent-plaque', 'porcelain-molar']
+        : ['standing-dent-plaque', 'porcelain-molar', 'walnut-dent-wall']
       const arch = opts[seed % opts.length]
       return {
         layer: 'Layer 2 · Regional Club Pool',
         isBespoke: false,
+        isPlaque: PLAQUE_ARCHETYPES.has(arch),
         bucket,
-        placement: arch === 'walnut-dent-wall' ? 'wall' : 'shelf',
+        placement: WALL_ARCHETYPES.has(arch) ? 'wall' : 'shelf',
         archetype: arch,
         variantDesc:
           arch === 'standing-dent-plaque'
-            ? 'Standing Walnut Dentistry Easel'
+            ? 'Standing Desktop Walnut Dentistry Plaque'
             : arch === 'porcelain-molar'
-              ? `Glazed Molar on ${baseVar.name}`
+              ? `Glazed Porcelain Molar on ${baseVar.name}`
               : 'Beveled Walnut Dentistry Wall Plaque',
         tier,
         colVar,
         baseVar,
-        tiltDeg,
+        tiltDeg: WALL_ARCHETYPES.has(arch) ? tiltDeg : 0,
         patina: 'patina-warm',
         ribbonVariant: 0,
       }
     }
     if (bucket === 'major') {
-      const opts: ClubhouseArchetype[] = ['acrylic-dent-wall', 'ornate-molar-chalice']
+      const opts: ClubhouseArchetype[] = forceShelf
+        ? ['ornate-molar-chalice', 'standing-acrylic-dent-block']
+        : ['acrylic-dent-wall', 'ornate-molar-chalice', 'standing-acrylic-dent-block']
       const arch = opts[seed % opts.length]
       return {
         layer: 'Layer 2 · Major Motorsport Pool',
         isBespoke: false,
+        isPlaque: PLAQUE_ARCHETYPES.has(arch),
         bucket,
-        placement: arch === 'acrylic-dent-wall' ? 'wall' : 'shelf',
+        placement: WALL_ARCHETYPES.has(arch) ? 'wall' : 'shelf',
         archetype: arch,
         variantDesc:
           arch === 'acrylic-dent-wall'
-            ? 'Smoked-Glass Standoff Clean-Drive Shield'
-            : 'Emerald-Ringed Molar Chalice',
+            ? 'Smoked-Glass Standoff Clean-Drive Wall Shield'
+            : arch === 'standing-acrylic-dent-block'
+              ? 'Freestanding Beveled Acrylic Clean-Drive Block'
+              : 'Emerald-Ringed Molar Chalice',
         tier,
         colVar,
         baseVar,
@@ -476,6 +544,7 @@ export function resolveClubhouseAwardVisual(
     return {
       layer: 'Layer 2 · Monumental Fallback',
       isBespoke: false,
+      isPlaque: false,
       bucket,
       placement: 'shelf',
       archetype: 'crowned-molar',
@@ -489,18 +558,14 @@ export function resolveClubhouseAwardVisual(
     }
   }
 
-  // Layer 2: Podium procedural pools
+  // Layer 2: Podium procedural pools (rich mix of cups, sculptures, wall plaques & shelf plaques!)
   if (bucket === 'small') {
-    const opts: ClubhouseArchetype[] = [
-      'little-league',
-      'resin-piston',
-      'steering-wheel',
-      'mini-flag-cup',
-      'mini-shop-plaque',
-    ]
+    const opts: ClubhouseArchetype[] = forceShelf
+      ? ['little-league', 'resin-piston', 'steering-wheel', 'mini-flag-cup']
+      : ['little-league', 'resin-piston', 'steering-wheel', 'mini-flag-cup', 'mini-shop-plaque']
     const arch = opts[seed % opts.length]
     const names: Record<string, string> = {
-      'little-league': `Little League Cup · ${colVar.name} on ${baseVar.name}`,
+      'little-league': `Little League Fluted Column · ${colVar.name} on ${baseVar.name}`,
       'resin-piston': `Cast-Resin Engine Piston · ${baseVar.name}`,
       'steering-wheel': `GT Steering Wheel Riser · ${baseVar.name}`,
       'mini-flag-cup': `Twin-Checkered Shop Riser · ${colVar.name}`,
@@ -509,35 +574,38 @@ export function resolveClubhouseAwardVisual(
     return {
       layer: 'Layer 2 · Small Shop Pool',
       isBespoke: false,
+      isPlaque: PLAQUE_ARCHETYPES.has(arch),
       bucket,
-      placement: arch === 'mini-shop-plaque' ? 'wall' : 'shelf',
+      placement: WALL_ARCHETYPES.has(arch) ? 'wall' : 'shelf',
       archetype: arch,
       variantDesc: names[arch],
       tier,
       colVar,
       baseVar,
-      tiltDeg,
+      tiltDeg: WALL_ARCHETYPES.has(arch) ? tiltDeg : 0,
       patina: '',
       ribbonVariant: 0,
     }
   }
 
   if (bucket === 'medium') {
-    const opts: ClubhouseArchetype[] = [
-      'pewter-loving-cup',
-      'wood-column-chalice',
-      'walnut-wall-plaque',
-      'brass-shield-wall',
-      'club-decanter',
-      'vintage-brass-wall',
-    ]
+    const opts: ClubhouseArchetype[] = forceShelf
+      ? ['pewter-loving-cup', 'wood-column-chalice', 'standing-walnut-plaque', 'club-decanter']
+      : [
+          'pewter-loving-cup',
+          'wood-column-chalice',
+          'standing-walnut-plaque',
+          'walnut-wall-plaque',
+          'brass-shield-wall',
+          'vintage-brass-wall',
+          'club-decanter',
+        ]
     const arch = opts[seed % opts.length]
-    const isWall =
-      arch === 'walnut-wall-plaque' || arch === 'brass-shield-wall' || arch === 'vintage-brass-wall'
     const patina: ClubhousePatina = seed % 2 === 0 ? 'patina-antique' : 'patina-warm'
     const names: Record<string, string> = {
-      'pewter-loving-cup': `Antique Tarnished Loving Cup · ${baseVar.name}`,
-      'wood-column-chalice': `Turned Walnut Column Cup · ${patina === 'patina-antique' ? 'Aged' : 'Satin'}`,
+      'pewter-loving-cup': `Antique Tarnished Pewter Loving Cup · ${baseVar.name}`,
+      'wood-column-chalice': `Turned Walnut Spindle Cup · ${patina === 'patina-antique' ? 'Aged' : 'Satin'}`,
+      'standing-walnut-plaque': 'Standing Desktop Walnut Checkered-Crest Plaque',
       'walnut-wall-plaque': 'Beveled Walnut & Checkered Crest Wall Plaque',
       'brass-shield-wall': 'Heraldic Brass Shield on Dark Oak',
       'club-decanter': 'Classic Motorsport Club Goblet',
@@ -546,39 +614,45 @@ export function resolveClubhouseAwardVisual(
     return {
       layer: 'Layer 2 · Regional Club Pool',
       isBespoke: false,
+      isPlaque: PLAQUE_ARCHETYPES.has(arch),
       bucket,
-      placement: isWall ? 'wall' : 'shelf',
+      placement: WALL_ARCHETYPES.has(arch) ? 'wall' : 'shelf',
       archetype: arch,
       variantDesc: names[arch],
       tier,
       colVar,
       baseVar,
-      tiltDeg,
+      tiltDeg: WALL_ARCHETYPES.has(arch) ? tiltDeg : 0,
       patina,
       ribbonVariant: 0,
     }
   }
 
   if (bucket === 'major') {
-    const opts: ClubhouseArchetype[] = [
-      'track-ribbon',
-      'rac-fluted-cup',
-      'crystal-obelisk',
-      'acrylic-podium-wall',
-    ]
+    const opts: ClubhouseArchetype[] = forceShelf
+      ? ['track-ribbon', 'rac-fluted-cup', 'standing-acrylic-block', 'crystal-obelisk']
+      : [
+          'track-ribbon',
+          'rac-fluted-cup',
+          'standing-acrylic-block',
+          'crystal-obelisk',
+          'acrylic-podium-wall',
+        ]
     const arch = opts[seed % opts.length]
     const ribbonVariant = seed % 3
     const names: Record<string, string> = {
-      'track-ribbon': `Custom Circuit Ribbon Sculpture · Variant #${ribbonVariant + 1}`,
+      'track-ribbon': `Monaco-Style Circuit Ribbon Sculpture · Variant #${ribbonVariant + 1}`,
       'rac-fluted-cup': 'Tall RAC Fluted Championship Chalice',
+      'standing-acrylic-block': 'Freestanding Beveled Smoked-Acrylic Award Block',
       'crystal-obelisk': 'Faceted Smoked-Crystal Obelisk',
-      'acrylic-podium-wall': 'Brushed Aluminum & Glass Standoff Plaque',
+      'acrylic-podium-wall': 'Brushed Aluminum & Frosted-Glass Wall Plaque',
     }
     return {
       layer: 'Layer 2 · Major Motorsport Pool',
       isBespoke: false,
+      isPlaque: PLAQUE_ARCHETYPES.has(arch),
       bucket,
-      placement: arch === 'acrylic-podium-wall' ? 'wall' : 'shelf',
+      placement: WALL_ARCHETYPES.has(arch) ? 'wall' : 'shelf',
       archetype: arch,
       variantDesc: names[arch],
       tier,
@@ -594,6 +668,7 @@ export function resolveClubhouseAwardVisual(
   return {
     layer: 'Layer 2 · Monumental Fallback',
     isBespoke: false,
+    isPlaque: false,
     bucket,
     placement: 'shelf',
     archetype: fallbackArch,
@@ -622,17 +697,18 @@ export function buildClubhouseEntries(
     item: TrophyDisplayItem,
     focusKind: TrophyKind,
     tier: TrophyTier,
-    companionDentTier: TrophyTier | null
+    pairedRaceId: string | null,
+    forceShelf: boolean
   ) => {
     const { splitCount, isEstimated } = resolveEstimatedSplits(item)
     const { bucket, metricValue, shortTag } = classifyClubhouseBucket(item, sizeMetric, splitCount)
-    const visual = resolveClubhouseAwardVisual(item, focusKind, tier, bucket)
+    const visual = resolveClubhouseAwardVisual(item, focusKind, tier, bucket, { forceShelf })
     entries.push({
       key: `${item.raceResultId}:${focusKind}`,
       item,
       focusKind,
       tier,
-      companionDentTier,
+      pairedRaceId,
       visual,
       estimatedSplits: splitCount,
       splitsIsEstimated: isEstimated,
@@ -644,25 +720,25 @@ export function buildClubhouseEntries(
   for (const item of items) {
     const hasP = Boolean(item.podium) && typeFilter !== 'dentistry'
     const hasD = Boolean(item.dentistry) && typeFilter !== 'podium'
+    const isPairedFull = dualLayout === 'paired-full' && hasP && hasD
 
-    if (dualLayout === 'companion') {
-      if (hasP && item.podium) {
-        pushEntry(
-          item,
-          'PODIUM',
-          item.podium.tier,
-          hasD && item.dentistry ? item.dentistry.tier : null
-        )
-      } else if (hasD && item.dentistry) {
-        pushEntry(item, 'DENTISTRY', item.dentistry.tier, null)
-      }
-    } else {
-      if (hasP && item.podium) {
-        pushEntry(item, 'PODIUM', item.podium.tier, null)
-      }
-      if (hasD && item.dentistry) {
-        pushEntry(item, 'DENTISTRY', item.dentistry.tier, null)
-      }
+    if (hasP && item.podium) {
+      pushEntry(
+        item,
+        'PODIUM',
+        item.podium.tier,
+        isPairedFull ? item.raceResultId : null,
+        isPairedFull
+      )
+    }
+    if (hasD && item.dentistry) {
+      pushEntry(
+        item,
+        'DENTISTRY',
+        item.dentistry.tier,
+        isPairedFull ? item.raceResultId : null,
+        isPairedFull
+      )
     }
   }
 
@@ -678,7 +754,7 @@ function prestigeScore(entry: ClubhouseWallEntry): number {
   }
   const tierW: Record<TrophyTier, number> = { GOLD: 24, SILVER: 14, BRONZE: 8 }
   const bespokeW = entry.visual.isBespoke ? 35 : 0
-  const dualW = entry.companionDentTier ? 12 : 0
+  const dualW = entry.pairedRaceId ? 10 : 0
   return (
     bucketW[entry.visual.bucket] +
     tierW[entry.tier] +
@@ -693,6 +769,32 @@ export interface CuratedClubhouseResult {
   totalBays: number
   clampedBayIndex: number
   modeNote: string
+}
+
+/**
+ * Groups paired full-size dual awards (`pairedRaceId !== null`) into atomic units so
+ * Highlights, Shuffle, and Wall Bays keep a race's Podium trophy and Dentistry trophy
+ * standing side-by-side instead of splitting them across pages or dropping half a pair.
+ */
+function groupIntoAtomicUnits(entries: readonly ClubhouseWallEntry[]): ClubhouseWallEntry[][] {
+  const units: ClubhouseWallEntry[][] = []
+  const byPairedRace = new Map<string, ClubhouseWallEntry[]>()
+
+  for (const entry of entries) {
+    if (!entry.pairedRaceId) {
+      units.push([entry])
+      continue
+    }
+    const existing = byPairedRace.get(entry.pairedRaceId)
+    if (existing) {
+      existing.push(entry)
+    } else {
+      const pair = [entry]
+      byPairedRace.set(entry.pairedRaceId, pair)
+      units.push(pair)
+    }
+  }
+  return units
 }
 
 export function curateClubhouseEntries(
@@ -719,12 +821,24 @@ export function curateClubhouseEntries(
     }
   }
 
+  const units = groupIntoAtomicUnits(allEntries)
+
   if (curation === 'bays') {
-    const totalBays = Math.max(1, Math.ceil(allEntries.length / cap))
+    const bays: ClubhouseWallEntry[][] = []
+    let current: ClubhouseWallEntry[] = []
+    for (const unit of units) {
+      if (current.length > 0 && current.length + unit.length > cap) {
+        bays.push(current)
+        current = []
+      }
+      current.push(...unit)
+    }
+    if (current.length > 0) bays.push(current)
+
+    const totalBays = Math.max(1, bays.length)
     const clampedBayIndex = Math.max(0, Math.min(totalBays - 1, options.bayIndex))
-    const start = clampedBayIndex * cap
     return {
-      shown: allEntries.slice(start, start + cap),
+      shown: bays[clampedBayIndex] ?? [],
       totalBays,
       clampedBayIndex,
       modeNote: `Wall Bay ${clampedBayIndex + 1} of ${totalBays}`,
@@ -732,74 +846,99 @@ export function curateClubhouseEntries(
   }
 
   if (curation === 'shuffle') {
-    const pinned: ClubhouseWallEntry[] = []
+    const pinnedUnits: ClubhouseWallEntry[][] = []
     if (options.pinSpecials) {
-      const seenRaceIds = new Set<string>()
-      for (const entry of allEntries) {
-        if (!entry.visual.isBespoke || seenRaceIds.has(entry.item.raceResultId)) continue
-        seenRaceIds.add(entry.item.raceResultId)
-        pinned.push(entry)
-        if (pinned.length >= 4) break
+      for (const unit of units) {
+        if (!unit.some((e) => e.visual.isBespoke)) continue
+        pinnedUnits.push(unit)
+        if (pinnedUnits.length >= 3) break
       }
     }
-    const pinnedKeys = new Set(pinned.map((e) => e.key))
-    const rest = allEntries.filter((e) => !pinnedKeys.has(e.key))
-    const entryHash = (e: ClubhouseWallEntry) =>
+    const pinnedKeys = new Set(pinnedUnits.flatMap((u) => u.map((e) => e.key)))
+    const restUnits = units.filter((u) => !u.some((e) => pinnedKeys.has(e.key)))
+
+    const unitHash = (u: ClubhouseWallEntry[]) =>
       hashClubhouseSeed(
-        e.item.subsessionId + (e.focusKind === 'DENTISTRY' ? 9973 : 0) + options.shuffleNonce * 7919
+        u[0].item.subsessionId +
+          (u[0].focusKind === 'DENTISTRY' ? 9973 : 0) +
+          options.shuffleNonce * 7919
       )
-    rest.sort((a, b) => entryHash(a) - entryHash(b))
+    restUnits.sort((a, b) => unitHash(a) - unitHash(b))
+
+    const picked: ClubhouseWallEntry[] = []
+    for (const unit of [...pinnedUnits, ...restUnits]) {
+      if (picked.length + unit.length > cap && picked.length > 0) continue
+      picked.push(...unit)
+      if (picked.length >= cap) break
+    }
+
     return {
-      shown: [...pinned, ...rest].slice(0, cap),
+      shown: picked,
       totalBays: 1,
       clampedBayIndex: 0,
       modeNote: options.pinSpecials
-        ? `Shuffled mix (${pinned.length} Crown Jewels pinned)`
+        ? `Shuffled mix (${pinnedUnits.length} Crown Jewel${pinnedUnits.length === 1 ? '' : 's'} pinned)`
         : 'Full random shelf restock',
     }
   }
 
-  // Default: 'curated' — Best Highlights + zero-repeat archetype pass + scale contrast
-  const sorted = [...allEntries].sort((a, b) => prestigeScore(b) - prestigeScore(a))
-  const wallPool = sorted.filter((x) => x.visual.placement === 'wall')
-  const smallPool = sorted.filter((x) => x.visual.bucket === 'small')
+  // Default: 'curated' — Best Highlights + balanced plaques (wall + shelf) + zero-repeat pass
+  const unitScore = (u: ClubhouseWallEntry[]) => Math.max(...u.map(prestigeScore))
+  const sortedUnits = [...units].sort((a, b) => unitScore(b) - unitScore(a))
+
+  const wallUnits = sortedUnits.filter((u) => u.every((e) => e.visual.placement === 'wall'))
+  const shelfPlaqueUnits = sortedUnits.filter((u) =>
+    u.some((e) => e.visual.placement === 'shelf' && e.visual.isPlaque)
+  )
+  const smallUnits = sortedUnits.filter((u) =>
+    u.some((e) => e.visual.bucket === 'small' && e.visual.placement === 'shelf')
+  )
+
   const picked: ClubhouseWallEntry[] = []
   const seenKeys = new Set<string>()
   const seenArchetypes = new Set<ClubhouseArchetype>()
 
-  const addUnique = (entry: ClubhouseWallEntry) => {
-    if (
-      seenKeys.has(entry.key) ||
-      seenArchetypes.has(entry.visual.archetype) ||
-      picked.length >= cap
-    ) {
-      return
+  const addUnit = (unit: ClubhouseWallEntry[], requireUniqueArchetype: boolean) => {
+    if (unit.some((e) => seenKeys.has(e.key))) return
+    if (picked.length + unit.length > cap) return
+    if (requireUniqueArchetype && unit.some((e) => seenArchetypes.has(e.visual.archetype))) return
+    for (const e of unit) {
+      seenKeys.add(e.key)
+      seenArchetypes.add(e.visual.archetype)
+      picked.push(e)
     }
-    seenKeys.add(entry.key)
-    seenArchetypes.add(entry.visual.archetype)
-    picked.push(entry)
   }
 
-  const addAny = (entry: ClubhouseWallEntry) => {
-    if (seenKeys.has(entry.key) || picked.length >= cap) return
-    seenKeys.add(entry.key)
-    picked.push(entry)
+  // 1) Guarantee up to 4 wall-mounted plaques
+  for (const u of wallUnits) {
+    if (picked.filter((p) => p.visual.placement === 'wall').length >= 4) break
+    addUnit(u, true)
   }
-
-  for (const item of wallPool) {
-    if (picked.filter((p) => p.visual.placement === 'wall').length < 3) addUnique(item)
+  // 2) Guarantee up to 2 freestanding shelf plaques mixed onto the oak shelves
+  for (const u of shelfPlaqueUnits) {
+    if (picked.filter((p) => p.visual.placement === 'shelf' && p.visual.isPlaque).length >= 2) break
+    addUnit(u, true)
   }
-  for (const item of smallPool) {
-    if (picked.filter((p) => p.visual.bucket === 'small').length < 2) addUnique(item)
+  // 3) Guarantee up to 2 charming small-grid shop trophies on the shelves for scale contrast
+  for (const u of smallUnits) {
+    if (
+      picked.filter((p) => p.visual.bucket === 'small' && p.visual.placement === 'shelf').length >=
+      2
+    ) {
+      break
+    }
+    addUnit(u, true)
   }
-  for (const item of sorted) addUnique(item)
-  for (const item of sorted) addAny(item)
+  // 4) Fill remaining slots with distinct top Crown Jewels & dual pairs
+  for (const u of sortedUnits) addUnit(u, true)
+  // 5) Backfill remaining slots if still under capacity
+  for (const u of sortedUnits) addUnit(u, false)
 
   return {
     shown: picked,
     totalBays: 1,
     clampedBayIndex: 0,
-    modeNote: `Curated highlights + zero-repeat (${picked.length} of ${allEntries.length})`,
+    modeNote: `Curated mix of plaques & trophies (${picked.length} of ${allEntries.length})`,
   }
 }
 
@@ -843,21 +982,34 @@ export const CLUBHOUSE_WORKSHOP_STYLE_GROUPS: readonly ClubhouseWorkshopStyleGro
       { value: 'resin-piston', label: 'Cast-Resin Engine Piston (Small)' },
       { value: 'steering-wheel', label: 'GT Steering Wheel Riser (Small)' },
       { value: 'mini-flag-cup', label: 'Twin-Checkered Shop Riser (Small)' },
-      { value: 'pewter-loving-cup', label: 'Antique Tarnished Loving Cup (Medium)' },
-      { value: 'wood-column-chalice', label: 'Turned Wood Column Chalice (Medium)' },
+      { value: 'pewter-loving-cup', label: 'Antique Tarnished Pewter Loving Cup (Medium)' },
+      { value: 'wood-column-chalice', label: 'Turned Wood Spindle Cup (Medium)' },
       { value: 'club-decanter', label: 'Motorsport Club Goblet (Medium)' },
-      { value: 'track-ribbon', label: 'Custom Circuit Ribbon Sculpture (Major)' },
+      { value: 'track-ribbon', label: 'Monaco-Style Circuit Ribbon Sculpture (Major)' },
       { value: 'rac-fluted-cup', label: 'Tall RAC Fluted Chalice (Major)' },
       { value: 'crystal-obelisk', label: 'Faceted Crystal Obelisk (Major)' },
       { value: 'monumental-urn', label: 'Monumental 3-Tier Championship Urn (Massive)' },
     ],
   },
   {
+    groupLabel: 'Layer 2 · Freestanding Shelf Plaques',
+    options: [
+      { value: 'standing-walnut-plaque', label: 'Standing Desktop Walnut Podium Plaque (Medium)' },
+      { value: 'standing-dent-plaque', label: 'Standing Desktop Walnut Dentistry Plaque (Medium)' },
+      { value: 'standing-acrylic-block', label: 'Freestanding Beveled Acrylic Block (Major)' },
+      {
+        value: 'standing-acrylic-dent-block',
+        label: 'Freestanding Acrylic Clean-Drive Block (Major)',
+      },
+    ],
+  },
+  {
     groupLabel: 'Layer 2 · Wall-Mounted Plaques',
     options: [
       { value: 'mini-shop-plaque', label: 'Small Local Club Plaque (Small)' },
+      { value: 'mini-dent-plaque', label: 'Small Local Clean-Drive Plaque (Small)' },
       { value: 'vintage-brass-wall', label: 'Oxidized Brass on Mahogany (Medium)' },
-      { value: 'walnut-wall-plaque', label: 'Beveled Walnut Club Plaque (Medium)' },
+      { value: 'walnut-wall-plaque', label: 'Beveled Walnut Checkered Plaque (Medium)' },
       { value: 'brass-shield-wall', label: 'Heraldic Brass Shield on Oak (Medium)' },
       { value: 'acrylic-podium-wall', label: 'Smoked-Glass Standoff Plaque (Major)' },
       { value: 'walnut-dent-wall', label: 'Beveled Walnut Dentistry Plaque (Medium)' },
@@ -865,49 +1017,15 @@ export const CLUBHOUSE_WORKSHOP_STYLE_GROUPS: readonly ClubhouseWorkshopStyleGro
     ],
   },
   {
-    groupLabel: 'Layer 2 · Dentistry Shelf Awards',
+    groupLabel: 'Layer 2 · Dentistry Shelf Trophies',
     options: [
-      { value: 'mini-tooth', label: 'Mini Shop Tooth (Small)' },
-      { value: 'standing-dent-plaque', label: 'Standing Walnut Dentistry Easel (Medium)' },
+      { value: 'mini-tooth', label: 'Little League “Good Brush” Tooth (Small)' },
       { value: 'porcelain-molar', label: 'Glazed Porcelain Molar (Medium)' },
       { value: 'ornate-molar-chalice', label: 'Emerald-Ringed Molar Chalice (Major)' },
       { value: 'crowned-molar', label: 'Crowned Molar Heirloom (Massive)' },
     ],
   },
 ] as const
-
-const WALL_ARCHETYPES = new Set<ClubhouseArchetype>([
-  'vintage-brass-wall',
-  'walnut-wall-plaque',
-  'mini-shop-plaque',
-  'walnut-dent-wall',
-  'mini-dent-plaque',
-  'brass-shield-wall',
-  'acrylic-dent-wall',
-  'acrylic-podium-wall',
-])
-
-const DENTISTRY_ARCHETYPES = new Set<ClubhouseArchetype>([
-  'mini-tooth',
-  'mini-dent-plaque',
-  'standing-dent-plaque',
-  'porcelain-molar',
-  'walnut-dent-wall',
-  'acrylic-dent-wall',
-  'ornate-molar-chalice',
-  'crowned-molar',
-])
-
-const BESPOKE_ARCHETYPES = new Set<ClubhouseArchetype>([
-  'daytona-24',
-  'lemans-24',
-  'sebring-12',
-  'nurburgring-24',
-  'bathurst-12',
-  'suzuka-1000',
-  'glen-6',
-  'spa-24',
-])
 
 const WORKSHOP_STYLE_LABEL_MAP = new Map<ClubhouseWorkshopStyleChoice, string>(
   CLUBHOUSE_WORKSHOP_STYLE_GROUPS.flatMap((g) => g.options.map((o) => [o.value, o.label] as const))
@@ -919,13 +1037,19 @@ export interface ClubhouseWorkshopInput {
   styleChoice: ClubhouseWorkshopStyleChoice
   tier: TrophyTier
   variantSeed: number
-  withCompanionTooth: boolean
+  showDualPair: boolean
 }
 
-export function buildClubhouseWorkshopEntry(input: ClubhouseWorkshopInput): ClubhouseWallEntry {
-  const { sizeMetric, sliderValue, styleChoice, tier, variantSeed, withCompanionTooth } = input
+export interface ClubhouseWorkshopPreview {
+  primary: ClubhouseWallEntry
+  pairedDentistry: ClubhouseWallEntry | null
+}
 
-  // Translate the single slider value cleanly into synthetic splitCount / carsOverall / carsInClass
+export function buildClubhouseWorkshopPreview(
+  input: ClubhouseWorkshopInput
+): ClubhouseWorkshopPreview {
+  const { sizeMetric, sliderValue, styleChoice, tier, variantSeed, showDualPair } = input
+
   let splitCount = 1
   let carsOverall = 40
   let carsInClass = 16
@@ -935,7 +1059,7 @@ export function buildClubhouseWorkshopEntry(input: ClubhouseWorkshopInput): Club
       carsOverall = Math.max(6, sliderValue)
     } else {
       splitCount = Math.max(2, Math.ceil(sliderValue / 58))
-      carsOverall = Math.max(10, Math.round(sliderValue / splitCount))
+      carsOverall = Math.max(10, Math.ceil(sliderValue / splitCount))
     }
     carsInClass = Math.max(6, Math.round(carsOverall * 0.4))
   } else if (sizeMetric === 'overall') {
@@ -987,7 +1111,7 @@ export function buildClubhouseWorkshopEntry(input: ClubhouseWorkshopInput): Club
     'nurburgring-24': 'Nürburgring 24 Hours',
     'bathurst-12': 'Bathurst 12 Hours',
     'suzuka-1000': 'Suzuka 1000km',
-    'glen-6': '6 Hours of the Glen',
+    'glen-6': 'Watkins Glen 6 Hours',
     'spa-24': 'Spa 24 Hours',
   }
 
@@ -1051,7 +1175,7 @@ export function buildClubhouseWorkshopEntry(input: ClubhouseWorkshopInput): Club
           }
         : null,
     dentistry:
-      focusKind === 'DENTISTRY' || withCompanionTooth
+      focusKind === 'DENTISTRY' || showDualPair
         ? {
             cardId: 'workshop:dentistry',
             kind: 'DENTISTRY',
@@ -1077,7 +1201,7 @@ export function buildClubhouseWorkshopEntry(input: ClubhouseWorkshopInput): Club
             },
           }
         : null,
-    isDual: focusKind === 'PODIUM' && withCompanionTooth,
+    isDual: focusKind === 'PODIUM' && showDualPair,
     primaryTier: tier,
     primaryKind: focusKind,
     isMarquee: false,
@@ -1091,7 +1215,9 @@ export function buildClubhouseWorkshopEntry(input: ClubhouseWorkshopInput): Club
 
   let visual: ClubhouseAwardVisual
   if (styleChoice === 'AUTO_PODIUM' || styleChoice === 'AUTO_DENTISTRY') {
-    visual = resolveClubhouseAwardVisual(syntheticItem, focusKind, tier, bucket)
+    visual = resolveClubhouseAwardVisual(syntheticItem, focusKind, tier, bucket, {
+      forceShelf: showDualPair && focusKind === 'PODIUM',
+    })
   } else {
     const seed = hashClubhouseSeed(syntheticSubsessionId)
     const colVar = COLUMN_COLORS[seed % COLUMN_COLORS.length]
@@ -1107,6 +1233,7 @@ export function buildClubhouseWorkshopEntry(input: ClubhouseWorkshopInput): Club
     visual = {
       layer: isBespoke ? 'Layer 1 · Bespoke Crown Jewel' : 'Layer 2 · Procedural Pool',
       isBespoke,
+      isPlaque: PLAQUE_ARCHETYPES.has(styleChoice),
       bucket,
       placement: isWall ? 'wall' : 'shelf',
       archetype: styleChoice,
@@ -1120,16 +1247,39 @@ export function buildClubhouseWorkshopEntry(input: ClubhouseWorkshopInput): Club
     }
   }
 
-  return {
-    key: 'workshop-preview',
+  const canPair = focusKind === 'PODIUM' && showDualPair && visual.placement === 'shelf'
+
+  const primary: ClubhouseWallEntry = {
+    key: `workshop-preview:${focusKind}`,
     item: syntheticItem,
     focusKind,
     tier,
-    companionDentTier: focusKind === 'PODIUM' && withCompanionTooth ? tier : null,
+    pairedRaceId: canPair ? 'workshop-preview' : null,
     visual,
     estimatedSplits: splitCount,
     splitsIsEstimated: false,
     metricValue,
     shortTag,
   }
+
+  let pairedDentistry: ClubhouseWallEntry | null = null
+  if (canPair) {
+    const dentVisual = resolveClubhouseAwardVisual(syntheticItem, 'DENTISTRY', tier, bucket, {
+      forceShelf: true,
+    })
+    pairedDentistry = {
+      key: 'workshop-preview:DENTISTRY',
+      item: syntheticItem,
+      focusKind: 'DENTISTRY',
+      tier,
+      pairedRaceId: 'workshop-preview',
+      visual: dentVisual,
+      estimatedSplits: splitCount,
+      splitsIsEstimated: false,
+      metricValue,
+      shortTag,
+    }
+  }
+
+  return { primary, pairedDentistry }
 }

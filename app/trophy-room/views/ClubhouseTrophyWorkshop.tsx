@@ -4,11 +4,12 @@ import { Dices, Wrench } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import type { TrophyClubhouseSizeMetric } from '@/lib/trophy-room-filters'
 import type { TrophyTier } from '@/lib/trophy-utils'
-import ClubhouseTrophyArtwork, { CompanionDentistryTooth } from './ClubhouseTrophyArtwork'
+import ClubhouseTrophyArtwork from './ClubhouseTrophyArtwork'
 import {
   CLUBHOUSE_BUCKET_LEGENDS,
   CLUBHOUSE_WORKSHOP_STYLE_GROUPS,
-  buildClubhouseWorkshopEntry,
+  buildClubhouseWorkshopPreview,
+  type ClubhousePatina,
   type ClubhouseWorkshopStyleChoice,
 } from './clubhouseTrophyCatalog'
 import styles from './ClubhouseTrophyWorkshop.module.css'
@@ -72,6 +73,12 @@ const SLIDER_SPECS: Record<TrophyClubhouseSizeMetric, MetricSliderSpec> = {
   },
 }
 
+function getPatinaClass(patina: ClubhousePatina): string {
+  if (patina === 'patina-antique') return styles.patinaAntique
+  if (patina === 'patina-warm') return styles.patinaWarm
+  return ''
+}
+
 export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyWorkshopProps) {
   const sliderId = useId()
   const styleSelectId = useId()
@@ -85,7 +92,7 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
   const [styleChoice, setStyleChoice] = useState<ClubhouseWorkshopStyleChoice>('AUTO_PODIUM')
   const [tier, setTier] = useState<TrophyTier>('GOLD')
   const [variantSeed, setVariantSeed] = useState(1)
-  const [withCompanionTooth, setWithCompanionTooth] = useState(false)
+  const [showDualPair, setShowDualPair] = useState(false)
 
   const spec = SLIDER_SPECS[sizeMetric]
   const sliderValue = sliderByMetric[sizeMetric]
@@ -94,44 +101,29 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
     setSliderByMetric((prev) => ({ ...prev, [sizeMetric]: nextVal }))
   }
 
-  const entry = useMemo(
+  const preview = useMemo(
     () =>
-      buildClubhouseWorkshopEntry({
+      buildClubhouseWorkshopPreview({
         sizeMetric,
         sliderValue,
         styleChoice,
         tier,
         variantSeed,
-        withCompanionTooth,
+        showDualPair,
       }),
-    [sizeMetric, sliderValue, styleChoice, tier, variantSeed, withCompanionTooth]
+    [sizeMetric, sliderValue, styleChoice, tier, variantSeed, showDualPair]
   )
+
+  const entry = preview.primary
+  const pairedDentistry = preview.pairedDentistry
 
   const bucketInfo =
     CLUBHOUSE_BUCKET_LEGENDS[sizeMetric].find((b) => b.key === entry.visual.bucket) ??
     CLUBHOUSE_BUCKET_LEGENDS[sizeMetric][0]
 
   const isWallPlaque = entry.visual.placement === 'wall'
-  const patinaClass =
-    entry.visual.patina === 'patina-antique'
-      ? styles.patinaAntique
-      : entry.visual.patina === 'patina-warm'
-        ? styles.patinaWarm
-        : ''
-
-  const artwork = entry.companionDentTier ? (
-    <div className={styles.companionPair}>
-      <ClubhouseTrophyArtwork entry={entry} />
-      <div
-        className={styles.companionTooth}
-        title={`Companion ${entry.companionDentTier} Dentistry`}
-      >
-        <CompanionDentistryTooth tier={entry.companionDentTier} />
-      </div>
-    </div>
-  ) : (
-    <ClubhouseTrophyArtwork entry={entry} />
-  )
+  const canToggleDualPair =
+    entry.focusKind === 'PODIUM' && (!isWallPlaque || styleChoice === 'AUTO_PODIUM')
 
   return (
     <section
@@ -147,7 +139,8 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
           </h3>
           <p className={styles.subtitle}>
             Slide event size to test how trophies scale from Little League shop cups to monumental
-            heirlooms, or pick any bespoke special-event trophy or wall plaque directly.
+            heirlooms, or pick any bespoke special-event trophy, standing plaque, or wall plaque
+            directly.
           </p>
         </div>
 
@@ -248,14 +241,14 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
             ))}
           </div>
 
-          {entry.focusKind === 'PODIUM' && (
-            <label className={styles.companionCheck}>
+          {canToggleDualPair && (
+            <label className={styles.dualPairCheck}>
               <input
                 type="checkbox"
-                checked={withCompanionTooth}
-                onChange={(e) => setWithCompanionTooth(e.target.checked)}
+                checked={showDualPair}
+                onChange={(e) => setShowDualPair(e.target.checked)}
               />
-              <span>Pair with Companion Dentistry Tooth (watch-box style)</span>
+              <span>Preview Dual Race Pair (Full-Size Dentistry Trophy Beside It)</span>
             </label>
           )}
 
@@ -266,11 +259,16 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
               </span>
               <span className={styles.readoutLayer}>{entry.visual.layer}</span>
             </div>
-            <div className={styles.readoutDesc}>{entry.visual.variantDesc}</div>
+            <div className={styles.readoutDesc}>
+              {entry.visual.variantDesc}
+              {pairedDentistry ? ` + ${pairedDentistry.visual.variantDesc}` : ''}
+            </div>
             <div className={styles.readoutHint}>
               {isWallPlaque
                 ? 'Wall-mounted on cinderblock nail'
-                : 'Shelf-standing on scarred oak plank'}{' '}
+                : pairedDentistry
+                  ? 'Full-size dual pair standing side-by-side on scarred oak plank'
+                  : 'Shelf-standing on scarred oak plank'}{' '}
               · Click &ldquo;Next Variant&rdquo; to roll another shop/material combo
             </div>
           </div>
@@ -281,17 +279,45 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
             {entry.visual.isBespoke ? `★ ${entry.shortTag}` : entry.shortTag}
           </span>
           {isWallPlaque && <span className={styles.stageNail} aria-hidden="true" />}
-          <div
-            className={`${styles.artworkHost} ${isWallPlaque ? styles.artworkHostWall : ''} ${patinaClass}`}
-            style={
-              isWallPlaque
-                ? { transform: `rotate(${entry.visual.tiltDeg.toFixed(1)}deg)` }
-                : undefined
-            }
-          >
-            {artwork}
-          </div>
-          {!isWallPlaque && <div className={styles.shelfPlank} aria-hidden="true" />}
+
+          {pairedDentistry ? (
+            <div className={styles.fullSizePair}>
+              <div className={styles.pairPiece}>
+                <div className={`${styles.artworkHost} ${getPatinaClass(entry.visual.patina)}`}>
+                  <ClubhouseTrophyArtwork entry={entry} />
+                </div>
+                <span className={styles.pairCaption}>Podium Award</span>
+              </div>
+              <div className={styles.pairPiece}>
+                <div
+                  className={`${styles.artworkHost} ${getPatinaClass(pairedDentistry.visual.patina)}`}
+                >
+                  <ClubhouseTrophyArtwork entry={pairedDentistry} />
+                </div>
+                <span className={`${styles.pairCaption} ${styles.pairCaptionDent}`}>
+                  🦷 Clean Driving Award
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div
+              className={`${styles.artworkHost} ${isWallPlaque ? styles.artworkHostWall : ''} ${getPatinaClass(entry.visual.patina)}`}
+              style={
+                isWallPlaque
+                  ? { transform: `rotate(${entry.visual.tiltDeg.toFixed(1)}deg)` }
+                  : undefined
+              }
+            >
+              <ClubhouseTrophyArtwork entry={entry} />
+            </div>
+          )}
+
+          {!isWallPlaque && (
+            <div
+              className={`${styles.shelfPlank} ${pairedDentistry ? styles.shelfPlankWide : ''}`}
+              aria-hidden="true"
+            />
+          )}
         </div>
       </div>
     </section>
