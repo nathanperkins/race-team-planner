@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-10">December 10, 2026</time>**
 
-[3 issues completed][Milestone 19] by **[Nathan]**.
+[4 issues completed][Milestone 19] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—and simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**.
+Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**, and expands automated GitHub security scanning with CodeQL, Dependency Review, and Trivy SARIF/IaC analysis.
 
 ### Trophy Room & Dentistry Awards
 
@@ -20,6 +20,10 @@ Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` G
 ### Registrations & Sync
 
 - **Collapse "No Team Formed" into "Did Not Race"** - Simplified finalized registration outcomes to four states (`Verified Result`, `Solo Race`, `No SRG Teammate`, `Did Not Race`) plus `Pending Sync`: race results sync and zero-API reconciliation now write `DNS` instead of `NO_TEAM_FORMED`, and **My Registrations** simplifies the Outcome filter label to **Did Not Race** while rendering any legacy `NO_TEAM_FORMED` rows uniformly as **Did Not Race** ([#445](https://github.com/nathanperkins/race-team-planner/issues/445) by [Nathan])
+
+### Security & CI
+
+- **Expand automated GitHub code analysis & security scanning** - Added SHA-pinned CodeQL (`javascript-typescript` & `actions`, `security-extended`) workflow, PR Dependency Review (`high`+ across `runtime`, `development`, and `unknown` scopes), Trivy container SARIF uploads to GitHub Security, and Trivy IaC/Dockerfile config scanning ([#449](https://github.com/nathanperkins/race-team-planner/issues/449) by [Nathan])
 
 ## Version 1.9.1 {#version-1.9.1}
 
