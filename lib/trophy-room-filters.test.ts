@@ -150,6 +150,8 @@ describe('parseTrophyRoomFilters', () => {
     expect(parseTrophyBorderStyleParam('standard')).toBe('standard')
     expect(parseTrophyBorderStyleParam(undefined)).toBe(DEFAULT_TROPHY_BORDER_STYLE)
     expect(parseTrophyPlaquesSpecialsParam('hero')).toBe('hero')
+    expect(parseTrophyPlaquesSpecialsParam('none')).toBe('none')
+    expect(parseTrophyPlaquesSpecialsParam('off')).toBe('none')
     expect(parseTrophyPlaquesSpecialsParam(undefined)).toBe(DEFAULT_TROPHY_PLAQUES_SPECIALS)
     expect(parseTrophyDeepLinkParam('res_abc-123')).toBe('res_abc-123')
     expect(parseTrophyDeepLinkParam('../etc/passwd')).toBeNull()

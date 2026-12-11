@@ -15,7 +15,7 @@ export type TrophyRoomTierFilter = 'all' | 'silver' | 'gold'
 export type TrophyRoomViewMode = 'plaques' | 'wall'
 export type TrophyIconStyle = 'ornate' | 'standard'
 export type TrophyBorderStyle = 'ornate' | 'standard'
-export type TrophyPlaquesSpecialsLayout = 'hero-wide' | 'wide' | 'hero'
+export type TrophyPlaquesSpecialsLayout = 'hero-wide' | 'wide' | 'hero' | 'none'
 
 export interface TrophyRoomViewOption {
   id: TrophyRoomViewMode
@@ -64,6 +64,7 @@ export const TROPHY_PLAQUES_SPECIALS_OPTIONS: ReadonlyArray<{
   { value: 'hero-wide', label: 'Hero + Wide' },
   { value: 'wide', label: 'Wide Only' },
   { value: 'hero', label: 'Hero Only' },
+  { value: 'none', label: 'Off' },
 ]
 
 export interface TrophyRoomFilterState {
@@ -228,6 +229,7 @@ export function parseTrophyPlaquesSpecialsParam(
   const normalized = raw.trim().toLowerCase()
   if (normalized === 'wide' || normalized === 'wide-only') return 'wide'
   if (normalized === 'hero' || normalized === 'hero-only') return 'hero'
+  if (normalized === 'none' || normalized === 'off' || normalized === 'standard') return 'none'
   if (normalized === 'hero-wide' || normalized === 'both') return 'hero-wide'
   return DEFAULT_TROPHY_PLAQUES_SPECIALS
 }
