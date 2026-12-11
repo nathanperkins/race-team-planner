@@ -12,7 +12,7 @@
  * 5. Canonical `RaceTeam` slots & `iracePlanUrl` (#118, #16): synced `Registration` fields,
  *    pre-allocated empty team slot, and valid `https://iraceplan.com/...` URLs.
  * 6. Milestone 1.9 outcomes & `countsForParticipation` isolation (#406, #407, #414, #384):
- *    - All 5 `RegistrationOutcome` states + `null` (`Pending Sync`)
+ *    - All 4 active `RegistrationOutcome` states + `null` (`Pending Sync`)
  *    - Backup timeslot collapse on `bathurstCompleted`
  *    - Non-qualifying `SOLO_ENTRY` & `INSUFFICIENT_SRG_DRIVERS` exclusion from Trophy Room,
  *      Hall of Fame, and Event Verified Results (`getEvent`)
@@ -355,7 +355,7 @@ describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)',
     expect(raceTeamsWithPlan.some((rt) => rt.race.endTime.getTime() < now)).toBe(true)
   })
 
-  it('seeds all 5 RegistrationOutcome states + Pending Sync, backup timeslot collapse, and non-qualifying countsForParticipation isolation (#406, #407)', async () => {
+  it('seeds all 4 active RegistrationOutcome states + Pending Sync, backup timeslot collapse, and non-qualifying countsForParticipation isolation (#406, #407, #445)', async () => {
     await seedDatabase(testPrisma)
 
     const now = new Date()
@@ -381,14 +381,13 @@ describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)',
       orderBy: { race: { startTime: 'desc' } },
     })
 
-    // Alice has all 5 finalized outcome states plus null (Pending Sync) on completed races
+    // Alice has all 4 active finalized outcome states plus null (Pending Sync) on completed races (NO_TEAM_FORMED collapsed into DNS in #445)
     const outcomeValues = new Set(aliceCompletedRegs.map((r) => r.resultOutcome))
     expect(outcomeValues).toEqual(
       new Set([
         RegistrationOutcome.VERIFIED,
         RegistrationOutcome.SOLO_RACE,
         RegistrationOutcome.NO_SRG_TEAMMATE,
-        RegistrationOutcome.NO_TEAM_FORMED,
         RegistrationOutcome.DNS,
         null,
       ])

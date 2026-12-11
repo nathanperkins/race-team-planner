@@ -12,13 +12,7 @@ export type RegistrationsOutcomeFilter =
   'all' | 'verified' | 'non-qualifying' | 'did-not-race' | 'pending'
 
 export type RegistrationRowOutcome =
-  | 'UPCOMING'
-  | 'VERIFIED'
-  | 'SOLO_RACE'
-  | 'NO_SRG_TEAMMATE'
-  | 'NO_TEAM_FORMED'
-  | 'DNS'
-  | 'PENDING_SYNC'
+  'UPCOMING' | 'VERIFIED' | 'SOLO_RACE' | 'NO_SRG_TEAMMATE' | 'DNS' | 'PENDING_SYNC'
 
 export interface RegistrationsRawSearchParams {
   filter?: string | string[]
@@ -110,7 +104,7 @@ export interface ResultParticipationInput {
 
 export interface RegistrationOutcomeMeta {
   label: string
-  tone: 'verified' | 'non-qualifying' | 'neutral' | 'muted' | 'pending'
+  tone: 'verified' | 'non-qualifying' | 'muted' | 'pending'
   tooltip: string
 }
 
@@ -627,9 +621,11 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
       outcome = nonQualifyingMatchedEventIds.has(reg.race.eventId) ? 'DNS' : 'SOLO_RACE'
     } else if (reg.resultOutcome === RegistrationOutcome.NO_SRG_TEAMMATE) {
       outcome = nonQualifyingMatchedEventIds.has(reg.race.eventId) ? 'DNS' : 'NO_SRG_TEAMMATE'
-    } else if (reg.resultOutcome === RegistrationOutcome.NO_TEAM_FORMED) {
-      outcome = 'NO_TEAM_FORMED'
-    } else if (reg.resultOutcome === RegistrationOutcome.DNS) {
+    } else if (
+      reg.resultOutcome === RegistrationOutcome.DNS ||
+      reg.resultOutcome === RegistrationOutcome.NO_TEAM_FORMED
+    ) {
+      // Collapse legacy NO_TEAM_FORMED rows into DNS ("Did Not Race") until #447 drops the enum value
       outcome = 'DNS'
     } else if (
       reg.race.resultsSyncStatus === ResultsSyncStatus.COMPLETE ||
@@ -748,7 +744,7 @@ export function matchesOutcomeFilter(
     return outcome === 'SOLO_RACE' || outcome === 'NO_SRG_TEAMMATE'
   }
   if (filter === 'did-not-race') {
-    return outcome === 'DNS' || outcome === 'NO_TEAM_FORMED'
+    return outcome === 'DNS'
   }
   if (filter === 'pending') return outcome === 'PENDING_SYNC'
   return true
@@ -860,13 +856,6 @@ export function getRegistrationOutcomeMeta(
         tooltip: parts.join(' '),
       }
     }
-    case 'NO_TEAM_FORMED':
-      return {
-        label: 'No Team Formed',
-        tone: 'neutral',
-        tooltip:
-          'Not counted toward SRG team participation — only 1 driver expressed interest in this event and no SRG team ran (does not count against you).',
-      }
     case 'SOLO_RACE': {
       const parts = [
         'Not counted toward SRG team participation — solo race entry (requires a team race with at least 2 SRG drivers).',
