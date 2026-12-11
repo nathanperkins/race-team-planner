@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { SportingRulesetCardPill, SportingRulesetStat } from './SportingRulesetBadge'
+import { SportingRulesetStat } from './SportingRulesetBadge'
 import { IRACING_SPORTING_RULESETS_DOC_URL } from '@/lib/sporting-ruleset'
 
 describe('SportingRulesetStat', () => {
@@ -165,30 +165,5 @@ describe('SportingRulesetStat', () => {
     const region = screen.getByRole('region', { name: /WEC_2027 sporting regulations/i })
     expect(region).toHaveTextContent('See iRacing regulations')
     expect(region).toHaveTextContent('not yet cataloged')
-  })
-})
-
-describe('SportingRulesetCardPill', () => {
-  it('renders nothing for null or NONE (Global / Default)', () => {
-    const { container: nullContainer } = render(<SportingRulesetCardPill sportingRuleset={null} />)
-    expect(nullContainer.firstChild).toBeNull()
-
-    const { container: noneContainer } = render(<SportingRulesetCardPill sportingRuleset="NONE" />)
-    expect(noneContainer.firstChild).toBeNull()
-  })
-
-  it('renders a non-interactive pill with accessible sr-only label and never nests a button or anchor', () => {
-    const { container } = render(<SportingRulesetCardPill sportingRuleset="IMSA" />)
-
-    expect(screen.getByText('Ruleset: IMSA')).toBeInTheDocument()
-    expect(screen.getByText('IMSA')).toHaveAttribute('aria-hidden', 'true')
-    expect(container.querySelector('button')).toBeNull()
-    expect(container.querySelector('a')).toBeNull()
-  })
-
-  it('renders NEC short label visually with full NEC (Nürburgring) sr-only label', () => {
-    render(<SportingRulesetCardPill sportingRuleset="NEC" />)
-    expect(screen.getByText('Ruleset: NEC (Nürburgring)')).toBeInTheDocument()
-    expect(screen.getByText('NEC')).toHaveAttribute('aria-hidden', 'true')
   })
 })

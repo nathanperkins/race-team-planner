@@ -19,9 +19,11 @@ beforeEach(() => {
 
 vi.mock('./EventDetailModal', () => ({
   default: ({
+    event,
     onClose,
     onEventMerged,
   }: {
+    event?: { sportingRuleset?: string | null }
     onClose: () => void
     onEventMerged?: (result: {
       success: true
@@ -34,7 +36,7 @@ vi.mock('./EventDetailModal', () => ({
       warning?: string
     }) => void
   }) => (
-    <div data-testid="event-modal">
+    <div data-testid="event-modal" data-sporting-ruleset={event?.sportingRuleset ?? ''}>
       <button onClick={onClose} type="button">
         Close Modal
       </button>
@@ -1148,11 +1150,11 @@ describe('EventsClient sorting (issue #19)', () => {
     expect(screen.getByText('No upcoming events found')).toBeInTheDocument()
   })
 
-  it('shows compact non-interactive ruleset pills only for non-default sporting rulesets on event cards', () => {
+  it('does not render sporting ruleset badges on event cards while still passing sportingRuleset into EventDetailModal', () => {
     const weeks = buildMultiWeekFixture()
     weeks[0].events[0].sportingRuleset = 'NEC'
-    weeks[0].events[1].sportingRuleset = 'NONE'
-    weeks[1].events[0].sportingRuleset = null
+    weeks[0].events[1].sportingRuleset = 'IMSA'
+    weeks[1].events[0].sportingRuleset = 'NONE'
 
     render(
       <EventsClient
@@ -1165,13 +1167,15 @@ describe('EventsClient sorting (issue #19)', () => {
       />
     )
 
-    expect(screen.getByText('Ruleset: NEC (Nürburgring)')).toBeInTheDocument()
-    expect(screen.getByText('NEC')).toHaveAttribute('aria-hidden', 'true')
-    expect(screen.queryByText(/Ruleset: Global/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/Ruleset: Unknown/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Ruleset:/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('NEC')).not.toBeInTheDocument()
+    expect(screen.queryByText('IMSA')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Global \/ Default/i)).not.toBeInTheDocument()
 
-    // Clicking the event card containing the ruleset pill still opens the modal
-    fireEvent.click(screen.getByText('NEC'))
-    expect(screen.getByTestId('event-modal')).toBeInTheDocument()
+    // Clicking the event card opens EventDetailModal with the event's sportingRuleset intact
+    fireEvent.click(screen.getByRole('button', { name: /GT Endurance Series/i }))
+    const modal = screen.getByTestId('event-modal')
+    expect(modal).toBeInTheDocument()
+    expect(modal).toHaveAttribute('data-sporting-ruleset', 'NEC')
   })
 })

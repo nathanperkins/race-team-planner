@@ -7,7 +7,6 @@ import {
   extractSportingRulesetFromSeason,
   formatDiscordPitRules,
   getSportingRulesetInfo,
-  isNonDefaultSportingRuleset,
   normalizeSportingRuleset,
 } from './sporting-ruleset'
 
@@ -104,13 +103,7 @@ describe('sporting-ruleset', () => {
     expect(invalid.label).toBe('Unknown')
   })
 
-  it('identifies non-default rulesets and formats concise Discord pit rules', () => {
-    expect(isNonDefaultSportingRuleset('IMSA')).toBe(true)
-    expect(isNonDefaultSportingRuleset('NEC')).toBe(true)
-    expect(isNonDefaultSportingRuleset('FUTURE_RULE')).toBe(true)
-    expect(isNonDefaultSportingRuleset('NONE')).toBe(false)
-    expect(isNonDefaultSportingRuleset(null)).toBe(false)
-
+  it('formats concise Discord pit rules for known and unknown rulesets', () => {
     expect(formatDiscordPitRules('IMSA')).toContain('Simultaneous fuel & tires')
     expect(formatDiscordPitRules('NEC')).toContain('Slow Nürburgring fuel pumps')
     expect(formatDiscordPitRules('NONE')).toContain('Fuel before tires')

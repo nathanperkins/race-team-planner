@@ -2,11 +2,9 @@
 
 import { ExternalLink, Fuel, Info, Scale, Wrench } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import Tooltip from '@/components/Tooltip'
 import {
   IRACING_SPORTING_RULESETS_DOC_URL,
   getSportingRulesetInfo,
-  isNonDefaultSportingRuleset,
   type RulesetVisualTone,
 } from '@/lib/sporting-ruleset'
 import styles from './SportingRulesetBadge.module.css'
@@ -260,45 +258,5 @@ export function SportingRulesetStat({
         </div>
       )}
     </div>
-  )
-}
-
-interface SportingRulesetCardPillProps {
-  sportingRuleset: string | null | undefined
-}
-
-function getPillToneClass(tone: RulesetVisualTone): string {
-  switch (tone) {
-    case 'accent':
-      return styles.cardPillAccent
-    case 'warning':
-      return styles.cardPillWarning
-    case 'info':
-      return styles.cardPillInfo
-    default:
-      return styles.cardPillDefault
-  }
-}
-
-/**
- * Compact non-interactive ruleset pill for Upcoming Event cards (rendered only
- * for non-default rulesets so cards stay clean and buttons are never nested).
- */
-export function SportingRulesetCardPill({ sportingRuleset }: SportingRulesetCardPillProps) {
-  if (!isNonDefaultSportingRuleset(sportingRuleset)) {
-    return null
-  }
-
-  const info = getSportingRulesetInfo(sportingRuleset)
-  const tooltipText = `${info.label}: ${info.pitOrderLabel} • ${info.fuelRateLabel}`
-
-  return (
-    <Tooltip content={tooltipText} className={styles.cardPillTooltip} multiline>
-      <span className={`${styles.cardPill} ${getPillToneClass(info.tone)}`}>
-        <Scale size={11} aria-hidden="true" />
-        <span className={styles.srOnly}>Ruleset: {info.label}</span>
-        <span aria-hidden="true">{info.shortLabel}</span>
-      </span>
-    </Tooltip>
   )
 }

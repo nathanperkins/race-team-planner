@@ -43,7 +43,7 @@ export interface SportingRulesetInfo {
   code: string | null
   /** Full human-friendly display name. */
   label: string
-  /** Concise label suitable for chips, stat values, and event card pills. */
+  /** Concise label suitable for chips and Event Details stat values. */
   shortLabel: string
   /** True when the ruleset is explicitly known (not null / unknown). */
   isKnown: boolean
@@ -55,7 +55,7 @@ export interface SportingRulesetInfo {
   pitOrderLabel: string
   fuelRate: FuelRateMode
   fuelRateLabel: string
-  /** Concise one-line summary for tooltips and pills. */
+  /** Concise one-line summary for tooltips and ruleset details. */
   summary: string
   /** Additional high-signal notes (restrictions, crew speed, power limits, branding). */
   notes: readonly string[]
@@ -449,15 +449,6 @@ export function getSportingRulesetInfo(code: string | null | undefined): Sportin
     discordPitSummary: `**${discordSafeCode}** — Series-specific iRacing ruleset (check iRacing docs)`,
     tone: 'info',
   }
-}
-
-/**
- * Returns true when an event has a non-default sporting ruleset that warrants
- * a quick-glance pill on Upcoming Events cards.
- */
-export function isNonDefaultSportingRuleset(code: string | null | undefined): boolean {
-  const info = getSportingRulesetInfo(code)
-  return info.isKnown && !info.isDefault
 }
 
 /**

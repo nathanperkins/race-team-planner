@@ -255,60 +255,6 @@
   border-radius: 4px;
 }
 
-/* Compact non-interactive pill for Upcoming Event cards */
-.cardPillTooltip {
-  flex-shrink: 0;
-}
-
-.cardPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  padding: 0.14rem 0.48rem;
-  border-radius: 999px;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.cardPillAccent {
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #7dd3fc;
-}
-
-.cardPillWarning {
-  background: rgba(251, 191, 36, 0.15);
-  border: 1px solid rgba(251, 191, 36, 0.45);
-  color: #fde68a;
-}
-
-.cardPillInfo {
-  background: rgba(167, 139, 250, 0.15);
-  border: 1px solid rgba(167, 139, 250, 0.4);
-  color: #c4b5fd;
-}
-
-.cardPillDefault {
-  background: rgba(148, 163, 184, 0.14);
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  color: #cbd5e1;
-}
-
 @media (max-width: 768px) {
   .popoverAnchor {
     width: 100%;
