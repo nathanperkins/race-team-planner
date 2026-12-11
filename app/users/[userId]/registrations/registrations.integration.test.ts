@@ -847,7 +847,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(screen.getByText('[MOCK] Nürburgring 4hr Solo')).toBeInTheDocument()
     recentView.unmount()
 
-    // 2. Completed view renders all 10 items, backup collapse, and all 4 active outcome states + Pending Sync
+    // 2. Completed view renders all 15 items, backup collapse, and all 4 active outcome states + Pending Sync
     const completedJsx = await UserRegistrationsPage({
       params: Promise.resolve({ userId: SEED_IDS.users.alice }),
       searchParams: Promise.resolve({ filter: 'completed' }),
@@ -855,10 +855,10 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     const completedView = render(completedJsx)
     const table = within(screen.getByRole('table'))
 
-    expect(screen.getByText('Showing 10 of 10')).toBeInTheDocument()
+    expect(screen.getByText('Showing 15 of 15')).toBeInTheDocument()
     expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
     expect(table.getAllByText('[MOCK] Bathurst 12hr')).toHaveLength(1)
-    expect(table.getAllByText('Verified Result')).toHaveLength(5)
+    expect(table.getAllByText('Verified Result')).toHaveLength(10)
     expect(table.getByText('Solo Race')).toBeInTheDocument()
     expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
     expect(table.queryByText('No Team Formed')).not.toBeInTheDocument()
@@ -876,7 +876,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
         /Not yet counted toward SRG team participation/.test(el.textContent ?? '')
       )
     ).toHaveLength(1)
-    expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(7)
+    expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(12)
     completedView.unmount()
 
     // 3. Outcome filter: non-qualifying
@@ -885,7 +885,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
       searchParams: Promise.resolve({ filter: 'completed', outcome: 'non-qualifying' }),
     })
     const nonQualView = render(nonQualJsx)
-    expect(screen.getByText('Showing 2 of 10')).toBeInTheDocument()
+    expect(screen.getByText('Showing 2 of 15')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Nürburgring 4hr Solo')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Zolder 4hr Cup')).toBeInTheDocument()
     nonQualView.unmount()
@@ -896,7 +896,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
       searchParams: Promise.resolve({ filter: 'completed', outcome: 'did-not-race' }),
     })
     const dnrSeedView = render(dnrSeedJsx)
-    expect(screen.getByText('Showing 2 of 10')).toBeInTheDocument()
+    expect(screen.getByText('Showing 2 of 15')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Silverstone 3hr')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Brands Hatch 2hr')).toBeInTheDocument()
     dnrSeedView.unmount()
@@ -920,13 +920,13 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
       '2Upcoming',
     ])
     expect(completedLinks.map((el) => el.textContent)).toEqual([
+      '10Completed',
+      '9Completed',
+      '9Completed',
+      '7Completed',
       '5Completed',
-      '4Completed',
-      '4Completed',
-      '3Completed',
-      '2Completed',
-      '2Completed',
-      '2Completed',
+      '5Completed',
+      '5Completed',
       '1Completed',
     ])
   })

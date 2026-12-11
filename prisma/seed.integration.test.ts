@@ -152,8 +152,8 @@ describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)',
     expect(firstCounts.races).toBe(23)
     expect(firstCounts.raceTeams).toBe(12)
     expect(firstCounts.registrations).toBe(48)
-    expect(firstCounts.raceResults).toBe(11)
-    expect(firstCounts.raceResultDrivers).toBe(27)
+    expect(firstCounts.raceResults).toBe(20)
+    expect(firstCounts.raceResultDrivers).toBe(58)
   })
 
   it('seeds required onboarding teams (#349), empty official SRG team vs manual placeholder team (#406), and compliant vs. non-compliant users', async () => {
@@ -488,7 +488,7 @@ describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)',
         },
       },
     })
-    expect(qualifyingResults).toHaveLength(9)
+    expect(qualifyingResults).toHaveLength(18)
 
     // 1. Trophy Room expansion
     const cards = expandTrophyCards(qualifyingResults, {
@@ -510,19 +510,73 @@ describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)',
     expect(petitCards).toHaveLength(2)
     expect(petitCards.map((c) => `${c.kind}:${c.tier}`)).toEqual(['PODIUM:GOLD', 'DENTISTRY:GOLD'])
 
-    // All three classes and all three tiers present for both Podium and Dentistry
+    // All three classes, all three tiers for both Podium and Dentistry, and all 7 seasons (2025 S2–2026 S4)
     const carClasses = new Set(cards.map((c) => c.carClassName))
     const podiumTiers = new Set(cards.filter((c) => c.kind === 'PODIUM').map((c) => c.tier))
     const dentistryTiers = new Set(cards.filter((c) => c.kind === 'DENTISTRY').map((c) => c.tier))
+    const trophySeasons = new Set(cards.map((c) => c.seasonLabel))
     expect(carClasses).toEqual(new Set(['GT3', 'GTP', 'LMP2']))
     expect(podiumTiers).toEqual(new Set(['GOLD', 'SILVER', 'BRONZE']))
     expect(dentistryTiers).toEqual(new Set(['GOLD', 'SILVER', 'BRONZE']))
+    expect(trophySeasons).toEqual(
+      new Set(['2025 S2', '2025 S3', '2025 S4', '2026 S1', '2026 S2', '2026 S3', '2026 S4'])
+    )
+
+    // Verify all Podium-only, Dentistry-only, and mixed-tier double award combinations
+    const cardsBySubsession = (subsessionId: number) =>
+      cards.filter((c) => c.subsessionId === subsessionId)
+
+    expect(
+      cardsBySubsession(SEED_IDS.subsessions.nurbNecGoldPodiumOnly).map(
+        (c) => `${c.kind}:${c.tier}:${c.seasonLabel}:${c.viewerDrove}`
+      )
+    ).toEqual(['PODIUM:GOLD:2026 S4:true'])
+    expect(
+      cardsBySubsession(SEED_IDS.subsessions.suzukaSilverPodiumOnly).map(
+        (c) => `${c.kind}:${c.tier}:${c.seasonLabel}:${c.viewerDrove}`
+      )
+    ).toEqual(['PODIUM:SILVER:2025 S4:true'])
+    expect(
+      cardsBySubsession(SEED_IDS.subsessions.monzaBronzePodiumOnly).map(
+        (c) => `${c.kind}:${c.tier}:${c.seasonLabel}:${c.viewerDrove}`
+      )
+    ).toEqual(['PODIUM:BRONZE:2026 S3:false'])
+    expect(
+      cardsBySubsession(SEED_IDS.subsessions.silverstoneSilverDentistryOnly).map(
+        (c) => `${c.kind}:${c.tier}:${c.seasonLabel}:${c.viewerDrove}`
+      )
+    ).toEqual(['DENTISTRY:SILVER:2026 S1:false'])
+    expect(
+      cardsBySubsession(SEED_IDS.subsessions.spa24hBronzeDentistryOnly).map(
+        (c) => `${c.kind}:${c.tier}:${c.seasonLabel}:${c.viewerDrove}:${c.drivers.length}`
+      )
+    ).toEqual(['DENTISTRY:BRONZE:2025 S3:true:5'])
+    expect(
+      cardsBySubsession(SEED_IDS.subsessions.roadAmericaSilverPodiumGoldDentistry).map(
+        (c) => `${c.kind}:${c.tier}:${c.seasonLabel}:${c.viewerDrove}`
+      )
+    ).toEqual(['PODIUM:SILVER:2026 S4:true', 'DENTISTRY:GOLD:2026 S4:true'])
+    expect(
+      cardsBySubsession(SEED_IDS.subsessions.sebringBronzePodiumGoldDentistry).map(
+        (c) => `${c.kind}:${c.tier}:${c.seasonLabel}:${c.viewerDrove}`
+      )
+    ).toEqual(['PODIUM:BRONZE:2026 S1:true', 'DENTISTRY:GOLD:2026 S1:true'])
+    expect(
+      cardsBySubsession(SEED_IDS.subsessions.leMansGoldPodiumBronzeDentistry).map(
+        (c) => `${c.kind}:${c.tier}:${c.seasonLabel}:${c.viewerDrove}`
+      )
+    ).toEqual(['PODIUM:GOLD:2026 S2:false', 'DENTISTRY:BRONZE:2026 S2:false'])
+    expect(
+      cardsBySubsession(SEED_IDS.subsessions.interlagosBronzePodiumSilverDentistry).map(
+        (c) => `${c.kind}:${c.tier}:${c.seasonLabel}:${c.viewerDrove}`
+      )
+    ).toEqual(['PODIUM:BRONZE:2025 S2:false', 'DENTISTRY:SILVER:2025 S2:false'])
 
     // Both WITH Alice and WITHOUT Alice trophy cards exist across all 3 classes
     const aliceCards = cards.filter((c) => c.viewerDrove)
     const otherCards = cards.filter((c) => !c.viewerDrove)
-    expect(aliceCards).toHaveLength(7)
-    expect(otherCards).toHaveLength(6)
+    expect(aliceCards).toHaveLength(14)
+    expect(otherCards).toHaveLength(12)
     expect(new Set(aliceCards.map((c) => c.carClassName))).toEqual(new Set(['GT3', 'GTP', 'LMP2']))
     expect(new Set(otherCards.map((c) => c.carClassName))).toEqual(new Set(['GT3', 'GTP', 'LMP2']))
 
@@ -557,15 +611,17 @@ describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)',
       '2026-S2',
       '2026-S1',
       '2025-S4',
+      '2025-S3',
+      '2025-S2',
     ])
 
     const standings = computeHallOfFameStandings(participations, filter)
 
-    // Unregistered guest driver is omitted; 0-lap registered teammate (Frank) is included
+    // Unregistered guest drivers are omitted; 0-lap registered teammate (Frank) is included
     expect(standings.some((s) => s.displayName.includes('Guest'))).toBe(false)
     expect(standings.some((s) => s.userId === SEED_IDS.users.frank && s.points === 1)).toBe(true)
 
-    // Exact top-4 tie pattern: 1 (Alice=5), =2 (Bob=4), =2 (Emma=4), 4 (Charlie=3)
+    // Exact top-4 tie pattern: 1 (Alice=10), =2 (Bob=9), =2 (Emma=9), 4 (Charlie=7)
     expect(
       standings.slice(0, 4).map((s) => ({
         userId: s.userId,
@@ -573,10 +629,10 @@ describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)',
         rankLabel: s.rankLabel,
       }))
     ).toEqual([
-      { userId: SEED_IDS.users.alice, points: 5, rankLabel: '1' },
-      { userId: SEED_IDS.users.bob, points: 4, rankLabel: '=2' },
-      { userId: SEED_IDS.users.emma, points: 4, rankLabel: '=2' },
-      { userId: SEED_IDS.users.charlie, points: 3, rankLabel: '4' },
+      { userId: SEED_IDS.users.alice, points: 10, rankLabel: '1' },
+      { userId: SEED_IDS.users.bob, points: 9, rankLabel: '=2' },
+      { userId: SEED_IDS.users.emma, points: 9, rankLabel: '=2' },
+      { userId: SEED_IDS.users.charlie, points: 7, rankLabel: '4' },
     ])
   })
 })
