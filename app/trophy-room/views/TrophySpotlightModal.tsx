@@ -1,7 +1,17 @@
 'use client'
 
 import Link from 'next/link'
-import { Calendar, Check, Copy, ExternalLink, Share2, Sparkles, X } from 'lucide-react'
+import {
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Share2,
+  Sparkles,
+  X,
+} from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import Tooltip from '@/components/Tooltip'
 import { DEFAULT_TROPHY_ICON_STYLE, type TrophyIconStyle } from '@/lib/trophy-room-filters'
@@ -28,6 +38,10 @@ export interface TrophySpotlightModalProps {
   timeZone: string
   viewerCustomerId: number | null
   iconStyle?: TrophyIconStyle
+  currentIndex?: number
+  totalCount?: number
+  onNavigatePrevious?: () => void
+  onNavigateNext?: () => void
   onClose: () => void
 }
 
@@ -70,6 +84,10 @@ export default function TrophySpotlightModal({
   timeZone,
   viewerCustomerId,
   iconStyle = DEFAULT_TROPHY_ICON_STYLE,
+  currentIndex,
+  totalCount,
+  onNavigatePrevious,
+  onNavigateNext,
   onClose,
 }: TrophySpotlightModalProps) {
   const titleId = useId()
@@ -81,6 +99,7 @@ export default function TrophySpotlightModal({
   const shareResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const currentItemId = item?.itemId ?? null
+  const isOpen = Boolean(item)
   const activeItemIdRef = useRef<string | null>(currentItemId)
   const [prevItemId, setPrevItemId] = useState<string | null>(currentItemId)
   const [copiedItemId, setCopiedItemId] = useState<string | null>(null)
@@ -111,9 +130,17 @@ export default function TrophySpotlightModal({
 
   const isCopied = Boolean(item && copiedItemId === item.itemId)
   const isShared = Boolean(item && sharedItemId === item.itemId)
+  const showNavigation =
+    typeof currentIndex === 'number' &&
+    currentIndex >= 0 &&
+    typeof totalCount === 'number' &&
+    totalCount > 1
+  const hasPrevious = Boolean(showNavigation && currentIndex! > 0 && onNavigatePrevious)
+  const hasNext = Boolean(showNavigation && currentIndex! < totalCount! - 1 && onNavigateNext)
 
+  // Lock body scroll and manage initial/restore focus strictly on modal open/close transitions
   useEffect(() => {
-    if (!item) return
+    if (!isOpen) return
 
     const previousActiveElement =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -122,10 +149,32 @@ export default function TrophySpotlightModal({
 
     closeButtonRef.current?.focus()
 
+    return () => {
+      document.body.style.overflow = previousOverflow
+      previousActiveElement?.focus?.()
+    }
+  }, [isOpen])
+
+  // Keyboard shortcuts: Escape to close, Tab focus trap, ArrowLeft / ArrowRight to browse
+  useEffect(() => {
+    if (!isOpen) return
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
         onClose()
+        return
+      }
+
+      if (event.key === 'ArrowLeft' && hasPrevious && onNavigatePrevious) {
+        event.preventDefault()
+        onNavigatePrevious()
+        return
+      }
+
+      if (event.key === 'ArrowRight' && hasNext && onNavigateNext) {
+        event.preventDefault()
+        onNavigateNext()
         return
       }
 
@@ -151,13 +200,10 @@ export default function TrophySpotlightModal({
     }
 
     document.addEventListener('keydown', handleKeyDown)
-
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
-      document.body.style.overflow = previousOverflow
-      previousActiveElement?.focus?.()
     }
-  }, [item, onClose])
+  }, [isOpen, hasPrevious, hasNext, onNavigatePrevious, onNavigateNext, onClose])
 
   if (!item) {
     return null
@@ -252,6 +298,34 @@ export default function TrophySpotlightModal({
         className={`${styles.dialog} ${DIALOG_TIER_CLASS[item.primaryTier]}`}
       >
         <div className={`${styles.hero} ${HERO_TIER_CLASS[item.primaryTier]}`}>
+          {showNavigation && (
+            <div className={styles.headerNav} role="group" aria-label="Browse trophies">
+              <button
+                type="button"
+                className={styles.navButton}
+                onClick={onNavigatePrevious}
+                disabled={!hasPrevious}
+                aria-label="Previous trophy"
+                title="Previous trophy (←)"
+              >
+                <ChevronLeft size={15} aria-hidden="true" />
+              </button>
+              <span className={styles.navCounter} aria-live="polite">
+                {currentIndex! + 1} / {totalCount}
+              </span>
+              <button
+                type="button"
+                className={styles.navButton}
+                onClick={onNavigateNext}
+                disabled={!hasNext}
+                aria-label="Next trophy"
+                title="Next trophy (→)"
+              >
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           <div className={styles.headerActions}>
             <button
               type="button"

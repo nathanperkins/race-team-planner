@@ -70,6 +70,60 @@
   );
 }
 
+.headerNav {
+  position: absolute;
+  top: 0.9rem;
+  left: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background-color: rgba(15, 23, 42, 0.8);
+}
+
+.navButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 9999px;
+  border: none;
+  background-color: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.navButton:hover:not(:disabled) {
+  background-color: rgba(51, 65, 85, 0.9);
+  color: #ffffff;
+}
+
+.navButton:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.navButton:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 1px;
+}
+
+.navCounter {
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  padding: 0 0.25rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .headerActions {
   position: absolute;
   top: 0.9rem;
@@ -122,8 +176,8 @@
   align-items: center;
   text-align: center;
   gap: 0.75rem;
-  padding-right: 4rem;
-  padding-left: 4rem;
+  padding-right: 6.75rem;
+  padding-left: 6.75rem;
 }
 
 .emblemStage {
@@ -417,15 +471,15 @@
   border: 0;
 }
 
-@media (max-width: 479px) {
+@media (max-width: 520px) {
   .hero {
     padding: 1.25rem 1rem 1rem;
   }
 
   .heroTop {
-    padding-top: 1.75rem;
-    padding-right: 0.5rem;
-    padding-left: 0.5rem;
+    padding-top: 2.35rem;
+    padding-right: 0.25rem;
+    padding-left: 0.25rem;
   }
 
   .body {
@@ -438,6 +492,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .navButton,
+  .shareButton,
   .closeButton,
   .actionLink,
   .copyButton {

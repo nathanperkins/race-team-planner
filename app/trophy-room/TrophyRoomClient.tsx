@@ -311,6 +311,22 @@ export default function TrophyRoomClient({
     [timeframeDisplayItems, activeFilters, viewerCustomerId]
   )
 
+  const cabinetScopeTotals = useMemo(() => {
+    const scopeResult = applyTrophyDisplayItemFilters(
+      timeframeDisplayItems,
+      {
+        ...activeFilters,
+        type: 'all',
+        tier: 'all',
+      },
+      { viewerCustomerId }
+    )
+    return {
+      hasAny: scopeResult.filteredCards.length > 0,
+      totals: computeTeamTrophyTotals(scopeResult.filteredCards),
+    }
+  }, [timeframeDisplayItems, activeFilters, viewerCustomerId])
+
   const displayItems = filterResult.filteredItems
   const cards = filterResult.filteredCards
   const teamTotals = useMemo(() => computeTeamTrophyTotals(cards), [cards])
@@ -324,6 +340,14 @@ export default function TrophyRoomClient({
       ) ?? null
     )
   }, [allDisplayItems, inspectedTrophyId])
+
+  const inspectedIndex = useMemo(() => {
+    if (!inspectedItem) return -1
+    return displayItems.findIndex(
+      (item) =>
+        item.raceResultId === inspectedItem.raceResultId || item.itemId === inspectedItem.itemId
+    )
+  }, [displayItems, inspectedItem])
 
   const timeframeSelection: TrophyRoomTimeframeSelection = useMemo(() => {
     if (filter.timeframe === 'all') {
@@ -513,6 +537,35 @@ export default function TrophyRoomClient({
       { mode: 'replace' }
     )
   }, [activeFilters, filterResult.resolvedCarClass, syncFiltersToUrl])
+
+  const handleNavigatePrevious = useCallback(() => {
+    if (inspectedIndex > 0) {
+      handleInspectItem(displayItems[inspectedIndex - 1])
+    }
+  }, [displayItems, handleInspectItem, inspectedIndex])
+
+  const handleNavigateNext = useCallback(() => {
+    if (inspectedIndex >= 0 && inspectedIndex < displayItems.length - 1) {
+      handleInspectItem(displayItems[inspectedIndex + 1])
+    }
+  }, [displayItems, handleInspectItem, inspectedIndex])
+
+  const handleCabinetShortcut = (
+    targetType: TrophyRoomTypeFilter,
+    targetTier: TrophyRoomTierFilter
+  ) => {
+    const isAlreadyActive = typeFilter === targetType && tierFilter === targetTier
+    const nextType: TrophyRoomTypeFilter = isAlreadyActive ? 'all' : targetType
+    const nextTier: TrophyRoomTierFilter = isAlreadyActive ? 'all' : targetTier
+    setTypeFilter(nextType)
+    setTierFilter(nextTier)
+    syncFiltersToUrl({
+      ...activeFilters,
+      carClass: filterResult.resolvedCarClass,
+      type: nextType,
+      tier: nextTier,
+    })
+  }
 
   const handleClearSearch = () => {
     setSearchInput('')
@@ -788,24 +841,86 @@ export default function TrophyRoomClient({
           )}
         </section>
 
-        {cards.length > 0 && (
+        {cabinetScopeTotals.hasAny && (
           <section className={styles.cabinetTotals} aria-label="Team cabinet summary">
-            <div className={`${styles.cabinetStat} ${styles.cabinetStatGold}`}>
-              <span className={styles.cabinetStatValue}>{teamTotals.podiumGold}</span>
+            <button
+              type="button"
+              aria-pressed={typeFilter === 'podium' && tierFilter === 'gold'}
+              onClick={() => handleCabinetShortcut('podium', 'gold')}
+              title={
+                typeFilter === 'podium' && tierFilter === 'gold'
+                  ? 'Clear Gold Podiums filter'
+                  : 'Filter to Gold Podiums'
+              }
+              className={`${styles.cabinetStat} ${styles.cabinetStatGold} ${
+                typeFilter === 'podium' && tierFilter === 'gold' ? styles.cabinetStatGoldActive : ''
+              }`}
+            >
+              <span className={styles.cabinetStatValue}>
+                {cabinetScopeTotals.totals.podiumGold}
+              </span>
               <span className={styles.cabinetStatLabel}>Gold Podiums</span>
-            </div>
-            <div className={`${styles.cabinetStat} ${styles.cabinetStatSilver}`}>
-              <span className={styles.cabinetStatValue}>{teamTotals.podiumSilver}</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={typeFilter === 'podium' && tierFilter === 'silver'}
+              onClick={() => handleCabinetShortcut('podium', 'silver')}
+              title={
+                typeFilter === 'podium' && tierFilter === 'silver'
+                  ? 'Clear Silver+ Podiums filter'
+                  : 'Filter to Silver & Gold Podiums'
+              }
+              className={`${styles.cabinetStat} ${styles.cabinetStatSilver} ${
+                typeFilter === 'podium' && tierFilter === 'silver'
+                  ? styles.cabinetStatSilverActive
+                  : ''
+              }`}
+            >
+              <span className={styles.cabinetStatValue}>
+                {cabinetScopeTotals.totals.podiumSilver}
+              </span>
               <span className={styles.cabinetStatLabel}>Silver Podiums</span>
-            </div>
-            <div className={`${styles.cabinetStat} ${styles.cabinetStatBronze}`}>
-              <span className={styles.cabinetStatValue}>{teamTotals.podiumBronze}</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={typeFilter === 'podium' && tierFilter === 'all'}
+              onClick={() => handleCabinetShortcut('podium', 'all')}
+              title={
+                typeFilter === 'podium' && tierFilter === 'all'
+                  ? 'Clear Podiums filter'
+                  : 'Filter to All Podiums'
+              }
+              className={`${styles.cabinetStat} ${styles.cabinetStatBronze} ${
+                typeFilter === 'podium' && tierFilter === 'all'
+                  ? styles.cabinetStatBronzeActive
+                  : ''
+              }`}
+            >
+              <span className={styles.cabinetStatValue}>
+                {cabinetScopeTotals.totals.podiumBronze}
+              </span>
               <span className={styles.cabinetStatLabel}>Bronze Podiums</span>
-            </div>
-            <div className={`${styles.cabinetStat} ${styles.cabinetStatDentistry}`}>
-              <span className={styles.cabinetStatValue}>{teamTotals.dentistryTotal}</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={typeFilter === 'dentistry' && tierFilter === 'all'}
+              onClick={() => handleCabinetShortcut('dentistry', 'all')}
+              title={
+                typeFilter === 'dentistry' && tierFilter === 'all'
+                  ? 'Clear Dentistry Awards filter'
+                  : 'Filter to Dentistry Awards'
+              }
+              className={`${styles.cabinetStat} ${styles.cabinetStatDentistry} ${
+                typeFilter === 'dentistry' && tierFilter === 'all'
+                  ? styles.cabinetStatDentistryActive
+                  : ''
+              }`}
+            >
+              <span className={styles.cabinetStatValue}>
+                {cabinetScopeTotals.totals.dentistryTotal}
+              </span>
               <span className={styles.cabinetStatLabel}>Dentistry</span>
-            </div>
+            </button>
           </section>
         )}
 
@@ -1066,6 +1181,10 @@ export default function TrophyRoomClient({
         timeZone={viewerTimeZone}
         viewerCustomerId={viewerCustomerId}
         iconStyle={iconStyle}
+        currentIndex={inspectedIndex}
+        totalCount={inspectedIndex >= 0 ? displayItems.length : 0}
+        onNavigatePrevious={handleNavigatePrevious}
+        onNavigateNext={handleNavigateNext}
         onClose={handleCloseModal}
       />
     </div>

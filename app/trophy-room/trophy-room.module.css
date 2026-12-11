@@ -1254,10 +1254,28 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
+  width: 100%;
   padding: 0.65rem 0.9rem;
   border-radius: 0.75rem;
   background-color: #1e293b;
   border: 1px solid #334155;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.14s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.cabinetStat:hover {
+  transform: translateY(-1px);
+}
+
+.cabinetStat:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
 }
 
 .cabinetStatGold {
@@ -1265,9 +1283,33 @@
   background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, #1e293b 70%);
 }
 
+.cabinetStatGold:hover {
+  border-color: rgba(251, 191, 36, 0.72);
+}
+
+.cabinetStatGoldActive {
+  border-color: rgba(251, 191, 36, 0.95);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.28) 0%, #1e293b 78%);
+  box-shadow:
+    0 0 0 1px rgba(251, 191, 36, 0.55),
+    0 8px 20px -10px rgba(245, 158, 11, 0.45);
+}
+
 .cabinetStatSilver {
   border-color: rgba(148, 163, 184, 0.38);
   background: linear-gradient(135deg, rgba(203, 213, 225, 0.11) 0%, #1e293b 70%);
+}
+
+.cabinetStatSilver:hover {
+  border-color: rgba(226, 232, 240, 0.72);
+}
+
+.cabinetStatSilverActive {
+  border-color: rgba(226, 232, 240, 0.92);
+  background: linear-gradient(135deg, rgba(203, 213, 225, 0.25) 0%, #1e293b 78%);
+  box-shadow:
+    0 0 0 1px rgba(226, 232, 240, 0.48),
+    0 8px 20px -10px rgba(148, 163, 184, 0.4);
 }
 
 .cabinetStatBronze {
@@ -1275,9 +1317,33 @@
   background: linear-gradient(135deg, rgba(217, 119, 6, 0.12) 0%, #1e293b 70%);
 }
 
+.cabinetStatBronze:hover {
+  border-color: rgba(251, 146, 60, 0.72);
+}
+
+.cabinetStatBronzeActive {
+  border-color: rgba(251, 146, 60, 0.92);
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.28) 0%, #1e293b 78%);
+  box-shadow:
+    0 0 0 1px rgba(251, 146, 60, 0.52),
+    0 8px 20px -10px rgba(217, 119, 6, 0.45);
+}
+
 .cabinetStatDentistry {
   border-color: rgba(16, 185, 129, 0.35);
   background: linear-gradient(135deg, rgba(16, 185, 129, 0.11) 0%, #1e293b 70%);
+}
+
+.cabinetStatDentistry:hover {
+  border-color: rgba(52, 211, 153, 0.72);
+}
+
+.cabinetStatDentistryActive {
+  border-color: rgba(52, 211, 153, 0.92);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.26) 0%, #1e293b 78%);
+  box-shadow:
+    0 0 0 1px rgba(52, 211, 153, 0.5),
+    0 8px 20px -10px rgba(16, 185, 129, 0.45);
 }
 
 .cabinetStatValue {
@@ -1295,6 +1361,10 @@
   text-transform: uppercase;
   color: #94a3b8;
   text-align: right;
+}
+
+.cabinetStat[aria-pressed='true'] .cabinetStatLabel {
+  color: #f8fafc;
 }
 
 .footnote {
@@ -1328,11 +1398,13 @@
   .previewButton,
   .pairToggleButton,
   .densityButton,
-  .dataSourceButton {
+  .dataSourceButton,
+  .cabinetStat {
     transition: none;
   }
 
-  .card:hover {
+  .card:hover,
+  .cabinetStat:hover {
     transform: none;
   }
 }
