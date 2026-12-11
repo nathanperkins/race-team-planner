@@ -1382,6 +1382,61 @@
   font-weight: 600;
 }
 
+@media (max-width: 639px) {
+  .previewBar {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .previewGroups {
+    gap: 0.55rem 0.75rem;
+  }
+
+  .previewGroup {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .previewButtonTrack,
+  .dataSourceGroup {
+    flex-wrap: wrap;
+  }
+
+  .previewButton,
+  .dataSourceButton {
+    min-height: 2.15rem;
+  }
+
+  .cabinetStat {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .cabinetStatLabel {
+    font-size: 0.7rem;
+    text-align: left;
+  }
+
+  .filtersToolbar {
+    padding: 0.75rem;
+  }
+
+  .selectField {
+    flex: 1 1 8.5rem;
+  }
+
+  .filterSelect {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .searchField {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .card,
   .resultLink,

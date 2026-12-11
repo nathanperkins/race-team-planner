@@ -472,14 +472,43 @@
 }
 
 @media (max-width: 520px) {
+  .backdrop {
+    padding: 0.5rem;
+  }
+
+  .dialog {
+    max-height: 92dvh;
+    border-radius: 0.9rem;
+  }
+
   .hero {
-    padding: 1.25rem 1rem 1rem;
+    padding: 1.15rem 1rem 1rem;
   }
 
   .heroTop {
-    padding-top: 2.35rem;
+    padding-top: 2.45rem;
     padding-right: 0.25rem;
     padding-left: 0.25rem;
+  }
+
+  .emblem {
+    width: 3.75rem;
+    height: 3.75rem;
+  }
+
+  .title {
+    font-size: 1.15rem;
+  }
+
+  .navButton {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .shareButton,
+  .closeButton {
+    width: 2.15rem;
+    height: 2.15rem;
   }
 
   .body {
@@ -488,6 +517,19 @@
 
   .footer {
     padding: 0.875rem 1rem 1rem;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .footerLinks {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .actionLink,
+  .copyButton {
+    width: 100%;
+    min-height: 2.5rem;
   }
 }
 

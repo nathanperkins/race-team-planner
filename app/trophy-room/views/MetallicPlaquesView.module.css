@@ -1133,7 +1133,8 @@
     gap: 16px;
   }
 
-  .isWide {
+  .isWide,
+  .isFullRow {
     grid-column: span 1;
   }
 
@@ -1141,13 +1142,52 @@
     padding: 14px 12px 12px;
   }
 
+  .teamTag {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .marqueeRibbon {
     top: 20px;
     right: -38px;
   }
 
+  .heroEventTitle {
+    font-size: 20px;
+  }
+
+  .heroTeleBox {
+    padding: 8px;
+  }
+
+  .heroTeleVal {
+    font-size: 15px;
+  }
+
   .telemetryCell {
     padding: 7px 4px;
+  }
+
+  .telemetryLabel {
+    font-size: 11px;
+  }
+
+  .telemetryVal {
+    font-size: 12px;
+  }
+
+  .inspectButton {
+    padding: 6px 11px;
+    min-height: 34px;
+  }
+
+  .dualCrests {
+    gap: 4px;
+  }
+
+  .dualHalo {
+    width: 184px;
   }
 
   .medallionSingle,
