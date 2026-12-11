@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.10 {#version-1.10}
+
+**Released on <time datetime="2026-12-10">December 10, 2026</time>**
+
+[1 issue completed][Milestone 19] by **[Nathan]**.
+
+### Highlights
+
+Version 1.10 unveils **Trophy Room** for all team members (graduating from internal preview!), bringing our community podium showcase directly into the Sidebar and connecting post-race Discord podium alerts with a **View Trophy Room** button.
+
+### Trophy Room
+
+- **Graduate Trophy Room (Podiums) to all members** - Opened `/trophy-room` and its Sidebar navigation link below **Hall of Fame** to all authenticated onboarded members (removing the admin-only preview gate and sidebar badge), and enabled the **View Trophy Room** link button on post-race Discord podium notifications ([#413](https://github.com/nathanperkins/race-team-planner/issues/413) by [Nathan])
+
 ## Version 1.9.1 {#version-1.9.1}
 
 **Released on <time datetime="2026-12-08">December 8, 2026</time>**
@@ -624,6 +638,7 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 16]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.7.5%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 17]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.8.1%20is%3Aclosed%20reason%3Acompleted%20is%3Aissue
 [Milestone 18]: https://github.com/nathanperkins/race-team-planner/milestone/18
+[Milestone 19]: https://github.com/nathanperkins/race-team-planner/milestone/19
 [Milestone 20]: https://github.com/nathanperkins/race-team-planner/milestone/20
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

@@ -9,50 +9,22 @@ describe('AdminFeaturePreviewsControl', () => {
     window.localStorage.clear()
   })
 
-  it('defaults both preview toggles to ON and reveals Trophy Room quick link and Dentistry cutoff inputs', () => {
+  it('defaults Dentistry Awards preview toggle to ON and reveals cutoff inputs', () => {
     render(<AdminFeaturePreviewsControl />)
 
-    const trophySwitch = screen.getByRole('switch', {
-      name: /show trophy room in sidebar/i,
-    })
+    expect(
+      screen.queryByRole('switch', { name: /show trophy room in sidebar/i })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /open trophy room/i })).not.toBeInTheDocument()
     const dentistrySwitch = screen.getByRole('switch', {
       name: /show dentistry awards preview/i,
     })
 
-    expect(trophySwitch).toHaveAttribute('aria-checked', 'true')
     expect(dentistrySwitch).toHaveAttribute('aria-checked', 'true')
-    expect(screen.queryByRole('link', { name: /open hall of fame/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /open trophy room/i })).toHaveAttribute(
-      'href',
-      '/trophy-room'
-    )
     expect(screen.getByLabelText(/gold dentistry cutoff/i)).toBeInTheDocument()
     expect(
       screen.getByText(/Active cutoffs: Gold < 2x\/hr · Silver < 3x\/hr · Bronze < 4x\/hr/i)
     ).toBeInTheDocument()
-  })
-
-  it('toggles Trophy Room off and back on while persisting to localStorage', async () => {
-    const user = userEvent.setup()
-    render(<AdminFeaturePreviewsControl />)
-
-    const trophySwitch = screen.getByRole('switch', {
-      name: /show trophy room in sidebar/i,
-    })
-    await user.click(trophySwitch)
-
-    expect(trophySwitch).toHaveAttribute('aria-checked', 'false')
-    expect(screen.queryByRole('link', { name: /open trophy room/i })).not.toBeInTheDocument()
-
-    let saved = JSON.parse(window.localStorage.getItem(ADMIN_PREVIEW_STORAGE_KEY) || '{}')
-    expect(saved.showTrophyRoom).toBe(false)
-    expect(saved.showDentistryAwards).toBe(true)
-
-    await user.click(trophySwitch)
-    expect(trophySwitch).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByRole('link', { name: /open trophy room/i })).toBeInTheDocument()
-    saved = JSON.parse(window.localStorage.getItem(ADMIN_PREVIEW_STORAGE_KEY) || '{}')
-    expect(saved.showTrophyRoom).toBe(true)
   })
 
   it('edits Dentistry cutoffs with validation, resets to 2/3/4, and allows toggling Dentistry Preview off', async () => {

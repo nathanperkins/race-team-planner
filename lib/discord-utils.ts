@@ -1541,7 +1541,7 @@ export function buildRaceResultEmbed(
 /**
  * Builds action-row link buttons for a post-race result Discord notification.
  * Validates all target URLs with `isSafeHttpUrl` before emitting components.
- * (Trophy Room link button is suppressed in v1.8 while Trophy Room is admin-only preview.)
+ * Emits a View Trophy Room link button on podium finishes (Dentistry remains suppressed until graduation).
  */
 export function buildRaceResultButtons(
   data: RaceResultNotificationData
@@ -1560,6 +1560,15 @@ export function buildRaceResultButtons(
 
   if (isSafeHttpUrl(data.eventUrl)) {
     buttons.push(buildViewEventButton(data.eventUrl.trim()))
+  }
+
+  if (getPodiumTier(data) && isSafeHttpUrl(data.trophyRoomUrl)) {
+    buttons.push({
+      type: 2,
+      style: 5,
+      label: 'View Trophy Room',
+      url: data.trophyRoomUrl.trim(),
+    })
   }
 
   if (buttons.length === 0) {

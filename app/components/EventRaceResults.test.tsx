@@ -89,7 +89,6 @@ describe('EventRaceResults', () => {
     window.localStorage.setItem(
       ADMIN_PREVIEW_STORAGE_KEY,
       JSON.stringify({
-        showTrophyRoom: true,
         showDentistryAwards: true,
         dentistryThresholds: { gold: 2, silver: 4, bronze: 6 },
       })

@@ -151,28 +151,6 @@
   font-size: 0.95rem;
 }
 
-.previewLinkRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  width: 100%;
-}
-
-.previewBadge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.1rem 0.42rem;
-  border-radius: 9999px;
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  background: rgba(245, 158, 11, 0.18);
-  border: 1px solid rgba(251, 191, 36, 0.42);
-  color: #fde68a;
-  flex-shrink: 0;
-}
 .link:hover {
   background-color: #1a1a1a;
   color: var(--foreground);

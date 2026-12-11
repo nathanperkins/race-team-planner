@@ -1762,7 +1762,7 @@ describe('Discord Utils', () => {
       ...overrides,
     })
 
-    it('celebrates Podium Trophy while suppressing Dentistry Awards and Trophy Room button in public Discord embeds', () => {
+    it('celebrates Podium Trophy with View Trophy Room button while still suppressing Dentistry Awards in public Discord embeds', () => {
       const data = makeResultData({ incidents: 2 }) // 0.33x/hr clean podium
       const embed = buildRaceResultEmbed(data, 'Race Team Planner')
       const buttons = buildRaceResultButtons(data)
@@ -1783,10 +1783,10 @@ describe('Discord Utils', () => {
 
       expect(buttons).toHaveLength(1)
       const labels = (buttons![0].components as Array<{ label: string }>).map((b) => b.label)
-      expect(labels).toEqual(['iRacing Result', 'View Event'])
+      expect(labels).toEqual(['iRacing Result', 'View Event', 'View Trophy Room'])
     })
 
-    it('celebrates Podium-only finish with medal emoji and tier color without Trophy Room button', () => {
+    it('celebrates Podium-only finish with medal emoji, tier color, and View Trophy Room button', () => {
       const data = makeResultData({
         finishPositionInClass: 2,
         incidents: 42,
@@ -1800,14 +1800,14 @@ describe('Discord Utils', () => {
       expect(embed.description).toContain('2nd of 18 in GT3')
       expect(embed.description).not.toContain('Dentistry')
       const labels = (buttons![0].components as Array<{ label: string }>).map((b) => b.label)
-      expect(labels).toEqual(['iRacing Result', 'View Event'])
+      expect(labels).toEqual(['iRacing Result', 'View Event', 'View Trophy Room'])
     })
 
-    it('treats clean non-podium finish as a standard blue finish without Dentistry Award, tooth emoji, emerald color, or Trophy Room button', () => {
+    it('treats clean non-podium finish as a standard blue finish without Dentistry Award, tooth emoji, emerald color, or View Trophy Room button', () => {
       const data = makeResultData({
         finishPosition: 12,
         finishPositionInClass: 6,
-        incidents: 2, // 0.33x/hr -> clean driving, but suppressed in public Discord
+        incidents: 2, // 0.33x/hr -> clean driving, but suppressed in public Discord until Dentistry graduates
       })
       const embed = buildRaceResultEmbed(data, 'Race Team Planner')
       const buttons = buildRaceResultButtons(data)
@@ -1821,7 +1821,7 @@ describe('Discord Utils', () => {
       expect(labels).toEqual(['iRacing Result', 'View Event'])
     })
 
-    it('renders regular non-award finish cleanly without Trophy Room button', () => {
+    it('renders regular non-award finish cleanly without View Trophy Room button', () => {
       const data = makeResultData({
         finishPosition: 14,
         finishPositionInClass: 7,
@@ -1846,10 +1846,15 @@ describe('Discord Utils', () => {
         reasonOut: 'Disconnected',
       })
       const dnfEmbed = buildRaceResultEmbed(dnf, 'Race Team Planner')
+      const dnfButtons = buildRaceResultButtons(dnf)
       expect(dnfEmbed.color).toBe(0x64748b)
       expect(dnfEmbed.description).toContain('DNF (Disconnected)')
       expect(dnfEmbed.description).not.toContain('Podium Trophy:')
       expect(dnfEmbed.description).not.toContain('Dentistry Award:')
+      expect((dnfButtons![0].components as Array<{ label: string }>).map((b) => b.label)).toEqual([
+        'iRacing Result',
+        'View Event',
+      ])
 
       const dq = makeResultData({
         finishPositionInClass: 1,
@@ -1859,10 +1864,15 @@ describe('Discord Utils', () => {
         reasonOut: 'Incident limit',
       })
       const dqEmbed = buildRaceResultEmbed(dq, 'Race Team Planner')
+      const dqButtons = buildRaceResultButtons(dq)
       expect(dqEmbed.color).toBe(0x64748b)
       expect(dqEmbed.description).toContain('Disqualified (Incident limit)')
       expect(dqEmbed.description).not.toContain('Podium Trophy:')
       expect(dqEmbed.description).not.toContain('Dentistry Award:')
+      expect((dqButtons![0].components as Array<{ label: string }>).map((b) => b.label)).toEqual([
+        'iRacing Result',
+        'View Event',
+      ])
     })
 
     it('enforces Discord character limits and filters unsafe URLs', () => {

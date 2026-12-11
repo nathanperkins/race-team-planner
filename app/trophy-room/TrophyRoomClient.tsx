@@ -41,6 +41,7 @@ interface TrophyRoomClientProps {
   results: readonly SerializedTrophyRaceResult[]
   viewerTimeZone: string
   viewerCustomerId?: number | null
+  isAdmin?: boolean
   rawSearchParams: TrophyRoomRawSearchParams
   serverNowIso: string
 }
@@ -51,6 +52,7 @@ export default function TrophyRoomClient({
   results,
   viewerTimeZone,
   viewerCustomerId = null,
+  isAdmin = false,
   rawSearchParams,
   serverNowIso,
 }: TrophyRoomClientProps) {
@@ -62,7 +64,7 @@ export default function TrophyRoomClient({
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const { settings, setShowDentistryAwards, setDentistryThresholds, resetDentistryThresholds } =
-    useAdminPreviewSettings(true)
+    useAdminPreviewSettings(isAdmin)
 
   const now = useMemo(() => new Date(serverNowIso), [serverNowIso])
 
@@ -342,47 +344,49 @@ export default function TrophyRoomClient({
   return (
     <div className={styles.container}>
       <div className={styles.content}>
-        <div className={styles.bannerWrap}>
-          <AdminFeaturePreviewBanner feature="trophy-room">
-            <div className={styles.previewControlsHeader}>
-              <div className={styles.previewToggleGroup}>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.showDentistryAwards}
-                  aria-label="Dentistry Awards Preview"
-                  className={`${styles.switchTrack} ${
-                    settings.showDentistryAwards ? styles.switchTrackOn : ''
-                  }`}
-                  onClick={handleToggleDentistryPreview}
-                >
-                  <span
-                    className={`${styles.switchThumb} ${
-                      settings.showDentistryAwards ? styles.switchThumbOn : ''
+        {isAdmin && (
+          <div className={styles.bannerWrap}>
+            <AdminFeaturePreviewBanner feature="trophy-room">
+              <div className={styles.previewControlsHeader}>
+                <div className={styles.previewToggleGroup}>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.showDentistryAwards}
+                    aria-label="Dentistry Awards Preview"
+                    className={`${styles.switchTrack} ${
+                      settings.showDentistryAwards ? styles.switchTrackOn : ''
                     }`}
-                  />
-                </button>
-                <div className={styles.previewToggleText}>
-                  <span className={styles.previewToggleLabel}>Dentistry Awards Preview</span>
-                  <span className={styles.previewToggleHint}>
-                    {settings.showDentistryAwards
-                      ? 'Live cutoff tuning active — updates Trophy Room cards instantly.'
-                      : `Off — showing ${podiumCount} Podium ${podiumCount === 1 ? 'Trophy' : 'Trophies'} only. Toggle on to preview and tune cutoffs.`}
-                  </span>
+                    onClick={handleToggleDentistryPreview}
+                  >
+                    <span
+                      className={`${styles.switchThumb} ${
+                        settings.showDentistryAwards ? styles.switchThumbOn : ''
+                      }`}
+                    />
+                  </button>
+                  <div className={styles.previewToggleText}>
+                    <span className={styles.previewToggleLabel}>Dentistry Awards Preview</span>
+                    <span className={styles.previewToggleHint}>
+                      {settings.showDentistryAwards
+                        ? 'Live cutoff tuning active — updates Trophy Room cards instantly.'
+                        : `Off — showing ${podiumCount} Podium ${podiumCount === 1 ? 'Trophy' : 'Trophies'} only. Toggle on to preview and tune cutoffs.`}
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {settings.showDentistryAwards && (
-              <DentistryThresholdControls
-                thresholds={settings.dentistryThresholds}
-                onChange={setDentistryThresholds}
-                onReset={resetDentistryThresholds}
-                statusSummary={matchSummary}
-              />
-            )}
-          </AdminFeaturePreviewBanner>
-        </div>
+              {settings.showDentistryAwards && (
+                <DentistryThresholdControls
+                  thresholds={settings.dentistryThresholds}
+                  onChange={setDentistryThresholds}
+                  onReset={resetDentistryThresholds}
+                  statusSummary={matchSummary}
+                />
+              )}
+            </AdminFeaturePreviewBanner>
+          </div>
+        )}
 
         <header className={styles.header}>
           <div className={styles.titleGroup}>

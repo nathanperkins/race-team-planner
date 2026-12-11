@@ -735,7 +735,6 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
     window.localStorage.setItem(
       'rtp_admin_feature_previews_v1',
       JSON.stringify({
-        showTrophyRoom: false,
         showDentistryAwards: false,
         dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
       })

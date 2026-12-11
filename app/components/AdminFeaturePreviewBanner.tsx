@@ -13,7 +13,7 @@ const COPY_BY_FEATURE = {
   'trophy-room': {
     title: "Secret Upcoming Feature — Admin Preview (Shhh, don't tell anybody yet!)",
     description:
-      'Trophy Room (and Dentistry Awards) are hidden from regular members and Discord notifications while we gather feedback and tune Dentistry Award cutoffs before launch. All preview toggles and cutoff tweaks are local to this browser only.',
+      'Dentistry Awards inside Trophy Room are hidden from regular members and Discord notifications while we gather feedback and tune Dentistry Award cutoffs before launch. All preview toggles and cutoff tweaks are local to this browser only.',
   },
 } as const
 

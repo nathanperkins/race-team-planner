@@ -28,7 +28,7 @@ const mockRedirect = vi.hoisted(() =>
 const mockPush = vi.hoisted(() => vi.fn())
 const mockReplace = vi.hoisted(() => vi.fn())
 const mockCookieGet = vi.hoisted(() => vi.fn())
-const mockVerifyAdminSession = vi.hoisted(() => vi.fn())
+const mockAuth = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/prisma', () => ({
   get default() {
@@ -39,8 +39,8 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-vi.mock('@/lib/auth-guards', () => ({
-  verifyAdminSession: mockVerifyAdminSession,
+vi.mock('@/lib/auth', () => ({
+  auth: mockAuth,
 }))
 
 vi.mock('next/navigation', () => ({
@@ -81,18 +81,14 @@ beforeEach(async () => {
   vi.clearAllMocks()
   window.localStorage.clear()
   mockCookieGet.mockReturnValue(undefined)
-  mockVerifyAdminSession.mockResolvedValue({
-    authorized: true,
-    userId: SEED_IDS.users.alice,
-    session: {
-      user: {
-        id: SEED_IDS.users.alice,
-        name: 'Mock Alice (AI)',
-        role: UserRole.ADMIN,
-        iracingCustomerId: SEED_IDS.iracingCustIds.alice,
-      },
-      expires: '2027-01-01T00:00:00.000Z',
+  mockAuth.mockResolvedValue({
+    user: {
+      id: SEED_IDS.users.alice,
+      name: 'Mock Alice (AI)',
+      role: UserRole.ADMIN,
+      iracingCustomerId: SEED_IDS.iracingCustIds.alice,
     },
+    expires: '2027-01-01T00:00:00.000Z',
   })
   await truncateAll(testPrisma)
 })
@@ -106,7 +102,48 @@ afterAll(async () => {
   await testPrisma.$disconnect()
 })
 
-describe('Trophy Room real PostgreSQL integration (#414)', () => {
+describe('Trophy Room real PostgreSQL integration (#414, #413)', () => {
+  it('allows regular non-admin members to open Trophy Room cleanly (Podiums only, no preview banner) and honors My Trophies', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'))
+
+    await seedDatabase(testPrisma)
+
+    window.localStorage.setItem(
+      'rtp_admin_feature_previews_v1',
+      JSON.stringify({
+        showDentistryAwards: true,
+        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
+      })
+    )
+
+    mockAuth.mockResolvedValue({
+      user: {
+        id: SEED_IDS.users.bob,
+        name: 'Mock Bob (Builder)',
+        role: UserRole.USER,
+        iracingCustomerId: SEED_IDS.iracingCustIds.bob,
+      },
+      expires: '2027-01-01T00:00:00.000Z',
+    })
+
+    const user = userEvent.setup()
+    const jsx = await TrophyRoomPage({})
+    render(jsx)
+
+    expect(mockRedirect).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('admin-preview-banner')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Dentistry/i)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(6)
+    expect(screen.getByText('6 Podium Trophies')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /my trophies/i }))
+    expect(screen.getAllByRole('article').length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByRole('article').every((c) => c.getAttribute('data-trophy-kind') === 'podium')
+    ).toBe(true)
+  })
+
   it('filters seeded multi-class/multi-tier trophies, honors My Trophies, and excludes non-qualifying SOLO_ENTRY and INSUFFICIENT_SRG_DRIVERS rows', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'))
@@ -205,18 +242,14 @@ describe('Trophy Room real PostgreSQL integration (#414)', () => {
       }),
     ])
 
-    mockVerifyAdminSession.mockResolvedValue({
-      authorized: true,
-      userId: alice.id,
-      session: {
-        user: {
-          id: alice.id,
-          name: 'Alice Trophy',
-          role: UserRole.ADMIN,
-          iracingCustomerId: 412890,
-        },
-        expires: '2027-01-01T00:00:00.000Z',
+    mockAuth.mockResolvedValue({
+      user: {
+        id: alice.id,
+        name: 'Alice Trophy',
+        role: UserRole.ADMIN,
+        iracingCustomerId: 412890,
       },
+      expires: '2027-01-01T00:00:00.000Z',
     })
 
     // 1. Matched by userId even with alternate custId (and contains otherUser whose ID must not leak)
