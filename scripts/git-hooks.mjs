@@ -6,9 +6,10 @@
  *   incremental `tsc --noEmit`, and `vitest related --run` (~15-25s typical).
  *   Automatically escalates to full-repo checks when global config files
  *   (or nothing, e.g. manual `git hook run pre-commit`) are staged.
- * - `pre-push`: Runs full-repo Prettier, Terraform fmt, ESLint, `next build`,
- *   and full `vitest --run` once before code leaves your machine (skipping
+ * - `pre-push`: Runs full-repo Prettier, Terraform fmt, ESLint, and incremental
+ *   `tsc --noEmit` (~20-25s) once before code leaves your machine (skipping
  *   tags, deletions, and `pr-screenshots`; docs-only pushes check Prettier only).
+ *   GitHub Actions CI runs full `next build` and full `vitest --run` in parallel on PRs.
  */
 
 import { execFileSync } from 'node:child_process'
@@ -237,8 +238,7 @@ export function planPrePushChecks(refLines, options = {}) {
         prettier: null,
         terraform: null,
         lint: false,
-        build: false,
-        tests: false,
+        typecheck: false,
       }
     }
   }
@@ -255,8 +255,7 @@ export function planPrePushChecks(refLines, options = {}) {
       prettier: { scope: 'all' },
       terraform: null,
       lint: false,
-      build: false,
-      tests: false,
+      typecheck: false,
     }
   }
 
@@ -267,8 +266,7 @@ export function planPrePushChecks(refLines, options = {}) {
     prettier: { scope: 'all' },
     terraform: hasTerraform ? { scope: 'all' } : null,
     lint: true,
-    build: true,
-    tests: true,
+    typecheck: true,
   }
 }
 
@@ -505,12 +503,8 @@ export function runPrePush(cwd = process.cwd(), stdinText = '') {
     runCommand('npm', ['run', 'lint'], cwd)
   }
 
-  if (plan.build) {
-    runCommand('npm', ['run', 'build'], cwd)
-  }
-
-  if (plan.tests) {
-    runCommand('npm', ['test', '--', '--run'], cwd)
+  if (plan.typecheck) {
+    runCommand('npm', ['run', 'typecheck'], cwd)
   }
 }
 

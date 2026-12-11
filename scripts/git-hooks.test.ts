@@ -205,8 +205,8 @@ describe('planPrePushChecks', () => {
       },
     ])
     expect(plan.skip).toBe(true)
-    expect(plan.build).toBe(false)
-    expect(plan.tests).toBe(false)
+    expect(plan.lint).toBe(false)
+    expect(plan.typecheck).toBe(false)
   })
 
   it('does NOT skip when local pr-screenshots or a tag is pushed to remote main', () => {
@@ -223,15 +223,14 @@ describe('planPrePushChecks', () => {
     )
     expect(plan.skip).toBe(false)
     expect(plan.lint).toBe(true)
-    expect(plan.build).toBe(true)
-    expect(plan.tests).toBe(true)
+    expect(plan.typecheck).toBe(true)
   })
 
   it('runs full checks when refLines is empty (manual git hook run pre-push) or changedFiles is empty/null', () => {
     const manualPlan = planPrePushChecks([], { changedFiles: null, hasTerraform: false })
     expect(manualPlan.skip).toBe(false)
-    expect(manualPlan.build).toBe(true)
-    expect(manualPlan.tests).toBe(true)
+    expect(manualPlan.lint).toBe(true)
+    expect(manualPlan.typecheck).toBe(true)
 
     const emptyDiffPlan = planPrePushChecks(
       [
@@ -245,7 +244,8 @@ describe('planPrePushChecks', () => {
       { changedFiles: [], hasTerraform: false }
     )
     expect(emptyDiffPlan.docsOnly).toBe(false)
-    expect(emptyDiffPlan.build).toBe(true)
+    expect(emptyDiffPlan.lint).toBe(true)
+    expect(emptyDiffPlan.typecheck).toBe(true)
   })
 
   it('checks prettier only on docs-only (*.md) pushes and full checks on mixed code pushes', () => {
@@ -263,7 +263,8 @@ describe('planPrePushChecks', () => {
     expect(docsPlan.skip).toBe(false)
     expect(docsPlan.docsOnly).toBe(true)
     expect(docsPlan.prettier).toEqual({ scope: 'all' })
-    expect(docsPlan.build).toBe(false)
+    expect(docsPlan.lint).toBe(false)
+    expect(docsPlan.typecheck).toBe(false)
 
     const codePlan = planPrePushChecks(
       [
@@ -279,8 +280,7 @@ describe('planPrePushChecks', () => {
     expect(codePlan.docsOnly).toBe(false)
     expect(codePlan.terraform).toEqual({ scope: 'all' })
     expect(codePlan.lint).toBe(true)
-    expect(codePlan.build).toBe(true)
-    expect(codePlan.tests).toBe(true)
+    expect(codePlan.typecheck).toBe(true)
   })
 })
 
@@ -439,7 +439,7 @@ describe('git-hooks CLI end-to-end with shimmed binaries', () => {
       })
       expect(readInvocations()).toEqual([{ cmd: 'prettier', argv: ['--check', '.'] }])
 
-      // 2. Code push -> full prettier, terraform (.tf only!), lint, build, test
+      // 2. Code push -> full prettier, terraform (.tf only!), lint, typecheck
       fs.rmSync(logFile, { force: true })
       fs.writeFileSync(path.join(tmpDir, 'index.ts'), 'export const ok = true\n')
       execFileSync('git', ['add', 'index.ts'], { cwd: tmpDir })
@@ -459,8 +459,7 @@ describe('git-hooks CLI end-to-end with shimmed binaries', () => {
         { cmd: 'prettier', argv: ['--check', '.'] },
         { cmd: 'terraform', argv: ['fmt', '-check', '-diff', 'terraform/main.tf'] },
         { cmd: 'npm', argv: ['run', 'lint'] },
-        { cmd: 'npm', argv: ['run', 'build'] },
-        { cmd: 'npm', argv: ['test', '--', '--run'] },
+        { cmd: 'npm', argv: ['run', 'typecheck'] },
       ])
 
       // 3. Detached HEAD push to pr-screenshots -> skipped completely
