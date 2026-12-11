@@ -1245,3 +1245,144 @@
     display: none;
   }
 }
+
+/* =====================================================================
+   SURFACE / GRADIENT PREVIEW MODES (Gradient [default] | Subtle | Solid Dark | Carbon)
+   ===================================================================== */
+
+/* Subtle: muted slate plate, restrained glow, flat telemetry */
+.surfaceSubtle .plaqueStage,
+.surfaceSubtle .isMarquee {
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45));
+}
+
+.surfaceSubtle .plaqueStage:hover,
+.surfaceSubtle .plaqueStage:focus-within {
+  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.56));
+}
+
+.surfaceSubtle .plaqueClipBackdrop {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, transparent 28%), #11192b;
+}
+
+.surfaceSubtle .singleHalo,
+.surfaceSubtle .dualHalo {
+  opacity: 0.22;
+}
+
+.surfaceSubtle .foilSheen {
+  opacity: calc(var(--cc-glint, 0) * 0.35);
+}
+
+.surfaceSubtle .telemetryStrip,
+.surfaceSubtle .heroTeleBox {
+  background: #0b1120;
+  box-shadow: none;
+}
+
+.surfaceSubtle .cleanPodiumTag {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+/* Solid Dark: zero gradients, zero neon glow halos, crisp solid metallic borders */
+.surfaceSolid .plaqueStage,
+.surfaceSolid .isMarquee {
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.38));
+}
+
+.surfaceSolid .plaqueStage:hover,
+.surfaceSolid .plaqueStage:focus-within {
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.5));
+}
+
+.surfaceSolid .plaqueFrameBg,
+.surfaceSolid .isMarquee .plaqueFrameBg,
+.surfaceSolid .ornateBorder.tierGold .plaqueFrameBg {
+  background: var(--cc-rim-mid);
+}
+
+.surfaceSolid .plaqueClipBackdrop {
+  background: #141e30;
+}
+
+.surfaceSolid .singleHalo,
+.surfaceSolid .dualHalo,
+.surfaceSolid .foilSheen,
+.surfaceSolid .brushedGrain {
+  display: none;
+}
+
+.surfaceSolid .telemetryStrip,
+.surfaceSolid .heroTeleBox {
+  background: #0f172a;
+  box-shadow: none;
+}
+
+.surfaceSolid .cleanPodiumTag {
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.surfaceSolid .dualClasp {
+  background: #334155;
+  box-shadow: none;
+}
+
+/* Brushed Carbon: tactile matte motorsport weave, zero colored glow gradients */
+.surfaceCarbon .plaqueStage,
+.surfaceCarbon .isMarquee {
+  filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.5));
+}
+
+.surfaceCarbon .plaqueStage:hover,
+.surfaceCarbon .plaqueStage:focus-within {
+  filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.62));
+}
+
+.surfaceCarbon .plaqueFrameBg,
+.surfaceCarbon .isMarquee .plaqueFrameBg,
+.surfaceCarbon .ornateBorder.tierGold .plaqueFrameBg {
+  background: var(--cc-rim-mid);
+}
+
+.surfaceCarbon .plaqueClipBackdrop {
+  background:
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.024) 0px,
+      rgba(255, 255, 255, 0.024) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    #0e1523;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.surfaceCarbon .singleHalo,
+.surfaceCarbon .dualHalo,
+.surfaceCarbon .foilSheen {
+  display: none;
+}
+
+.surfaceCarbon .telemetryStrip,
+.surfaceCarbon .heroTeleBox {
+  background: #090e1a;
+  border-color: rgba(148, 163, 184, 0.2);
+  box-shadow: none;
+}
+
+.surfaceCarbon .cleanPodiumTag {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.surfaceCarbon .dualClasp {
+  background: #1e293b;
+  border-color: rgba(203, 213, 225, 0.45);
+  box-shadow: none;
+}

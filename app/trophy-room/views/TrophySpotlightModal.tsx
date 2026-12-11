@@ -14,7 +14,12 @@ import {
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import Tooltip from '@/components/Tooltip'
-import { DEFAULT_TROPHY_ICON_STYLE, type TrophyIconStyle } from '@/lib/trophy-room-filters'
+import {
+  DEFAULT_TROPHY_ICON_STYLE,
+  DEFAULT_TROPHY_SURFACE_STYLE,
+  type TrophyIconStyle,
+  type TrophySurfaceStyle,
+} from '@/lib/trophy-room-filters'
 import {
   DENTISTRY_AWARD_EXPLANATION,
   buildTrophyDeepLinkPath,
@@ -38,6 +43,7 @@ export interface TrophySpotlightModalProps {
   timeZone: string
   viewerCustomerId: number | null
   iconStyle?: TrophyIconStyle
+  surfaceStyle?: TrophySurfaceStyle
   currentIndex?: number
   totalCount?: number
   onNavigatePrevious?: () => void
@@ -63,6 +69,13 @@ const PILL_TIER_CLASS: Record<TrophyTier, string> = {
   BRONZE: styles.awardPillBronze,
 }
 
+const SURFACE_CLASSES: Record<TrophySurfaceStyle, string> = {
+  gradient: '',
+  subtle: styles.surfaceSubtle,
+  solid: styles.surfaceSolid,
+  carbon: styles.surfaceCarbon,
+}
+
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(
     container.querySelectorAll<HTMLElement>(
@@ -84,6 +97,7 @@ export default function TrophySpotlightModal({
   timeZone,
   viewerCustomerId,
   iconStyle = DEFAULT_TROPHY_ICON_STYLE,
+  surfaceStyle = DEFAULT_TROPHY_SURFACE_STYLE,
   currentIndex,
   totalCount,
   onNavigatePrevious,
@@ -295,7 +309,7 @@ export default function TrophySpotlightModal({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={subtitleId}
-        className={`${styles.dialog} ${DIALOG_TIER_CLASS[item.primaryTier]}`}
+        className={`${styles.dialog} ${DIALOG_TIER_CLASS[item.primaryTier]} ${SURFACE_CLASSES[surfaceStyle]}`}
       >
         <div className={`${styles.hero} ${HERO_TIER_CLASS[item.primaryTier]}`}>
           {showNavigation && (

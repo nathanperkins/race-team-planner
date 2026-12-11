@@ -15,6 +15,7 @@ export type TrophyRoomTierFilter = 'all' | 'silver' | 'gold'
 export type TrophyRoomViewMode = 'plaques' | 'wall'
 export type TrophyIconStyle = 'ornate' | 'standard'
 export type TrophyBorderStyle = 'ornate' | 'standard'
+export type TrophySurfaceStyle = 'gradient' | 'subtle' | 'solid' | 'carbon'
 export type TrophyPlaquesSpecialsLayout = 'hero-wide' | 'wide' | 'hero' | 'none'
 
 export interface TrophyRoomViewOption {
@@ -26,6 +27,7 @@ export interface TrophyRoomViewOption {
 export const DEFAULT_TROPHY_ROOM_VIEW: TrophyRoomViewMode = 'plaques'
 export const DEFAULT_TROPHY_ICON_STYLE: TrophyIconStyle = 'ornate'
 export const DEFAULT_TROPHY_BORDER_STYLE: TrophyBorderStyle = 'ornate'
+export const DEFAULT_TROPHY_SURFACE_STYLE: TrophySurfaceStyle = 'gradient'
 export const DEFAULT_TROPHY_PLAQUES_SPECIALS: TrophyPlaquesSpecialsLayout = 'hero-wide'
 
 export const TROPHY_ROOM_VIEW_OPTIONS: readonly TrophyRoomViewOption[] = [
@@ -57,6 +59,16 @@ export const TROPHY_BORDER_STYLE_OPTIONS: ReadonlyArray<{
   { value: 'standard', label: 'Standard' },
 ]
 
+export const TROPHY_SURFACE_STYLE_OPTIONS: ReadonlyArray<{
+  value: TrophySurfaceStyle
+  label: string
+}> = [
+  { value: 'gradient', label: 'Gradient' },
+  { value: 'subtle', label: 'Subtle' },
+  { value: 'solid', label: 'Solid Dark' },
+  { value: 'carbon', label: 'Carbon' },
+]
+
 export const TROPHY_PLAQUES_SPECIALS_OPTIONS: ReadonlyArray<{
   value: TrophyPlaquesSpecialsLayout
   label: string
@@ -76,6 +88,7 @@ export interface TrophyRoomFilterState {
   view: TrophyRoomViewMode
   iconStyle: TrophyIconStyle
   borderStyle: TrophyBorderStyle
+  surfaceStyle: TrophySurfaceStyle
   specialsLayout: TrophyPlaquesSpecialsLayout
   trophy: string | null
 }
@@ -85,7 +98,10 @@ export type TrophyRoomFilterInput = Pick<
   'mine' | 'type' | 'tier' | 'carClass' | 'search'
 > &
   Partial<
-    Pick<TrophyRoomFilterState, 'view' | 'iconStyle' | 'borderStyle' | 'specialsLayout' | 'trophy'>
+    Pick<
+      TrophyRoomFilterState,
+      'view' | 'iconStyle' | 'borderStyle' | 'surfaceStyle' | 'specialsLayout' | 'trophy'
+    >
   >
 
 export interface TrophyRoomRawSearchParams extends ResultsTimeframeRawSearchParams {
@@ -97,6 +113,7 @@ export interface TrophyRoomRawSearchParams extends ResultsTimeframeRawSearchPara
   view?: string | string[]
   icon?: string | string[]
   border?: string | string[]
+  surface?: string | string[]
   specials?: string | string[]
   trophy?: string | string[]
   sample?: string | string[]
@@ -117,6 +134,7 @@ export const DEFAULT_TROPHY_ROOM_FILTERS: TrophyRoomFilterState = Object.freeze(
   view: DEFAULT_TROPHY_ROOM_VIEW,
   iconStyle: DEFAULT_TROPHY_ICON_STYLE,
   borderStyle: DEFAULT_TROPHY_BORDER_STYLE,
+  surfaceStyle: DEFAULT_TROPHY_SURFACE_STYLE,
   specialsLayout: DEFAULT_TROPHY_PLAQUES_SPECIALS,
   trophy: null,
 })
@@ -222,6 +240,18 @@ export function parseTrophyBorderStyleParam(raw: string | undefined): TrophyBord
   return DEFAULT_TROPHY_BORDER_STYLE
 }
 
+export function parseTrophySurfaceStyleParam(raw: string | undefined): TrophySurfaceStyle {
+  if (!raw) return DEFAULT_TROPHY_SURFACE_STYLE
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === 'subtle' || normalized === 'muted' || normalized === 'soft') return 'subtle'
+  if (normalized === 'solid' || normalized === 'flat' || normalized === 'none') return 'solid'
+  if (normalized === 'carbon' || normalized === 'matte' || normalized === 'brushed') {
+    return 'carbon'
+  }
+  if (normalized === 'gradient' || normalized === 'glow') return 'gradient'
+  return DEFAULT_TROPHY_SURFACE_STYLE
+}
+
 export function parseTrophyPlaquesSpecialsParam(
   raw: string | undefined
 ): TrophyPlaquesSpecialsLayout {
@@ -250,6 +280,7 @@ export function parseTrophyRoomFilters(
     view: parseTrophyRoomViewParam(firstParam(rawParams.view)),
     iconStyle: parseTrophyIconStyleParam(firstParam(rawParams.icon)),
     borderStyle: parseTrophyBorderStyleParam(firstParam(rawParams.border)),
+    surfaceStyle: parseTrophySurfaceStyleParam(firstParam(rawParams.surface)),
     specialsLayout: parseTrophyPlaquesSpecialsParam(firstParam(rawParams.specials)),
     trophy: parseTrophyDeepLinkParam(firstParam(rawParams.trophy)),
   }
@@ -508,6 +539,9 @@ export function toTrophyRoomQueryParams(filters: TrophyRoomFilterInput): Record<
   }
   if (filters.borderStyle && filters.borderStyle !== DEFAULT_TROPHY_BORDER_STYLE) {
     params.border = filters.borderStyle
+  }
+  if (filters.surfaceStyle && filters.surfaceStyle !== DEFAULT_TROPHY_SURFACE_STYLE) {
+    params.surface = filters.surfaceStyle
   }
   if (filters.specialsLayout && filters.specialsLayout !== DEFAULT_TROPHY_PLAQUES_SPECIALS) {
     params.specials = filters.specialsLayout

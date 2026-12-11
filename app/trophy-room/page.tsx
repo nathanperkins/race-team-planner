@@ -45,6 +45,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     view: resolvedSearchParams.view,
     icon: resolvedSearchParams.icon,
     border: resolvedSearchParams.border,
+    surface: resolvedSearchParams.surface,
     specials: resolvedSearchParams.specials,
     trophy: resolvedSearchParams.trophy,
     sample: resolvedSearchParams.sample,

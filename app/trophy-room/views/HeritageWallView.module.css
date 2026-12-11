@@ -1602,3 +1602,102 @@
     transform: none;
   }
 }
+
+/* =====================================================================
+   SURFACE / GRADIENT PREVIEW MODES (Gradient [default] | Subtle | Solid Dark | Carbon)
+   ===================================================================== */
+
+/* Subtle: muted slate cards, removes loud top cyan glow and bright medallion halos */
+.surfaceSubtle {
+  background: #0c1322;
+}
+
+.surfaceSubtle .hero,
+.surfaceSubtle .heroTierSilver,
+.surfaceSubtle .heroTierBronze {
+  background: #121b2e;
+}
+
+.surfaceSubtle .heroSpotlight {
+  opacity: 0.2;
+}
+
+.surfaceSubtle .heroHalo {
+  opacity: 0.22;
+}
+
+.surfaceSubtle .plaque,
+.surfaceSubtle .plaqueTierGold,
+.surfaceSubtle .plaqueTierSilver,
+.surfaceSubtle .plaqueTierBronze {
+  background: #121b2e;
+}
+
+/* Solid Dark: zero gradients, zero glow halos, crisp app-native flat cards */
+.surfaceSolid {
+  background: #0d1424;
+}
+
+.surfaceSolid .hero,
+.surfaceSolid .heroTierSilver,
+.surfaceSolid .heroTierBronze {
+  background: #162033;
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.55);
+}
+
+.surfaceSolid .heroSpotlight,
+.surfaceSolid .heroHalo {
+  display: none;
+}
+
+.surfaceSolid .plaque,
+.surfaceSolid .plaqueTierGold,
+.surfaceSolid .plaqueTierSilver,
+.surfaceSolid .plaqueTierBronze {
+  background: #162033;
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.45);
+}
+
+.surfaceSolid .marqueePill {
+  background: rgba(245, 158, 11, 0.16);
+}
+
+/* Brushed Carbon: tactile matte carbon micro-weave, zero colored glow gradients */
+.surfaceCarbon {
+  background: #0a101d;
+}
+
+.surfaceCarbon .hero,
+.surfaceCarbon .heroTierSilver,
+.surfaceCarbon .heroTierBronze,
+.surfaceCarbon .plaque,
+.surfaceCarbon .plaqueTierGold,
+.surfaceCarbon .plaqueTierSilver,
+.surfaceCarbon .plaqueTierBronze {
+  background:
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.022) 0px,
+      rgba(255, 255, 255, 0.022) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.016) 0px,
+      rgba(255, 255, 255, 0.016) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    #0f1726;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.surfaceCarbon .heroSpotlight,
+.surfaceCarbon .heroHalo {
+  display: none;
+}
+
+.surfaceCarbon .marqueePill {
+  background: rgba(245, 158, 11, 0.14);
+}

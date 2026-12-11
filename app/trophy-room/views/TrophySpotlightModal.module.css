@@ -542,3 +542,49 @@
     transition: none;
   }
 }
+
+/* Surface / gradient preview overrides */
+.surfaceSubtle .heroGold,
+.surfaceSubtle .heroSilver,
+.surfaceSubtle .heroBronze {
+  background: #141e30;
+}
+
+.surfaceSubtle .dentistryCard {
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.surfaceSolid .heroGold,
+.surfaceSolid .heroSilver,
+.surfaceSolid .heroBronze {
+  background: #162033;
+}
+
+.surfaceSolid .dentistryCard {
+  background: #132329;
+}
+
+.surfaceCarbon .heroGold,
+.surfaceCarbon .heroSilver,
+.surfaceCarbon .heroBronze {
+  background:
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.022) 0px,
+      rgba(255, 255, 255, 0.022) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.016) 0px,
+      rgba(255, 255, 255, 0.016) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    #0f1726;
+}
+
+.surfaceCarbon .dentistryCard {
+  background: #0f1f24;
+}

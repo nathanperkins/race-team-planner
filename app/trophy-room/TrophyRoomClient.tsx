@@ -25,6 +25,7 @@ import {
   TROPHY_ICON_STYLE_OPTIONS,
   TROPHY_PLAQUES_SPECIALS_OPTIONS,
   TROPHY_ROOM_VIEW_OPTIONS,
+  TROPHY_SURFACE_STYLE_OPTIONS,
   TROPHY_TIER_OPTIONS,
   TROPHY_TYPE_OPTIONS,
   applyTrophyDisplayItemFilters,
@@ -40,6 +41,7 @@ import {
   type TrophyRoomTimeframeSelection,
   type TrophyRoomTypeFilter,
   type TrophyRoomViewMode,
+  type TrophySurfaceStyle,
 } from '@/lib/trophy-room-filters'
 import {
   DENTISTRY_AWARD_EXPLANATION,
@@ -72,6 +74,13 @@ interface TrophyRoomClientProps {
 
 const SEARCH_DEBOUNCE_MS = 250
 const VIEW_PREFERENCE_STORAGE_KEY = 'srg:trophy-room:view'
+
+const PAGE_SURFACE_CLASSES: Record<TrophySurfaceStyle, string> = {
+  gradient: '',
+  subtle: styles.surfaceSubtle,
+  solid: styles.surfaceSolid,
+  carbon: styles.surfaceCarbon,
+}
 
 function subscribeViewPreference(callback: () => void): () => void {
   if (typeof window === 'undefined') return () => {}
@@ -174,6 +183,9 @@ export default function TrophyRoomClient({
   )
   const [iconStyle, setIconStyle] = useState<TrophyIconStyle>(parsedRawFilters.iconStyle)
   const [borderStyle, setBorderStyle] = useState<TrophyBorderStyle>(parsedRawFilters.borderStyle)
+  const [surfaceStyle, setSurfaceStyle] = useState<TrophySurfaceStyle>(
+    parsedRawFilters.surfaceStyle
+  )
   const [specialsLayout, setSpecialsLayout] = useState<TrophyPlaquesSpecialsLayout>(
     parsedRawFilters.specialsLayout
   )
@@ -201,6 +213,7 @@ export default function TrophyRoomClient({
     parsedRawFilters.view,
     parsedRawFilters.iconStyle,
     parsedRawFilters.borderStyle,
+    parsedRawFilters.surfaceStyle,
     parsedRawFilters.specialsLayout,
     parsedRawFilters.trophy ?? '',
   ].join('|')
@@ -216,6 +229,7 @@ export default function TrophyRoomClient({
     }
     setIconStyle(parsedRawFilters.iconStyle)
     setBorderStyle(parsedRawFilters.borderStyle)
+    setSurfaceStyle(parsedRawFilters.surfaceStyle)
     setSpecialsLayout(parsedRawFilters.specialsLayout)
     setInspectedTrophyId(parsedRawFilters.trophy)
   }
@@ -286,6 +300,7 @@ export default function TrophyRoomClient({
       view: viewMode,
       iconStyle,
       borderStyle,
+      surfaceStyle,
       specialsLayout,
       trophy: inspectedTrophyId,
     }),
@@ -298,6 +313,7 @@ export default function TrophyRoomClient({
       viewMode,
       iconStyle,
       borderStyle,
+      surfaceStyle,
       specialsLayout,
       inspectedTrophyId,
     ]
@@ -494,6 +510,14 @@ export default function TrophyRoomClient({
     )
   }
 
+  const handleSurfaceStyleChange = (nextStyle: TrophySurfaceStyle) => {
+    setSurfaceStyle(nextStyle)
+    syncFiltersToUrl(
+      { ...activeFilters, carClass: filterResult.resolvedCarClass, surfaceStyle: nextStyle },
+      { mode: 'replace' }
+    )
+  }
+
   const handleSpecialsLayoutChange = (nextLayout: TrophyPlaquesSpecialsLayout) => {
     setSpecialsLayout(nextLayout)
     syncFiltersToUrl(
@@ -586,6 +610,7 @@ export default function TrophyRoomClient({
       view: viewMode,
       iconStyle,
       borderStyle,
+      surfaceStyle,
       specialsLayout,
       trophy: inspectedTrophyId,
     })
@@ -620,6 +645,7 @@ export default function TrophyRoomClient({
       viewerCustomerId,
       iconStyle,
       borderStyle,
+      surfaceStyle,
       specialsLayout,
       onInspect: handleInspectItem,
     }
@@ -631,7 +657,7 @@ export default function TrophyRoomClient({
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${PAGE_SURFACE_CLASSES[surfaceStyle]}`}>
       <div className={styles.container}>
         <header className={styles.header}>
           <div className={styles.titleGroup}>
@@ -724,6 +750,31 @@ export default function TrophyRoomClient({
                       onClick={() => handleBorderStyleChange(option.value)}
                       className={`${styles.previewButton} ${
                         borderStyle === option.value ? styles.previewButtonActive : ''
+                      }`}
+                    >
+                      <span className={styles.previewLabel}>{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                className={styles.previewGroup}
+                role="group"
+                aria-label="Surface and gradient style"
+              >
+                <span className={styles.previewGroupLabel}>
+                  <span>Surface</span>
+                </span>
+                <div className={styles.previewButtonTrack}>
+                  {TROPHY_SURFACE_STYLE_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={surfaceStyle === option.value}
+                      onClick={() => handleSurfaceStyleChange(option.value)}
+                      className={`${styles.previewButton} ${
+                        surfaceStyle === option.value ? styles.previewButtonActive : ''
                       }`}
                     >
                       <span className={styles.previewLabel}>{option.label}</span>
@@ -1181,6 +1232,7 @@ export default function TrophyRoomClient({
         timeZone={viewerTimeZone}
         viewerCustomerId={viewerCustomerId}
         iconStyle={iconStyle}
+        surfaceStyle={surfaceStyle}
         currentIndex={inspectedIndex}
         totalCount={inspectedIndex >= 0 ? displayItems.length : 0}
         onNavigatePrevious={handleNavigatePrevious}

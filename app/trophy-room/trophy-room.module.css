@@ -1463,3 +1463,45 @@
     transform: none;
   }
 }
+
+/* Surface / gradient preview overrides for page chrome & Cabinet Totals */
+.surfaceSubtle .previewBar,
+.surfaceSolid .previewBar,
+.surfaceCarbon .previewBar {
+  background: #162033;
+}
+
+.surfaceSubtle .cabinetStatGold,
+.surfaceSubtle .cabinetStatSilver,
+.surfaceSubtle .cabinetStatBronze,
+.surfaceSubtle .cabinetStatDentistry,
+.surfaceSolid .cabinetStatGold,
+.surfaceSolid .cabinetStatSilver,
+.surfaceSolid .cabinetStatBronze,
+.surfaceSolid .cabinetStatDentistry {
+  background: #182336;
+}
+
+.surfaceSolid .cabinetStatGoldActive {
+  background: #27231b;
+}
+
+.surfaceSolid .cabinetStatSilverActive {
+  background: #222d3e;
+}
+
+.surfaceSolid .cabinetStatBronzeActive {
+  background: #261f1a;
+}
+
+.surfaceSolid .cabinetStatDentistryActive {
+  background: #142a26;
+}
+
+.surfaceCarbon .cabinetStatGold,
+.surfaceCarbon .cabinetStatSilver,
+.surfaceCarbon .cabinetStatBronze,
+.surfaceCarbon .cabinetStatDentistry {
+  background: #111a2b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}

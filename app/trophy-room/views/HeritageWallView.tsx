@@ -630,15 +630,24 @@ function TimelinePlaque({
  * a featured Special Event hero banner, sharing the Trophy Room's ornate/standard
  * medallions and progressive tier border styles.
  */
+const SURFACE_CLASSES = {
+  gradient: '',
+  subtle: styles.surfaceSubtle,
+  solid: styles.surfaceSolid,
+  carbon: styles.surfaceCarbon,
+} as const
+
 export default function HeritageWallView({
   items,
   timeZone,
   viewerCustomerId,
   iconStyle,
   borderStyle,
+  surfaceStyle = 'gradient',
   specialsLayout = 'hero-wide',
   onInspect,
 }: TrophyRoomViewProps) {
+  const surfaceClass = SURFACE_CLASSES[surfaceStyle]
   const showHero = specialsLayout === 'hero-wide' || specialsLayout === 'hero'
   const heroItem = useMemo(() => (showHero ? selectHeroItem(items) : null), [items, showHero])
 
@@ -654,7 +663,11 @@ export default function HeritageWallView({
 
   if (items.length === 0) {
     return (
-      <div className={styles.wall} data-view-concept="wall">
+      <div
+        className={`${styles.wall} ${surfaceClass}`}
+        data-view-concept="wall"
+        data-surface={surfaceStyle}
+      >
         <section className={styles.empty} aria-label="Empty Heritage Wall">
           <div className={styles.emptyEmblems} aria-hidden="true">
             <PodiumMedallionSvg
@@ -680,7 +693,11 @@ export default function HeritageWallView({
   }
 
   return (
-    <div className={styles.wall} data-view-concept="wall">
+    <div
+      className={`${styles.wall} ${surfaceClass}`}
+      data-view-concept="wall"
+      data-surface={surfaceStyle}
+    >
       {heroItem && (
         <MarqueeHeroBanner
           item={heroItem}

@@ -5,6 +5,7 @@ import {
   DEFAULT_TROPHY_PLAQUES_SPECIALS,
   DEFAULT_TROPHY_ROOM_FILTERS,
   DEFAULT_TROPHY_ROOM_VIEW,
+  DEFAULT_TROPHY_SURFACE_STYLE,
   TROPHY_ROOM_VIEW_OPTIONS,
   applyTrophyDisplayItemFilters,
   applyTrophyRoomFilters,
@@ -18,6 +19,7 @@ import {
   parseTrophyPlaquesSpecialsParam,
   parseTrophyRoomFilters,
   parseTrophyRoomViewParam,
+  parseTrophySurfaceStyleParam,
   toTrophyRoomQueryParams,
 } from './trophy-room-filters'
 import {
@@ -108,6 +110,7 @@ describe('parseTrophyRoomFilters', () => {
         view: 'z',
         icon: 'invalid',
         border: 'invalid',
+        surface: 'invalid',
         specials: 'invalid',
         trophy: 'bad/id..',
       })
@@ -125,6 +128,7 @@ describe('parseTrophyRoomFilters', () => {
         view: 'WALL',
         icon: 'standard',
         border: 'standard',
+        surface: 'solid',
         specials: 'wide',
         trophy: 'rr_12345',
       })
@@ -137,6 +141,7 @@ describe('parseTrophyRoomFilters', () => {
       view: 'wall',
       iconStyle: 'standard',
       borderStyle: 'standard',
+      surfaceStyle: 'solid',
       specialsLayout: 'wide',
       trophy: 'rr_12345',
     })
@@ -149,6 +154,11 @@ describe('parseTrophyRoomFilters', () => {
     expect(parseTrophyIconStyleParam(undefined)).toBe(DEFAULT_TROPHY_ICON_STYLE)
     expect(parseTrophyBorderStyleParam('standard')).toBe('standard')
     expect(parseTrophyBorderStyleParam(undefined)).toBe(DEFAULT_TROPHY_BORDER_STYLE)
+    expect(parseTrophySurfaceStyleParam('subtle')).toBe('subtle')
+    expect(parseTrophySurfaceStyleParam('solid')).toBe('solid')
+    expect(parseTrophySurfaceStyleParam('carbon')).toBe('carbon')
+    expect(parseTrophySurfaceStyleParam('flat')).toBe('solid')
+    expect(parseTrophySurfaceStyleParam(undefined)).toBe(DEFAULT_TROPHY_SURFACE_STYLE)
     expect(parseTrophyPlaquesSpecialsParam('hero')).toBe('hero')
     expect(parseTrophyPlaquesSpecialsParam('none')).toBe('none')
     expect(parseTrophyPlaquesSpecialsParam('off')).toBe('none')
@@ -296,6 +306,7 @@ describe('URL serialization round-trip', () => {
       view: DEFAULT_TROPHY_ROOM_VIEW,
       iconStyle: DEFAULT_TROPHY_ICON_STYLE,
       borderStyle: DEFAULT_TROPHY_BORDER_STYLE,
+      surfaceStyle: DEFAULT_TROPHY_SURFACE_STYLE,
       specialsLayout: DEFAULT_TROPHY_PLAQUES_SPECIALS,
       trophy: null,
     }
@@ -316,12 +327,13 @@ describe('URL serialization round-trip', () => {
         view: 'wall',
         iconStyle: 'standard',
         borderStyle: 'standard',
+        surfaceStyle: 'carbon',
         specialsLayout: 'wide',
         trophy: 'res_42',
       }
     )
     expect(viewHref).toBe(
-      '/trophy-room?view=wall&icon=standard&border=standard&specials=wide&trophy=res_42'
+      '/trophy-room?view=wall&icon=standard&border=standard&surface=carbon&specials=wide&trophy=res_42'
     )
     expect(
       parseTrophyRoomFilters(
@@ -332,6 +344,7 @@ describe('URL serialization round-trip', () => {
       view: 'wall',
       iconStyle: 'standard',
       borderStyle: 'standard',
+      surfaceStyle: 'carbon',
       specialsLayout: 'wide',
       trophy: 'res_42',
     })

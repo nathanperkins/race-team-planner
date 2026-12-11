@@ -985,20 +985,31 @@ function MetallicPlaqueCard({
  * with optional Premier Hero Plaque, wide 2-column Special Event plaques, ornate/standard
  * Trophy Cup & Dentistry Tooth medallions, and progressive tier borders.
  */
+const SURFACE_CLASSES = {
+  gradient: '',
+  subtle: styles.surfaceSubtle,
+  solid: styles.surfaceSolid,
+  carbon: styles.surfaceCarbon,
+} as const
+
 export default function MetallicPlaquesView({
   items,
   timeZone,
   viewerCustomerId,
   iconStyle,
   borderStyle,
+  surfaceStyle = 'gradient',
   specialsLayout = DEFAULT_TROPHY_PLAQUES_SPECIALS,
   onInspect,
 }: TrophyRoomViewProps) {
+  const surfaceClass = SURFACE_CLASSES[surfaceStyle]
+
   if (items.length === 0) {
     return (
       <section
-        className={styles.galleryRoot}
+        className={`${styles.galleryRoot} ${surfaceClass}`}
         data-view-concept="plaques"
+        data-surface={surfaceStyle}
         aria-label="Collector's metallic trophy plaques"
       >
         <div className={styles.emptyState}>
@@ -1018,8 +1029,9 @@ export default function MetallicPlaquesView({
 
   return (
     <section
-      className={styles.galleryRoot}
+      className={`${styles.galleryRoot} ${surfaceClass}`}
       data-view-concept="plaques"
+      data-surface={surfaceStyle}
       aria-label="Collector's metallic trophy plaques"
     >
       {heroItem && (
