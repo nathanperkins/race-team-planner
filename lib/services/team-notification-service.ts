@@ -15,8 +15,12 @@ import {
 import {
   buildEventThreadName,
   buildTeamThreadName,
+  formatSafeDiscordErrorMessage,
+  isSafeDiscordId,
+  resolveAppBaseUrl,
   type RaceTimeslotData,
 } from '@/lib/discord-utils'
+import { mapWithConcurrency } from '@/lib/concurrency'
 import {
   buildEventTeamThreadsMap,
   extractSnapshotCarClassByTeamId,
@@ -337,6 +341,7 @@ export async function refreshEventDiscussionThread(options: {
   precipChance?: number | null
   existingThreadId?: string | null
   existingMainMessageId?: string | null
+  updateOnly?: boolean
   preloaded?: {
     event: {
       id: string
@@ -353,9 +358,10 @@ export async function refreshEventDiscussionThread(options: {
     }
     races: EventThreadRaceInput[]
   }
-}): Promise<{ threadId: string | null; createdOrReplaced: boolean }> {
-  const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+}): Promise<{ threadId: string | null; createdOrReplaced: boolean; error?: string }> {
+  const baseUrl = resolveAppBaseUrl()
   const guildId = process.env.DISCORD_GUILD_ID
+  const updateOnly = options.updateOnly === true
 
   let eventData = options.preloaded?.event ?? null
   let allRaces = options.preloaded?.races ?? null
@@ -418,15 +424,38 @@ export async function refreshEventDiscussionThread(options: {
       { eventId: options.eventId },
       'Skipping event discussion thread refresh: event not found'
     )
-    return { threadId: null, createdOrReplaced: false }
+    return updateOnly
+      ? { threadId: null, createdOrReplaced: false, error: 'Event not found' }
+      : { threadId: null, createdOrReplaced: false }
   }
 
-  const previousThreadId = options.existingThreadId ?? eventData.discordTeamsThreadId ?? null
+  const rawPreviousThreadId = options.existingThreadId ?? eventData.discordTeamsThreadId ?? null
+  const previousThreadId =
+    typeof rawPreviousThreadId === 'string' ? rawPreviousThreadId.trim() || null : null
+  const storedEventThreadId =
+    typeof eventData.discordTeamsThreadId === 'string'
+      ? eventData.discordTeamsThreadId.trim() || null
+      : null
+  if (updateOnly && !previousThreadId) {
+    return {
+      threadId: null,
+      createdOrReplaced: false,
+      error: 'No linked event thread found',
+    }
+  }
+  if (updateOnly && previousThreadId && !isSafeDiscordId(previousThreadId)) {
+    return {
+      threadId: null,
+      createdOrReplaced: false,
+      error: 'Invalid Discord thread ID',
+    }
+  }
+
   const storedMainMessageId = eventData.discordMainMessageId ?? null
   const previousMainMessageId =
     options.existingMainMessageId !== undefined
       ? options.existingMainMessageId
-      : previousThreadId === (eventData.discordTeamsThreadId ?? null)
+      : previousThreadId === storedEventThreadId
         ? storedMainMessageId
         : null
   const carClasses = [
@@ -447,6 +476,7 @@ export async function refreshEventDiscussionThread(options: {
     timeslots,
     threadId: previousThreadId ?? undefined,
     mainMessageId: previousMainMessageId ?? undefined,
+    ...(updateOnly ? { updateOnly: true } : {}),
   })
 
   if (result.ok && result.threadId) {
@@ -461,21 +491,41 @@ export async function refreshEventDiscussionThread(options: {
     const mainMessageIdChanged = nextMainMessageId !== storedMainMessageId
 
     if (createdOrReplaced || threadIdChanged || mainMessageIdChanged) {
-      await prisma.event.update({
-        where: { id: options.eventId },
-        data: {
-          ...(createdOrReplaced || threadIdChanged
-            ? { discordTeamsThreadId: result.threadId }
-            : {}),
-          ...(mainMessageIdChanged ? { discordMainMessageId: nextMainMessageId } : {}),
-        },
-      })
+      const persistUpdate = () =>
+        prisma.event.update({
+          where: { id: options.eventId },
+          data: {
+            ...(createdOrReplaced || threadIdChanged
+              ? { discordTeamsThreadId: result.threadId }
+              : {}),
+            ...(mainMessageIdChanged ? { discordMainMessageId: nextMainMessageId } : {}),
+          },
+        })
+
+      if (updateOnly) {
+        try {
+          await persistUpdate()
+        } catch (error) {
+          logger.warn(
+            { err: error, eventId: options.eventId },
+            'Failed to persist updated event discussion main message ID after thread refresh'
+          )
+        }
+      } else {
+        await persistUpdate()
+      }
     }
     return { threadId: result.threadId, createdOrReplaced }
   }
 
   logger.error('Failed to create or update event discussion thread')
-  return { threadId: null, createdOrReplaced: false }
+  return updateOnly
+    ? {
+        threadId: null,
+        createdOrReplaced: false,
+        error: result.error ?? 'Failed to update Discord thread',
+      }
+    : { threadId: null, createdOrReplaced: false }
 }
 
 /**
@@ -1634,4 +1684,479 @@ export async function refreshMergedEventDiscordThreads(
   }
 
   return allSucceeded
+}
+
+export interface RefreshDiscordThreadFailure {
+  kind: 'event' | 'team'
+  label: string
+  threadId: string
+  error: string
+}
+
+export interface RefreshAllEventDiscordThreadsResult {
+  success: boolean
+  eventFound: boolean
+  refreshedCount: number
+  failedCount: number
+  totalAttempted: number
+  discussionThreadRefreshed: boolean
+  teamThreadsRefreshed: number
+  failures: RefreshDiscordThreadFailure[]
+  error?: string
+}
+
+const DISCORD_THREAD_REFRESH_CONCURRENCY = 3
+const inFlightEventThreadRefreshes = new Set<string>()
+
+/**
+ * Refreshes the starter/main message of every Discord thread linked to an event
+ * (its event discussion thread plus all linked team threads across every race)
+ * strictly in-place: never creates replacement/duplicate threads and never posts
+ * driver pings or reply messages. Isolates per-thread errors so one failure does
+ * not abort refreshing remaining threads.
+ */
+export async function refreshAllEventDiscordThreads(
+  eventId: string,
+  actorName?: string
+): Promise<RefreshAllEventDiscordThreadsResult> {
+  if (inFlightEventThreadRefreshes.has(eventId)) {
+    return {
+      success: false,
+      eventFound: true,
+      refreshedCount: 0,
+      failedCount: 0,
+      totalAttempted: 0,
+      discussionThreadRefreshed: false,
+      teamThreadsRefreshed: 0,
+      failures: [],
+      error: 'A Discord thread refresh is already in progress for this event.',
+    }
+  }
+
+  inFlightEventThreadRefreshes.add(eventId)
+  try {
+    const event = await prisma.event.findUnique({
+      where: { id: eventId },
+      select: {
+        id: true,
+        name: true,
+        startTime: true,
+        endTime: true,
+        track: true,
+        trackConfig: true,
+        tempValue: true,
+        precipChance: true,
+        sportingRuleset: true,
+        discordTeamsThreadId: true,
+        discordMainMessageId: true,
+        discordTeamThreads: true,
+        carClasses: { select: { name: true } },
+        customCarClasses: true,
+        races: {
+          orderBy: { startTime: 'asc' },
+          select: {
+            id: true,
+            startTime: true,
+            discordTeamsSnapshot: true,
+            raceTeams: {
+              select: raceTeamThreadSelect,
+            },
+            registrations: {
+              select: {
+                id: true,
+                teamId: true,
+                team: { select: { id: true, name: true, alias: true } },
+                carClass: { select: { name: true, shortName: true } },
+                user: {
+                  select: {
+                    name: true,
+                    accounts: {
+                      where: { provider: 'discord' },
+                      select: { providerAccountId: true },
+                    },
+                    racerStats: { select: { categoryId: true, category: true, irating: true } },
+                  },
+                },
+                manualDriver: { select: { name: true, irating: true } },
+              },
+            },
+          },
+        },
+      },
+    })
+
+    if (!event) {
+      return {
+        success: false,
+        eventFound: false,
+        refreshedCount: 0,
+        failedCount: 0,
+        totalAttempted: 0,
+        discussionThreadRefreshed: false,
+        teamThreadsRefreshed: 0,
+        failures: [],
+        error: 'Event not found',
+      }
+    }
+
+    const discussionThreadId = event.discordTeamsThreadId?.trim() || null
+    const guildId = process.env.DISCORD_GUILD_ID
+
+    type TeamRefreshTarget = {
+      raceIndex: number
+      race: (typeof event.races)[number]
+      teamId: string
+      threadId: string
+      canonicalRaceTeam?: EventThreadRaceTeam
+      activeTeam?: ReturnType<typeof buildTeamsFromRegistrations>['teamsMap'] extends Map<
+        string,
+        infer V
+      >
+        ? V
+        : never
+      snapshotCarClass?: string
+    }
+
+    const teamTargets: TeamRefreshTarget[] = []
+    const seenThreadIds = new Set<string>()
+    if (discussionThreadId) {
+      seenThreadIds.add(discussionThreadId)
+    }
+
+    event.races.forEach((race, raceIndex) => {
+      const raceTeamThreads = resolveRaceTeamThreads(
+        race.raceTeams,
+        event.discordTeamThreads,
+        race.id
+      )
+      const threadEntries = Object.entries(raceTeamThreads)
+      if (threadEntries.length === 0) return
+
+      const raceTeamByTeamId = new Map((race.raceTeams ?? []).map((rt) => [rt.teamId, rt]))
+      const { teamsMap } = buildTeamsFromRegistrations(
+        race.registrations,
+        raceTeamThreads,
+        guildId,
+        race.raceTeams
+      )
+      const snapshotCarClassByTeamId = extractSnapshotCarClassByTeamId(race.discordTeamsSnapshot)
+
+      for (const [teamId, rawThreadId] of threadEntries) {
+        const threadId = rawThreadId.trim()
+        if (!threadId || seenThreadIds.has(threadId)) continue
+        seenThreadIds.add(threadId)
+
+        teamTargets.push({
+          raceIndex,
+          race,
+          teamId,
+          threadId,
+          canonicalRaceTeam: raceTeamByTeamId.get(teamId),
+          activeTeam: teamsMap.get(teamId),
+          snapshotCarClass: snapshotCarClassByTeamId[teamId],
+        })
+      }
+    })
+
+    if (!discussionThreadId && teamTargets.length === 0) {
+      return {
+        success: true,
+        eventFound: true,
+        refreshedCount: 0,
+        failedCount: 0,
+        totalAttempted: 0,
+        discussionThreadRefreshed: false,
+        teamThreadsRefreshed: 0,
+        failures: [],
+      }
+    }
+
+    if (!process.env.DISCORD_BOT_TOKEN) {
+      logger.warn(
+        { eventId },
+        'Skipping event Discord thread refresh: DISCORD_BOT_TOKEN not configured'
+      )
+      return {
+        success: false,
+        eventFound: true,
+        refreshedCount: 0,
+        failedCount: 0,
+        totalAttempted: 0,
+        discussionThreadRefreshed: false,
+        teamThreadsRefreshed: 0,
+        failures: [],
+        error: 'Discord bot is not configured',
+      }
+    }
+
+    const baseUrl = resolveAppBaseUrl()
+    const raceUrl = `${baseUrl}/events?eventId=${event.id}`
+    const mainEventThreadUrl =
+      guildId && discussionThreadId && isSafeDiscordId(discussionThreadId)
+        ? buildDiscordWebLink({ guildId, threadId: discussionThreadId })
+        : undefined
+
+    const failures: RefreshDiscordThreadFailure[] = []
+    let discussionThreadRefreshed = false
+    let teamThreadsRefreshed = 0
+
+    // 1. Refresh the event-level discussion thread in-place (if linked)
+    if (discussionThreadId) {
+      if (!isSafeDiscordId(discussionThreadId)) {
+        failures.push({
+          kind: 'event',
+          label: 'Event Discussion Thread',
+          threadId: discussionThreadId,
+          error: 'Invalid Discord thread ID',
+        })
+      } else {
+        try {
+          const refreshResult = await refreshEventDiscussionThread({
+            eventId: event.id,
+            updateOnly: true,
+            preloaded: {
+              event,
+              races: event.races,
+            },
+          })
+          if (refreshResult.threadId) {
+            discussionThreadRefreshed = true
+          } else {
+            failures.push({
+              kind: 'event',
+              label: 'Event Discussion Thread',
+              threadId: discussionThreadId,
+              error: refreshResult.error ?? 'Failed to update Discord thread',
+            })
+          }
+        } catch (error) {
+          logger.error(
+            { err: error, eventId, threadId: discussionThreadId },
+            'Failed to refresh event discussion thread'
+          )
+          failures.push({
+            kind: 'event',
+            label: 'Event Discussion Thread',
+            threadId: discussionThreadId,
+            error: formatSafeDiscordErrorMessage(error),
+          })
+        }
+      }
+    }
+
+    // 2. Refresh every linked team thread across all races in-place with bounded concurrency
+    if (teamTargets.length > 0) {
+      const missingTeamIds = Array.from(
+        new Set(
+          teamTargets
+            .filter((target) => !target.activeTeam && !target.canonicalRaceTeam?.team)
+            .map((target) => target.teamId)
+        )
+      )
+      const fallbackTeams =
+        missingTeamIds.length > 0
+          ? await prisma.team.findMany({
+              where: { id: { in: missingTeamIds } },
+              select: { id: true, name: true, alias: true },
+            })
+          : []
+      const fallbackTeamById = new Map(fallbackTeams.map((t) => [t.id, t]))
+
+      // Count occurrences of each resolved team display name so multi-timeslot labels are distinct
+      const teamNameCounts = new Map<string, number>()
+      for (const target of teamTargets) {
+        const fallbackTeam = target.canonicalRaceTeam?.team ?? fallbackTeamById.get(target.teamId)
+        const displayName =
+          target.activeTeam?.name || fallbackTeam?.alias || fallbackTeam?.name || null
+        if (displayName) {
+          teamNameCounts.set(displayName, (teamNameCounts.get(displayName) ?? 0) + 1)
+        }
+      }
+
+      const updatedMainMessageIdsToPersist: Array<{
+        raceId: string
+        teamId: string
+        threadId: string
+        mainMessageId: string | null
+      }> = []
+
+      const teamOutcomes = await mapWithConcurrency(
+        teamTargets,
+        DISCORD_THREAD_REFRESH_CONCURRENCY,
+        async (
+          target
+        ): Promise<{ ok: true } | { ok: false; failure: RefreshDiscordThreadFailure }> => {
+          const fallbackTeam = target.canonicalRaceTeam?.team ?? fallbackTeamById.get(target.teamId)
+          if (!target.activeTeam && !fallbackTeam) {
+            return {
+              ok: false,
+              failure: {
+                kind: 'team',
+                label: 'Removed Team',
+                threadId: target.threadId,
+                error: 'Linked team record not found',
+              },
+            }
+          }
+
+          const teamOfficialName = target.activeTeam?.officialName ?? fallbackTeam!.name
+          const teamAlias = target.activeTeam
+            ? target.activeTeam.alias
+            : (fallbackTeam!.alias ?? null)
+          const teamName = teamAlias || teamOfficialName
+          const label =
+            (teamNameCounts.get(teamName) ?? 0) > 1
+              ? `${teamName} (Race ${target.raceIndex + 1})`
+              : teamName
+
+          if (!isSafeDiscordId(target.threadId)) {
+            return {
+              ok: false,
+              failure: {
+                kind: 'team',
+                label,
+                threadId: target.threadId,
+                error: 'Invalid Discord thread ID',
+              },
+            }
+          }
+
+          const carClassName =
+            target.activeTeam?.carClassName ||
+            target.canonicalRaceTeam?.carClass?.shortName ||
+            target.canonicalRaceTeam?.carClass?.name ||
+            target.snapshotCarClass
+          const memberNames = target.activeTeam ? target.activeTeam.members.map((m) => m.name) : []
+          const canonicalThreadId = target.canonicalRaceTeam?.discordThreadId?.trim() || null
+          const existingMainMessageId =
+            canonicalThreadId === target.threadId
+              ? (target.canonicalRaceTeam?.discordMainMessageId ?? null)
+              : null
+
+          try {
+            const teamThreadResult = await createOrUpdateTeamThread({
+              teamName,
+              teamAlias,
+              teamOfficialName,
+              eventName: event.name,
+              raceStartTime: target.race.startTime,
+              existingThreadId: target.threadId,
+              existingMainMessageId,
+              mainEventThreadUrl,
+              ...(target.canonicalRaceTeam?.iracePlanUrl !== undefined
+                ? { iracePlanUrl: target.canonicalRaceTeam.iracePlanUrl }
+                : {}),
+              memberDiscordIds: [],
+              raceUrl,
+              track: event.track ?? undefined,
+              trackConfig: event.trackConfig ?? undefined,
+              tempValue: event.tempValue,
+              precipChance: event.precipChance,
+              ...(event.sportingRuleset !== undefined
+                ? { sportingRuleset: event.sportingRuleset }
+                : {}),
+              carClassName,
+              members: memberNames,
+              actorName,
+              updateOnly: true,
+            })
+
+            if (teamThreadResult?.threadId === target.threadId) {
+              if (
+                target.canonicalRaceTeam &&
+                canonicalThreadId === target.threadId &&
+                teamThreadResult.mainMessageId !==
+                  (target.canonicalRaceTeam.discordMainMessageId ?? null)
+              ) {
+                updatedMainMessageIdsToPersist.push({
+                  raceId: target.race.id,
+                  teamId: target.teamId,
+                  threadId: target.canonicalRaceTeam.discordThreadId!,
+                  mainMessageId: teamThreadResult.mainMessageId,
+                })
+              }
+              return { ok: true }
+            }
+
+            return {
+              ok: false,
+              failure: {
+                kind: 'team',
+                label,
+                threadId: target.threadId,
+                error: 'Failed to update Discord thread',
+              },
+            }
+          } catch (error) {
+            logger.error(
+              {
+                err: error,
+                eventId,
+                raceId: target.race.id,
+                teamId: target.teamId,
+                threadId: target.threadId,
+              },
+              'Failed to refresh linked team Discord thread'
+            )
+            return {
+              ok: false,
+              failure: {
+                kind: 'team',
+                label,
+                threadId: target.threadId,
+                error: formatSafeDiscordErrorMessage(error),
+              },
+            }
+          }
+        }
+      )
+
+      for (const outcome of teamOutcomes) {
+        if (outcome.ok) {
+          teamThreadsRefreshed += 1
+        } else {
+          failures.push(outcome.failure)
+        }
+      }
+
+      if (
+        updatedMainMessageIdsToPersist.length > 0 &&
+        typeof prisma.raceTeam?.updateMany === 'function'
+      ) {
+        try {
+          await mapWithConcurrency(
+            updatedMainMessageIdsToPersist,
+            DISCORD_THREAD_REFRESH_CONCURRENCY,
+            ({ raceId, teamId, threadId, mainMessageId }) =>
+              prisma.raceTeam.updateMany({
+                where: { raceId, teamId, discordThreadId: threadId },
+                data: { discordMainMessageId: mainMessageId },
+              })
+          )
+        } catch (error) {
+          logger.warn(
+            { err: error, eventId },
+            'Failed to persist updated RaceTeam main message IDs after thread refresh'
+          )
+        }
+      }
+    }
+
+    const refreshedCount = (discussionThreadRefreshed ? 1 : 0) + teamThreadsRefreshed
+    const failedCount = failures.length
+    const totalAttempted = refreshedCount + failedCount
+
+    return {
+      success: failedCount === 0,
+      eventFound: true,
+      refreshedCount,
+      failedCount,
+      totalAttempted,
+      discussionThreadRefreshed,
+      teamThreadsRefreshed,
+      failures,
+    }
+  } finally {
+    inFlightEventThreadRefreshes.delete(eventId)
+  }
 }

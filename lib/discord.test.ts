@@ -1033,8 +1033,8 @@ describe('findBotMessageInThread', () => {
     expect(result).toBeNull()
   })
 
-  it('throws error when bot user ID fetch fails after retries', async () => {
-    vi.mocked(fetch).mockResolvedValue({
+  it('fails fast without retrying when bot user ID fetch returns 4xx, and retries on 5xx', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
       ok: false,
       status: 401,
       statusText: 'Unauthorized',
@@ -1044,12 +1044,24 @@ describe('findBotMessageInThread', () => {
     await expect(findBotMessageInThread(threadId, botToken)).rejects.toThrow(
       'Failed to get bot user ID: 401 Unauthorized - Invalid token'
     )
+    expect(fetch).toHaveBeenCalledTimes(1)
 
-    // Verify it retried (initial + 3 retries = 4 total attempts)
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      status: 503,
+      statusText: 'Service Unavailable',
+      text: async () => 'Upstream down',
+    } as Response)
+
+    await expect(findBotMessageInThread(threadId, botToken)).rejects.toThrow(
+      'Failed to get bot user ID: 503 Service Unavailable - Upstream down'
+    )
+    // Verify 5xx retried (initial + 3 retries = 4 total attempts)
     expect(fetch).toHaveBeenCalledTimes(4)
   })
 
-  it('throws error when messages fetch fails after retries', async () => {
+  it('fails fast without retrying when messages fetch returns 4xx, and retries on 5xx', async () => {
     const botIdResponse = {
       ok: true,
       status: 200,
@@ -1061,7 +1073,7 @@ describe('findBotMessageInThread', () => {
       status: 200,
       json: async () => ({ id: threadId, author: { id: 'other-user' } }),
     } as Response
-    const messagesErrorResponse = {
+    const notFoundResponse = {
       ok: false,
       status: 404,
       statusText: 'Not Found',
@@ -1069,27 +1081,33 @@ describe('findBotMessageInThread', () => {
     } as Response
 
     vi.mocked(fetch)
-      // Initial attempt
       .mockResolvedValueOnce(botIdResponse)
       .mockResolvedValueOnce(starterNotBotResponse)
-      .mockResolvedValueOnce(messagesErrorResponse)
-      // Retry 1
-      .mockResolvedValueOnce(botIdResponse)
-      .mockResolvedValueOnce(starterNotBotResponse)
-      .mockResolvedValueOnce(messagesErrorResponse)
-      // Retry 2
-      .mockResolvedValueOnce(botIdResponse)
-      .mockResolvedValueOnce(starterNotBotResponse)
-      .mockResolvedValueOnce(messagesErrorResponse)
-      // Retry 3
-      .mockResolvedValueOnce(botIdResponse)
-      .mockResolvedValueOnce(starterNotBotResponse)
-      .mockResolvedValueOnce(messagesErrorResponse)
+      .mockResolvedValueOnce(notFoundResponse)
 
     await expect(findBotMessageInThread(threadId, botToken)).rejects.toThrow(
       'Failed to fetch messages from thread thread-123: 404 Not Found - Thread not found'
     )
+    // 1 attempt only (3 fetches: bot ID + starter + messages), no 4xx retry amplification
+    expect(fetch).toHaveBeenCalledTimes(3)
 
+    const serverErrorResponse = {
+      ok: false,
+      status: 500,
+      statusText: 'Internal Server Error',
+      text: async () => 'Discord error',
+    } as Response
+    vi.mocked(fetch).mockReset()
+    for (let i = 0; i < 4; i++) {
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(botIdResponse)
+        .mockResolvedValueOnce(starterNotBotResponse)
+        .mockResolvedValueOnce(serverErrorResponse)
+    }
+
+    await expect(findBotMessageInThread(threadId, botToken)).rejects.toThrow(
+      'Failed to fetch messages from thread thread-123: 500 Internal Server Error - Discord error'
+    )
     // 4 attempts total (initial + 3 retries), each with 3 fetches (bot ID + starter + messages)
     expect(fetch).toHaveBeenCalledTimes(12)
   })
@@ -4359,5 +4377,449 @@ describe('sendRaceResultNotification', () => {
 
     vi.mocked(fetch).mockRejectedValueOnce(new Error('network timeout'))
     expect(await sendRaceResultNotification(sampleResult())).toBe(false)
+  })
+})
+
+describe('updateOnly in-place thread refresh mode', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal('fetch', vi.fn())
+    vi.stubEnv('DISCORD_BOT_TOKEN', 'bot-token-123')
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', 'notif-chan-1')
+    vi.stubEnv('DISCORD_EVENTS_FORUM_ID', 'forum-chan-1')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('upsertThreadMessage with updateOnly never posts a new message when no bot message exists', async () => {
+    // findBotMessageInThread: /users/@me -> starter 404 -> messages []
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'bot-1' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => [],
+      } as Response)
+
+    const result = await upsertThreadMessage(
+      'thread-1',
+      { embeds: [{ title: 'Updated' }] },
+      'bot-token-123',
+      null,
+      { updateOnly: true }
+    )
+
+    expect(result.response.ok).toBe(false)
+    expect(result.response.status).toBe(404)
+    expect(result.messageId).toBeNull()
+    const postCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'POST')
+    expect(postCalls).toHaveLength(0)
+  })
+
+  it('createOrUpdateEventThread with updateOnly patches starter message in-place without pinging, pinning, adding members, or recreating', async () => {
+    // 1. GET /channels/evt-thread-1 (even if parent_id differs from forum, updateOnly stays in-place)
+    // 2. PATCH /channels/evt-thread-1/messages/evt-msg-1
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'evt-thread-1', parent_id: 'legacy-chan-99' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'evt-msg-1' }),
+      } as Response)
+
+    const result = await createOrUpdateEventThread({
+      eventName: 'Daytona 24',
+      raceUrl: 'https://planner.example.com/events?eventId=evt-1',
+      carClasses: ['GT3'],
+      timeslots: [
+        {
+          raceStartTime: new Date('2026-07-11T12:00:00Z'),
+          teams: [
+            {
+              name: 'Alpha',
+              members: [
+                {
+                  name: 'Alice',
+                  carClass: 'GT3',
+                  discordId: 'discord-alice',
+                  registrationId: 'reg-1',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+      mentionRegistrationIds: ['reg-1'],
+      updateOnly: true,
+    })
+
+    expect(result).toEqual({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+    })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    const [patchUrl, patchInit] = vi.mocked(fetch).mock.calls[1]
+    expect(patchUrl).toBe('https://discord.com/api/v10/channels/evt-thread-1/messages/evt-msg-1')
+    expect(patchInit?.method).toBe('PATCH')
+    const patchBody = JSON.parse(patchInit?.body as string)
+    expect(patchBody.content).toBeUndefined()
+    expect(patchBody.allowed_mentions).toEqual({ users: [], parse: [] })
+  })
+
+  it('createOrUpdateEventThread with updateOnly returns safe error and never recreates a deleted 404 thread', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+    } as Response)
+
+    const result = await createOrUpdateEventThread({
+      eventName: 'Daytona 24',
+      raceUrl: 'https://planner.example.com/events?eventId=evt-1',
+      carClasses: ['GT3'],
+      timeslots: [],
+      threadId: 'deleted-evt-thread',
+      updateOnly: true,
+    })
+
+    expect(result).toEqual({
+      ok: false,
+      threadId: 'deleted-evt-thread',
+      error: 'Thread not found or deleted in Discord',
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('createOrUpdateTeamThread with updateOnly patches starter message in-place without pinning, adding members, or recreating', async () => {
+    // 1. GET /channels/team-thread-1
+    // 2. GET /channels/team-thread-1/messages/team-msg-1 (extractCreatedBy)
+    // 3. PATCH /channels/team-thread-1/messages/team-msg-1
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'team-thread-1', parent_id: 'forum-chan-1' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 'team-msg-1',
+          embeds: [{ fields: [{ name: 'Created By', value: 'Original Admin' }] }],
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'team-msg-1' }),
+      } as Response)
+
+    const result = await createOrUpdateTeamThread({
+      teamName: 'Alpha',
+      teamOfficialName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      existingThreadId: 'team-thread-1',
+      existingMainMessageId: 'team-msg-1',
+      memberDiscordIds: ['discord-alice'],
+      members: ['Alice'],
+      carClassName: 'GT3',
+      actorName: 'Refresh Admin',
+      updateOnly: true,
+    })
+
+    expect(result).toEqual({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-msg-1',
+    })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    const [patchUrl, patchInit] = vi.mocked(fetch).mock.calls[2]
+    expect(patchUrl).toBe('https://discord.com/api/v10/channels/team-thread-1/messages/team-msg-1')
+    expect(patchInit?.method).toBe('PATCH')
+    const patchBody = JSON.parse(patchInit?.body as string)
+    const fields = patchBody.embeds[0].fields as Array<{ name: string; value: string }>
+    expect(fields).toContainEqual({ name: 'Created By', value: 'Original Admin', inline: true })
+    expect(fields).toContainEqual({ name: 'Edited By', value: 'Refresh Admin', inline: true })
+  })
+
+  it('createOrUpdateTeamThread with updateOnly throws safe error and NEVER creates a replacement thread on 404', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+    } as Response)
+
+    await expect(
+      createOrUpdateTeamThread({
+        teamName: 'Alpha',
+        teamOfficialName: 'Team Alpha',
+        eventName: 'Daytona 24',
+        raceStartTime: new Date('2026-07-11T12:00:00Z'),
+        existingThreadId: 'deleted-team-thread',
+        members: ['Alice'],
+        updateOnly: true,
+      })
+    ).rejects.toThrow('Thread not found or deleted in Discord')
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('upsertThreadMessage with updateOnly fails fast on 403/429 without retrying and never posts a reply message', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      statusText: 'Too Many Requests',
+      text: async () => '{"message":"rate limited"}',
+    } as Response)
+
+    await expect(
+      upsertThreadMessage(
+        'thread-1',
+        { embeds: [{ title: 'Updated' }] },
+        'bot-token-123',
+        'msg-1',
+        { updateOnly: true }
+      )
+    ).rejects.toThrow(/429/)
+
+    // Single PATCH attempt only: no retry amplification and no fallback POST /messages
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(fetch).mock.calls[0][1]?.method).toBe('PATCH')
+  })
+
+  it('upsertThreadMessage with updateOnly recovers from a stale existingMessageId 404 by discovering and patching the bot message', async () => {
+    vi.mocked(fetch)
+      // 1. Direct PATCH with stale message ID -> 404 (Unknown Message, not 10003)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10008 }),
+      } as Response)
+      // 2. findBotMessageInThread -> GET /users/@me
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'bot-1' }),
+      } as Response)
+      // 3. findBotMessageInThread -> GET starter message (matches bot)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-1', author: { id: 'bot-1' } }),
+      } as Response)
+      // 4. PATCH discovered message -> 200 OK
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-1' }),
+      } as Response)
+
+    const result = await upsertThreadMessage(
+      'thread-1',
+      { embeds: [{ title: 'Recovered' }] },
+      'bot-token-123',
+      'stale-msg-99',
+      { updateOnly: true }
+    )
+
+    expect(result.response.ok).toBe(true)
+    expect(result.messageId).toBe('thread-1')
+    const postCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'POST')
+    expect(postCalls).toHaveLength(0)
+  })
+
+  it('createOrUpdateEventThread with updateOnly never calls POST /threads when post-GET upsert returns 404 or throws 403/429/500, and works with only DISCORD_BOT_TOKEN set', async () => {
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', '')
+    vi.stubEnv('DISCORD_EVENTS_FORUM_ID', '')
+
+    // Post-GET upsert 404 (thread channel deleted between GET and PATCH -> 404/10003)
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'evt-thread-1', parent_id: 'chan-1' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: async () => ({ code: 10003 }),
+      } as Response)
+
+    const notFoundResult = await createOrUpdateEventThread({
+      eventName: 'Daytona 24',
+      raceUrl: 'https://planner.example.com/events?eventId=evt-1',
+      carClasses: ['GT3'],
+      timeslots: [],
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+      updateOnly: true,
+    })
+
+    expect(notFoundResult).toEqual({
+      ok: false,
+      threadId: 'evt-thread-1',
+      error: 'Thread or starter message not found in Discord',
+    })
+
+    // Post-GET upsert 403 Forbidden (fails fast without retries or POST /threads)
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'evt-thread-1', parent_id: 'chan-1' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        statusText: 'Forbidden',
+        text: async () => 'Missing Access',
+      } as Response)
+
+    const forbiddenResult = await createOrUpdateEventThread({
+      eventName: 'Daytona 24',
+      raceUrl: 'https://planner.example.com/events?eventId=evt-1',
+      carClasses: ['GT3'],
+      timeslots: [],
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+      updateOnly: true,
+    })
+
+    expect(forbiddenResult).toEqual({
+      ok: false,
+      threadId: 'evt-thread-1',
+      error: 'Missing Discord permissions',
+    })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    const postCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'POST')
+    expect(postCalls).toHaveLength(0)
+  })
+
+  it('createOrUpdateTeamThread with updateOnly updates a legacy non-forum thread in-place and never creates replacement threads on post-GET 404/429/500', async () => {
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', '')
+
+    // 1. Legacy non-forum parent_id -> still updated in-place without recreation
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'legacy-team-thread', parent_id: 'old-notif-channel' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'legacy-msg-1', embeds: [{ fields: [] }] }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'legacy-msg-1' }),
+      } as Response)
+
+    const okResult = await createOrUpdateTeamThread({
+      teamName: 'Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      existingThreadId: 'legacy-team-thread',
+      existingMainMessageId: 'legacy-msg-1',
+      members: ['Alice'],
+      updateOnly: true,
+    })
+    expect(okResult).toEqual({ threadId: 'legacy-team-thread', mainMessageId: 'legacy-msg-1' })
+
+    // 2. Post-GET 429 during PATCH -> fails fast without retries or POST /threads
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'team-thread-1', parent_id: 'forum-chan-1' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'team-msg-1', embeds: [{ fields: [] }] }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        statusText: 'Too Many Requests',
+        text: async () => '{"retry_after":5}',
+      } as Response)
+
+    await expect(
+      createOrUpdateTeamThread({
+        teamName: 'Alpha',
+        eventName: 'Daytona 24',
+        raceStartTime: new Date('2026-07-11T12:00:00Z'),
+        existingThreadId: 'team-thread-1',
+        existingMainMessageId: 'team-msg-1',
+        members: ['Alice'],
+        updateOnly: true,
+      })
+    ).rejects.toThrow('Discord rate limit exceeded')
+
+    expect(fetch).toHaveBeenCalledTimes(3)
+    const postCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'POST')
+    expect(postCalls).toHaveLength(0)
+  })
+
+  it('rejects path-traversal Discord thread IDs in updateOnly mode before issuing any fetch', async () => {
+    const eventResult = await createOrUpdateEventThread({
+      eventName: 'Daytona 24',
+      raceUrl: 'https://planner.example.com/events?eventId=evt-1',
+      carClasses: ['GT3'],
+      timeslots: [],
+      threadId: '../channels/evil',
+      updateOnly: true,
+    })
+    expect(eventResult).toEqual({
+      ok: false,
+      threadId: '../channels/evil',
+      error: 'Invalid Discord thread ID',
+    })
+
+    await expect(
+      createOrUpdateTeamThread({
+        teamName: 'Alpha',
+        eventName: 'Daytona 24',
+        raceStartTime: new Date('2026-07-11T12:00:00Z'),
+        existingThreadId: '12345/messages/999',
+        members: ['Alice'],
+        updateOnly: true,
+      })
+    ).rejects.toThrow('Invalid Discord thread ID')
+
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

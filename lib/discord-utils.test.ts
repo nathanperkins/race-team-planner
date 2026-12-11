@@ -29,6 +29,8 @@ import {
   buildNewEventEmbeds,
   getDiscordEmbedCharCount,
   isSafeHttpUrl,
+  isSafeDiscordId,
+  formatSafeDiscordErrorMessage,
   buildRaceResultEmbed,
   buildRaceResultButtons,
   type NewEventNotificationData,
@@ -1907,6 +1909,88 @@ describe('Discord Utils', () => {
       // Only safe iRacing Result button survives
       const labels = (buttons![0].components as Array<{ label: string }>).map((b) => b.label)
       expect(labels).toEqual(['iRacing Result'])
+    })
+  })
+
+  describe('isSafeDiscordId', () => {
+    it('accepts numeric snowflakes and synthetic alphanumeric/underscore/hyphen IDs', () => {
+      expect(isSafeDiscordId('123456789012345678')).toBe(true)
+      expect(isSafeDiscordId('evt-thread_1')).toBe(true)
+    })
+
+    it('rejects path traversal, slashes, query strings, fragments, whitespace, and non-strings', () => {
+      expect(isSafeDiscordId('')).toBe(false)
+      expect(isSafeDiscordId('   ')).toBe(false)
+      expect(isSafeDiscordId('../channels/999')).toBe(false)
+      expect(isSafeDiscordId('thread/123')).toBe(false)
+      expect(isSafeDiscordId('thread?foo=1')).toBe(false)
+      expect(isSafeDiscordId('thread#frag')).toBe(false)
+      expect(isSafeDiscordId('thread 123')).toBe(false)
+      expect(isSafeDiscordId('a'.repeat(129))).toBe(false)
+      expect(isSafeDiscordId(null)).toBe(false)
+      expect(isSafeDiscordId(12345)).toBe(false)
+    })
+  })
+
+  describe('formatSafeDiscordErrorMessage', () => {
+    it('maps explicit HTTP status codes to concise safe messages', () => {
+      expect(formatSafeDiscordErrorMessage(undefined, 401)).toBe('Discord authentication failed')
+      expect(formatSafeDiscordErrorMessage(undefined, 403)).toBe('Missing Discord permissions')
+      expect(formatSafeDiscordErrorMessage(undefined, 404)).toBe(
+        'Thread or starter message not found in Discord'
+      )
+      expect(formatSafeDiscordErrorMessage(undefined, 429)).toBe('Discord rate limit exceeded')
+      expect(formatSafeDiscordErrorMessage(undefined, 500)).toBe(
+        'Discord service temporarily unavailable'
+      )
+      expect(formatSafeDiscordErrorMessage(undefined, 503)).toBe(
+        'Discord service temporarily unavailable'
+      )
+      expect(formatSafeDiscordErrorMessage(undefined, 400)).toBe('Discord API error (400)')
+    })
+
+    it('is idempotent on formatted Discord API error messages and allowlisted messages', () => {
+      expect(formatSafeDiscordErrorMessage(new Error('Discord API error (400)'))).toBe(
+        'Discord API error (400)'
+      )
+      expect(formatSafeDiscordErrorMessage(new Error('Invalid Discord thread ID'))).toBe(
+        'Invalid Discord thread ID'
+      )
+      expect(
+        formatSafeDiscordErrorMessage(
+          new Error('A Discord thread refresh is already in progress for this event.')
+        )
+      ).toBe('A Discord thread refresh is already in progress for this event.')
+      expect(
+        formatSafeDiscordErrorMessage(new Error('Thread not found or deleted in Discord'))
+      ).toBe('Thread not found or deleted in Discord')
+    })
+
+    it('maps TimeoutError and AbortError to timeout message', () => {
+      const timeoutErr = new Error('signal timed out')
+      timeoutErr.name = 'TimeoutError'
+      expect(formatSafeDiscordErrorMessage(timeoutErr)).toBe('Discord request timed out')
+
+      const abortErr = new Error('aborted')
+      abortErr.name = 'AbortError'
+      expect(formatSafeDiscordErrorMessage(abortErr)).toBe('Discord request timed out')
+    })
+
+    it('redacts raw bodies/secrets from error messages and handles non-Error values safely', () => {
+      const leaked = new Error(
+        'Failed to edit message 123: 403 Forbidden - {"token":"super-secret","code":50013}'
+      )
+      const sanitized = formatSafeDiscordErrorMessage(leaked)
+      expect(sanitized).toBe('Missing Discord permissions')
+      expect(sanitized).not.toContain('super-secret')
+
+      expect(
+        formatSafeDiscordErrorMessage(new Error('Unexpected secret=abc123 internal failure'))
+      ).toBe('Failed to update Discord thread')
+      expect(formatSafeDiscordErrorMessage('raw string secret')).toBe(
+        'Failed to update Discord thread'
+      )
+      expect(formatSafeDiscordErrorMessage(null)).toBe('Failed to update Discord thread')
     })
   })
 })

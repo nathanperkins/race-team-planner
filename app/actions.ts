@@ -29,13 +29,20 @@ import { validateIRacePlanUrl } from '@/lib/iraceplan-utils'
 import { isValidRouteId } from '@/lib/validation'
 import {
   loadRaceAssignmentData,
+  refreshAllEventDiscordThreads,
   refreshEventDiscussionThread,
   sendTeamsAssignmentNotificationWithData,
   type DroppedRegistrationSnapshot,
+  type RefreshAllEventDiscordThreadsResult,
+  type RefreshDiscordThreadFailure,
 } from '@/lib/services/team-notification-service'
 import { findOverlappingRegistrations, type OverlappingRaceInfo } from '@/lib/registration-utils'
 
-export type { DroppedRegistrationSnapshot }
+export type {
+  DroppedRegistrationSnapshot,
+  RefreshAllEventDiscordThreadsResult,
+  RefreshDiscordThreadFailure,
+}
 
 const logger = createLogger('actions')
 
@@ -3023,5 +3030,53 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
       }
     }
     return { message: 'Failed to register driver', timestamp: Date.now() }
+  }
+}
+
+export async function refreshEventDiscordThreads(
+  eventId: string
+): Promise<RefreshAllEventDiscordThreadsResult> {
+  const emptyFailure = (error: string): RefreshAllEventDiscordThreadsResult => ({
+    success: false,
+    eventFound: false,
+    refreshedCount: 0,
+    failedCount: 0,
+    totalAttempted: 0,
+    discussionThreadRefreshed: false,
+    teamThreadsRefreshed: 0,
+    failures: [],
+    error,
+  })
+
+  const normalizedEventId = typeof eventId === 'string' ? eventId.trim() : ''
+  const safeEventId = isValidRouteId(normalizedEventId) ? normalizedEventId : undefined
+
+  try {
+    const session = await auth()
+    if (!session || !session.user?.id) {
+      return emptyFailure('Unauthorized')
+    }
+
+    if (!(await isVerifiedAdmin(session))) {
+      return emptyFailure('Only admins can refresh Discord threads.')
+    }
+
+    if (!safeEventId) {
+      return emptyFailure('Invalid event ID.')
+    }
+
+    const result = await refreshAllEventDiscordThreads(safeEventId, session.user.name || undefined)
+
+    if (result.refreshedCount > 0) {
+      revalidatePath('/events')
+    }
+
+    return result
+  } catch (error) {
+    logger.error(
+      { err: error, ...(safeEventId ? { eventId: safeEventId } : {}) },
+      'Failed to refresh event Discord threads'
+    )
+    return emptyFailure('Failed to refresh Discord threads.')
   }
 }

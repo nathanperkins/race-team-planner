@@ -14,9 +14,18 @@ import {
   Car,
   ChevronDown,
   ChevronRight,
+  RefreshCw,
+  CheckCircle2,
+  AlertTriangle,
+  AlertCircle,
 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createLogger } from '@/lib/logger'
+import {
+  refreshEventDiscordThreads,
+  type RefreshAllEventDiscordThreadsResult,
+  type RefreshDiscordThreadFailure,
+} from '@/app/actions'
 
 const logger = createLogger('EventDetailModal')
 import RaceDetails from '@/components/RaceDetails'
@@ -43,6 +52,52 @@ import type { OverlappingRaceInfo } from '@/lib/registration-utils'
 import { SportingRulesetStat } from '@/components/SportingRulesetBadge'
 import EventRaceResults, { type EventRaceResultItem } from './EventRaceResults'
 import styles from './EventDetailModal.module.css'
+
+type RefreshThreadsFeedback = {
+  variant: 'success' | 'warning' | 'error'
+  message: string
+}
+
+function formatFailureSummary(failures: RefreshDiscordThreadFailure[]): string {
+  const visible = failures.slice(0, 3).map((failure) => `${failure.label} — ${failure.error}`)
+  const remaining = failures.length - visible.length
+  return remaining > 0 ? `${visible.join('; ')}; +${remaining} more` : visible.join('; ')
+}
+
+function formatRefreshDiscordFeedback(
+  result: RefreshAllEventDiscordThreadsResult
+): RefreshThreadsFeedback {
+  if (result.error && result.totalAttempted === 0) {
+    return { variant: 'error', message: result.error }
+  }
+
+  if (result.totalAttempted === 0) {
+    return { variant: 'warning', message: 'No linked Discord threads found to refresh.' }
+  }
+
+  if (result.failedCount === 0) {
+    const threadLabel = result.refreshedCount === 1 ? 'thread' : 'threads'
+    return {
+      variant: 'success',
+      message: `Refreshed ${result.refreshedCount} Discord ${threadLabel}.`,
+    }
+  }
+
+  const failureDetails = formatFailureSummary(result.failures)
+
+  if (result.refreshedCount > 0) {
+    return {
+      variant: 'warning',
+      message: `Refreshed ${result.refreshedCount} of ${result.totalAttempted} Discord threads (${result.failedCount} failed${failureDetails ? `: ${failureDetails}` : ''}).`,
+    }
+  }
+
+  const threadLabel = result.totalAttempted === 1 ? 'thread' : 'threads'
+  return {
+    variant: 'error',
+    message: `Failed to refresh ${result.failedCount} Discord ${threadLabel}${failureDetails ? `: ${failureDetails}` : ''}.`,
+  }
+}
 
 type EventWithRaces = Prisma.EventGetPayload<{
   include: {
@@ -120,10 +175,22 @@ export default function EventDetailModal({
   userRegisteredRaces = [],
 }: EventDetailModalProps) {
   const modalRef = useRef<HTMLDivElement>(null)
+  const refreshButtonRef = useRef<HTMLButtonElement>(null)
+  const refreshRequestIdRef = useRef(0)
+  const isRefreshingRef = useRef(false)
   const registrationsPanelId = useId()
   const { timeZone } = useTimeZone()
   const [allDrivers, setAllDrivers] = useState<Driver[]>([])
   const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({})
+  const [isRefreshingThreads, setIsRefreshingThreads] = useState(false)
+  const [refreshFeedback, setRefreshFeedback] = useState<RefreshThreadsFeedback | null>(null)
+
+  useEffect(() => {
+    return () => {
+      refreshRequestIdRef.current += 1
+      isRefreshingRef.current = false
+    }
+  }, [event.id])
 
   const licenseBadge = getLicenseBadgeInfo(event.licenseGroup)
   const isEligible = isLicenseEligible(userLicenseLevel, licenseBadge.license)
@@ -142,11 +209,62 @@ export default function EventDetailModal({
   const [prevShouldCollapse, setPrevShouldCollapse] = useState(shouldCollapseByDefault)
   const [registrationsExpanded, setRegistrationsExpanded] = useState(!shouldCollapseByDefault)
   if (event.id !== prevEventId || shouldCollapseByDefault !== prevShouldCollapse) {
+    const eventChanged = event.id !== prevEventId
     setPrevEventId(event.id)
     setPrevShouldCollapse(shouldCollapseByDefault)
     setRegistrationsExpanded(!shouldCollapseByDefault)
     setOpenDropdowns({})
+    if (eventChanged) {
+      setIsRefreshingThreads(false)
+      setRefreshFeedback(null)
+    }
   }
+
+  const hasLinkedDiscordThreads = useMemo(() => {
+    if (
+      typeof event.discordTeamsThreadId === 'string' &&
+      event.discordTeamsThreadId.trim().length > 0
+    ) {
+      return true
+    }
+    return event.races.some((race) =>
+      Object.values(resolveRaceTeamThreads(race.raceTeams, event.discordTeamThreads, race.id)).some(
+        (threadId) => threadId.trim().length > 0
+      )
+    )
+  }, [event.discordTeamsThreadId, event.discordTeamThreads, event.races])
+
+  const handleRefreshDiscordThreads = useCallback(async () => {
+    if (isRefreshingRef.current) return
+    const targetEventId = event.id
+    const requestId = ++refreshRequestIdRef.current
+    isRefreshingRef.current = true
+    setIsRefreshingThreads(true)
+    setRefreshFeedback(null)
+
+    try {
+      const result = await refreshEventDiscordThreads(targetEventId)
+      if (refreshRequestIdRef.current !== requestId) return
+      setRefreshFeedback(formatRefreshDiscordFeedback(result))
+    } catch (error) {
+      logger.error({ err: error, eventId: targetEventId }, 'Failed to refresh Discord threads')
+      if (refreshRequestIdRef.current !== requestId) return
+      setRefreshFeedback({
+        variant: 'error',
+        message: 'Failed to refresh Discord threads. Please try again.',
+      })
+    } finally {
+      if (refreshRequestIdRef.current === requestId) {
+        isRefreshingRef.current = false
+        setIsRefreshingThreads(false)
+      }
+    }
+  }, [event.id])
+
+  const handleDismissRefreshFeedback = useCallback(() => {
+    setRefreshFeedback(null)
+    refreshButtonRef.current?.focus()
+  }, [])
 
   const distinctDriverCount = useMemo(
     () =>
@@ -258,11 +376,77 @@ export default function EventDetailModal({
                   />
                 </>
               )}
+              {isAdmin && hasLinkedDiscordThreads && (
+                <button
+                  ref={refreshButtonRef}
+                  type="button"
+                  className={styles.refreshThreadsButton}
+                  onClick={handleRefreshDiscordThreads}
+                  disabled={isRefreshingThreads}
+                  aria-busy={isRefreshingThreads}
+                  title="Refresh content in all linked Discord threads for this event"
+                >
+                  <RefreshCw
+                    size={14}
+                    className={
+                      isRefreshingThreads
+                        ? `${styles.refreshButtonIcon} ${styles.spinIcon}`
+                        : styles.refreshButtonIcon
+                    }
+                    aria-hidden="true"
+                  />
+                  {isRefreshingThreads ? 'Refreshing...' : 'Refresh Discord Threads'}
+                </button>
+              )}
               <TimeZoneSelector compact />
             </div>
             <button className={styles.closeButton} onClick={onClose} type="button">
               <X size={24} />
             </button>
+          </div>
+
+          <div aria-live="polite" aria-atomic="true">
+            {refreshFeedback && (
+              <div
+                role={refreshFeedback.variant === 'success' ? 'status' : 'alert'}
+                className={`${styles.refreshFeedback} ${
+                  refreshFeedback.variant === 'success'
+                    ? styles.refreshFeedbackSuccess
+                    : refreshFeedback.variant === 'warning'
+                      ? styles.refreshFeedbackWarning
+                      : styles.refreshFeedbackError
+                }`}
+              >
+                {refreshFeedback.variant === 'success' ? (
+                  <CheckCircle2
+                    size={16}
+                    className={styles.refreshFeedbackIcon}
+                    aria-hidden="true"
+                  />
+                ) : refreshFeedback.variant === 'warning' ? (
+                  <AlertTriangle
+                    size={16}
+                    className={styles.refreshFeedbackIcon}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <AlertCircle
+                    size={16}
+                    className={styles.refreshFeedbackIcon}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className={styles.refreshFeedbackMessage}>{refreshFeedback.message}</span>
+                <button
+                  type="button"
+                  className={styles.refreshFeedbackDismiss}
+                  onClick={handleDismissRefreshFeedback}
+                  aria-label="Dismiss refresh status"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+            )}
           </div>
 
           <div className={styles.content}>
