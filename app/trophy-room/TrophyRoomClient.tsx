@@ -26,6 +26,7 @@ import {
   type TrophyRoomTypeFilter,
 } from '@/lib/trophy-room-filters'
 import {
+  DENTISTRY_AWARD_EXPLANATION,
   DENTISTRY_THRESHOLDS,
   expandTrophyCards,
   type TrophyRaceResultInput,
@@ -59,6 +60,7 @@ export default function TrophyRoomClient({
   const tierSelectId = useId()
   const classSelectId = useId()
   const classTooltipId = useId()
+  const dentistryFilterTooltipId = useId()
   const searchInputId = useId()
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -340,19 +342,41 @@ export default function TrophyRoomClient({
             </button>
 
             <div className={styles.typeGroup} role="group" aria-label="Trophy type filter">
-              {TROPHY_TYPE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={typeFilter === option.value}
-                  onClick={() => handleTypeSelect(option.value)}
-                  className={`${styles.typeButton} ${
-                    typeFilter === option.value ? styles.typeButtonActive : ''
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
+              {TROPHY_TYPE_OPTIONS.map((option) => {
+                const button = (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={typeFilter === option.value}
+                    aria-describedby={
+                      option.value === 'dentistry' ? dentistryFilterTooltipId : undefined
+                    }
+                    onClick={() => handleTypeSelect(option.value)}
+                    className={`${styles.typeButton} ${
+                      typeFilter === option.value ? styles.typeButtonActive : ''
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                )
+
+                if (option.value === 'dentistry') {
+                  return (
+                    <Tooltip
+                      key={option.value}
+                      id={dentistryFilterTooltipId}
+                      content={DENTISTRY_AWARD_EXPLANATION}
+                      position="bottom"
+                      multiline
+                      className={styles.typeTooltipWrap}
+                    >
+                      {button}
+                    </Tooltip>
+                  )
+                }
+
+                return button
+              })}
             </div>
 
             <div className={styles.selectField}>
@@ -463,19 +487,11 @@ export default function TrophyRoomClient({
         </section>
 
         {cards.length > 0 ? (
-          <>
-            <section className={styles.grid} aria-label="Team podium trophies and dentistry awards">
-              {cards.map((card) => (
-                <TrophyCard key={card.cardId} card={card} timeZone={viewerTimeZone} />
-              ))}
-            </section>
-            <p className={styles.footnote}>
-              Podium Trophies award 1st–3rd in class. Dentistry Awards celebrate clean-driving team
-              race finishes under {DENTISTRY_THRESHOLDS.GOLD}x/hr (Gold),{' '}
-              {DENTISTRY_THRESHOLDS.SILVER}x/hr (Silver), and {DENTISTRY_THRESHOLDS.BRONZE}x/hr
-              (Bronze) across finished, non-disqualified team results.
-            </p>
-          </>
+          <section className={styles.grid} aria-label="Team podium trophies and dentistry awards">
+            {cards.map((card) => (
+              <TrophyCard key={card.cardId} card={card} timeZone={viewerTimeZone} />
+            ))}
+          </section>
         ) : (
           <section className={styles.emptyState} aria-label="Empty trophy room">
             <div className={styles.emptyEmblems} aria-hidden="true">
@@ -575,6 +591,10 @@ export default function TrophyRoomClient({
             )}
           </section>
         )}
+
+        <footer className={styles.footnote} aria-label="Award criteria">
+          <strong>Podium Trophies</strong> award 1st–3rd in class. {DENTISTRY_AWARD_EXPLANATION}
+        </footer>
       </div>
     </div>
   )

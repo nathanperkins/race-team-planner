@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DENTISTRY_AWARD_EXPLANATION,
   DENTISTRY_THRESHOLDS,
   expandTrophyCards,
   formatDentistryBadge,
@@ -77,8 +78,11 @@ describe('getPodiumTier', () => {
 })
 
 describe('getDentistryAward', () => {
-  it('exports strict upper bound defaults (<2, <3, <4)', () => {
+  it('exports strict upper bound defaults (<2, <3, <4) and canonical explanation copy', () => {
     expect(DENTISTRY_THRESHOLDS).toEqual({ GOLD: 2, SILVER: 3, BRONZE: 4 })
+    expect(DENTISTRY_AWARD_EXPLANATION).toBe(
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+    )
   })
 
   it('enforces strict < 2, < 3, < 4 boundary values', () => {

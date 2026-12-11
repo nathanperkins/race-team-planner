@@ -1,9 +1,12 @@
 'use client'
 
+import { useId } from 'react'
 import { ExternalLink, Trophy } from 'lucide-react'
+import Tooltip from '@/components/Tooltip'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import {
+  DENTISTRY_AWARD_EXPLANATION,
   formatDentistryBadge,
   formatDentistrySummary,
   formatOrdinal,
@@ -87,6 +90,7 @@ function getCardHighlightClass(podiumTier: TrophyTier | null, hasDentistry: bool
 
 export default function EventRaceResults({ raceResults }: EventRaceResultsProps) {
   const { timeZone } = useTimeZone()
+  const dentistryTooltipBaseId = useId()
 
   if (!raceResults || raceResults.length === 0) {
     return null
@@ -102,6 +106,19 @@ export default function EventRaceResults({ raceResults }: EventRaceResultsProps)
     }
     return a.id.localeCompare(b.id)
   })
+
+  const preparedResults = sortedResults.map((result) => ({
+    result,
+    podiumTier: getPodiumTier(result),
+    dentistryAward: getDentistryAward({
+      ...result,
+      raceDurationMins: result.raceDurationMins ?? null,
+    }),
+  }))
+
+  const hasAnyDentistry = preparedResults.some(
+    ({ dentistryAward, result }) => dentistryAward && typeof result.raceDurationMins === 'number'
+  )
 
   return (
     <section
@@ -120,15 +137,11 @@ export default function EventRaceResults({ raceResults }: EventRaceResultsProps)
       </div>
 
       <div className={styles.resultsList}>
-        {sortedResults.map((result) => {
-          const podiumTier = getPodiumTier(result)
-          const dentistryAward = getDentistryAward({
-            ...result,
-            raceDurationMins: result.raceDurationMins ?? null,
-          })
+        {preparedResults.map(({ result, podiumTier, dentistryAward }) => {
           const cardHighlight = getCardHighlightClass(podiumTier, Boolean(dentistryAward))
           const carsNoun = result.carsInClass === 1 ? 'car' : 'cars'
           const iracingUrl = getIracingResultUrl(result.subsessionId)
+          const dentistryTooltipId = `${dentistryTooltipBaseId}-${result.id}`
 
           const resolvedDrivers = result.drivers.map((driver) => {
             const plannerName = driver.user?.name?.trim()
@@ -188,11 +201,22 @@ export default function EventRaceResults({ raceResults }: EventRaceResultsProps)
                     </span>
                   )}
                   {dentistryAward && typeof result.raceDurationMins === 'number' && (
-                    <span className={`${styles.badge} ${styles.badgeDentistry}`}>
-                      <span aria-hidden="true">🦷✨</span>
-                      {formatDentistryBadge(dentistryAward)} (
-                      {formatDentistrySummary(result.incidents, result.raceDurationMins)})
-                    </span>
+                    <Tooltip
+                      id={dentistryTooltipId}
+                      content={DENTISTRY_AWARD_EXPLANATION}
+                      position="bottom"
+                      multiline
+                    >
+                      <span
+                        className={`${styles.badge} ${styles.badgeDentistry} ${styles.badgeInteractive}`}
+                        tabIndex={0}
+                        aria-describedby={dentistryTooltipId}
+                      >
+                        <span aria-hidden="true">🦷✨</span>
+                        {formatDentistryBadge(dentistryAward)} (
+                        {formatDentistrySummary(result.incidents, result.raceDurationMins)})
+                      </span>
+                    </Tooltip>
                   )}
                   {result.isDisqualified && (
                     <span className={`${styles.badge} ${styles.badgeStatus}`}>
@@ -263,6 +287,8 @@ export default function EventRaceResults({ raceResults }: EventRaceResultsProps)
           )
         })}
       </div>
+
+      {hasAnyDentistry && <p className={styles.footnote}>{DENTISTRY_AWARD_EXPLANATION}</p>}
     </section>
   )
 }

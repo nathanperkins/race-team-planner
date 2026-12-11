@@ -13,6 +13,12 @@ export const DENTISTRY_THRESHOLDS = {
   BRONZE: 4,
 } as const
 
+/**
+ * Canonical user-facing explanation of Dentistry Award eligibility and tier cutoffs.
+ * Shared across tooltips and footers so copy never drifts from `DENTISTRY_THRESHOLDS`.
+ */
+export const DENTISTRY_AWARD_EXPLANATION = `Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < ${DENTISTRY_THRESHOLDS.GOLD}x/hr · Silver < ${DENTISTRY_THRESHOLDS.SILVER}x/hr · Bronze < ${DENTISTRY_THRESHOLDS.BRONZE}x/hr.`
+
 export interface PodiumEligibilityInput {
   isFinished: boolean
   isDisqualified: boolean

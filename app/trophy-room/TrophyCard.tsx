@@ -1,5 +1,8 @@
+import { useId } from 'react'
 import { ExternalLink } from 'lucide-react'
+import Tooltip from '@/components/Tooltip'
 import {
+  DENTISTRY_AWARD_EXPLANATION,
   formatDentistryBadge,
   formatDentistrySummary,
   formatPodiumAccessibleLabel,
@@ -47,6 +50,7 @@ function formatRaceDate(date: Date, timeZone: string): string {
 }
 
 export default function TrophyCard({ card, timeZone }: TrophyCardProps) {
+  const dentistryTooltipId = useId()
   const isPodium = card.kind === 'PODIUM'
   const cardToneClass = isPodium
     ? PODIUM_TONE_CLASSES[card.tier]
@@ -93,12 +97,29 @@ export default function TrophyCard({ card, timeZone }: TrophyCardProps) {
 
           <div className={styles.cardHeading}>
             <div className={styles.badgeRow}>
-              <span
-                className={`${styles.primaryBadge} ${badgeTierClass}`}
-                aria-label={primaryBadgeAriaLabel}
-              >
-                {primaryBadgeText}
-              </span>
+              {isPodium ? (
+                <span
+                  className={`${styles.primaryBadge} ${badgeTierClass}`}
+                  aria-label={primaryBadgeAriaLabel}
+                >
+                  {primaryBadgeText}
+                </span>
+              ) : (
+                <Tooltip
+                  id={dentistryTooltipId}
+                  content={DENTISTRY_AWARD_EXPLANATION}
+                  position="bottom"
+                  multiline
+                >
+                  <span
+                    className={`${styles.primaryBadge} ${badgeTierClass} ${styles.badgeWithTooltip}`}
+                    tabIndex={0}
+                    aria-describedby={dentistryTooltipId}
+                  >
+                    {primaryBadgeText}
+                  </span>
+                </Tooltip>
+              )}
               <span className={styles.secondaryPill}>{secondaryPillText}</span>
             </div>
             <h2 className={styles.eventName}>{card.eventName}</h2>

@@ -112,6 +112,20 @@ export default async function AdminPage() {
         </p>
       </section>
 
+      <section id="feature-previews" className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <h2 className={styles.sectionTitle}>Feature Previews</h2>
+        </div>
+        <div className={styles.previewPlaceholder}>
+          <p className={styles.previewPlaceholderTitle}>
+            There are no preview features at the moment.
+          </p>
+          <p className={styles.emptyText}>
+            Upcoming features in internal admin preview will appear here before launch.
+          </p>
+        </div>
+      </section>
+
       <section id="maintenance" className={styles.section}>
         <div className={styles.sectionHeader}>
           <h2 className={styles.sectionTitle}>Maintenance Mode</h2>

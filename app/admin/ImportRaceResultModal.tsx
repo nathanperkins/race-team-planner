@@ -12,9 +12,11 @@ import {
   UserCheck,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import Tooltip from '@/components/Tooltip'
 import { createLogger } from '@/lib/logger'
 import {
+  DENTISTRY_AWARD_EXPLANATION,
   formatDentistryBadge,
   formatPodiumBadge,
   formatTrophyDuration,
@@ -78,6 +80,7 @@ export default function ImportRaceResultModal({ onClose }: ImportRaceResultModal
 
   const backdropRef = useRef<HTMLDivElement>(null)
   const subsessionInputRef = useRef<HTMLInputElement>(null)
+  const dentistryTooltipBaseId = useId()
 
   const isBusy = isPreviewing || isImporting
 
@@ -386,135 +389,160 @@ export default function ImportRaceResultModal({ onClose }: ImportRaceResultModal
                 </div>
 
                 <div className={styles.teamList}>
-                  {preview.teamEntries.map((entry) => {
-                    const isSelected = selectedTeamIds.includes(entry.iracingTeamId)
-                    const liveDentistryAward = getDentistryAward({
-                      isFinished: entry.isFinished,
-                      isDisqualified: entry.isDisqualified,
-                      incidents: entry.incidents,
-                      raceDurationMins: effectiveDurationMins,
-                    })
-
-                    const statusLabel = entry.isDisqualified
-                      ? 'Disqualified'
-                      : entry.isFinished
-                        ? 'Finished'
-                        : entry.reasonOut || 'DNF'
+                  {(() => {
+                    const preparedEntries = preview.teamEntries.map((entry) => ({
+                      entry,
+                      liveDentistryAward: getDentistryAward({
+                        isFinished: entry.isFinished,
+                        isDisqualified: entry.isDisqualified,
+                        incidents: entry.incidents,
+                        raceDurationMins: effectiveDurationMins,
+                      }),
+                    }))
+                    const hasAnyDentistry = preparedEntries.some(
+                      ({ liveDentistryAward }) => liveDentistryAward !== null
+                    )
 
                     return (
-                      <div
-                        key={entry.iracingTeamId}
-                        className={`${styles.teamCard} ${isSelected ? styles.teamCardSelected : ''}`}
-                      >
-                        <div className={styles.teamCardTop}>
-                          <label className={styles.teamCheckboxLabel}>
-                            <input
-                              type="checkbox"
-                              className={styles.teamCheckbox}
-                              checked={isSelected}
-                              onChange={() => toggleTeamSelection(entry.iracingTeamId)}
-                              disabled={isBusy}
-                            />
-                            <div className={styles.teamIdentity}>
-                              <div className={styles.teamNameRow}>
-                                <span className={styles.teamName}>{entry.teamName}</span>
-                                {entry.matchedOrgTeamId && (
-                                  <span className={styles.orgBadge}>Org Team</span>
+                      <>
+                        {preparedEntries.map(({ entry, liveDentistryAward }) => {
+                          const isSelected = selectedTeamIds.includes(entry.iracingTeamId)
+                          const statusLabel = entry.isDisqualified
+                            ? 'Disqualified'
+                            : entry.isFinished
+                              ? 'Finished'
+                              : entry.reasonOut || 'DNF'
+
+                          return (
+                            <div
+                              key={entry.iracingTeamId}
+                              className={`${styles.teamCard} ${isSelected ? styles.teamCardSelected : ''}`}
+                            >
+                              <div className={styles.teamCardTop}>
+                                <label className={styles.teamCheckboxLabel}>
+                                  <input
+                                    type="checkbox"
+                                    className={styles.teamCheckbox}
+                                    checked={isSelected}
+                                    onChange={() => toggleTeamSelection(entry.iracingTeamId)}
+                                    disabled={isBusy}
+                                  />
+                                  <div className={styles.teamIdentity}>
+                                    <div className={styles.teamNameRow}>
+                                      <span className={styles.teamName}>{entry.teamName}</span>
+                                      {entry.matchedOrgTeamId && (
+                                        <span className={styles.orgBadge}>Org Team</span>
+                                      )}
+                                      {entry.alreadyImported && (
+                                        <span className={styles.reimportBadge}>
+                                          Already imported · will update
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className={styles.teamStatsRow}>
+                                      <span>
+                                        Class: P{entry.finishPositionInClass} / {entry.carsInClass}{' '}
+                                        ({entry.carClassName})
+                                      </span>
+                                      <span>
+                                        Overall: P{entry.finishPosition} / {entry.carsOverall}
+                                      </span>
+                                      {entry.carName && <span>{entry.carName}</span>}
+                                      <span>{entry.lapsComplete} laps</span>
+                                      <span>{entry.incidents}x</span>
+                                      <span
+                                        className={
+                                          entry.isFinished && !entry.isDisqualified
+                                            ? styles.statusFinished
+                                            : styles.statusNotFinished
+                                        }
+                                      >
+                                        {statusLabel}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </label>
+                              </div>
+
+                              <div className={styles.awardsRow}>
+                                {entry.podiumTier && (
+                                  <span
+                                    className={`${styles.awardBadge} ${getTierClassName(entry.podiumTier)}`}
+                                  >
+                                    <Trophy size={13} aria-hidden="true" />
+                                    {formatTrophyTierLabel(entry.podiumTier)} Podium ·{' '}
+                                    {formatPodiumBadge(
+                                      entry.finishPositionInClass,
+                                      entry.carsInClass,
+                                      entry.carClassName
+                                    )}
+                                  </span>
                                 )}
-                                {entry.alreadyImported && (
-                                  <span className={styles.reimportBadge}>
-                                    Already imported · will update
+                                {liveDentistryAward && (
+                                  <Tooltip
+                                    id={`${dentistryTooltipBaseId}-${entry.iracingTeamId}`}
+                                    content={DENTISTRY_AWARD_EXPLANATION}
+                                    position="bottom"
+                                    multiline
+                                  >
+                                    <span
+                                      className={`${styles.awardBadge} ${styles.awardBadgeInteractive} ${getTierClassName(liveDentistryAward.tier)}`}
+                                      tabIndex={0}
+                                      aria-describedby={`${dentistryTooltipBaseId}-${entry.iracingTeamId}`}
+                                    >
+                                      <Sparkles size={13} aria-hidden="true" />
+                                      {formatDentistryBadge(liveDentistryAward)}
+                                    </span>
+                                  </Tooltip>
+                                )}
+                                {!entry.podiumTier && !liveDentistryAward && (
+                                  <span className={styles.noAwardsNote}>
+                                    No Podium or Dentistry awards (result is still saved to race
+                                    history)
                                   </span>
                                 )}
                               </div>
-                              <div className={styles.teamStatsRow}>
-                                <span>
-                                  Class: P{entry.finishPositionInClass} / {entry.carsInClass} (
-                                  {entry.carClassName})
+
+                              <div className={styles.driversSection}>
+                                <span className={styles.driversLabel}>
+                                  Drivers ({entry.drivers.length})
                                 </span>
-                                <span>
-                                  Overall: P{entry.finishPosition} / {entry.carsOverall}
-                                </span>
-                                {entry.carName && <span>{entry.carName}</span>}
-                                <span>{entry.lapsComplete} laps</span>
-                                <span>{entry.incidents}x</span>
-                                <span
-                                  className={
-                                    entry.isFinished && !entry.isDisqualified
-                                      ? styles.statusFinished
-                                      : styles.statusNotFinished
-                                  }
-                                >
-                                  {statusLabel}
-                                </span>
+                                <ul className={styles.driverList}>
+                                  {entry.drivers.map((driver) => (
+                                    <li
+                                      key={driver.custId}
+                                      className={`${styles.driverChip} ${
+                                        driver.linkedUserId ? styles.driverLinked : ''
+                                      }`}
+                                    >
+                                      {driver.linkedUserId ? (
+                                        <>
+                                          <UserCheck size={13} aria-hidden="true" />
+                                          <span>{driver.linkedUserName || driver.displayName}</span>
+                                          <span className={styles.driverStatusTag}>Linked</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <span>{driver.displayName}</span>
+                                          <span className={styles.driverUnlinkedTag}>Unlinked</span>
+                                        </>
+                                      )}
+                                      <span className={styles.driverMeta}>
+                                        ({driver.lapsComplete}L · {driver.incidents}x)
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
                               </div>
                             </div>
-                          </label>
-                        </div>
-
-                        <div className={styles.awardsRow}>
-                          {entry.podiumTier && (
-                            <span
-                              className={`${styles.awardBadge} ${getTierClassName(entry.podiumTier)}`}
-                            >
-                              <Trophy size={13} aria-hidden="true" />
-                              {formatTrophyTierLabel(entry.podiumTier)} Podium ·{' '}
-                              {formatPodiumBadge(
-                                entry.finishPositionInClass,
-                                entry.carsInClass,
-                                entry.carClassName
-                              )}
-                            </span>
-                          )}
-                          {liveDentistryAward && (
-                            <span
-                              className={`${styles.awardBadge} ${getTierClassName(liveDentistryAward.tier)}`}
-                            >
-                              <Sparkles size={13} aria-hidden="true" />
-                              {formatDentistryBadge(liveDentistryAward)}
-                            </span>
-                          )}
-                          {!entry.podiumTier && !liveDentistryAward && (
-                            <span className={styles.noAwardsNote}>
-                              No Podium or Dentistry awards (result is still saved to race history)
-                            </span>
-                          )}
-                        </div>
-
-                        <div className={styles.driversSection}>
-                          <span className={styles.driversLabel}>
-                            Drivers ({entry.drivers.length})
-                          </span>
-                          <ul className={styles.driverList}>
-                            {entry.drivers.map((driver) => (
-                              <li
-                                key={driver.custId}
-                                className={`${styles.driverChip} ${
-                                  driver.linkedUserId ? styles.driverLinked : ''
-                                }`}
-                              >
-                                {driver.linkedUserId ? (
-                                  <>
-                                    <UserCheck size={13} aria-hidden="true" />
-                                    <span>{driver.linkedUserName || driver.displayName}</span>
-                                    <span className={styles.driverStatusTag}>Linked</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span>{driver.displayName}</span>
-                                    <span className={styles.driverUnlinkedTag}>Unlinked</span>
-                                  </>
-                                )}
-                                <span className={styles.driverMeta}>
-                                  ({driver.lapsComplete}L · {driver.incidents}x)
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
+                          )
+                        })}
+                        {hasAnyDentistry && (
+                          <p className={styles.dentistryFootnote}>{DENTISTRY_AWARD_EXPLANATION}</p>
+                        )}
+                      </>
                     )
-                  })}
+                  })()}
                 </div>
               </div>
 

@@ -178,6 +178,10 @@
   color: #ffffff;
 }
 
+.typeTooltipWrap {
+  display: inline-flex;
+}
+
 .selectField {
   display: inline-flex;
   align-items: center;
@@ -390,6 +394,27 @@
     padding: 0.45rem 0.55rem;
   }
 
+  .typeTooltipWrap {
+    flex: 1 1 auto;
+  }
+
+  .typeTooltipWrap > .typeButton {
+    width: 100%;
+  }
+
+  .typeTooltipWrap > [role='tooltip'] {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+
+  .typeTooltipWrap > [role='tooltip']::before,
+  .typeTooltipWrap > [role='tooltip']::after {
+    left: auto;
+    right: 2.5rem;
+    transform: none;
+  }
+
   .selectField {
     width: 100%;
     justify-content: space-between;
@@ -458,6 +483,11 @@
 
 .card:hover {
   transform: translateY(-2px);
+}
+
+.card:hover,
+.card:focus-within {
+  z-index: 10;
 }
 
 /* Podium metallic treatments */
@@ -579,6 +609,15 @@
   border: 1px solid transparent;
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+.badgeWithTooltip {
+  cursor: help;
+}
+
+.badgeWithTooltip:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
 }
 
 .badgeGold {
@@ -885,11 +924,18 @@
 }
 
 .footnote {
-  margin: 1.5rem 0 0;
+  margin: 1.75rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(51, 65, 85, 0.7);
   font-size: 0.78rem;
   line-height: 1.55;
   color: #94a3b8;
   text-align: center;
+}
+
+.footnote strong {
+  color: #cbd5e1;
+  font-weight: 600;
 }
 
 @media (prefers-reduced-motion: reduce) {

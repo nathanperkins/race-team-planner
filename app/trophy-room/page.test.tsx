@@ -89,7 +89,7 @@ const sampleResults = [
     finishPositionInClass: 1,
     carsInClass: 18,
     strengthOfField: 2180,
-    incidents: 14, // 2.33x/hr -> Silver Dentistry under default 2/3/4, Gold under 2.5/3/4!
+    incidents: 14, // 2.33x/hr -> Silver Dentistry under locked 2/3/4 cutoffs
     isFinished: true,
     isDisqualified: false,
     drivers: [
@@ -267,12 +267,41 @@ describe('TrophyRoomPage', () => {
     expect(gradientIds.length).toBe(4)
     expect(new Set(gradientIds).size).toBe(gradientIds.length)
 
-    // Scoring criteria footnote stays visible alongside populated trophies
-    expect(
-      screen.getByText(
-        /Dentistry Awards celebrate clean-driving team race finishes under 2x\/hr \(Gold\), 3x\/hr \(Silver\), and 4x\/hr \(Bronze\)/
+    // Dentistry Award tooltips on Dentistry cards and the Dentistry Awards filter button
+    const dentistryFilterButton = screen.getByRole('button', { name: 'Dentistry Awards' })
+    const filterTooltipId = dentistryFilterButton.getAttribute('aria-describedby')
+    expect(filterTooltipId).toBeTruthy()
+    const filterTooltip = document.getElementById(filterTooltipId!)
+    expect(filterTooltip).toHaveAttribute('role', 'tooltip')
+    expect(filterTooltip).toHaveTextContent(
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+    )
+
+    const bronzeCardBadge = within(cards[0]).getByText('Bronze Dentistry · 3.17x/hr')
+    const silverCardBadge = within(cards[2]).getByText('Silver Dentistry · 2.33x/hr')
+    expect(bronzeCardBadge).toHaveAttribute('tabIndex', '0')
+    expect(silverCardBadge).toHaveAttribute('tabIndex', '0')
+    const bronzeTooltipId = bronzeCardBadge.getAttribute('aria-describedby')
+    const silverTooltipId = silverCardBadge.getAttribute('aria-describedby')
+    expect(bronzeTooltipId).toBeTruthy()
+    expect(silverTooltipId).toBeTruthy()
+    expect(new Set([filterTooltipId, bronzeTooltipId, silverTooltipId]).size).toBe(3)
+    for (const id of [bronzeTooltipId!, silverTooltipId!]) {
+      const cardTooltip = document.getElementById(id)
+      expect(cardTooltip).toHaveAttribute('role', 'tooltip')
+      expect(cardTooltip).toHaveTextContent(
+        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
       )
-    ).toBeInTheDocument()
+    }
+
+    // Podium badge does not attach a Dentistry tooltip
+    expect(within(cards[1]).getByText('1st of 18 in GT3')).not.toHaveAttribute('aria-describedby')
+
+    // Scoring criteria footer stays visible alongside populated trophies
+    const footer = screen.getByRole('contentinfo', { name: 'Award criteria' })
+    expect(footer).toHaveTextContent(
+      'Podium Trophies award 1st–3rd in class. Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+    )
   })
 
   it('ignores stale preview localStorage settings for admins and enforces locked 2/3/4 cutoffs', async () => {
@@ -517,6 +546,9 @@ describe('TrophyRoomPage', () => {
     expect(
       screen.getByText('Dentistry: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr')
     ).toBeInTheDocument()
+    expect(screen.getByRole('contentinfo', { name: 'Award criteria' })).toHaveTextContent(
+      'Podium Trophies award 1st–3rd in class. Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+    )
   })
 
   it('filters by My Trophies matching userId and/or iracingCustomerId without exposing other users IDs', async () => {
@@ -692,10 +724,13 @@ describe('TrophyRoomPage', () => {
     // Reset back to All Classes, then toggle My Trophies (only GT3 exists for Nathan in sampleResults) -> disables Car Class!
     await user.selectOptions(classSelect, '')
     await user.click(screen.getByRole('button', { name: /my trophies/i }))
-    expect(screen.getByLabelText('Car Class')).toBeDisabled()
-    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent(
-      /Only GT3 trophies appear in the active set/i
-    )
+    const disabledClassSelect = screen.getByLabelText('Car Class')
+    expect(disabledClassSelect).toBeDisabled()
+    const singleClassTooltipId = disabledClassSelect.getAttribute('aria-describedby')
+    expect(singleClassTooltipId).toBeTruthy()
+    const singleClassTooltip = document.getElementById(singleClassTooltipId!)
+    expect(singleClassTooltip).toHaveAttribute('role', 'tooltip')
+    expect(singleClassTooltip).toHaveTextContent(/Only GT3 trophies appear in the active set/i)
     unmount()
 
     // Empty dataset (0 classes) -> disabled with empty-set tooltip
@@ -703,9 +738,11 @@ describe('TrophyRoomPage', () => {
     render(await TrophyRoomPage({}))
     const emptyClassSelect = screen.getByLabelText('Car Class')
     expect(emptyClassSelect).toBeDisabled()
-    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent(
-      /No car classes available in the active trophies/i
-    )
+    const emptyClassTooltipId = emptyClassSelect.getAttribute('aria-describedby')
+    expect(emptyClassTooltipId).toBeTruthy()
+    const emptyClassTooltip = document.getElementById(emptyClassTooltipId!)
+    expect(emptyClassTooltip).toHaveAttribute('role', 'tooltip')
+    expect(emptyClassTooltip).toHaveTextContent(/No car classes available in the active trophies/i)
   })
 
   it('searches case-insensitively by event or track name, updates URL debounced, preserves filters on timeframe switch, and resets cleanly from empty state', async () => {
@@ -747,6 +784,9 @@ describe('TrophyRoomPage', () => {
     expect(
       screen.getByRole('heading', { level: 2, name: 'No trophies match your filters' })
     ).toBeInTheDocument()
+    expect(screen.getByRole('contentinfo', { name: 'Award criteria' })).toHaveTextContent(
+      'Podium Trophies award 1st–3rd in class. Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+    )
 
     // Click Reset filters in empty state -> restores all 4 cards and pushes clean URL
     const resetButtons = screen.getAllByRole('button', { name: /reset filters/i })
@@ -904,5 +944,41 @@ describe('TrophyRoomPage', () => {
     expect(
       screen.getByRole('heading', { level: 2, name: 'No trophies match your filters' })
     ).toBeInTheDocument()
+  })
+
+  it('filters out finished non-podium high-incident results server-side before passing props to the client', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      ...sampleResults,
+      {
+        id: 'race-non-trophy',
+        subsessionId: 89999999,
+        eventName: 'Rough Midpack Enduro',
+        trackName: 'Monza',
+        trackConfig: null,
+        carClassName: 'TCR',
+        startTime: new Date('2026-11-15T12:00:00Z'),
+        raceDurationMins: 360,
+        finishPositionInClass: 7,
+        carsInClass: 20,
+        strengthOfField: 1950,
+        incidents: 36, // 6.0x/hr -> no Podium and no Dentistry
+        isFinished: true,
+        isDisqualified: false,
+        drivers: [{ custId: 800001, userId: null, displayName: 'Midpack Driver', user: null }],
+      },
+    ] as any)
+
+    const jsx = await TrophyRoomPage({})
+    const { container } = render(jsx)
+
+    expect(screen.getAllByRole('article')).toHaveLength(4)
+    expect(screen.getByText('4 trophies · 2 Podiums · 2 Dentistry')).toBeInTheDocument()
+    expect(container.innerHTML).not.toContain('Rough Midpack Enduro')
+    expect(container.innerHTML).not.toContain('89999999')
+    expect(screen.queryByRole('option', { name: 'TCR' })).not.toBeInTheDocument()
   })
 })

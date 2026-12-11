@@ -15,7 +15,7 @@ Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` G
 ### Trophy Room & Dentistry Awards
 
 - **Graduate Trophy Room (Podiums) to all members** - Opened `/trophy-room` and its Sidebar navigation link below **Hall of Fame** to all authenticated onboarded members (removing the admin-only preview gate and sidebar badge), and enabled the **View Trophy Room** link button on post-race Discord podium notifications ([#413](https://github.com/nathanperkins/race-team-planner/issues/413) by [Nathan])
-- **Lock Dentistry Awards cutoffs (`2x` / `3x` / `4x`) and graduate to all members** - Finalized clean-driving Dentistry Award tiers (`Gold < 2x/hr`, `Silver < 3x/hr`, `Bronze < 4x/hr`), enabled Dentistry Awards across Trophy Room, Event Details race result cards, the Admin Result Import preview modal, and public Discord race result embeds & **View Trophy Room** buttons, and removed all temporary admin feature preview toggles and cutoff controls ([#385](https://github.com/nathanperkins/race-team-planner/issues/385) by [Nathan])
+- **Lock Dentistry Awards cutoffs (`2x` / `3x` / `4x`) and graduate to all members** - Finalized clean-driving Dentistry Award tiers (`Gold < 2x/hr`, `Silver < 3x/hr`, `Bronze < 4x/hr`), enabled Dentistry Awards with cutoff tooltips and footer explanations across Trophy Room, Event Details race result cards, and the Admin Result Import modal as well as public Discord race result embeds & **View Trophy Room** buttons, and replaced the temporary admin preview controls with a clean empty-state placeholder under `/admin#feature-previews` ([#385](https://github.com/nathanperkins/race-team-planner/issues/385) by [Nathan])
 
 ## Version 1.9.1 {#version-1.9.1}
 
