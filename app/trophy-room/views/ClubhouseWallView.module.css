@@ -1,0 +1,616 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+/* Bucket Legend Strip */
+.legendGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.legendCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 10px;
+  background: rgba(20, 22, 28, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.legendCardMonumental {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: rgba(34, 24, 12, 0.55);
+}
+
+.legendIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(30, 33, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  font-size: 0.9rem;
+  flex-shrink: 0;
+}
+
+.legendBody {
+  min-width: 0;
+}
+
+.legendHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.legendTitle {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #f3f4f6;
+}
+
+.legendRange {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.08rem 0.38rem;
+  border-radius: 5px;
+  background: rgba(15, 17, 22, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #fde68a;
+}
+
+.legendSub {
+  margin-top: 0.2rem;
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: #9ca3af;
+}
+
+/* Action Bar (Shuffle / Pin Specials / Wall Bays / Unique Styles Counter) */
+.actionStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 10px;
+  background: rgba(18, 20, 26, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+
+.actionMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+}
+
+.actionPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+}
+
+.actionPillAccent {
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
+}
+
+.actionControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pinToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 7px;
+  background: rgba(12, 14, 18, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+  font-size: 0.74rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.shuffleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.34rem 0.75rem;
+  border-radius: 7px;
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  background: #f59e0b;
+  color: #110f0c;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    transform 140ms ease;
+}
+
+.shuffleBtn:hover {
+  background: #fbbf24;
+  transform: translateY(-1px);
+}
+
+.bayNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 8px;
+  background: rgba(12, 14, 18, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.bayBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(30, 35, 46, 0.9);
+  color: #f3f4f6;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bayBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.bayLabel {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fcd34d;
+  padding: 0 0.3rem;
+}
+
+/* ================================================================
+   WEATHERED 2D RACING CLUBHOUSE WALL
+   ================================================================ */
+.clubhouseWall {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid #353840;
+  background-color: #25282e;
+  background-image:
+    radial-gradient(ellipse 78% 36% at 50% 0%, rgba(255, 224, 166, 0.16) 0%, transparent 72%),
+    radial-gradient(ellipse 118% 104% at 50% 50%, transparent 44%, rgba(7, 8, 10, 0.76) 100%),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 54px,
+      rgba(10, 12, 16, 0.28) 54px,
+      rgba(10, 12, 16, 0.28) 56px
+    ),
+    radial-gradient(circle at 14% 22%, rgba(168, 160, 145, 0.09) 0%, transparent 28%),
+    radial-gradient(circle at 86% 72%, rgba(12, 14, 17, 0.36) 0%, transparent 34%),
+    radial-gradient(circle at 60% 16%, rgba(190, 176, 152, 0.08) 0%, transparent 26%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+  box-shadow:
+    inset 0 18px 48px rgba(0, 0, 0, 0.6),
+    0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.wallOverlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.stage {
+  position: relative;
+  z-index: 2;
+  padding: 22px 20px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.shelfRow {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.shelfHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 0 4px;
+}
+
+.shelfStencil {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: rgba(235, 226, 208, 0.88);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.72);
+  background: rgba(14, 16, 20, 0.72);
+  border: 1px dashed rgba(214, 198, 170, 0.3);
+  padding: 4px 10px;
+  border-radius: 4px;
+}
+
+.shelfBadge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 5px;
+  background: rgba(14, 16, 20, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #d6d3d1;
+}
+
+.shelfBadgeGold {
+  border-color: rgba(217, 119, 6, 0.5);
+  color: #fde68a;
+}
+
+.shelfBadgeEmerald {
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #6ee7b7;
+}
+
+/* Wall-Mounted Plaques */
+.wallPlaquesRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 16px;
+  padding: 10px 12px 4px;
+  flex-wrap: wrap;
+}
+
+.plaqueSpot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 0 auto;
+  background: transparent;
+  border: none;
+  padding: 12px 6px 4px;
+  cursor: pointer;
+  color: inherit;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  outline: none;
+}
+
+.plaqueSpot:hover,
+.plaqueSpot:focus-visible {
+  transform: translateY(-4px) scale(1.03);
+  z-index: 10;
+}
+
+.plaqueSpot:focus-visible .spotLabel,
+.trophySpot:focus-visible .spotLabel {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.5);
+}
+
+.wallNail {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #d6d3d1 0%, #57534e 60%, #1c1917 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
+  margin-bottom: -4px;
+  z-index: 3;
+}
+
+/* Shelf Trophies Lineup */
+.trophiesLineup {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 12px;
+  padding: 16px 12px 0;
+  min-height: 220px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #475569 transparent;
+}
+
+.trophiesLineupHero {
+  min-height: 274px;
+}
+
+.trophySpot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  background: transparent;
+  border: none;
+  padding: 8px 4px 0;
+  cursor: pointer;
+  color: inherit;
+  transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  outline: none;
+}
+
+.trophySpot:hover,
+.trophySpot:focus-visible {
+  transform: translateY(-6px) scale(1.035);
+  z-index: 12;
+}
+
+.svgWrap {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  filter: drop-shadow(5px 9px 10px rgba(0, 0, 0, 0.68));
+}
+
+.patinaAntique .svgWrap {
+  filter: sepia(0.28) saturate(0.76) contrast(0.96) brightness(0.91)
+    drop-shadow(5px 9px 10px rgba(0, 0, 0, 0.72));
+}
+
+.patinaWarm .svgWrap {
+  filter: sepia(0.14) saturate(0.88) brightness(0.96) drop-shadow(5px 9px 10px rgba(0, 0, 0, 0.68));
+}
+
+.companionPair {
+  display: inline-flex;
+  align-items: flex-end;
+}
+
+.companionTooth {
+  margin-left: -10px;
+  margin-bottom: 1px;
+  position: relative;
+  z-index: 4;
+  filter: drop-shadow(3px 5px 6px rgba(0, 0, 0, 0.78));
+}
+
+.contactShadow {
+  width: 78%;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.85) 0%,
+    rgba(0, 0, 0, 0.35) 55%,
+    transparent 78%
+  );
+  pointer-events: none;
+}
+
+.spotTag {
+  position: absolute;
+  top: -4px;
+  right: 2px;
+  font-size: 10px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(14, 16, 21, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e5e7eb;
+  white-space: nowrap;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
+  z-index: 6;
+}
+
+.spotTagBespoke {
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fde68a;
+  background: rgba(45, 29, 7, 0.92);
+}
+
+.spotMine {
+  position: absolute;
+  top: -4px;
+  left: 2px;
+  font-size: 9px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(12, 54, 42, 0.94);
+  border: 1px solid rgba(52, 211, 153, 0.6);
+  color: #6ee7b7;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
+  z-index: 6;
+}
+
+.spotLabel {
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(14, 16, 20, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  text-align: center;
+  max-width: 148px;
+  min-width: 112px;
+  backdrop-filter: blur(4px);
+}
+
+.spotTitle {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f3f4f6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spotMeta {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #a8a29e;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Heavy Scarred Oak Plank */
+.woodPlank {
+  position: relative;
+  height: 22px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #825937 0%, #634022 26%, #4a2e17 72%, #2c1a0c 100%);
+  border-top: 1px solid rgba(238, 198, 148, 0.34);
+  border-bottom: 2px solid #160c05;
+  box-shadow:
+    0 14px 24px rgba(0, 0, 0, 0.78),
+    0 3px 6px rgba(0, 0, 0, 0.6),
+    inset 0 2px 3px rgba(255, 226, 185, 0.14);
+  overflow: hidden;
+}
+
+.woodPlank::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 48px,
+      rgba(22, 11, 4, 0.24) 48px,
+      rgba(22, 11, 4, 0.24) 51px,
+      transparent 51px,
+      transparent 125px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 224, 180, 0.05) 0px,
+      rgba(255, 224, 180, 0.05) 2px,
+      transparent 2px,
+      transparent 5px
+    );
+}
+
+.shelfBrackets {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 9%;
+  height: 16px;
+  pointer-events: none;
+}
+
+.ironBracket {
+  width: 14px;
+  height: 16px;
+  background: linear-gradient(180deg, #27292f 0%, #14161a 100%);
+  border: 1px solid #3c3f48;
+  border-top: none;
+  clip-path: polygon(0 0, 100% 0, 68% 100%, 32% 100%);
+  box-shadow: 0 5px 8px rgba(0, 0, 0, 0.7);
+}
+
+/* Storage Footer Strip */
+.storageFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 8px;
+  background: rgba(12, 14, 18, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #a8a29e;
+}
+
+.storageLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.storageLinkBtn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #fcd34d;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.storageLinkBtn:hover {
+  color: #fef08a;
+}
+
+@media (max-width: 960px) {
+  .legendGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .legendGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .stage {
+    padding: 16px 12px 22px;
+    gap: 18px;
+  }
+
+  .trophiesLineup {
+    justify-content: flex-start;
+    padding: 14px 6px 0;
+  }
+}

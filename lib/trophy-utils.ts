@@ -65,6 +65,9 @@ export interface TrophyRaceResultInput {
   lapsComplete?: number | null
   finishPositionInClass: number
   carsInClass: number
+  carsOverall?: number | null
+  /** Optional split count across the event timeslot (when available from associated_subsession_ids or sample data). */
+  splitCount?: number | null
   strengthOfField: number
   incidents: number
   isFinished: boolean
@@ -98,6 +101,9 @@ export interface TrophyCardBase {
   startTime: Date
   seasonLabel: string
   strengthOfField: number
+  carsInClass?: number
+  carsOverall?: number | null
+  splitCount?: number | null
   raceDurationMins?: number | null
   lapsComplete?: number | null
   drivers: TrophyDriverDisplay[]
@@ -139,6 +145,9 @@ export interface TrophyDisplayItem {
   startTime: Date
   seasonLabel: string
   strengthOfField: number
+  carsInClass: number
+  carsOverall: number
+  splitCount: number | null
   raceDurationMins: number | null
   lapsComplete: number | null
   drivers: TrophyDriverDisplay[]
@@ -349,8 +358,12 @@ export function formatPodiumAccessibleLabel(
   return place
 }
 
+export function formatIncidentsPerHour(incidentsPerHour: number): string {
+  return `${incidentsPerHour.toFixed(2)}x/hr`
+}
+
 export function formatDentistryBadge(award: DentistryAward): string {
-  return `${TIER_LABELS[award.tier]} Dentistry · ${award.incidentsPerHour.toFixed(2)}x/hr`
+  return `${TIER_LABELS[award.tier]} Dentistry · ${formatIncidentsPerHour(award.incidentsPerHour)}`
 }
 
 export function formatDentistrySummary(incidents: number, durationMins: number): string {
@@ -607,6 +620,25 @@ export function expandTrophyCards(
         ? Math.trunc(result.lapsComplete)
         : null
 
+    const carsInClass =
+      typeof result.carsInClass === 'number' &&
+      Number.isFinite(result.carsInClass) &&
+      result.carsInClass > 0
+        ? Math.trunc(result.carsInClass)
+        : 1
+    const carsOverall =
+      typeof result.carsOverall === 'number' &&
+      Number.isFinite(result.carsOverall) &&
+      result.carsOverall > 0
+        ? Math.trunc(result.carsOverall)
+        : carsInClass
+    const splitCount =
+      typeof result.splitCount === 'number' &&
+      Number.isFinite(result.splitCount) &&
+      result.splitCount > 0
+        ? Math.trunc(result.splitCount)
+        : null
+
     const sharedBase = {
       raceResultId: result.id,
       subsessionId: result.subsessionId,
@@ -620,6 +652,9 @@ export function expandTrophyCards(
       startTime,
       seasonLabel: getIracingSeasonLabel(startTime),
       strengthOfField: result.strengthOfField,
+      carsInClass,
+      carsOverall,
+      splitCount,
       raceDurationMins,
       lapsComplete,
       drivers: resolveDrivers(result.drivers),
@@ -658,6 +693,14 @@ function createDisplayItemFromCard(card: TrophyCard, itemId: string): TrophyDisp
   const dentistry = card.kind === 'DENTISTRY' ? card : null
   const raceDurationMins =
     card.kind === 'DENTISTRY' ? card.raceDurationMins : (card.raceDurationMins ?? null)
+  const carsInClass =
+    card.kind === 'PODIUM'
+      ? card.carsInClass
+      : typeof card.carsInClass === 'number' && card.carsInClass > 0
+        ? card.carsInClass
+        : 1
+  const carsOverall =
+    typeof card.carsOverall === 'number' && card.carsOverall > 0 ? card.carsOverall : carsInClass
 
   return {
     itemId,
@@ -673,6 +716,9 @@ function createDisplayItemFromCard(card: TrophyCard, itemId: string): TrophyDisp
     startTime: card.startTime,
     seasonLabel: card.seasonLabel,
     strengthOfField: card.strengthOfField,
+    carsInClass,
+    carsOverall,
+    splitCount: card.splitCount ?? null,
     raceDurationMins,
     lapsComplete: card.lapsComplete ?? null,
     drivers: card.drivers,

@@ -47,6 +47,9 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     border: resolvedSearchParams.border,
     surface: resolvedSearchParams.surface,
     specials: resolvedSearchParams.specials,
+    size: resolvedSearchParams.size,
+    dual: resolvedSearchParams.dual,
+    shelf: resolvedSearchParams.shelf,
     trophy: resolvedSearchParams.trophy,
     sample: resolvedSearchParams.sample,
   }
@@ -85,6 +88,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
         lapsComplete: true,
         finishPositionInClass: true,
         carsInClass: true,
+        carsOverall: true,
         strengthOfField: true,
         incidents: true,
         isFinished: true,

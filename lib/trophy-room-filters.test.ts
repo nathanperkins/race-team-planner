@@ -98,7 +98,7 @@ function makeSampleCards(): TrophyCard[] {
 describe('parseTrophyRoomFilters', () => {
   it('returns defaults when search params are empty or unrecognized', () => {
     expect(DEFAULT_TROPHY_ROOM_VIEW).toBe('plaques')
-    expect(TROPHY_ROOM_VIEW_OPTIONS.map((o) => o.id)).toEqual(['plaques', 'wall'])
+    expect(TROPHY_ROOM_VIEW_OPTIONS.map((o) => o.id)).toEqual(['plaques', 'wall', 'clubhouse'])
     expect(parseTrophyRoomFilters({})).toEqual(DEFAULT_TROPHY_ROOM_FILTERS)
     expect(
       parseTrophyRoomFilters({
@@ -112,6 +112,9 @@ describe('parseTrophyRoomFilters', () => {
         border: 'invalid',
         surface: 'invalid',
         specials: 'invalid',
+        size: 'invalid',
+        dual: 'invalid',
+        shelf: 'invalid',
         trophy: 'bad/id..',
       })
     ).toEqual(DEFAULT_TROPHY_ROOM_FILTERS)
@@ -130,6 +133,9 @@ describe('parseTrophyRoomFilters', () => {
         border: 'standard',
         surface: 'solid',
         specials: 'wide',
+        size: 'overall',
+        dual: 'own-shelf',
+        shelf: 'shuffle',
         trophy: 'rr_12345',
       })
     ).toEqual({
@@ -143,10 +149,15 @@ describe('parseTrophyRoomFilters', () => {
       borderStyle: 'standard',
       surfaceStyle: 'solid',
       specialsLayout: 'wide',
+      clubhouseSizeMetric: 'overall',
+      clubhouseDualLayout: 'own-shelf',
+      clubhouseCuration: 'shuffle',
       trophy: 'rr_12345',
     })
 
-    // Legacy view aliases map cleanly
+    // Legacy & clubhouse view aliases map cleanly
+    expect(parseTrophyRoomViewParam('clubhouse')).toBe('clubhouse')
+    expect(parseTrophyRoomViewParam('shelf')).toBe('clubhouse')
     expect(parseTrophyRoomViewParam('b')).toBe('wall')
     expect(parseTrophyRoomViewParam('c')).toBe('plaques')
     expect(parseTrophyRoomViewParam('invalid')).toBe('plaques')
@@ -298,17 +309,12 @@ describe('URL serialization round-trip', () => {
     ).toBe('/trophy-room')
 
     const custom = {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
       mine: true,
       type: 'podium' as const,
       tier: 'silver' as const,
       carClass: 'GT3',
       search: 'Watkins',
-      view: DEFAULT_TROPHY_ROOM_VIEW,
-      iconStyle: DEFAULT_TROPHY_ICON_STYLE,
-      borderStyle: DEFAULT_TROPHY_BORDER_STYLE,
-      surfaceStyle: DEFAULT_TROPHY_SURFACE_STYLE,
-      specialsLayout: DEFAULT_TROPHY_PLAQUES_SPECIALS,
-      trophy: null,
     }
     const href = buildTrophyRoomHref({ timeframe: 'all' }, custom)
     expect(href).toBe(

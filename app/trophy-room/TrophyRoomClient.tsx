@@ -2,7 +2,17 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Database, LayoutGrid, List, RotateCcw, Search, Sparkles, User, X } from 'lucide-react'
+import {
+  Award,
+  Database,
+  LayoutGrid,
+  List,
+  RotateCcw,
+  Search,
+  Sparkles,
+  User,
+  X,
+} from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -22,6 +32,9 @@ import {
 import {
   DEFAULT_TROPHY_ROOM_FILTERS,
   TROPHY_BORDER_STYLE_OPTIONS,
+  TROPHY_CLUBHOUSE_CURATION_OPTIONS,
+  TROPHY_CLUBHOUSE_DUAL_OPTIONS,
+  TROPHY_CLUBHOUSE_SIZE_OPTIONS,
   TROPHY_ICON_STYLE_OPTIONS,
   TROPHY_PLAQUES_SPECIALS_OPTIONS,
   TROPHY_ROOM_VIEW_OPTIONS,
@@ -33,6 +46,9 @@ import {
   parseTrophyRoomFilters,
   toTrophyRoomQueryParams,
   type TrophyBorderStyle,
+  type TrophyClubhouseCuration,
+  type TrophyClubhouseDualLayout,
+  type TrophyClubhouseSizeMetric,
   type TrophyIconStyle,
   type TrophyPlaquesSpecialsLayout,
   type TrophyRoomFilterState,
@@ -53,6 +69,7 @@ import {
   type TrophyRaceResultInput,
 } from '@/lib/trophy-utils'
 import { DentistryAwardEmblem, PodiumTrophyEmblem } from './TrophyEmblems'
+import ClubhouseWallView from './views/ClubhouseWallView'
 import HeritageWallView from './views/HeritageWallView'
 import MetallicPlaquesView from './views/MetallicPlaquesView'
 import { PREVIEW_MOCK_RACE_COUNT, buildPreviewMockResults } from './views/previewMockData'
@@ -96,7 +113,7 @@ function subscribeViewPreference(callback: () => void): () => void {
 function getStoredViewPreferenceSnapshot(): TrophyRoomViewMode | null {
   try {
     const stored = window.localStorage.getItem(VIEW_PREFERENCE_STORAGE_KEY)
-    return stored === 'plaques' || stored === 'wall' ? stored : null
+    return stored === 'plaques' || stored === 'wall' || stored === 'clubhouse' ? stored : null
   } catch {
     return null
   }
@@ -189,6 +206,15 @@ export default function TrophyRoomClient({
   const [specialsLayout, setSpecialsLayout] = useState<TrophyPlaquesSpecialsLayout>(
     parsedRawFilters.specialsLayout
   )
+  const [clubhouseSizeMetric, setClubhouseSizeMetric] = useState<TrophyClubhouseSizeMetric>(
+    parsedRawFilters.clubhouseSizeMetric
+  )
+  const [clubhouseDualLayout, setClubhouseDualLayout] = useState<TrophyClubhouseDualLayout>(
+    parsedRawFilters.clubhouseDualLayout
+  )
+  const [clubhouseCuration, setClubhouseCuration] = useState<TrophyClubhouseCuration>(
+    parsedRawFilters.clubhouseCuration
+  )
   const [inspectedTrophyId, setInspectedTrophyId] = useState<string | null>(parsedRawFilters.trophy)
   const [searchInput, setSearchInput] = useState(parsedRawFilters.search)
   const [lastDispatchedSearch, setLastDispatchedSearch] = useState(parsedRawFilters.search)
@@ -215,6 +241,9 @@ export default function TrophyRoomClient({
     parsedRawFilters.borderStyle,
     parsedRawFilters.surfaceStyle,
     parsedRawFilters.specialsLayout,
+    parsedRawFilters.clubhouseSizeMetric,
+    parsedRawFilters.clubhouseDualLayout,
+    parsedRawFilters.clubhouseCuration,
     parsedRawFilters.trophy ?? '',
   ].join('|')
   const [prevRawDiscreteKey, setPrevRawDiscreteKey] = useState(rawDiscreteKey)
@@ -231,6 +260,9 @@ export default function TrophyRoomClient({
     setBorderStyle(parsedRawFilters.borderStyle)
     setSurfaceStyle(parsedRawFilters.surfaceStyle)
     setSpecialsLayout(parsedRawFilters.specialsLayout)
+    setClubhouseSizeMetric(parsedRawFilters.clubhouseSizeMetric)
+    setClubhouseDualLayout(parsedRawFilters.clubhouseDualLayout)
+    setClubhouseCuration(parsedRawFilters.clubhouseCuration)
     setInspectedTrophyId(parsedRawFilters.trophy)
   }
 
@@ -302,6 +334,9 @@ export default function TrophyRoomClient({
       borderStyle,
       surfaceStyle,
       specialsLayout,
+      clubhouseSizeMetric,
+      clubhouseDualLayout,
+      clubhouseCuration,
       trophy: inspectedTrophyId,
     }),
     [
@@ -315,6 +350,9 @@ export default function TrophyRoomClient({
       borderStyle,
       surfaceStyle,
       specialsLayout,
+      clubhouseSizeMetric,
+      clubhouseDualLayout,
+      clubhouseCuration,
       inspectedTrophyId,
     ]
   )
@@ -526,6 +564,42 @@ export default function TrophyRoomClient({
     )
   }
 
+  const handleClubhouseSizeMetricChange = (nextMetric: TrophyClubhouseSizeMetric) => {
+    setClubhouseSizeMetric(nextMetric)
+    syncFiltersToUrl(
+      {
+        ...activeFilters,
+        carClass: filterResult.resolvedCarClass,
+        clubhouseSizeMetric: nextMetric,
+      },
+      { mode: 'replace' }
+    )
+  }
+
+  const handleClubhouseDualLayoutChange = (nextDual: TrophyClubhouseDualLayout) => {
+    setClubhouseDualLayout(nextDual)
+    syncFiltersToUrl(
+      {
+        ...activeFilters,
+        carClass: filterResult.resolvedCarClass,
+        clubhouseDualLayout: nextDual,
+      },
+      { mode: 'replace' }
+    )
+  }
+
+  const handleClubhouseCurationChange = (nextCuration: TrophyClubhouseCuration) => {
+    setClubhouseCuration(nextCuration)
+    syncFiltersToUrl(
+      {
+        ...activeFilters,
+        carClass: filterResult.resolvedCarClass,
+        clubhouseCuration: nextCuration,
+      },
+      { mode: 'replace' }
+    )
+  }
+
   const handleDataSourceChange = (nextSample: boolean) => {
     setUseSampleData(nextSample)
     setInspectedTrophyId(null)
@@ -612,6 +686,9 @@ export default function TrophyRoomClient({
       borderStyle,
       surfaceStyle,
       specialsLayout,
+      clubhouseSizeMetric,
+      clubhouseDualLayout,
+      clubhouseCuration,
       trophy: inspectedTrophyId,
     })
   }
@@ -639,6 +716,20 @@ export default function TrophyRoomClient({
   ])
 
   const renderActiveView = () => {
+    if (viewMode === 'clubhouse') {
+      return (
+        <ClubhouseWallView
+          items={displayItems}
+          typeFilter={typeFilter}
+          sizeMetric={clubhouseSizeMetric}
+          dualLayout={clubhouseDualLayout}
+          curation={clubhouseCuration}
+          onCurationChange={handleClubhouseCurationChange}
+          onInspect={handleInspectItem}
+        />
+      )
+    }
+
     const sharedProps = {
       items: displayItems,
       timeZone: viewerTimeZone,
@@ -703,6 +794,8 @@ export default function TrophyRoomClient({
                     >
                       {option.id === 'plaques' ? (
                         <LayoutGrid size={13} aria-hidden="true" />
+                      ) : option.id === 'clubhouse' ? (
+                        <Award size={13} aria-hidden="true" />
                       ) : (
                         <List size={13} aria-hidden="true" />
                       )}
@@ -712,140 +805,223 @@ export default function TrophyRoomClient({
                 </div>
               </div>
 
-              <div className={styles.previewGroup} role="group" aria-label="Icon style">
-                <span className={styles.previewGroupLabel}>
-                  <span>Icons</span>
-                </span>
-                <div className={styles.previewButtonTrack}>
-                  {TROPHY_ICON_STYLE_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={iconStyle === option.value}
-                      onClick={() => handleIconStyleChange(option.value)}
-                      className={`${styles.previewButton} ${
-                        iconStyle === option.value ? styles.previewButtonActive : ''
-                      }`}
-                    >
-                      <span className={styles.previewLabel}>{option.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div
-                className={styles.previewGroup}
-                role="group"
-                aria-label="Border and background style"
-              >
-                <span className={styles.previewGroupLabel}>
-                  <span>Background</span>
-                </span>
-                <div className={styles.previewButtonTrack}>
-                  {TROPHY_BORDER_STYLE_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={borderStyle === option.value}
-                      onClick={() => handleBorderStyleChange(option.value)}
-                      className={`${styles.previewButton} ${
-                        borderStyle === option.value ? styles.previewButtonActive : ''
-                      }`}
-                    >
-                      <span className={styles.previewLabel}>{option.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div
-                className={styles.previewGroup}
-                role="group"
-                aria-label="Surface and gradient style"
-              >
-                <span className={styles.previewGroupLabel}>
-                  <span>Surface</span>
-                </span>
-                <div className={styles.previewButtonTrack}>
-                  {TROPHY_SURFACE_STYLE_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={surfaceStyle === option.value}
-                      onClick={() => handleSurfaceStyleChange(option.value)}
-                      className={`${styles.previewButton} ${
-                        surfaceStyle === option.value ? styles.previewButtonActive : ''
-                      }`}
-                    >
-                      <span className={styles.previewLabel}>{option.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {viewMode === 'plaques' ? (
-                <div
-                  className={styles.previewGroup}
-                  role="group"
-                  aria-label="Special events layout"
-                >
-                  <span className={styles.previewGroupLabel}>
-                    <span>Specials</span>
-                  </span>
-                  <div className={styles.previewButtonTrack}>
-                    {TROPHY_PLAQUES_SPECIALS_OPTIONS.map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        aria-pressed={specialsLayout === option.value}
-                        onClick={() => handleSpecialsLayoutChange(option.value)}
-                        className={`${styles.previewButton} ${
-                          specialsLayout === option.value ? styles.previewButtonActive : ''
-                        }`}
-                      >
-                        <span className={styles.previewLabel}>{option.label}</span>
-                      </button>
-                    ))}
+              {viewMode === 'clubhouse' ? (
+                <>
+                  <div
+                    className={styles.previewGroup}
+                    role="group"
+                    aria-label="Clubhouse trophy sizing metric"
+                  >
+                    <span className={styles.previewGroupLabel}>
+                      <span>Size</span>
+                    </span>
+                    <div className={styles.previewButtonTrack}>
+                      {TROPHY_CLUBHOUSE_SIZE_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={clubhouseSizeMetric === option.value}
+                          onClick={() => handleClubhouseSizeMetricChange(option.value)}
+                          className={`${styles.previewButton} ${
+                            clubhouseSizeMetric === option.value ? styles.previewButtonActive : ''
+                          }`}
+                        >
+                          <span className={styles.previewLabel}>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+
+                  <div
+                    className={styles.previewGroup}
+                    role="group"
+                    aria-label="Clubhouse dual-award layout"
+                  >
+                    <span className={styles.previewGroupLabel}>
+                      <span>Pairs</span>
+                    </span>
+                    <div className={styles.previewButtonTrack}>
+                      {TROPHY_CLUBHOUSE_DUAL_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={clubhouseDualLayout === option.value}
+                          onClick={() => handleClubhouseDualLayoutChange(option.value)}
+                          className={`${styles.previewButton} ${
+                            clubhouseDualLayout === option.value ? styles.previewButtonActive : ''
+                          }`}
+                        >
+                          <span className={styles.previewLabel}>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div
+                    className={styles.previewGroup}
+                    role="group"
+                    aria-label="Clubhouse shelf curation mode"
+                  >
+                    <span className={styles.previewGroupLabel}>
+                      <span>Shelf</span>
+                    </span>
+                    <div className={styles.previewButtonTrack}>
+                      {TROPHY_CLUBHOUSE_CURATION_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={clubhouseCuration === option.value}
+                          onClick={() => handleClubhouseCurationChange(option.value)}
+                          className={`${styles.previewButton} ${
+                            clubhouseCuration === option.value ? styles.previewButtonActive : ''
+                          }`}
+                        >
+                          <span className={styles.previewLabel}>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
               ) : (
-                <div
-                  className={styles.previewGroup}
-                  role="group"
-                  aria-label="Heritage Wall hero banner"
-                >
-                  <span className={styles.previewGroupLabel}>
-                    <span>Hero</span>
-                  </span>
-                  <div className={styles.previewButtonTrack}>
-                    <button
-                      type="button"
-                      aria-pressed={specialsLayout === 'hero-wide' || specialsLayout === 'hero'}
-                      onClick={() =>
-                        handleSpecialsLayoutChange(specialsLayout === 'hero' ? 'hero' : 'hero-wide')
-                      }
-                      className={`${styles.previewButton} ${
-                        specialsLayout === 'hero-wide' || specialsLayout === 'hero'
-                          ? styles.previewButtonActive
-                          : ''
-                      }`}
-                    >
-                      <span className={styles.previewLabel}>On</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={specialsLayout === 'none' || specialsLayout === 'wide'}
-                      onClick={() => handleSpecialsLayoutChange('none')}
-                      className={`${styles.previewButton} ${
-                        specialsLayout === 'none' || specialsLayout === 'wide'
-                          ? styles.previewButtonActive
-                          : ''
-                      }`}
-                    >
-                      <span className={styles.previewLabel}>Off</span>
-                    </button>
+                <>
+                  <div className={styles.previewGroup} role="group" aria-label="Icon style">
+                    <span className={styles.previewGroupLabel}>
+                      <span>Icons</span>
+                    </span>
+                    <div className={styles.previewButtonTrack}>
+                      {TROPHY_ICON_STYLE_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={iconStyle === option.value}
+                          onClick={() => handleIconStyleChange(option.value)}
+                          className={`${styles.previewButton} ${
+                            iconStyle === option.value ? styles.previewButtonActive : ''
+                          }`}
+                        >
+                          <span className={styles.previewLabel}>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+
+                  <div
+                    className={styles.previewGroup}
+                    role="group"
+                    aria-label="Border and background style"
+                  >
+                    <span className={styles.previewGroupLabel}>
+                      <span>Background</span>
+                    </span>
+                    <div className={styles.previewButtonTrack}>
+                      {TROPHY_BORDER_STYLE_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={borderStyle === option.value}
+                          onClick={() => handleBorderStyleChange(option.value)}
+                          className={`${styles.previewButton} ${
+                            borderStyle === option.value ? styles.previewButtonActive : ''
+                          }`}
+                        >
+                          <span className={styles.previewLabel}>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div
+                    className={styles.previewGroup}
+                    role="group"
+                    aria-label="Surface and gradient style"
+                  >
+                    <span className={styles.previewGroupLabel}>
+                      <span>Surface</span>
+                    </span>
+                    <div className={styles.previewButtonTrack}>
+                      {TROPHY_SURFACE_STYLE_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={surfaceStyle === option.value}
+                          onClick={() => handleSurfaceStyleChange(option.value)}
+                          className={`${styles.previewButton} ${
+                            surfaceStyle === option.value ? styles.previewButtonActive : ''
+                          }`}
+                        >
+                          <span className={styles.previewLabel}>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {viewMode === 'plaques' ? (
+                    <div
+                      className={styles.previewGroup}
+                      role="group"
+                      aria-label="Special events layout"
+                    >
+                      <span className={styles.previewGroupLabel}>
+                        <span>Specials</span>
+                      </span>
+                      <div className={styles.previewButtonTrack}>
+                        {TROPHY_PLAQUES_SPECIALS_OPTIONS.map((option) => (
+                          <button
+                            key={option.value}
+                            type="button"
+                            aria-pressed={specialsLayout === option.value}
+                            onClick={() => handleSpecialsLayoutChange(option.value)}
+                            className={`${styles.previewButton} ${
+                              specialsLayout === option.value ? styles.previewButtonActive : ''
+                            }`}
+                          >
+                            <span className={styles.previewLabel}>{option.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      className={styles.previewGroup}
+                      role="group"
+                      aria-label="Heritage Wall hero banner"
+                    >
+                      <span className={styles.previewGroupLabel}>
+                        <span>Hero</span>
+                      </span>
+                      <div className={styles.previewButtonTrack}>
+                        <button
+                          type="button"
+                          aria-pressed={specialsLayout === 'hero-wide' || specialsLayout === 'hero'}
+                          onClick={() =>
+                            handleSpecialsLayoutChange(
+                              specialsLayout === 'hero' ? 'hero' : 'hero-wide'
+                            )
+                          }
+                          className={`${styles.previewButton} ${
+                            specialsLayout === 'hero-wide' || specialsLayout === 'hero'
+                              ? styles.previewButtonActive
+                              : ''
+                          }`}
+                        >
+                          <span className={styles.previewLabel}>On</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={specialsLayout === 'none' || specialsLayout === 'wide'}
+                          onClick={() => handleSpecialsLayoutChange('none')}
+                          className={`${styles.previewButton} ${
+                            specialsLayout === 'none' || specialsLayout === 'wide'
+                              ? styles.previewButtonActive
+                              : ''
+                          }`}
+                        >
+                          <span className={styles.previewLabel}>Off</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 

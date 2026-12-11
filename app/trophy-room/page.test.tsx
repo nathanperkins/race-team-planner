@@ -1191,25 +1191,25 @@ describe('TrophyRoomPage', () => {
 
     // Starts on Live DB in test mode
     const sourceGroup = screen.getByRole('group', { name: 'Trophy Room data source' })
-    const sampleBtn = within(sourceGroup).getByRole('button', { name: 'Sample Data (16)' })
+    const sampleBtn = within(sourceGroup).getByRole('button', { name: 'Sample Data (20)' })
     const liveBtn = within(sourceGroup).getByRole('button', { name: 'Live DB (3)' })
 
     expect(liveBtn).toHaveAttribute('aria-pressed', 'true')
     expect(sampleBtn).toHaveAttribute('aria-pressed', 'false')
     expect(
-      screen.queryByText('Showing 16 sample trophies for layout preview — staging DB untouched')
+      screen.queryByText('Showing 20 sample trophies for layout preview — staging DB untouched')
     ).not.toBeInTheDocument()
     expect(screen.getAllByRole('article')).toHaveLength(3)
 
-    // Switch to Sample Data (16) -> renders all 16 curated races (26 trophies: 13 Podiums + 13 Dentistry)
+    // Switch to Sample Data (20) -> renders all 20 curated races (30 trophies: 16 Podiums + 14 Dentistry)
     await user.click(sampleBtn)
     expect(sampleBtn).toHaveAttribute('aria-pressed', 'true')
     expect(liveBtn).toHaveAttribute('aria-pressed', 'false')
     expect(
-      screen.getByText('Showing 16 sample trophies for layout preview — staging DB untouched')
+      screen.getByText('Showing 20 sample trophies for layout preview — staging DB untouched')
     ).toBeInTheDocument()
-    expect(screen.getByText('26 trophies · 13 Podiums · 13 Dentistry')).toBeInTheDocument()
-    expect(screen.getAllByRole('article')).toHaveLength(16)
+    expect(screen.getByText('30 trophies · 16 Podiums · 14 Dentistry')).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(20)
     expect(screen.getByText('Petit Le Mans 6 Hours')).toBeInTheDocument()
     expect(screen.getByText('Daytona 24 Hours')).toBeInTheDocument()
 
@@ -1227,13 +1227,13 @@ describe('TrophyRoomPage', () => {
     // Heritage Wall works cleanly on Sample Data
     await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
     expect(container.querySelector('[data-view-concept="wall"]')).toBeInTheDocument()
-    expect(screen.getAllByRole('article')).toHaveLength(16)
+    expect(screen.getAllByRole('article')).toHaveLength(20)
 
-    // Switch back to Metallic Plaques and filter by My Trophies -> 9 viewerDrove sample races with viewer chip highlight
+    // Switch back to Metallic Plaques and filter by My Trophies -> 12 viewerDrove sample races with viewer chip highlight
     await user.click(screen.getByRole('button', { name: /Metallic Plaques/i }))
     await user.click(screen.getByRole('button', { name: /my trophies/i }))
-    expect(screen.getAllByRole('article')).toHaveLength(9)
-    expect(container.querySelectorAll('[data-viewer="true"]').length).toBeGreaterThanOrEqual(9)
+    expect(screen.getAllByRole('article')).toHaveLength(12)
+    expect(container.querySelectorAll('[data-viewer="true"]').length).toBeGreaterThanOrEqual(12)
     expect(screen.queryByText('Imola 4h')).not.toBeInTheDocument()
 
     // Open Spotlight Modal on a sample race, then switch back to Live DB -> modal closes and Live DB restores
@@ -1249,7 +1249,7 @@ describe('TrophyRoomPage', () => {
     expect(liveBtn).toHaveAttribute('aria-pressed', 'true')
     expect(sampleBtn).toHaveAttribute('aria-pressed', 'false')
     expect(
-      screen.queryByText('Showing 16 sample trophies for layout preview — staging DB untouched')
+      screen.queryByText('Showing 20 sample trophies for layout preview — staging DB untouched')
     ).not.toBeInTheDocument()
     // My Trophies filter is still active, leaving Nathan's 1 Live DB card (Watkins Glen)
     expect(screen.getAllByRole('article')).toHaveLength(1)
@@ -1263,7 +1263,7 @@ describe('TrophyRoomPage', () => {
         searchParams: Promise.resolve({ timeframe: 'all', sample: '1' }),
       })
     )
-    expect(screen.getByRole('button', { name: 'Sample Data (16)' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Sample Data (20)' })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
@@ -1271,18 +1271,18 @@ describe('TrophyRoomPage', () => {
       'aria-pressed',
       'false'
     )
-    expect(screen.getAllByRole('article')).toHaveLength(16)
+    expect(screen.getAllByRole('article')).toHaveLength(20)
   })
 
   it('covers all 15 unique podium/dentistry award combinations across 7 seasons in PREVIEW_MOCK_TROPHY_RESULTS', async () => {
     const { PREVIEW_MOCK_TROPHY_RESULTS } = await import('./views/previewMockData')
     const { buildTrophyDisplayItems, expandTrophyCards } = await import('@/lib/trophy-utils')
 
-    expect(PREVIEW_MOCK_TROPHY_RESULTS).toHaveLength(16)
+    expect(PREVIEW_MOCK_TROPHY_RESULTS).toHaveLength(20)
 
     const cards = expandTrophyCards(PREVIEW_MOCK_TROPHY_RESULTS)
     const pairedItems = buildTrophyDisplayItems(cards, { paired: true })
-    expect(pairedItems).toHaveLength(16)
+    expect(pairedItems).toHaveLength(20)
 
     const combos = new Set(
       pairedItems.map((item) => `${item.podium?.tier ?? 'NONE'}+${item.dentistry?.tier ?? 'NONE'}`)
