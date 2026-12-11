@@ -1602,3 +1602,66 @@ export function buildRaceResultButtons(
 
   return [{ type: 1, components: buttons }]
 }
+
+const DISCORD_PATH_SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/
+
+/**
+ * Validates that a Discord thread/message ID contains only path-safe characters
+ * (blocking `/`, `..`, `?`, `#`, and whitespace while allowing synthetic IDs in tests).
+ */
+export function isSafeDiscordId(value: unknown): value is string {
+  return typeof value === 'string' && DISCORD_PATH_SAFE_ID_PATTERN.test(value)
+}
+
+const SAFE_DISCORD_ERROR_MESSAGES = new Set([
+  'Discord is not configured',
+  'Discord bot is not configured',
+  'Thread not found or deleted in Discord',
+  'Thread or starter message not found in Discord',
+  'Missing Discord permissions',
+  'Discord authentication failed',
+  'Discord rate limit exceeded',
+  'Discord service temporarily unavailable',
+  'Discord request timed out',
+  'No linked event thread found',
+  'No linked team thread ID',
+  'Invalid Discord thread ID',
+  'A Discord thread refresh is already in progress for this event.',
+])
+
+/**
+ * Maps Discord API HTTP status codes and runtime errors to concise, user-safe
+ * messages without exposing raw API responses, tokens, or stack traces.
+ */
+export function formatSafeDiscordErrorMessage(error: unknown, status?: number): string {
+  if (typeof status === 'number') {
+    if (status === 404) return 'Thread or starter message not found in Discord'
+    if (status === 403) return 'Missing Discord permissions'
+    if (status === 401) return 'Discord authentication failed'
+    if (status === 429) return 'Discord rate limit exceeded'
+    if (status >= 500 && status <= 599) return 'Discord service temporarily unavailable'
+    return `Discord API error (${status})`
+  }
+
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      return 'Discord request timed out'
+    }
+    const msg = error.message
+    if (SAFE_DISCORD_ERROR_MESSAGES.has(msg) || /^Discord API error \(\d{3}\)$/.test(msg)) {
+      return msg
+    }
+    const statusMatch = msg.match(/:\s*(\d{3})\b/)
+    if (statusMatch) {
+      return formatSafeDiscordErrorMessage(undefined, Number(statusMatch[1]))
+    }
+    if (/\b404\b/i.test(msg)) return 'Thread or starter message not found in Discord'
+    if (/\b403\b/i.test(msg)) return 'Missing Discord permissions'
+    if (/\b401\b/i.test(msg)) return 'Discord authentication failed'
+    if (/\b429\b/i.test(msg)) return 'Discord rate limit exceeded'
+    if (/\b5\d\d\b/.test(msg)) return 'Discord service temporarily unavailable'
+    if (/timeout|timed out/i.test(msg)) return 'Discord request timed out'
+  }
+
+  return 'Failed to update Discord thread'
+}

@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-10">December 10, 2026</time>**
 
-[7 issues completed][Milestone 19] by **[Nathan]**.
+[8 issues completed][Milestone 19] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—adds **series-specific iRacing Sporting Rulesets** (synced from `season.car_ruleset` with interactive pit-stop & fuel-rate popovers in Event Details, `⛽ Pit Rules` in Discord team embeds, and full Admin/Importer/Merge support), introduces a bulk **CSV/JSON Custom Event Importer** with an AI prompt/template copier and interactive preview confirmation, simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**, speeds up Discord thread updates by storing main message IDs in PostgreSQL, and expands automated GitHub security scanning with CodeQL, Dependency Review, and Trivy SARIF/IaC analysis.
+Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—adds **series-specific iRacing Sporting Rulesets** (synced from `season.car_ruleset` with interactive pit-stop & fuel-rate popovers in Event Details, `⛽ Pit Rules` in Discord team embeds, and full Admin/Importer/Merge support), introduces a bulk **CSV/JSON Custom Event Importer** with an AI prompt/template copier and interactive preview confirmation, adds an admin **Refresh Discord Threads** button on Event Details to update linked discussion and team threads in-place, simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**, speeds up Discord thread updates by storing main message IDs in PostgreSQL, and expands automated GitHub security scanning with CodeQL, Dependency Review, and Trivy SARIF/IaC analysis.
 
 ### Trophy Room & Dentistry Awards
 
@@ -31,6 +31,7 @@ Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` G
 
 ### Discord & Notifications
 
+- **Admin button on Event Details to refresh all linked Discord threads** - Added an admin-only **Refresh Discord Threads** button in Event Details (shown whenever an event has a linked discussion thread or any linked team thread) backed by a verified-admin server action that updates all linked threads strictly in-place with the latest formatting and pit rules—without creating duplicate threads or pinging drivers—with per-thread error isolation, bounded concurrency, and clear accessible status/partial-failure feedback ([#461](https://github.com/nathanperkins/race-team-planner/issues/461) by [Nathan])
 - **Store Discord main thread message IDs in the database** - Added nullable `discordMainMessageId` columns on `Event` and `RaceTeam` so steady-state event and team thread updates `PATCH` the bot's main message directly without searching threads via `findBotMessageInThread`, while keeping automatic fallback discovery on `null` or `404` (`10008 Unknown Message`), fast thread replacement on `10003 Unknown Channel`, and clean message-ID reconciliation across event merges and registration drops ([#435](https://github.com/nathanperkins/race-team-planner/issues/435) by [Nathan])
 
 ### Security & CI

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   adminRegisterDriver,
   deleteRegistration,
+  refreshEventDiscordThreads,
   registerForRace,
   saveRaceEdits,
   sendTeamsAssignmentNotification,
@@ -9,6 +10,7 @@ import {
   updateRegistrationCarClass,
   updateRegistrationRaceTime,
 } from './actions'
+import { revalidatePath } from 'next/cache'
 import { loadRaceAssignmentData } from '@/lib/services/team-notification-service'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
@@ -4981,5 +4983,205 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
         iracePlanUrl: null,
       })
     )
+  })
+})
+
+describe('refreshEventDiscordThreads', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('DISCORD_BOT_TOKEN', 'bot-token-123')
+    vi.stubEnv('DISCORD_GUILD_ID', 'guild-1')
+    vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  const makeMockEvent = () => ({
+    id: 'evt-123',
+    name: 'Daytona 24',
+    startTime: new Date('2026-07-11T12:00:00Z'),
+    endTime: new Date('2026-07-12T12:00:00Z'),
+    track: 'Daytona',
+    trackConfig: 'Road Course',
+    tempValue: 74,
+    precipChance: 10,
+    discordTeamsThreadId: 'evt-thread-1',
+    discordMainMessageId: 'evt-msg-1',
+    discordTeamThreads: null,
+    carClasses: [{ name: 'GT3' }],
+    customCarClasses: [],
+    races: [
+      {
+        id: 'race-1',
+        startTime: new Date('2026-07-11T12:00:00Z'),
+        discordTeamsSnapshot: null,
+        raceTeams: [
+          {
+            id: 'rt-1',
+            teamId: 'team-1',
+            carClassId: 'cc-gt3',
+            discordThreadId: 'team-thread-1',
+            discordMainMessageId: 'team-msg-1',
+            iracePlanUrl: null,
+            team: { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+            carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+          },
+        ],
+        registrations: [],
+      },
+    ],
+  })
+
+  it('rejects unauthenticated callers without touching the database or Discord', async () => {
+    vi.mocked(auth).mockResolvedValue(null as any)
+
+    const result = await refreshEventDiscordThreads('evt-123')
+
+    expect(result).toMatchObject({
+      success: false,
+      refreshedCount: 0,
+      failedCount: 0,
+      totalAttempted: 0,
+      error: 'Unauthorized',
+    })
+    expect(prisma.event.findUnique).not.toHaveBeenCalled()
+    expect(createOrUpdateEventThread).not.toHaveBeenCalled()
+    expect(createOrUpdateTeamThread).not.toHaveBeenCalled()
+  })
+
+  it('rejects non-ADMIN users and stale JWT admins whose DB role is no longer ADMIN', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'driver-1', name: 'Driver', role: 'USER' },
+    } as any)
+
+    const nonAdminResult = await refreshEventDiscordThreads('evt-123')
+    expect(nonAdminResult).toMatchObject({
+      success: false,
+      error: 'Only admins can refresh Discord threads.',
+    })
+    expect(prisma.event.findUnique).not.toHaveBeenCalled()
+
+    // Stale ADMIN JWT cookie after role demotion in DB
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'demoted-1', name: 'Former Admin', role: 'ADMIN' },
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+
+    const demotedResult = await refreshEventDiscordThreads('evt-123')
+    expect(demotedResult).toMatchObject({
+      success: false,
+      error: 'Only admins can refresh Discord threads.',
+    })
+    expect(prisma.event.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('rejects empty, non-string, or invalid event IDs before querying Prisma', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+
+    const emptyResult = await refreshEventDiscordThreads('   ')
+    expect(emptyResult).toMatchObject({ success: false, error: 'Invalid event ID.' })
+
+    const traversalResult = await refreshEventDiscordThreads('../bad/id')
+    expect(traversalResult).toMatchObject({ success: false, error: 'Invalid event ID.' })
+
+    const nonStringResult = await refreshEventDiscordThreads(null as unknown as string)
+    expect(nonStringResult).toMatchObject({ success: false, error: 'Invalid event ID.' })
+
+    expect(prisma.event.findUnique).not.toHaveBeenCalled()
+    expect(revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('trims padded eventId, refreshes all linked Discord threads for a verified ADMIN, and revalidates /events', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(prisma.event.findUnique).mockResolvedValueOnce(makeMockEvent() as any)
+    vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+    })
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValueOnce({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-msg-1',
+    })
+
+    const result = await refreshEventDiscordThreads('  evt-123  ')
+
+    expect(prisma.event.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'evt-123' } })
+    )
+    expect(result).toEqual({
+      success: true,
+      eventFound: true,
+      refreshedCount: 2,
+      failedCount: 0,
+      totalAttempted: 2,
+      discussionThreadRefreshed: true,
+      teamThreadsRefreshed: 1,
+      failures: [],
+    })
+    expect(revalidatePath).toHaveBeenCalledWith('/events')
+  })
+
+  it('propagates partial failures cleanly (still revalidating), skips revalidatePath when refreshedCount is 0, and returns safe generic error on unexpected Prisma failure', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(prisma.event.findUnique).mockResolvedValueOnce(makeMockEvent() as any)
+    vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+    })
+    vi.mocked(createOrUpdateTeamThread).mockRejectedValueOnce(
+      new Error('Thread not found or deleted in Discord')
+    )
+
+    const partialResult = await refreshEventDiscordThreads('evt-123')
+    expect(partialResult).toEqual({
+      success: false,
+      eventFound: true,
+      refreshedCount: 1,
+      failedCount: 1,
+      totalAttempted: 2,
+      discussionThreadRefreshed: true,
+      teamThreadsRefreshed: 0,
+      failures: [
+        {
+          kind: 'team',
+          label: 'Alpha',
+          threadId: 'team-thread-1',
+          error: 'Thread not found or deleted in Discord',
+        },
+      ],
+    })
+    expect(revalidatePath).toHaveBeenCalledWith('/events')
+
+    // When refreshedCount === 0 (e.g., event not found), revalidatePath must NOT be called
+    vi.mocked(revalidatePath).mockClear()
+    vi.mocked(prisma.event.findUnique).mockResolvedValueOnce(null)
+    const missingResult = await refreshEventDiscordThreads('evt-missing')
+    expect(missingResult).toMatchObject({ success: false, eventFound: false, refreshedCount: 0 })
+    expect(revalidatePath).not.toHaveBeenCalled()
+
+    // Unexpected DB error must not leak internal details
+    vi.mocked(prisma.event.findUnique).mockRejectedValueOnce(
+      new Error('postgres://user:supersecret@db/prod connection reset')
+    )
+    const errorResult = await refreshEventDiscordThreads('evt-123')
+    expect(errorResult).toMatchObject({
+      success: false,
+      error: 'Failed to refresh Discord threads.',
+    })
+    expect(errorResult.error).not.toContain('supersecret')
+    expect(revalidatePath).not.toHaveBeenCalled()
   })
 })

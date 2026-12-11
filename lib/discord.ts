@@ -19,7 +19,9 @@ import {
   buildTeamsAssignedEmbeds,
   buildViewEventButton,
   collectDiscordIds,
+  formatSafeDiscordErrorMessage,
   getDiscordEmbedCharCount,
+  isSafeDiscordId,
   parseDiscordErrorBody,
   resolveTeamThreadLabel,
 } from './discord-utils'
@@ -48,8 +50,12 @@ const DISCORD_RETRY_CONFIG = { retries: 3, minTimeout: 100, maxTimeout: 2000, fa
 const THREAD_AUTO_ARCHIVE_DURATION = 1440
 
 async function getDiscordThreadParentInfo(options: { threadId: string; botToken: string }) {
+  if (!isSafeDiscordId(options.threadId)) {
+    throw new Error('Invalid Discord thread ID')
+  }
+  const encodedThreadId = encodeURIComponent(options.threadId)
   return pRetry(async () => {
-    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${options.threadId}`, {
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${encodedThreadId}`, {
       headers: {
         Authorization: `Bot ${options.botToken}`,
       },
@@ -61,9 +67,11 @@ async function getDiscordThreadParentInfo(options: { threadId: string; botToken:
 
     if (!response.ok) {
       const errorText = await response.text()
-      throw new Error(
-        `Unable to verify thread parent ${options.threadId}: ${response.status} ${response.statusText} - ${errorText}`
-      )
+      const message = `Unable to verify thread parent ${options.threadId}: ${response.status} ${response.statusText} - ${errorText}`
+      if (response.status >= 400 && response.status < 500) {
+        throw new AbortError(message)
+      }
+      throw new Error(message)
     }
 
     const body = (await response.json()) as { parent_id?: string | null }
@@ -212,6 +220,11 @@ export async function findBotMessageInThread(
   threadId: string,
   botToken: string
 ): Promise<string | null> {
+  if (!isSafeDiscordId(threadId)) {
+    throw new Error('Invalid Discord thread ID')
+  }
+  const encodedThreadId = encodeURIComponent(threadId)
+
   return pRetry(async () => {
     // Get bot's own user ID
     const botInfo = await discordFetch(`${DISCORD_API_BASE}/users/@me`, {
@@ -222,9 +235,11 @@ export async function findBotMessageInThread(
 
     if (!botInfo.ok) {
       const errorText = await botInfo.text()
-      throw new Error(
-        `Failed to get bot user ID: ${botInfo.status} ${botInfo.statusText} - ${errorText}`
-      )
+      const message = `Failed to get bot user ID: ${botInfo.status} ${botInfo.statusText} - ${errorText}`
+      if (botInfo.status >= 400 && botInfo.status < 500) {
+        throw new AbortError(message)
+      }
+      throw new Error(message)
     }
 
     const botUserId = (await botInfo.json()).id
@@ -236,7 +251,7 @@ export async function findBotMessageInThread(
     // Discord's GET /messages endpoint does NOT include the thread starter message
     // in its results (forum thread limitation), so we must check for it directly first.
     const starterResponse = await discordFetch(
-      `${DISCORD_API_BASE}/channels/${threadId}/messages/${threadId}`,
+      `${DISCORD_API_BASE}/channels/${encodedThreadId}/messages/${encodedThreadId}`,
       {
         headers: {
           Authorization: `Bot ${botToken}`,
@@ -262,7 +277,7 @@ export async function findBotMessageInThread(
     // fetching from the beginning is more reliable than fetching recent messages,
     // which may no longer contain the roster message once the thread is active.
     const messagesResponse = await discordFetch(
-      `${DISCORD_API_BASE}/channels/${threadId}/messages?limit=5&after=0`,
+      `${DISCORD_API_BASE}/channels/${encodedThreadId}/messages?limit=5&after=0`,
       {
         headers: {
           Authorization: `Bot ${botToken}`,
@@ -273,9 +288,11 @@ export async function findBotMessageInThread(
 
     if (!messagesResponse.ok) {
       const errorText = await messagesResponse.text()
-      throw new Error(
-        `Failed to fetch messages from thread ${threadId}: ${messagesResponse.status} ${messagesResponse.statusText} - ${errorText}`
-      )
+      const message = `Failed to fetch messages from thread ${threadId}: ${messagesResponse.status} ${messagesResponse.statusText} - ${errorText}`
+      if (messagesResponse.status >= 400 && messagesResponse.status < 500) {
+        throw new AbortError(message)
+      }
+      throw new Error(message)
     }
 
     const messages = await messagesResponse.json()
@@ -357,9 +374,15 @@ async function patchThreadMessage(
   },
   botToken: string
 ): Promise<Response> {
+  if (!isSafeDiscordId(threadId) || !isSafeDiscordId(messageId)) {
+    throw new Error('Invalid Discord thread ID')
+  }
+  const encodedThreadId = encodeURIComponent(threadId)
+  const encodedMessageId = encodeURIComponent(messageId)
+
   return pRetry(async () => {
     const response = await discordFetch(
-      `${DISCORD_API_BASE}/channels/${threadId}/messages/${messageId}`,
+      `${DISCORD_API_BASE}/channels/${encodedThreadId}/messages/${encodedMessageId}`,
       {
         method: 'PATCH',
         headers: {
@@ -373,12 +396,14 @@ async function patchThreadMessage(
     if (response.status === 404) {
       return response
     }
-    // Retry other HTTP errors (500, 503, etc.)
+    // Fail fast on non-retryable 4xx statuses (400/401/403/429) without retry amplification
     if (!response.ok) {
       const errorText = await response.text()
-      throw new Error(
-        `Failed to edit message ${messageId}: ${response.status} ${response.statusText} - ${errorText}`
-      )
+      const message = `Failed to edit message ${messageId}: ${response.status} ${response.statusText} - ${errorText}`
+      if (response.status >= 400 && response.status < 500) {
+        throw new AbortError(message)
+      }
+      throw new Error(message)
     }
     return response
   }, DISCORD_RETRY_CONFIG)
@@ -389,13 +414,15 @@ async function patchThreadMessage(
  * When `existingMessageId` is provided, attempts a direct `PATCH` without searching
  * the thread. If `existingMessageId` is omitted or returns `404` (Unknown Message),
  * falls back to `findBotMessageInThread` and edits the discovered message or posts
- * a new one. If Discord reports `404` with code `10003` (Unknown Channel), returns
- * immediately so callers can execute thread replacement without burning retries.
+ * a new one (unless `options.updateOnly` is `true`, in which case it never posts a
+ * new reply message). If Discord reports `404` with code `10003` (Unknown Channel),
+ * returns immediately so callers can execute thread replacement without burning retries.
  *
  * @param threadId - The Discord thread/channel ID
  * @param payload - The message payload (content, embeds, etc.)
  * @param botToken - The Discord bot token
  * @param existingMessageId - Optional stored Discord message ID for direct PATCH
+ * @param options - Optional flags (e.g. `updateOnly` to prevent posting a new message)
  * @returns The Discord API Response and resolved main message ID (when available)
  */
 export async function upsertThreadMessage(
@@ -407,10 +434,15 @@ export async function upsertThreadMessage(
     components?: unknown[]
   },
   botToken: string,
-  existingMessageId?: string | null
+  existingMessageId?: string | null,
+  options?: { updateOnly?: boolean }
 ): Promise<UpsertThreadMessageResult> {
-  const storedMessageId =
-    typeof existingMessageId === 'string' && existingMessageId.length > 0 ? existingMessageId : null
+  if (!isSafeDiscordId(threadId)) {
+    throw new Error('Invalid Discord thread ID')
+  }
+  const encodedThreadId = encodeURIComponent(threadId)
+  const updateOnly = options?.updateOnly === true
+  const storedMessageId = isSafeDiscordId(existingMessageId) ? existingMessageId : null
   let storedMessageNotFound = false
 
   if (storedMessageId) {
@@ -435,11 +467,14 @@ export async function upsertThreadMessage(
         )
       }
     } catch (error) {
-      // Edit failed after retries - log and fall through to create new message
+      // Edit failed after retries - log and fall through to create new message (unless updateOnly)
       logger.warn(
         { err: error, existingMessageId: storedMessageId, threadId },
         'Failed to edit existing message after retries'
       )
+      if (updateOnly) {
+        throw error
+      }
       // Fall through to create new message
     }
   }
@@ -469,6 +504,9 @@ export async function upsertThreadMessage(
             )
             return { response: editResponse, messageId: null }
           }
+          if (updateOnly) {
+            return { response: editResponse, messageId: null }
+          }
           logger.info(
             { existingMessageId: discoveredMessageId },
             'Message not found, will create new message'
@@ -476,20 +514,37 @@ export async function upsertThreadMessage(
           // Fall through to create new message
         }
       } catch (error) {
-        // Edit failed after retries - log and fall through to create new message
+        // Edit failed after retries - log and fall through to create new message (unless updateOnly)
         logger.warn(
           { err: error, existingMessageId: discoveredMessageId, threadId },
           'Failed to edit existing message after retries'
         )
+        if (updateOnly) {
+          throw error
+        }
         // Fall through to create new message
       }
+    }
+  }
+
+  if (updateOnly) {
+    logger.warn(
+      { threadId, existingMessageId: storedMessageId },
+      'Skipping new message creation in updateOnly mode: starter/bot message not found'
+    )
+    return {
+      response: new Response('Starter message not found', {
+        status: 404,
+        statusText: 'Not Found',
+      }),
+      messageId: null,
     }
   }
 
   // Post new message if no existing message or edit failed
   // pRetry will only retry network errors (fetch throws) not HTTP errors (response.ok = false)
   const resp = await pRetry(async () => {
-    return await discordFetch(`${DISCORD_API_BASE}/channels/${threadId}/messages`, {
+    return await discordFetch(`${DISCORD_API_BASE}/channels/${encodedThreadId}/messages`, {
       method: 'POST',
       headers: {
         Authorization: `Bot ${botToken}`,
@@ -1266,16 +1321,22 @@ export async function createOrUpdateEventThread(data: {
   threadId?: string | null
   mainMessageId?: string | null
   mentionRegistrationIds?: string[]
-}): Promise<{ ok: boolean; threadId?: string; mainMessageId?: string | null }> {
+  updateOnly?: boolean
+}): Promise<{ ok: boolean; threadId?: string; mainMessageId?: string | null; error?: string }> {
   const botToken = process.env.DISCORD_BOT_TOKEN
   const channelId = process.env.DISCORD_NOTIFICATIONS_CHANNEL_ID
   const forumId = process.env.DISCORD_EVENTS_FORUM_ID
+  const updateOnly = data.updateOnly === true
 
-  if (!botToken || !channelId) {
+  if (!botToken || (!updateOnly && !channelId)) {
     logger.warn(
       '⚠️ Discord event thread creation skipped: DISCORD_BOT_TOKEN or DISCORD_NOTIFICATIONS_CHANNEL_ID not configured'
     )
-    return { ok: false }
+    return updateOnly ? { ok: false, error: 'Discord is not configured' } : { ok: false }
+  }
+
+  if (updateOnly && !data.threadId) {
+    return { ok: false, error: 'No linked event thread found' }
   }
 
   const threadParentId = forumId || channelId
@@ -1302,12 +1363,22 @@ export async function createOrUpdateEventThread(data: {
     const embeds = buildTeamsAssignedEmbeds(data, appTitle)
 
     let threadId = data.threadId ?? null
+    if (threadId && !isSafeDiscordId(threadId)) {
+      logger.warn({ threadId }, 'Skipping event thread lookup: invalid Discord thread ID')
+      return updateOnly
+        ? { ok: false, threadId, error: 'Invalid Discord thread ID' }
+        : { ok: false }
+    }
     if (threadId) {
       const threadInfo = await getDiscordThreadParentInfo({ threadId, botToken })
       if (!threadInfo.exists) {
+        if (updateOnly) {
+          logger.warn(`⚠️ Event thread ${threadId} missing; skipping recreation in updateOnly mode`)
+          return { ok: false, threadId, error: 'Thread not found or deleted in Discord' }
+        }
         logger.warn(`⚠️ Event thread ${threadId} missing; creating a new one`)
         threadId = null
-      } else if (forumId && threadInfo.parentId !== forumId) {
+      } else if (!updateOnly && forumId && threadInfo.parentId !== forumId) {
         logger.warn(
           `⚠️ Event thread ${threadId} is not in forum ${forumId}; creating a replacement in forum`
         )
@@ -1336,7 +1407,9 @@ export async function createOrUpdateEventThread(data: {
         components: [{ type: 1, components: [buildViewEventButton(data.raceUrl)] }],
       }
 
-      return upsertThreadMessage(id, payload, botToken, existingMessageId)
+      return updateOnly
+        ? upsertThreadMessage(id, payload, botToken, existingMessageId, { updateOnly: true })
+        : upsertThreadMessage(id, payload, botToken, existingMessageId)
     }
 
     /** Creates a new thread and returns its ID + starter message ID, or null on failure. */
@@ -1401,12 +1474,19 @@ export async function createOrUpdateEventThread(data: {
     }
 
     // Update existing thread
-    const mentionSet = new Set(data.mentionRegistrationIds ?? [])
+    const mentionSet = updateOnly ? new Set<string>() : new Set(data.mentionRegistrationIds ?? [])
     const allMemberDiscordIds = Array.from(allDiscordIds.values())
     const { response: postResponse, messageId: resolvedMessageId } =
       await upsertThreadMessageWithMentions(threadId, embeds, mentionSet, data.mainMessageId)
 
     if (!postResponse.ok && postResponse.status === 404) {
+      if (updateOnly) {
+        return {
+          ok: false,
+          threadId,
+          error: formatSafeDiscordErrorMessage(undefined, 404),
+        }
+      }
       // Thread deleted or inaccessible; create a new one.
       const created = await createNewThread()
       if (!created) return { ok: false }
@@ -1419,19 +1499,33 @@ export async function createOrUpdateEventThread(data: {
         postResponse.statusText,
         errorText
       )
-      return { ok: false, threadId: threadId ?? undefined }
+      return updateOnly
+        ? {
+            ok: false,
+            threadId: threadId ?? undefined,
+            error: formatSafeDiscordErrorMessage(undefined, postResponse.status),
+          }
+        : { ok: false, threadId: threadId ?? undefined }
     }
 
-    // Add all current members to the thread (ensures new drivers are added)
-    await pinThreadStarterMessage(threadId, botToken)
-    if (allMemberDiscordIds.length > 0) {
-      await addUsersToThread(threadId, allMemberDiscordIds)
+    if (!updateOnly) {
+      // Add all current members to the thread (ensures new drivers are added)
+      await pinThreadStarterMessage(threadId, botToken)
+      if (allMemberDiscordIds.length > 0) {
+        await addUsersToThread(threadId, allMemberDiscordIds)
+      }
     }
 
     return { ok: true, threadId: threadId ?? undefined, mainMessageId: resolvedMessageId }
   } catch (error) {
     logger.error({ err: error }, 'Error creating or updating event thread')
-    return { ok: false }
+    return updateOnly
+      ? {
+          ok: false,
+          threadId: data.threadId ?? undefined,
+          error: formatSafeDiscordErrorMessage(error),
+        }
+      : { ok: false }
   }
 }
 
@@ -1455,15 +1549,35 @@ export async function createOrUpdateTeamThread(options: {
   carClassName?: string
   members?: string[]
   actorName?: string
+  updateOnly?: boolean
 }): Promise<TeamThreadResult | null> {
   const botToken = process.env.DISCORD_BOT_TOKEN
   const channelId = process.env.DISCORD_NOTIFICATIONS_CHANNEL_ID
   const forumId = process.env.DISCORD_EVENTS_FORUM_ID
+  const updateOnly = options.updateOnly === true
 
-  if (!botToken || (!channelId && !forumId)) {
+  if (!botToken || (!updateOnly && !channelId && !forumId)) {
     logger.warn(
       '⚠️ Discord team thread creation skipped: DISCORD_BOT_TOKEN and either DISCORD_NOTIFICATIONS_CHANNEL_ID or DISCORD_EVENTS_FORUM_ID must be configured'
     )
+    if (updateOnly) {
+      throw new Error('Discord is not configured')
+    }
+    return null
+  }
+
+  if (updateOnly && !options.existingThreadId) {
+    throw new Error('No linked team thread ID')
+  }
+
+  if (options.existingThreadId && !isSafeDiscordId(options.existingThreadId)) {
+    logger.warn(
+      { threadId: options.existingThreadId },
+      'Skipping team thread lookup: invalid Discord thread ID'
+    )
+    if (updateOnly) {
+      throw new Error('Invalid Discord thread ID')
+    }
     return null
   }
 
@@ -1496,13 +1610,22 @@ export async function createOrUpdateTeamThread(options: {
     storedMessageNotFound: boolean
     channelNotFound: boolean
   }> => {
-    const storedId = typeof messageId === 'string' && messageId.length > 0 ? messageId : null
+    if (!isSafeDiscordId(threadId)) {
+      return {
+        createdBy: null,
+        discoveredMessageId: null,
+        storedMessageNotFound: false,
+        channelNotFound: false,
+      }
+    }
+    const encodedThreadId = encodeURIComponent(threadId)
+    const storedId = isSafeDiscordId(messageId) ? messageId : null
     let storedMessageNotFound = false
 
     try {
       if (storedId) {
         const messageResponse = await discordFetch(
-          `${DISCORD_API_BASE}/channels/${threadId}/messages/${storedId}`,
+          `${DISCORD_API_BASE}/channels/${encodedThreadId}/messages/${encodeURIComponent(storedId)}`,
           {
             headers: {
               Authorization: `Bot ${botToken}`,
@@ -1568,7 +1691,7 @@ export async function createOrUpdateTeamThread(options: {
 
       if (storedId !== threadId) {
         const starterResponse = await discordFetch(
-          `${DISCORD_API_BASE}/channels/${threadId}/messages/${threadId}`,
+          `${DISCORD_API_BASE}/channels/${encodedThreadId}/messages/${encodedThreadId}`,
           {
             headers: {
               Authorization: `Bot ${botToken}`,
@@ -1606,7 +1729,7 @@ export async function createOrUpdateTeamThread(options: {
       }
 
       const messagesResponse = await discordFetch(
-        `${DISCORD_API_BASE}/channels/${threadId}/messages?limit=25`,
+        `${DISCORD_API_BASE}/channels/${encodedThreadId}/messages?limit=25`,
         {
           headers: {
             Authorization: `Bot ${botToken}`,
@@ -1765,18 +1888,37 @@ export async function createOrUpdateTeamThread(options: {
   })
   // If thread exists, upsert the message to keep it current
   if (options.existingThreadId) {
-    const existingInfo = await getDiscordThreadParentInfo({
-      threadId: options.existingThreadId,
-      botToken,
-    })
+    let existingInfo: { exists: boolean; parentId: string | null }
+    try {
+      existingInfo = await getDiscordThreadParentInfo({
+        threadId: options.existingThreadId,
+        botToken,
+      })
+    } catch (error) {
+      if (updateOnly) {
+        logger.warn(
+          { err: error, threadId: options.existingThreadId },
+          'Failed to verify team thread during in-place refresh'
+        )
+        throw new Error(formatSafeDiscordErrorMessage(error))
+      }
+      throw error
+    }
 
     if (!existingInfo.exists) {
+      if (updateOnly) {
+        logger.warn(
+          `⚠️ Team thread ${options.existingThreadId} missing; skipping recreation in updateOnly mode`
+        )
+        throw new Error('Thread not found or deleted in Discord')
+      }
       logger.warn(`⚠️ Team thread ${options.existingThreadId} missing; creating a replacement`)
-    } else if (forumId && existingInfo.parentId !== forumId) {
+    } else if (!updateOnly && forumId && existingInfo.parentId !== forumId) {
       logger.warn(
         `⚠️ Team thread ${options.existingThreadId} is not in forum ${forumId}; creating a replacement in forum`
       )
     } else {
+      let updateOnlyError: Error | null = null
       try {
         const existingMessageInfo = await extractCreatedByFromExistingTeamThread(
           options.existingThreadId,
@@ -1784,7 +1926,16 @@ export async function createOrUpdateTeamThread(options: {
         )
 
         if (existingMessageInfo.channelNotFound) {
-          logger.warn(`⚠️ Team thread ${options.existingThreadId} missing; creating a replacement`)
+          if (updateOnly) {
+            logger.warn(
+              `⚠️ Team thread ${options.existingThreadId} missing; skipping recreation in updateOnly mode`
+            )
+            updateOnlyError = new Error('Thread not found or deleted in Discord')
+          } else {
+            logger.warn(
+              `⚠️ Team thread ${options.existingThreadId} missing; creating a replacement`
+            )
+          }
         } else {
           if (existingMessageInfo.createdBy) {
             createdByName = existingMessageInfo.createdBy
@@ -1792,32 +1943,54 @@ export async function createOrUpdateTeamThread(options: {
           const resolvedExistingMessageId =
             existingMessageInfo.discoveredMessageId ??
             (existingMessageInfo.storedMessageNotFound ? null : options.existingMainMessageId)
-          const { response: upsertResponse, messageId: resolvedMessageId } =
-            await upsertThreadMessage(
-              options.existingThreadId,
-              {
-                embeds: [buildTeamEmbed()],
-                ...(messageComponents !== undefined ? { components: messageComponents } : {}),
-              },
-              botToken,
-              resolvedExistingMessageId
-            )
+          const upsertPayload = {
+            embeds: [buildTeamEmbed()],
+            ...(messageComponents !== undefined ? { components: messageComponents } : {}),
+          }
+          const { response: upsertResponse, messageId: resolvedMessageId } = updateOnly
+            ? await upsertThreadMessage(
+                options.existingThreadId,
+                upsertPayload,
+                botToken,
+                resolvedExistingMessageId,
+                { updateOnly: true }
+              )
+            : await upsertThreadMessage(
+                options.existingThreadId,
+                upsertPayload,
+                botToken,
+                resolvedExistingMessageId
+              )
 
           // If upsert succeeded, the thread exists and was updated
           if (upsertResponse.ok) {
             logger.info(`✅ Reused existing team thread: ${options.existingThreadId}`)
-            await pinThreadStarterMessage(options.existingThreadId, botToken)
+            if (!updateOnly) {
+              await pinThreadStarterMessage(options.existingThreadId, botToken)
 
-            // Add all current members to the thread (ensures new drivers are added)
-            if (options.memberDiscordIds?.length) {
-              await addUsersToThread(options.existingThreadId, options.memberDiscordIds)
+              // Add all current members to the thread (ensures new drivers are added)
+              if (options.memberDiscordIds?.length) {
+                await addUsersToThread(options.existingThreadId, options.memberDiscordIds)
+              }
             }
 
             return { threadId: options.existingThreadId, mainMessageId: resolvedMessageId }
           }
 
-          // If 404, thread was deleted - fall through to create a new one
-          if (upsertResponse.status === 404) {
+          if (updateOnly) {
+            const errorText = await upsertResponse.text()
+            logger.warn(
+              '⚠️ Failed to refresh team thread %s in updateOnly mode: %d %s: %s',
+              options.existingThreadId,
+              upsertResponse.status,
+              upsertResponse.statusText,
+              errorText
+            )
+            updateOnlyError = new Error(
+              formatSafeDiscordErrorMessage(undefined, upsertResponse.status)
+            )
+          } else if (upsertResponse.status === 404) {
+            // If 404, thread was deleted - fall through to create a new one
             logger.warn(
               `⚠️ Team thread ${options.existingThreadId} missing; creating a replacement`
             )
@@ -1834,11 +2007,23 @@ export async function createOrUpdateTeamThread(options: {
           }
         }
       } catch (error) {
-        logger.warn(
-          { err: error },
-          '⚠️ Failed to update team thread %s; creating a replacement',
-          options.existingThreadId
-        )
+        if (updateOnly) {
+          logger.warn(
+            { err: error, threadId: options.existingThreadId },
+            'Failed to refresh team thread in updateOnly mode'
+          )
+          updateOnlyError = new Error(formatSafeDiscordErrorMessage(error))
+        } else {
+          logger.warn(
+            { err: error },
+            '⚠️ Failed to update team thread %s; creating a replacement',
+            options.existingThreadId
+          )
+        }
+      }
+
+      if (updateOnlyError) {
+        throw updateOnlyError
       }
     }
 

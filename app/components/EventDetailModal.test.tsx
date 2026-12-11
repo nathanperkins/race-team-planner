@@ -1,8 +1,13 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EventDetailModal from './EventDetailModal'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { refreshEventDiscordThreads } from '@/app/actions'
+
+vi.mock('@/app/actions', () => ({
+  refreshEventDiscordThreads: vi.fn(),
+}))
 
 // Mock icons to avoid lucide-react render issues in tests if any
 vi.mock('lucide-react', () => ({
@@ -26,6 +31,12 @@ vi.mock('lucide-react', () => ({
   ExternalLink: () => <div data-testid="icon-external-link" />,
   Fuel: () => <div data-testid="icon-fuel" />,
   Info: () => <div data-testid="icon-info" />,
+  RefreshCw: ({ className }: { className?: string }) => (
+    <div data-testid="icon-refresh-cw" className={className} />
+  ),
+  CheckCircle2: () => <div data-testid="icon-check-circle" />,
+  AlertTriangle: () => <div data-testid="icon-alert-triangle" />,
+  AlertCircle: () => <div data-testid="icon-alert-circle" />,
   RotateCcw: () => <div data-testid="icon-rotate-ccw" />,
   Scale: () => <div data-testid="icon-scale" />,
   Sparkles: () => <div data-testid="icon-sparkles" />,
@@ -1025,6 +1036,401 @@ describe('EventDetailModal', () => {
         />
       )
       expect(screen.queryByRole('button', { name: /Sporting ruleset:/i })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Refresh Discord Threads admin button', () => {
+    beforeEach(() => {
+      vi.clearAllMocks()
+      vi.mocked(refreshEventDiscordThreads).mockReset()
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => [],
+        })
+      )
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('is hidden for non-admins even when linked Discord threads exist', () => {
+      render(
+        <EventDetailModal
+          {...defaultProps}
+          isAdmin={false}
+          event={
+            {
+              ...mockEvent,
+              discordTeamsThreadId: 'evt-thread-1',
+              discordTeamThreads: { 'race-1': { 'team-1': 'team-thread-1' } },
+            } as any
+          }
+        />
+      )
+
+      expect(
+        screen.queryByRole('button', { name: /Refresh Discord Threads/i })
+      ).not.toBeInTheDocument()
+    })
+
+    it('is hidden for admins when the event has no linked Discord threads or only whitespace thread IDs', () => {
+      const { rerender } = render(
+        <EventDetailModal
+          {...defaultProps}
+          isAdmin={true}
+          event={
+            {
+              ...mockEvent,
+              discordTeamsThreadId: null,
+              discordTeamThreads: null,
+              races: [
+                {
+                  ...mockEvent.races[0],
+                  raceTeams: [{ id: 'rt-1', teamId: 'team-1', discordThreadId: null }],
+                },
+              ],
+            } as any
+          }
+        />
+      )
+
+      expect(
+        screen.queryByRole('button', { name: /Refresh Discord Threads/i })
+      ).not.toBeInTheDocument()
+
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          isAdmin={true}
+          event={
+            {
+              ...mockEvent,
+              discordTeamsThreadId: '   ',
+              discordTeamThreads: { 'race-1': { 'team-1': '   ' } },
+              races: [
+                {
+                  ...mockEvent.races[0],
+                  raceTeams: [{ id: 'rt-1', teamId: 'team-1', discordThreadId: '   ' }],
+                },
+              ],
+            } as any
+          }
+        />
+      )
+
+      expect(
+        screen.queryByRole('button', { name: /Refresh Discord Threads/i })
+      ).not.toBeInTheDocument()
+    })
+
+    it('is visible for admins when an event discussion thread exists (including on synced events)', () => {
+      render(
+        <EventDetailModal
+          {...defaultProps}
+          isAdmin={true}
+          event={
+            {
+              ...mockEvent,
+              externalId: 'ir-synced-1',
+              discordTeamsThreadId: 'evt-thread-1',
+              discordTeamThreads: null,
+            } as any
+          }
+        />
+      )
+
+      expect(screen.getByRole('button', { name: /Refresh Discord Threads/i })).toBeInTheDocument()
+    })
+
+    it('is visible for admins when only a race team thread exists (canonical RaceTeam or legacy discordTeamThreads)', () => {
+      const { rerender } = render(
+        <EventDetailModal
+          {...defaultProps}
+          isAdmin={true}
+          event={
+            {
+              ...mockEvent,
+              discordTeamsThreadId: null,
+              discordTeamThreads: null,
+              races: [
+                {
+                  ...mockEvent.races[0],
+                  raceTeams: [{ id: 'rt-1', teamId: 'team-1', discordThreadId: 'team-thread-1' }],
+                },
+              ],
+            } as any
+          }
+        />
+      )
+
+      expect(screen.getByRole('button', { name: /Refresh Discord Threads/i })).toBeInTheDocument()
+
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          isAdmin={true}
+          event={
+            {
+              ...mockEvent,
+              discordTeamsThreadId: null,
+              discordTeamThreads: { 'race-1': { 'team-legacy': 'legacy-thread-9' } },
+              races: [{ ...mockEvent.races[0], raceTeams: [] }],
+            } as any
+          }
+        />
+      )
+
+      expect(screen.getByRole('button', { name: /Refresh Discord Threads/i })).toBeInTheDocument()
+    })
+
+    it('shows disabled loading state while refreshing, displays accessible success feedback, and restores focus to button on dismiss', async () => {
+      const user = userEvent.setup()
+      let resolveAction!: (value: any) => void
+      vi.mocked(refreshEventDiscordThreads).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveAction = resolve
+          })
+      )
+
+      render(
+        <EventDetailModal
+          {...defaultProps}
+          isAdmin={true}
+          event={{ ...mockEvent, discordTeamsThreadId: 'evt-thread-1' } as any}
+        />
+      )
+
+      const button = screen.getByRole('button', { name: /Refresh Discord Threads/i })
+      await user.click(button)
+
+      expect(refreshEventDiscordThreads).toHaveBeenCalledWith('evt-123')
+      expect(button).toBeDisabled()
+      expect(button).toHaveAttribute('aria-busy', 'true')
+      expect(button).toHaveTextContent('Refreshing...')
+
+      resolveAction({
+        success: true,
+        eventFound: true,
+        refreshedCount: 3,
+        failedCount: 0,
+        totalAttempted: 3,
+        discussionThreadRefreshed: true,
+        teamThreadsRefreshed: 2,
+        failures: [],
+      })
+
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent('Refreshed 3 Discord threads.')
+      })
+      expect(button).not.toBeDisabled()
+      expect(button).toHaveTextContent('Refresh Discord Threads')
+
+      // Dismiss feedback banner and verify focus returns to the refresh button
+      await user.click(screen.getByRole('button', { name: /Dismiss refresh status/i }))
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(button).toHaveFocus()
+    })
+
+    it('formats singular thread count, warning when zero threads are found, total failure with >3 truncated failures, and unexpected rejections', async () => {
+      const user = userEvent.setup()
+
+      render(
+        <EventDetailModal
+          {...defaultProps}
+          isAdmin={true}
+          event={{ ...mockEvent, discordTeamsThreadId: 'evt-thread-1' } as any}
+        />
+      )
+
+      // 1. Singular success ("1 Discord thread")
+      vi.mocked(refreshEventDiscordThreads).mockResolvedValueOnce({
+        success: true,
+        eventFound: true,
+        refreshedCount: 1,
+        failedCount: 0,
+        totalAttempted: 1,
+        discussionThreadRefreshed: true,
+        teamThreadsRefreshed: 0,
+        failures: [],
+      })
+      await user.click(screen.getByRole('button', { name: /Refresh Discord Threads/i }))
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent('Refreshed 1 Discord thread.')
+      })
+
+      // 2. Zero attempted warning state (role="alert")
+      vi.mocked(refreshEventDiscordThreads).mockResolvedValueOnce({
+        success: true,
+        eventFound: true,
+        refreshedCount: 0,
+        failedCount: 0,
+        totalAttempted: 0,
+        discussionThreadRefreshed: false,
+        teamThreadsRefreshed: 0,
+        failures: [],
+      })
+      await user.click(screen.getByRole('button', { name: /Refresh Discord Threads/i }))
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'No linked Discord threads found to refresh.'
+        )
+      })
+
+      // 3. Total failure (failedCount > 0, refreshedCount === 0) with > 3 failures truncated
+      vi.mocked(refreshEventDiscordThreads).mockResolvedValueOnce({
+        success: false,
+        eventFound: true,
+        refreshedCount: 0,
+        failedCount: 4,
+        totalAttempted: 4,
+        discussionThreadRefreshed: false,
+        teamThreadsRefreshed: 0,
+        failures: [
+          { kind: 'event', label: 'Event Discussion Thread', threadId: 't0', error: '404' },
+          {
+            kind: 'team',
+            label: 'Team Alpha',
+            threadId: 't1',
+            error: 'Missing Discord permissions',
+          },
+          {
+            kind: 'team',
+            label: 'Team Beta',
+            threadId: 't2',
+            error: 'Discord rate limit exceeded',
+          },
+          { kind: 'team', label: 'Team Gamma', threadId: 't3', error: 'Discord request timed out' },
+        ],
+      })
+      await user.click(screen.getByRole('button', { name: /Refresh Discord Threads/i }))
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Failed to refresh 4 Discord threads: Event Discussion Thread — 404; Team Alpha — Missing Discord permissions; Team Beta — Discord rate limit exceeded; +1 more.'
+        )
+      })
+
+      // 4. Top-level error & unexpected rejection
+      vi.mocked(refreshEventDiscordThreads).mockResolvedValueOnce({
+        success: false,
+        eventFound: true,
+        refreshedCount: 0,
+        failedCount: 0,
+        totalAttempted: 0,
+        discussionThreadRefreshed: false,
+        teamThreadsRefreshed: 0,
+        failures: [],
+        error: 'Discord bot is not configured',
+      })
+      await user.click(screen.getByRole('button', { name: /Refresh Discord Threads/i }))
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Discord bot is not configured')
+      })
+
+      vi.mocked(refreshEventDiscordThreads).mockRejectedValueOnce(new Error('Network down'))
+      await user.click(screen.getByRole('button', { name: /Refresh Discord Threads/i }))
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Failed to refresh Discord threads. Please try again.'
+        )
+      })
+    })
+
+    it('displays accessible alert feedback for partial failures, clears on event switch, and suppresses stale in-flight responses across A -> B -> A switches and unmount', async () => {
+      const user = userEvent.setup()
+      const eventOne = { ...mockEvent, id: 'evt-one', discordTeamsThreadId: 'evt-thread-1' }
+      const eventTwo = { ...mockEvent, id: 'evt-two', discordTeamsThreadId: 'evt-thread-2' }
+
+      vi.mocked(refreshEventDiscordThreads).mockResolvedValueOnce({
+        success: false,
+        eventFound: true,
+        refreshedCount: 2,
+        failedCount: 1,
+        totalAttempted: 3,
+        discussionThreadRefreshed: true,
+        teamThreadsRefreshed: 1,
+        failures: [
+          {
+            kind: 'team',
+            label: 'Team Beta',
+            threadId: 'team-thread-2',
+            error: 'Thread not found or deleted in Discord',
+          },
+        ],
+      })
+
+      const { rerender, unmount } = render(
+        <EventDetailModal {...defaultProps} isAdmin={true} event={eventOne as any} />
+      )
+
+      await user.click(screen.getByRole('button', { name: /Refresh Discord Threads/i }))
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Refreshed 2 of 3 Discord threads (1 failed: Team Beta — Thread not found or deleted in Discord).'
+        )
+      })
+
+      // Switch to Event B clears feedback
+      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventTwo as any} />)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+      // Switch back to Event A, start a slow refresh, then switch A -> B -> A before it resolves
+      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventOne as any} />)
+      let resolveStaleA!: (value: any) => void
+      vi.mocked(refreshEventDiscordThreads).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveStaleA = resolve
+          })
+      )
+
+      await user.click(screen.getByRole('button', { name: /Refresh Discord Threads/i }))
+      expect(screen.getByRole('button', { name: /Refreshing/i })).toBeDisabled()
+
+      // A -> B -> A while first request is still pending
+      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventTwo as any} />)
+      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventOne as any} />)
+
+      resolveStaleA({
+        success: true,
+        eventFound: true,
+        refreshedCount: 9,
+        failedCount: 0,
+        totalAttempted: 9,
+        discussionThreadRefreshed: true,
+        teamThreadsRefreshed: 8,
+        failures: [],
+      })
+      await Promise.resolve()
+
+      // Stale response from superseded request must be ignored
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Refresh Discord Threads/i })).not.toBeDisabled()
+
+      // Start another pending request and unmount mid-flight -> resolves cleanly with no error
+      let resolveUnmounted!: (value: any) => void
+      vi.mocked(refreshEventDiscordThreads).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveUnmounted = resolve
+          })
+      )
+      await user.click(screen.getByRole('button', { name: /Refresh Discord Threads/i }))
+      unmount()
+      resolveUnmounted({
+        success: true,
+        eventFound: true,
+        refreshedCount: 1,
+        failedCount: 0,
+        totalAttempted: 1,
+        discussionThreadRefreshed: true,
+        teamThreadsRefreshed: 0,
+        failures: [],
+      })
+      await Promise.resolve()
     })
   })
 })

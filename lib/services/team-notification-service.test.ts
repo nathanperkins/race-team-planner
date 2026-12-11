@@ -40,6 +40,7 @@ vi.mock('@/lib/prisma', () => ({
 vi.mock('@/lib/discord', () => mockDiscord)
 
 import {
+  refreshAllEventDiscordThreads,
   refreshEventDiscussionThread,
   refreshMergedEventDiscordThreads,
   sendTeamsAssignmentNotificationWithData,
@@ -1062,5 +1063,562 @@ describe('discordMainMessageId persistence (#435)', () => {
       where: { raceId: 'race-1', teamId: 'team-1', discordThreadId: 'team-thread-1' },
       data: { discordMainMessageId: 'recovered-msg-1' },
     })
+  })
+})
+
+describe('refreshAllEventDiscordThreads', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('DISCORD_BOT_TOKEN', 'bot-token-123')
+    vi.stubEnv('DISCORD_GUILD_ID', 'guild-123')
+    vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
+    mockDiscord.createOrUpdateEventThread.mockResolvedValue({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+    })
+    mockDiscord.createOrUpdateTeamThread.mockImplementation(
+      async ({ existingThreadId }: { existingThreadId?: string }) => ({
+        threadId: existingThreadId ?? 'team-thread-unknown',
+        mainMessageId: `msg-for-${existingThreadId}`,
+      })
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  const makeRichEvent = () => ({
+    id: 'evt-1',
+    name: 'iRacing Daytona 24 - 2026',
+    startTime: new Date('2026-07-11T12:00:00Z'),
+    endTime: new Date('2026-07-12T12:00:00Z'),
+    track: 'Daytona International Speedway',
+    trackConfig: 'Road Course',
+    tempValue: 74,
+    precipChance: 15,
+    sportingRuleset: 'IMSA',
+    discordTeamsThreadId: 'evt-thread-1',
+    discordMainMessageId: 'evt-msg-1',
+    discordTeamThreads: {
+      'race-2': { 'team-3': 'legacy-team-thread-3' },
+    },
+    carClasses: [{ name: 'GT3' }],
+    customCarClasses: [],
+    races: [
+      {
+        id: 'race-1',
+        startTime: new Date('2026-07-11T12:00:00Z'),
+        discordTeamsSnapshot: null,
+        raceTeams: [
+          {
+            id: 'rt-1',
+            teamId: 'team-1',
+            carClassId: 'cc-gt3',
+            discordThreadId: 'team-thread-1',
+            discordMainMessageId: 'team-msg-1',
+            iracePlanUrl: 'https://app.iraceplan.com/plan/alpha',
+            team: { id: 'team-1', name: 'APEX Alpha', alias: 'Alpha' },
+            carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+          },
+          {
+            id: 'rt-2',
+            teamId: 'team-2',
+            carClassId: 'cc-gt3',
+            discordThreadId: null,
+            discordMainMessageId: null,
+            iracePlanUrl: null,
+            team: { id: 'team-2', name: 'APEX Unlinked', alias: null },
+            carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+          },
+        ],
+        registrations: [
+          {
+            id: 'reg-1',
+            teamId: 'team-1',
+            team: { id: 'team-1', name: 'APEX Alpha', alias: 'Alpha' },
+            carClass: { name: 'GT3 Class', shortName: 'GT3' },
+            user: {
+              name: 'Alice',
+              accounts: [{ providerAccountId: 'discord-alice' }],
+              racerStats: [{ categoryId: 5, category: 'Sports Car', irating: 2500 }],
+            },
+            manualDriver: null,
+          },
+        ],
+      },
+      {
+        id: 'race-2',
+        startTime: new Date('2026-07-11T18:00:00Z'),
+        discordTeamsSnapshot: {
+          'reg-old': { teamId: 'team-3', driverName: 'Old Driver', carClassName: 'LMP2' },
+        },
+        raceTeams: [
+          {
+            id: 'rt-3',
+            teamId: 'team-1',
+            carClassId: 'cc-gt3',
+            discordThreadId: 'team-thread-2',
+            discordMainMessageId: null,
+            iracePlanUrl: null,
+            team: { id: 'team-1', name: 'APEX Alpha', alias: 'Alpha' },
+            carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+          },
+        ],
+        registrations: [],
+      },
+    ],
+  })
+
+  it('refreshes the event discussion thread and all linked team threads across multiple races in-place without pings or duplicate replies', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue(makeRichEvent())
+    mockPrisma.team.findMany.mockResolvedValue([
+      { id: 'team-3', name: 'Legacy Gamma', alias: 'Gamma' },
+    ])
+
+    const result = await refreshAllEventDiscordThreads('evt-1', 'Race Admin')
+
+    expect(result).toEqual({
+      success: true,
+      eventFound: true,
+      refreshedCount: 4,
+      failedCount: 0,
+      totalAttempted: 4,
+      discussionThreadRefreshed: true,
+      teamThreadsRefreshed: 3,
+      failures: [],
+    })
+
+    // Event discussion thread updated strictly in-place (updateOnly: true)
+    expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledTimes(1)
+    expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: 'iRacing Daytona 24 - 2026',
+        threadId: 'evt-thread-1',
+        mainMessageId: 'evt-msg-1',
+        updateOnly: true,
+      })
+    )
+
+    // 3 linked team threads refreshed (race-1/team-1, race-2/team-1, legacy race-2/team-3); unlinked team-2 skipped
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledTimes(3)
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        teamName: 'Alpha',
+        existingThreadId: 'team-thread-1',
+        existingMainMessageId: 'team-msg-1',
+        iracePlanUrl: 'https://app.iraceplan.com/plan/alpha',
+        mainEventThreadUrl: 'https://discord.com/channels/guild-123/evt-thread-1',
+        sportingRuleset: 'IMSA',
+        memberDiscordIds: [],
+        members: ['Alice'],
+        actorName: 'Race Admin',
+        updateOnly: true,
+      })
+    )
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        teamName: 'Alpha',
+        existingThreadId: 'team-thread-2',
+        existingMainMessageId: null,
+        memberDiscordIds: [],
+        members: [],
+        updateOnly: true,
+      })
+    )
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        teamName: 'Gamma',
+        existingThreadId: 'legacy-team-thread-3',
+        existingMainMessageId: null,
+        carClassName: 'LMP2',
+        memberDiscordIds: [],
+        members: [],
+        updateOnly: true,
+      })
+    )
+
+    // Must never send noisy replies, roster notifications, or member adds
+    expect(mockDiscord.postRosterChangeNotifications).not.toHaveBeenCalled()
+    expect(mockDiscord.postSilentThreadMessage).not.toHaveBeenCalled()
+    expect(mockDiscord.addUsersToThread).not.toHaveBeenCalled()
+    expect(mockDiscord.renameDiscordThread).not.toHaveBeenCalled()
+
+    // Backfills changed discordMainMessageId on canonical RaceTeam rows
+    expect(mockPrisma.raceTeam.updateMany).toHaveBeenCalledWith({
+      where: { raceId: 'race-1', teamId: 'team-1', discordThreadId: 'team-thread-1' },
+      data: { discordMainMessageId: 'msg-for-team-thread-1' },
+    })
+    expect(mockPrisma.raceTeam.updateMany).toHaveBeenCalledWith({
+      where: { raceId: 'race-2', teamId: 'team-1', discordThreadId: 'team-thread-2' },
+      data: { discordMainMessageId: 'msg-for-team-thread-2' },
+    })
+  })
+
+  it('isolates individual thread errors so partial failures do not abort remaining threads and sanitizes raw error text', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue(makeRichEvent())
+    mockPrisma.team.findMany.mockResolvedValue([
+      { id: 'team-3', name: 'Legacy Gamma', alias: 'Gamma' },
+    ])
+    mockDiscord.createOrUpdateEventThread.mockResolvedValueOnce({
+      ok: false,
+      threadId: 'evt-thread-1',
+      error: 'Thread not found or deleted in Discord',
+    })
+    mockDiscord.createOrUpdateTeamThread.mockImplementation(
+      async ({ existingThreadId }: { existingThreadId?: string }) => {
+        if (existingThreadId === 'team-thread-2') {
+          throw new Error(
+            'Failed to edit message 999: 429 Too Many Requests - {"message":"rate limited","secret":"do-not-leak"}'
+          )
+        }
+        return { threadId: existingThreadId!, mainMessageId: 'msg-ok' }
+      }
+    )
+
+    const result = await refreshAllEventDiscordThreads('evt-1', 'Race Admin')
+
+    expect(result.success).toBe(false)
+    expect(result.eventFound).toBe(true)
+    expect(result.discussionThreadRefreshed).toBe(false)
+    expect(result.teamThreadsRefreshed).toBe(2)
+    expect(result.refreshedCount).toBe(2)
+    expect(result.failedCount).toBe(2)
+    expect(result.totalAttempted).toBe(4)
+    expect(result.failures).toEqual([
+      {
+        kind: 'event',
+        label: 'Event Discussion Thread',
+        threadId: 'evt-thread-1',
+        error: 'Thread not found or deleted in Discord',
+      },
+      {
+        kind: 'team',
+        label: 'Alpha (Race 2)',
+        threadId: 'team-thread-2',
+        error: 'Discord rate limit exceeded',
+      },
+    ])
+    expect(JSON.stringify(result.failures)).not.toContain('do-not-leak')
+  })
+
+  it('returns success with zero attempted when the event has no linked Discord threads', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue({
+      ...makeRichEvent(),
+      discordTeamsThreadId: null,
+      discordMainMessageId: null,
+      discordTeamThreads: null,
+      races: [
+        {
+          id: 'race-1',
+          startTime: new Date('2026-07-11T12:00:00Z'),
+          discordTeamsSnapshot: null,
+          raceTeams: [],
+          registrations: [],
+        },
+      ],
+    })
+
+    const result = await refreshAllEventDiscordThreads('evt-1', 'Race Admin')
+
+    expect(result).toEqual({
+      success: true,
+      eventFound: true,
+      refreshedCount: 0,
+      failedCount: 0,
+      totalAttempted: 0,
+      discussionThreadRefreshed: false,
+      teamThreadsRefreshed: 0,
+      failures: [],
+    })
+    expect(mockDiscord.createOrUpdateEventThread).not.toHaveBeenCalled()
+    expect(mockDiscord.createOrUpdateTeamThread).not.toHaveBeenCalled()
+  })
+
+  it('returns eventFound: false when the event does not exist', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue(null)
+
+    const result = await refreshAllEventDiscordThreads('missing-evt', 'Race Admin')
+
+    expect(result).toEqual({
+      success: false,
+      eventFound: false,
+      refreshedCount: 0,
+      failedCount: 0,
+      totalAttempted: 0,
+      discussionThreadRefreshed: false,
+      teamThreadsRefreshed: 0,
+      failures: [],
+      error: 'Event not found',
+    })
+    expect(mockDiscord.createOrUpdateEventThread).not.toHaveBeenCalled()
+    expect(mockDiscord.createOrUpdateTeamThread).not.toHaveBeenCalled()
+  })
+
+  it('returns a clear configuration error when DISCORD_BOT_TOKEN is unset', async () => {
+    vi.stubEnv('DISCORD_BOT_TOKEN', '')
+    mockPrisma.event.findUnique.mockResolvedValue(makeRichEvent())
+
+    const result = await refreshAllEventDiscordThreads('evt-1', 'Race Admin')
+
+    expect(result).toEqual({
+      success: false,
+      eventFound: true,
+      refreshedCount: 0,
+      failedCount: 0,
+      totalAttempted: 0,
+      discussionThreadRefreshed: false,
+      teamThreadsRefreshed: 0,
+      failures: [],
+      error: 'Discord bot is not configured',
+    })
+    expect(mockDiscord.createOrUpdateEventThread).not.toHaveBeenCalled()
+    expect(mockDiscord.createOrUpdateTeamThread).not.toHaveBeenCalled()
+  })
+
+  it('deduplicates thread IDs across races/canonical+legacy, ignores whitespace-only IDs, trims padded IDs, and skips team threads matching the event thread', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue({
+      ...makeRichEvent(),
+      discordTeamsThreadId: '  evt-thread-1  ',
+      discordTeamThreads: {
+        'race-1': { 'team-1': 'team-thread-1', 'team-ws': '   ' },
+        'race-2': { 'team-dup': ' team-thread-1 ', 'team-same-as-evt': 'evt-thread-1' },
+      },
+      races: [
+        {
+          id: 'race-1',
+          startTime: new Date('2026-07-11T12:00:00Z'),
+          discordTeamsSnapshot: null,
+          raceTeams: [
+            {
+              id: 'rt-1',
+              teamId: 'team-1',
+              carClassId: 'cc-gt3',
+              discordThreadId: '  team-thread-1  ',
+              discordMainMessageId: 'team-msg-1',
+              iracePlanUrl: null,
+              team: { id: 'team-1', name: 'APEX Alpha', alias: 'Alpha' },
+              carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+            },
+          ],
+          registrations: [],
+        },
+        {
+          id: 'race-2',
+          startTime: new Date('2026-07-11T18:00:00Z'),
+          discordTeamsSnapshot: null,
+          raceTeams: [],
+          registrations: [],
+        },
+      ],
+    })
+
+    const result = await refreshAllEventDiscordThreads('evt-1', 'Race Admin')
+
+    expect(result).toEqual({
+      success: true,
+      eventFound: true,
+      refreshedCount: 2,
+      failedCount: 0,
+      totalAttempted: 2,
+      discussionThreadRefreshed: true,
+      teamThreadsRefreshed: 1,
+      failures: [],
+    })
+    expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledTimes(1)
+    expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: 'evt-thread-1', mainMessageId: 'evt-msg-1' })
+    )
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledTimes(1)
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        existingThreadId: 'team-thread-1',
+        existingMainMessageId: 'team-msg-1',
+      })
+    )
+  })
+
+  it('rejects concurrent in-flight refreshes for the same event and releases the lock on completion', async () => {
+    let resolveEventRefresh!: (val: { ok: true; threadId: string; mainMessageId: string }) => void
+    mockPrisma.event.findUnique.mockResolvedValue({
+      ...makeRichEvent(),
+      discordTeamThreads: null,
+      races: [
+        {
+          id: 'race-1',
+          startTime: new Date('2026-07-11T12:00:00Z'),
+          discordTeamsSnapshot: null,
+          raceTeams: [],
+          registrations: [],
+        },
+      ],
+    })
+    mockDiscord.createOrUpdateEventThread.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveEventRefresh = resolve
+        })
+    )
+
+    const firstPromise = refreshAllEventDiscordThreads('evt-lock-1', 'Admin 1')
+    const secondResult = await refreshAllEventDiscordThreads('evt-lock-1', 'Admin 2')
+
+    expect(secondResult).toEqual({
+      success: false,
+      eventFound: true,
+      refreshedCount: 0,
+      failedCount: 0,
+      totalAttempted: 0,
+      discussionThreadRefreshed: false,
+      teamThreadsRefreshed: 0,
+      failures: [],
+      error: 'A Discord thread refresh is already in progress for this event.',
+    })
+
+    resolveEventRefresh({ ok: true, threadId: 'evt-thread-1', mainMessageId: 'evt-msg-1' })
+    const firstResult = await firstPromise
+    expect(firstResult.success).toBe(true)
+
+    // Lock is released: subsequent refresh succeeds
+    const thirdResult = await refreshAllEventDiscordThreads('evt-lock-1', 'Admin 1')
+    expect(thirdResult.success).toBe(true)
+  })
+
+  it('uses Removed Team label for deleted teams, records invalid thread IDs without calling Discord, handles discussion throws, and tolerates DB backfill errors', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue({
+      ...makeRichEvent(),
+      discordTeamsThreadId: 'evt-thread-1',
+      discordMainMessageId: null,
+      discordTeamThreads: {
+        'race-1': { 'missing-team-99': 'orphan-thread-99' },
+      },
+      races: [
+        {
+          id: 'race-1',
+          startTime: new Date('2026-07-11T12:00:00Z'),
+          discordTeamsSnapshot: null,
+          raceTeams: [
+            {
+              id: 'rt-1',
+              teamId: 'team-1',
+              carClassId: 'cc-gt3',
+              discordThreadId: 'team-thread-1',
+              discordMainMessageId: null,
+              iracePlanUrl: null,
+              team: { id: 'team-1', name: 'APEX Alpha', alias: '' },
+              carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+            },
+            {
+              id: 'rt-bad',
+              teamId: 'team-bad',
+              carClassId: 'cc-gt3',
+              discordThreadId: '../evil/thread',
+              discordMainMessageId: null,
+              iracePlanUrl: null,
+              team: { id: 'team-bad', name: 'Bad Thread Team', alias: null },
+              carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+            },
+          ],
+          registrations: [],
+        },
+      ],
+    })
+    mockPrisma.team.findMany.mockResolvedValue([])
+    mockDiscord.createOrUpdateEventThread.mockRejectedValueOnce(
+      new Error('Discord 503 Service Unavailable')
+    )
+    mockPrisma.raceTeam.updateMany.mockRejectedValueOnce(new Error('DB write failed'))
+
+    const result = await refreshAllEventDiscordThreads('evt-1', 'Race Admin')
+
+    expect(result.success).toBe(false)
+    expect(result.refreshedCount).toBe(1)
+    expect(result.teamThreadsRefreshed).toBe(1)
+    expect(result.discussionThreadRefreshed).toBe(false)
+    expect(result.failedCount).toBe(3)
+    expect(result.failures).toEqual([
+      {
+        kind: 'event',
+        label: 'Event Discussion Thread',
+        threadId: 'evt-thread-1',
+        error: 'Discord service temporarily unavailable',
+      },
+      {
+        kind: 'team',
+        label: 'Removed Team',
+        threadId: 'orphan-thread-99',
+        error: 'Linked team record not found',
+      },
+      {
+        kind: 'team',
+        label: 'Bad Thread Team',
+        threadId: '../evil/thread',
+        error: 'Invalid Discord thread ID',
+      },
+    ])
+    // Only valid team-thread-1 reached Discord
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes team-only events (no discordTeamsThreadId) and tolerates event discussion DB backfill failure', async () => {
+    // 1. Team-only event (discordTeamsThreadId: null)
+    mockPrisma.event.findUnique.mockResolvedValueOnce({
+      ...makeRichEvent(),
+      discordTeamsThreadId: null,
+      discordMainMessageId: null,
+      discordTeamThreads: null,
+      races: [
+        {
+          id: 'race-1',
+          startTime: new Date('2026-07-11T12:00:00Z'),
+          discordTeamsSnapshot: null,
+          raceTeams: [
+            {
+              id: 'rt-1',
+              teamId: 'team-1',
+              carClassId: 'cc-gt3',
+              discordThreadId: 'team-thread-1',
+              discordMainMessageId: 'team-msg-1',
+              iracePlanUrl: null,
+              team: { id: 'team-1', name: 'APEX Alpha', alias: 'Alpha' },
+              carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+            },
+          ],
+          registrations: [],
+        },
+      ],
+    })
+
+    const teamOnlyResult = await refreshAllEventDiscordThreads('evt-team-only', 'Race Admin')
+    expect(teamOnlyResult).toEqual({
+      success: true,
+      eventFound: true,
+      refreshedCount: 1,
+      failedCount: 0,
+      totalAttempted: 1,
+      discussionThreadRefreshed: false,
+      teamThreadsRefreshed: 1,
+      failures: [],
+    })
+    expect(mockDiscord.createOrUpdateEventThread).not.toHaveBeenCalled()
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({ mainEventThreadUrl: undefined })
+    )
+
+    // 2. Event discussion thread succeeds in Discord while prisma.event.update backfill throws
+    mockPrisma.event.findUnique.mockResolvedValueOnce({
+      ...makeRichEvent(),
+      discordTeamsThreadId: 'evt-thread-1',
+      discordMainMessageId: null,
+      discordTeamThreads: null,
+      races: [],
+    })
+    mockPrisma.event.update.mockRejectedValueOnce(new Error('DB transient error'))
+
+    const backfillFailResult = await refreshAllEventDiscordThreads('evt-backfill-fail', 'Admin')
+    expect(backfillFailResult.success).toBe(true)
+    expect(backfillFailResult.discussionThreadRefreshed).toBe(true)
+    expect(backfillFailResult.refreshedCount).toBe(1)
   })
 })
