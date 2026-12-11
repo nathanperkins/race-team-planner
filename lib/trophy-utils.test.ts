@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_DENTISTRY_THRESHOLDS,
+  DENTISTRY_AWARD_EXPLANATION,
   DENTISTRY_THRESHOLDS,
   expandTrophyCards,
   formatDentistryBadge,
@@ -14,7 +14,6 @@ import {
   getIracingResultUrl,
   getIracingSeasonLabel,
   getPodiumTier,
-  validateDentistryThresholds,
   type TrophyRaceResultInput,
 } from './trophy-utils'
 
@@ -78,40 +77,12 @@ describe('getPodiumTier', () => {
   })
 })
 
-describe('validateDentistryThresholds', () => {
-  it('accepts strictly increasing positive finite thresholds up to 100', () => {
-    expect(validateDentistryThresholds({ gold: 2, silver: 3, bronze: 4 })).toEqual({
-      valid: true,
-      thresholds: { gold: 2, silver: 3, bronze: 4 },
-    })
-    expect(validateDentistryThresholds({ gold: 0.5, silver: 1.75, bronze: 100 })).toEqual({
-      valid: true,
-      thresholds: { gold: 0.5, silver: 1.75, bronze: 100 },
-    })
-  })
-
-  it('rejects non-finite, zero/negative, above-max, and non-increasing thresholds', () => {
-    expect(validateDentistryThresholds(null).valid).toBe(false)
-    expect(validateDentistryThresholds({ gold: Number.NaN, silver: 3, bronze: 4 }).valid).toBe(
-      false
-    )
-    expect(
-      validateDentistryThresholds({ gold: 2, silver: Number.POSITIVE_INFINITY, bronze: 4 }).valid
-    ).toBe(false)
-    expect(validateDentistryThresholds({ gold: 0, silver: 3, bronze: 4 }).valid).toBe(false)
-    expect(validateDentistryThresholds({ gold: -1, silver: 3, bronze: 4 }).valid).toBe(false)
-    expect(validateDentistryThresholds({ gold: 2, silver: 3, bronze: 100.1 }).valid).toBe(false)
-    expect(validateDentistryThresholds({ gold: 3, silver: 3, bronze: 4 }).valid).toBe(false)
-    expect(validateDentistryThresholds({ gold: 4, silver: 3, bronze: 4 }).valid).toBe(false)
-    expect(validateDentistryThresholds({ gold: 2, silver: 4, bronze: 4 }).valid).toBe(false)
-    expect(validateDentistryThresholds({ gold: 2, silver: 5, bronze: 4 }).valid).toBe(false)
-  })
-})
-
 describe('getDentistryAward', () => {
-  it('exports strict upper bound defaults (<2, <3, <4)', () => {
+  it('exports strict upper bound defaults (<2, <3, <4) and canonical explanation copy', () => {
     expect(DENTISTRY_THRESHOLDS).toEqual({ GOLD: 2, SILVER: 3, BRONZE: 4 })
-    expect(DEFAULT_DENTISTRY_THRESHOLDS).toEqual({ gold: 2, silver: 3, bronze: 4 })
+    expect(DENTISTRY_AWARD_EXPLANATION).toBe(
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+    )
   })
 
   it('enforces strict < 2, < 3, < 4 boundary values', () => {
@@ -197,27 +168,6 @@ describe('getDentistryAward', () => {
     ).toBeNull()
   })
 
-  it('supports custom thresholds and safely falls back to defaults when invalid thresholds are provided', () => {
-    const result = {
-      isFinished: true,
-      isDisqualified: false,
-      incidents: 15,
-      raceDurationMins: 360, // 2.50x/hr
-    }
-
-    // Default (2/3/4): 2.50x/hr is SILVER
-    expect(getDentistryAward(result)?.tier).toBe('SILVER')
-
-    // Custom (3/4/5): 2.50x/hr becomes GOLD
-    expect(getDentistryAward(result, { gold: 3, silver: 4, bronze: 5 })?.tier).toBe('GOLD')
-
-    // Stricter custom (1/2/2.5): exact 2.50x/hr -> null
-    expect(getDentistryAward(result, { gold: 1, silver: 2, bronze: 2.5 })).toBeNull()
-
-    // Invalid custom thresholds fall back to defaults (2/3/4 -> SILVER)
-    expect(getDentistryAward(result, { gold: 5, silver: 3, bronze: 1 })?.tier).toBe('SILVER')
-  })
-
   it('avoids IEEE 754 floating-point boundary bugs on non-integer hour durations', () => {
     // 7 incidents in 105 minutes is exact 4.0x/hr -> null
     expect(
@@ -248,19 +198,6 @@ describe('getDentistryAward', () => {
         raceDurationMins: 140,
       })?.tier
     ).toBe('BRONZE')
-
-    // 7 incidents in 84 minutes is exact 5.0x/hr -> null under custom (1/3/5) too
-    expect(
-      getDentistryAward(
-        {
-          isFinished: true,
-          isDisqualified: false,
-          incidents: 7,
-          raceDurationMins: 84,
-        },
-        { gold: 1, silver: 3, bronze: 5 }
-      )
-    ).toBeNull()
   })
 
   it('computes endurance race rates accurately (6h, 12h, 24h)', () => {
@@ -435,58 +372,6 @@ describe('expandTrophyCards', () => {
     })
   })
 
-  it('omits Dentistry cards when includeDentistry is false', () => {
-    const cards = expandTrophyCards(
-      [
-        makeResult({
-          id: 'podium-and-clean',
-          finishPositionInClass: 1,
-          incidents: 3, // 0.5x/hr
-          raceDurationMins: 360,
-        }),
-        makeResult({
-          id: 'dentistry-only',
-          finishPositionInClass: 7,
-          incidents: 3, // 0.5x/hr
-          raceDurationMins: 360,
-        }),
-      ],
-      { includeDentistry: false }
-    )
-
-    expect(cards).toHaveLength(1)
-    expect(cards[0].cardId).toBe('podium-and-clean:podium')
-    expect(cards[0].kind).toBe('PODIUM')
-  })
-
-  it('applies custom dentistryThresholds when expanding trophy cards', () => {
-    const input = [
-      makeResult({
-        id: 'borderline-race',
-        finishPositionInClass: 6,
-        incidents: 15, // 2.50x/hr
-        raceDurationMins: 360,
-      }),
-    ]
-
-    const defaultCards = expandTrophyCards(input)
-    expect(defaultCards).toHaveLength(1)
-    expect(defaultCards[0].tier).toBe('SILVER')
-
-    const generousCards = expandTrophyCards(input, {
-      includeDentistry: true,
-      dentistryThresholds: { gold: 3, silver: 4, bronze: 5 },
-    })
-    expect(generousCards).toHaveLength(1)
-    expect(generousCards[0].tier).toBe('GOLD')
-
-    const strictCards = expandTrophyCards(input, {
-      includeDentistry: true,
-      dentistryThresholds: { gold: 1, silver: 2, bronze: 2.5 },
-    })
-    expect(strictCards).toHaveLength(0)
-  })
-
   it('awards a 1-car class podium with no minimum class size and preserves carsInClass = 1', () => {
     const cards = expandTrophyCards([
       makeResult({
@@ -636,25 +521,28 @@ describe('expandTrophyCards', () => {
   it('sets viewerDrove from precomputed flag, viewerUserId, or viewerCustomerId', () => {
     const cards = expandTrophyCards(
       [
-        makeResult({ id: 'by-flag', viewerDrove: true, drivers: [] }),
+        makeResult({ id: 'by-flag', incidents: 50, viewerDrove: true, drivers: [] }),
         makeResult({
           id: 'by-user-id',
+          incidents: 50,
           drivers: [
             { custId: 901, displayName: 'Driver', user: { id: 'viewer-1', name: 'Viewer' } },
           ],
         }),
         makeResult({
           id: 'by-cust-id',
+          incidents: 50,
           drivers: [{ custId: 412890, displayName: 'Viewer Unlinked', user: null }],
         }),
         makeResult({
           id: 'other-driver',
+          incidents: 50,
           drivers: [
             { custId: 999, displayName: 'Someone Else', user: { id: 'other-1', name: 'Other' } },
           ],
         }),
       ],
-      { includeDentistry: false, viewerUserId: 'viewer-1', viewerCustomerId: 412890 }
+      { viewerUserId: 'viewer-1', viewerCustomerId: 412890 }
     )
 
     expect(cards.map((c) => [c.raceResultId, c.viewerDrove])).toEqual([

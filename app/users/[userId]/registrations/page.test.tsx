@@ -727,18 +727,11 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
     expect(screen.queryByRole('link', { name: 'Hall of Fame' })).not.toBeInTheDocument()
   })
 
-  it('shows Hall of Fame back-link on filter=completed even when admin preview toggles are off', async () => {
+  it('shows Hall of Fame back-link on filter=completed', async () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
     vi.clearAllMocks()
-    window.localStorage.setItem(
-      'rtp_admin_feature_previews_v1',
-      JSON.stringify({
-        showDentistryAwards: false,
-        dentistryThresholds: { gold: 2, silver: 3, bronze: 4 },
-      })
-    )
     vi.setSystemTime(now)
     vi.mocked(auth as any).mockResolvedValue({
       user: { id: 'admin-1', name: 'Admin Viewer', role: 'ADMIN' },

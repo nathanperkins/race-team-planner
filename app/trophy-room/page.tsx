@@ -5,11 +5,13 @@ import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import type { TrophyRoomRawSearchParams } from '@/lib/trophy-room-filters'
 import { DEFAULT_TIMEZONE, TIMEZONE_COOKIE_NAME, parseTimeZoneCookie } from '@/lib/timezone-utils'
+import { getDentistryAward, getPodiumTier } from '@/lib/trophy-utils'
 import TrophyRoomClient, { type SerializedTrophyRaceResult } from './TrophyRoomClient'
 
 export const metadata: Metadata = {
   title: 'Trophy Room',
-  description: 'Celebrating our team podium finishes together, newest first.',
+  description:
+    'Celebrating our team podium finishes and clean-driving Dentistry Awards together, newest first.',
 }
 
 interface Props {
@@ -23,7 +25,6 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
   }
 
   const userId = session.user.id
-  const isAdmin = session.user.role === 'ADMIN'
 
   const resolvedSearchParams = (await searchParams) || {}
   const filterParams: TrophyRoomRawSearchParams = {
@@ -94,29 +95,30 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       ? currentUser.iracingCustomerId
       : (session.user.iracingCustomerId ?? null)
 
-  // Evaluate whether the signed-in viewer drove on the server and strip driver.userId
-  // so other users' internal account IDs are never serialized into Client Component props.
-  const serializedResults: SerializedTrophyRaceResult[] = results.map((result) => ({
-    ...result,
-    viewerDrove: result.drivers.some(
-      (driver) =>
-        driver.userId === userId ||
-        (viewerCustomerId !== null && driver.custId === viewerCustomerId)
-    ),
-    drivers: result.drivers.map((driver) => ({
-      custId: driver.custId,
-      displayName: driver.displayName,
-      user: driver.user ? { name: driver.user.name } : null,
-    })),
-    startTime: result.startTime.toISOString(),
-  }))
+  // Exclude non-trophy races and strip driver.userId on the server so only eligible
+  // trophy data (and zero other users' internal account IDs) enters Client Component props.
+  const serializedResults: SerializedTrophyRaceResult[] = results
+    .filter((result) => Boolean(getPodiumTier(result) || getDentistryAward(result)))
+    .map((result) => ({
+      ...result,
+      viewerDrove: result.drivers.some(
+        (driver) =>
+          driver.userId === userId ||
+          (viewerCustomerId !== null && driver.custId === viewerCustomerId)
+      ),
+      drivers: result.drivers.map((driver) => ({
+        custId: driver.custId,
+        displayName: driver.displayName,
+        user: driver.user ? { name: driver.user.name } : null,
+      })),
+      startTime: result.startTime.toISOString(),
+    }))
 
   return (
     <TrophyRoomClient
       results={serializedResults}
       viewerTimeZone={viewerTimeZone}
       viewerCustomerId={viewerCustomerId}
-      isAdmin={isAdmin}
       rawSearchParams={filterParams}
       serverNowIso={serverNowIso}
     />

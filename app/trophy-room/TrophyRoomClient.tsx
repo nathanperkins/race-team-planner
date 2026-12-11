@@ -4,11 +4,8 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { RotateCcw, Search, User, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import AdminFeaturePreviewBanner from '@/app/components/AdminFeaturePreviewBanner'
-import DentistryThresholdControls from '@/app/components/DentistryThresholdControls'
 import ResultsTimeframeFilters from '@/components/ResultsTimeframeFilters'
 import Tooltip from '@/components/Tooltip'
-import { useAdminPreviewSettings } from '@/lib/admin-preview'
 import {
   buildResultsTimeframeHref,
   matchesResultsTimeframe,
@@ -28,7 +25,12 @@ import {
   type TrophyRoomTimeframeSelection,
   type TrophyRoomTypeFilter,
 } from '@/lib/trophy-room-filters'
-import { expandTrophyCards, type TrophyRaceResultInput } from '@/lib/trophy-utils'
+import {
+  DENTISTRY_AWARD_EXPLANATION,
+  DENTISTRY_THRESHOLDS,
+  expandTrophyCards,
+  type TrophyRaceResultInput,
+} from '@/lib/trophy-utils'
 import TrophyCard from './TrophyCard'
 import { DentistryAwardEmblem, PodiumTrophyEmblem } from './TrophyEmblems'
 import styles from './trophy-room.module.css'
@@ -41,7 +43,6 @@ interface TrophyRoomClientProps {
   results: readonly SerializedTrophyRaceResult[]
   viewerTimeZone: string
   viewerCustomerId?: number | null
-  isAdmin?: boolean
   rawSearchParams: TrophyRoomRawSearchParams
   serverNowIso: string
 }
@@ -52,7 +53,6 @@ export default function TrophyRoomClient({
   results,
   viewerTimeZone,
   viewerCustomerId = null,
-  isAdmin = false,
   rawSearchParams,
   serverNowIso,
 }: TrophyRoomClientProps) {
@@ -60,11 +60,9 @@ export default function TrophyRoomClient({
   const tierSelectId = useId()
   const classSelectId = useId()
   const classTooltipId = useId()
+  const dentistryFilterTooltipId = useId()
   const searchInputId = useId()
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const { settings, setShowDentistryAwards, setDentistryThresholds, resetDentistryThresholds } =
-    useAdminPreviewSettings(isAdmin)
 
   const now = useMemo(() => new Date(serverNowIso), [serverNowIso])
 
@@ -118,11 +116,9 @@ export default function TrophyRoomClient({
   const allEligibleCards = useMemo(
     () =>
       expandTrophyCards(results, {
-        includeDentistry: settings.showDentistryAwards,
-        dentistryThresholds: settings.dentistryThresholds,
         viewerCustomerId,
       }),
-    [results, settings.showDentistryAwards, settings.dentistryThresholds, viewerCustomerId]
+    [results, viewerCustomerId]
   )
 
   const filter = useMemo(
@@ -149,10 +145,9 @@ export default function TrophyRoomClient({
   const filterResult = useMemo(
     () =>
       applyTrophyRoomFilters(timeframeCards, activeFilters, {
-        includeDentistry: settings.showDentistryAwards,
         viewerCustomerId,
       }),
-    [timeframeCards, activeFilters, settings.showDentistryAwards, viewerCustomerId]
+    [timeframeCards, activeFilters, viewerCustomerId]
   )
 
   const cards = filterResult.filteredCards
@@ -172,16 +167,11 @@ export default function TrophyRoomClient({
 
   const extraQueryParams = useMemo(
     () =>
-      toTrophyRoomQueryParams(
-        {
-          ...activeFilters,
-          carClass: filterResult.resolvedCarClass,
-        },
-        {
-          includeDentistry: settings.showDentistryAwards,
-        }
-      ),
-    [activeFilters, filterResult.resolvedCarClass, settings.showDentistryAwards]
+      toTrophyRoomQueryParams({
+        ...activeFilters,
+        carClass: filterResult.resolvedCarClass,
+      }),
+    [activeFilters, filterResult.resolvedCarClass]
   )
 
   const pushUrl = useCallback(
@@ -206,10 +196,7 @@ export default function TrophyRoomClient({
   }, [clearPendingSearchSync, searchInput])
 
   const syncFiltersToUrl = useCallback(
-    (
-      nextFilters: TrophyRoomFilterState,
-      options?: { mode?: 'push' | 'replace'; includeDentistry?: boolean }
-    ) => {
+    (nextFilters: TrophyRoomFilterState, options?: { mode?: 'push' | 'replace' }) => {
       clearPendingSearchSync()
       const nextSearch = nextFilters.search.trim()
       if (nextSearch !== lastDispatchedSearchRef.current) {
@@ -217,11 +204,10 @@ export default function TrophyRoomClient({
         setLastDispatchedSearch(nextSearch)
         setInFlightSearches((prev) => [...prev.slice(-19), nextSearch])
       }
-      const includeDentistry = options?.includeDentistry ?? settings.showDentistryAwards
-      const href = buildTrophyRoomHref(timeframeSelection, nextFilters, { includeDentistry })
+      const href = buildTrophyRoomHref(timeframeSelection, nextFilters)
       pushUrl(href, options?.mode ?? 'push')
     },
-    [clearPendingSearchSync, pushUrl, settings.showDentistryAwards, timeframeSelection]
+    [clearPendingSearchSync, pushUrl, timeframeSelection]
   )
 
   const handleSearchChange = (nextValue: string) => {
@@ -238,13 +224,12 @@ export default function TrophyRoomClient({
       carClass: filterResult.resolvedCarClass,
       search: trimmedSearch,
     }
-    const includeDentistry = settings.showDentistryAwards
     searchTimerRef.current = setTimeout(() => {
       searchTimerRef.current = null
       lastDispatchedSearchRef.current = trimmedSearch
       setLastDispatchedSearch(trimmedSearch)
       setInFlightSearches((prev) => [...prev.slice(-19), trimmedSearch])
-      const href = buildTrophyRoomHref(timeframeSelection, snapshotFilters, { includeDentistry })
+      const href = buildTrophyRoomHref(timeframeSelection, snapshotFilters)
       pushUrl(href, 'replace')
     }, SEARCH_DEBOUNCE_MS)
   }
@@ -287,18 +272,6 @@ export default function TrophyRoomClient({
     syncFiltersToUrl(DEFAULT_TROPHY_ROOM_FILTERS)
   }
 
-  const handleToggleDentistryPreview = () => {
-    const nextEnabled = !settings.showDentistryAwards
-    setShowDentistryAwards(nextEnabled)
-    if (!nextEnabled && typeFilter === 'dentistry') {
-      setTypeFilter('all')
-      syncFiltersToUrl(
-        { ...activeFilters, carClass: filterResult.resolvedCarClass, type: 'all' },
-        { mode: 'replace', includeDentistry: false }
-      )
-    }
-  }
-
   const hasAnyTrophies = allEligibleCards.length > 0
   const isPeriodEmpty = hasAnyTrophies && timeframeCards.length === 0 && filter.timeframe !== 'all'
   const isFilterEmpty = timeframeCards.length > 0 && cards.length === 0
@@ -316,24 +289,14 @@ export default function TrophyRoomClient({
     return { podiumCount: podium, dentistryCount: dentistry }
   }, [cards])
 
-  const matchSummary = `Showing ${dentistryCount} Dentistry ${dentistryCount === 1 ? 'Award' : 'Awards'} · ${podiumCount} Podium ${podiumCount === 1 ? 'Trophy' : 'Trophies'}`
-
   const toolbarSummary = useMemo(() => {
-    if (settings.showDentistryAwards) {
-      const podiumLabel = `${podiumCount} ${podiumCount === 1 ? 'Podium' : 'Podiums'}`
-      const dentistryLabel = `${dentistryCount} Dentistry`
-      if (filterResult.hasActiveFilters) {
-        return `Showing ${cards.length} of ${timeframeCards.length} ${timeframeCards.length === 1 ? 'trophy' : 'trophies'} · ${podiumLabel} · ${dentistryLabel}`
-      }
-      return `${cards.length} ${cards.length === 1 ? 'trophy' : 'trophies'} · ${podiumLabel} · ${dentistryLabel}`
-    }
-
+    const podiumLabel = `${podiumCount} ${podiumCount === 1 ? 'Podium' : 'Podiums'}`
+    const dentistryLabel = `${dentistryCount} Dentistry`
     if (filterResult.hasActiveFilters) {
-      return `Showing ${cards.length} of ${timeframeCards.length} Podium ${timeframeCards.length === 1 ? 'Trophy' : 'Trophies'}`
+      return `Showing ${cards.length} of ${timeframeCards.length} ${timeframeCards.length === 1 ? 'trophy' : 'trophies'} · ${podiumLabel} · ${dentistryLabel}`
     }
-    return `${cards.length} Podium ${cards.length === 1 ? 'Trophy' : 'Trophies'}`
+    return `${cards.length} ${cards.length === 1 ? 'trophy' : 'trophies'} · ${podiumLabel} · ${dentistryLabel}`
   }, [
-    settings.showDentistryAwards,
     podiumCount,
     dentistryCount,
     filterResult.hasActiveFilters,
@@ -344,57 +307,12 @@ export default function TrophyRoomClient({
   return (
     <div className={styles.container}>
       <div className={styles.content}>
-        {isAdmin && (
-          <div className={styles.bannerWrap}>
-            <AdminFeaturePreviewBanner feature="trophy-room">
-              <div className={styles.previewControlsHeader}>
-                <div className={styles.previewToggleGroup}>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={settings.showDentistryAwards}
-                    aria-label="Dentistry Awards Preview"
-                    className={`${styles.switchTrack} ${
-                      settings.showDentistryAwards ? styles.switchTrackOn : ''
-                    }`}
-                    onClick={handleToggleDentistryPreview}
-                  >
-                    <span
-                      className={`${styles.switchThumb} ${
-                        settings.showDentistryAwards ? styles.switchThumbOn : ''
-                      }`}
-                    />
-                  </button>
-                  <div className={styles.previewToggleText}>
-                    <span className={styles.previewToggleLabel}>Dentistry Awards Preview</span>
-                    <span className={styles.previewToggleHint}>
-                      {settings.showDentistryAwards
-                        ? 'Live cutoff tuning active — updates Trophy Room cards instantly.'
-                        : `Off — showing ${podiumCount} Podium ${podiumCount === 1 ? 'Trophy' : 'Trophies'} only. Toggle on to preview and tune cutoffs.`}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {settings.showDentistryAwards && (
-                <DentistryThresholdControls
-                  thresholds={settings.dentistryThresholds}
-                  onChange={setDentistryThresholds}
-                  onReset={resetDentistryThresholds}
-                  statusSummary={matchSummary}
-                />
-              )}
-            </AdminFeaturePreviewBanner>
-          </div>
-        )}
-
         <header className={styles.header}>
           <div className={styles.titleGroup}>
             <h1 className={styles.title}>Trophy Room</h1>
             <p className={styles.subtitle}>
-              {settings.showDentistryAwards
-                ? "Celebrating our community's podium finishes and clean-driving Dentistry Awards together — newest first."
-                : "Celebrating our community's podium finishes together — newest first."}
+              Celebrating our community&apos;s podium finishes and clean-driving Dentistry Awards
+              together — newest first.
             </p>
           </div>
 
@@ -423,23 +341,43 @@ export default function TrophyRoomClient({
               <span>My Trophies</span>
             </button>
 
-            {settings.showDentistryAwards && (
-              <div className={styles.typeGroup} role="group" aria-label="Trophy type filter">
-                {TROPHY_TYPE_OPTIONS.map((option) => (
+            <div className={styles.typeGroup} role="group" aria-label="Trophy type filter">
+              {TROPHY_TYPE_OPTIONS.map((option) => {
+                const button = (
                   <button
                     key={option.value}
                     type="button"
-                    aria-pressed={filterResult.effectiveType === option.value}
+                    aria-pressed={typeFilter === option.value}
+                    aria-describedby={
+                      option.value === 'dentistry' ? dentistryFilterTooltipId : undefined
+                    }
                     onClick={() => handleTypeSelect(option.value)}
                     className={`${styles.typeButton} ${
-                      filterResult.effectiveType === option.value ? styles.typeButtonActive : ''
+                      typeFilter === option.value ? styles.typeButtonActive : ''
                     }`}
                   >
                     {option.label}
                   </button>
-                ))}
-              </div>
-            )}
+                )
+
+                if (option.value === 'dentistry') {
+                  return (
+                    <Tooltip
+                      key={option.value}
+                      id={dentistryFilterTooltipId}
+                      content={DENTISTRY_AWARD_EXPLANATION}
+                      position="bottom"
+                      multiline
+                      className={styles.typeTooltipWrap}
+                    >
+                      {button}
+                    </Tooltip>
+                  )
+                }
+
+                return button
+              })}
+            </div>
 
             <div className={styles.selectField}>
               <label htmlFor={tierSelectId} className={styles.filterLabel}>
@@ -549,14 +487,7 @@ export default function TrophyRoomClient({
         </section>
 
         {cards.length > 0 ? (
-          <section
-            className={styles.grid}
-            aria-label={
-              settings.showDentistryAwards
-                ? 'Team podium trophies and dentistry awards'
-                : 'Team podium trophies'
-            }
-          >
+          <section className={styles.grid} aria-label="Team podium trophies and dentistry awards">
             {cards.map((card) => (
               <TrophyCard key={card.cardId} card={card} timeZone={viewerTimeZone} />
             ))}
@@ -569,13 +500,11 @@ export default function TrophyRoomClient({
                 idSuffix="empty-podium"
                 className={styles.emptyEmblem}
               />
-              {settings.showDentistryAwards && (
-                <DentistryAwardEmblem
-                  tier="GOLD"
-                  idSuffix="empty-dentistry"
-                  className={styles.emptyEmblem}
-                />
-              )}
+              <DentistryAwardEmblem
+                tier="GOLD"
+                idSuffix="empty-dentistry"
+                className={styles.emptyEmblem}
+              />
             </div>
             <h2 className={styles.emptyTitle}>
               {isFilterEmpty
@@ -588,12 +517,8 @@ export default function TrophyRoomClient({
               {isFilterEmpty
                 ? `${timeframeCards.length} ${timeframeCards.length === 1 ? 'trophy is' : 'trophies are'} available in ${filter.periodLabel}, but none match the active filter combination.`
                 : isPeriodEmpty
-                  ? settings.showDentistryAwards
-                    ? 'No podium finishes or clean-driving Dentistry Awards were recorded during this time period.'
-                    : 'No podium finishes were recorded during this time period.'
-                  : settings.showDentistryAwards
-                    ? 'Podium finishes and clean-driving Dentistry Awards from completed team races will appear here automatically once official results sync.'
-                    : 'Podium finishes from completed team races will appear here automatically once official results sync.'}
+                  ? 'No podium finishes or clean-driving Dentistry Awards were recorded during this time period.'
+                  : 'Podium finishes and clean-driving Dentistry Awards from completed team races will appear here automatically once official results sync.'}
             </p>
             {isFilterEmpty ? (
               <div className={styles.emptyActions}>
@@ -645,13 +570,11 @@ export default function TrophyRoomClient({
               <>
                 <div className={styles.emptyCriteria}>
                   <span className={styles.criteriaPill}>Podium: 1st–3rd in class</span>
-                  {settings.showDentistryAwards && (
-                    <span className={styles.criteriaPill}>
-                      Dentistry: Gold &lt; {settings.dentistryThresholds.gold}x/hr · Silver &lt;{' '}
-                      {settings.dentistryThresholds.silver}x/hr · Bronze &lt;{' '}
-                      {settings.dentistryThresholds.bronze}x/hr
-                    </span>
-                  )}
+                  <span className={styles.criteriaPill}>
+                    Dentistry: Gold &lt; {DENTISTRY_THRESHOLDS.GOLD}x/hr · Silver &lt;{' '}
+                    {DENTISTRY_THRESHOLDS.SILVER}x/hr · Bronze &lt; {DENTISTRY_THRESHOLDS.BRONZE}
+                    x/hr
+                  </span>
                 </div>
                 {filterResult.hasActiveFilters && (
                   <div className={styles.emptyActionsTopGap}>
@@ -668,6 +591,10 @@ export default function TrophyRoomClient({
             )}
           </section>
         )}
+
+        <footer className={styles.footnote} aria-label="Award criteria">
+          <strong>Podium Trophies</strong> award 1st–3rd in class. {DENTISTRY_AWARD_EXPLANATION}
+        </footer>
       </div>
     </div>
   )

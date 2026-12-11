@@ -494,6 +494,15 @@
   border: 1px solid transparent;
 }
 
+.awardBadgeInteractive {
+  cursor: help;
+}
+
+.awardBadgeInteractive:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
 .tierGold {
   background: rgba(245, 158, 11, 0.18);
   color: #fcd34d;
@@ -590,6 +599,13 @@
   flex-direction: column;
   gap: 0.4rem;
   min-width: 0;
+}
+
+.dentistryFootnote {
+  margin: 0.25rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #9ca3af;
 }
 
 .footer {

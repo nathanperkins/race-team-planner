@@ -42,101 +42,6 @@
   color: #bfdbfe;
 }
 
-.adminPreviewBar {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.7rem 0.9rem;
-  border-radius: 12px;
-  border: 1px solid rgba(245, 158, 11, 0.42);
-  background: linear-gradient(
-    135deg,
-    rgba(245, 158, 11, 0.12) 0%,
-    rgba(139, 92, 246, 0.1) 50%,
-    rgba(15, 23, 42, 0.88) 100%
-  );
-}
-
-.adminPreviewTop {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
-.adminPreviewTitleGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 0.22rem;
-  min-width: 0;
-  flex: 1;
-}
-
-.adminPreviewPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  align-self: flex-start;
-  padding: 0.14rem 0.55rem;
-  border-radius: 9999px;
-  background: rgba(245, 158, 11, 0.22);
-  border: 1px solid rgba(251, 191, 36, 0.48);
-  color: #fde68a;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.adminPreviewNote {
-  font-size: 0.75rem;
-  color: #cbd5e1;
-  line-height: 1.35;
-}
-
-.switchTrack {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  width: 2.45rem;
-  height: 1.35rem;
-  padding: 0.14rem;
-  border-radius: 9999px;
-  border: 1px solid #475569;
-  background: #0f172a;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease;
-}
-
-.switchTrack:focus-visible {
-  outline: 2px solid #fbbf24;
-  outline-offset: 2px;
-}
-
-.switchTrackOn {
-  background: rgba(16, 185, 129, 0.35);
-  border-color: rgba(52, 211, 153, 0.8);
-}
-
-.switchThumb {
-  width: 0.98rem;
-  height: 0.98rem;
-  border-radius: 9999px;
-  background: #94a3b8;
-  transform: translateX(0);
-  transition:
-    transform 0.18s ease,
-    background-color 0.18s ease;
-}
-
-.switchThumbOn {
-  background: #6ee7b7;
-  transform: translateX(1.06rem);
-}
-
 .resultsList {
   display: flex;
   flex-direction: column;
@@ -201,6 +106,7 @@
   color: #ffffff;
   margin: 0;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .classTag {
@@ -245,6 +151,11 @@
   color: #ffffff;
 }
 
+.resultLink:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
 .badgesRow {
   display: flex;
   flex-wrap: wrap;
@@ -254,7 +165,10 @@
 .badge {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.35rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0.28rem 0.65rem;
   border-radius: 9999px;
   font-size: 0.78rem;
@@ -284,6 +198,22 @@
   background: rgba(16, 185, 129, 0.16);
   border: 1px solid rgba(52, 211, 153, 0.45);
   color: #a7f3d0;
+}
+
+.badgeInteractive {
+  cursor: help;
+}
+
+.badgeInteractive:focus-visible {
+  outline: 2px solid #6ee7b7;
+  outline-offset: 2px;
+}
+
+.footnote {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: rgba(148, 163, 184, 0.9);
 }
 
 .badgeStatus {

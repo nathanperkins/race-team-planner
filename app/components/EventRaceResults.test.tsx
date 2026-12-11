@@ -1,14 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
-import { ADMIN_PREVIEW_STORAGE_KEY } from '@/lib/admin-preview'
 import EventRaceResults, { type EventRaceResultItem } from './EventRaceResults'
 
 vi.mock('lucide-react', () => ({
   ExternalLink: () => <span data-testid="icon-external-link" />,
-  RotateCcw: () => <span data-testid="icon-rotate-ccw" />,
-  Sparkles: () => <span data-testid="icon-sparkles" />,
   Trophy: () => <span data-testid="icon-trophy" />,
 }))
 
@@ -33,7 +29,7 @@ function makeResult(overrides: Partial<EventRaceResultItem> = {}): EventRaceResu
     carsOverall: 45,
     strengthOfField: 2450,
     lapsComplete: 210,
-    incidents: 14, // 2.33x/hr -> Silver Dentistry under 2/3/4, Gold under 2.5/3/4
+    incidents: 14, // 2.33x/hr -> Silver Dentistry under 2/3/4
     reasonOut: 'Running',
     isDisqualified: false,
     isFinished: true,
@@ -61,10 +57,6 @@ function makeResult(overrides: Partial<EventRaceResultItem> = {}): EventRaceResu
 }
 
 describe('EventRaceResults', () => {
-  beforeEach(() => {
-    window.localStorage.clear()
-  })
-
   it('omits the results section gracefully when no race results exist', () => {
     const { container } = render(
       <TimeZoneProvider initialTimeZone="UTC">
@@ -76,36 +68,37 @@ describe('EventRaceResults', () => {
     expect(screen.queryByTestId('event-race-results')).not.toBeInTheDocument()
   })
 
-  it('renders Podium Trophy only for non-admins and NEVER displays Dentistry Awards (empty or populated localStorage)', () => {
+  it('renders both Podium Trophy and graduated Dentistry Award badges for clean finishes without preview bars', () => {
     const { unmount } = render(
       <TimeZoneProvider initialTimeZone="UTC">
-        <EventRaceResults raceResults={[makeResult({ incidents: 2 })]} isAdmin={false} />
+        <EventRaceResults raceResults={[makeResult({ incidents: 2 })]} />
       </TimeZoneProvider>
     )
+
     expect(screen.queryByTestId('event-dentistry-preview-bar')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Dentistry/)).not.toBeInTheDocument()
-    unmount()
-
-    window.localStorage.setItem(
-      ADMIN_PREVIEW_STORAGE_KEY,
-      JSON.stringify({
-        showDentistryAwards: true,
-        dentistryThresholds: { gold: 2, silver: 4, bronze: 6 },
-      })
-    )
-
-    render(
-      <TimeZoneProvider initialTimeZone="UTC">
-        <EventRaceResults raceResults={[makeResult({ incidents: 2 })]} isAdmin={false} />
-      </TimeZoneProvider>
-    )
-
     expect(screen.getByText('Verified Race Results')).toBeInTheDocument()
     expect(screen.getByText('APEX Blue')).toBeInTheDocument()
     expect(screen.getByText('GT3')).toBeInTheDocument()
     expect(screen.getByText('1st of 18 in GT3')).toBeInTheDocument()
-    expect(screen.queryByTestId('event-dentistry-preview-bar')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Dentistry/)).not.toBeInTheDocument()
+    const goldDentistryBadge = screen.getByText(/Gold Dentistry · 0\.33x\/hr \(2x in 6h\)/)
+    expect(goldDentistryBadge).toBeInTheDocument()
+    expect(goldDentistryBadge).toHaveAttribute('tabIndex', '0')
+    const tooltipId = goldDentistryBadge.getAttribute('aria-describedby')
+    expect(tooltipId).toBeTruthy()
+    const tooltip = document.getElementById(tooltipId!)
+    expect(tooltip).toHaveAttribute('role', 'tooltip')
+    expect(tooltip).toHaveTextContent(
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+    )
+
+    // Footer explanation appears when at least one result earned a Dentistry Award
+    expect(
+      screen.getByText(
+        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.',
+        { selector: 'p' }
+      )
+    ).toBeInTheDocument()
+
     expect(screen.getByText('1st')).toBeInTheDocument()
     expect(screen.getByText('out of 18 cars')).toBeInTheDocument()
     expect(screen.getByText('P2')).toBeInTheDocument()
@@ -126,40 +119,106 @@ describe('EventRaceResults', () => {
     )
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
-  })
+    unmount()
 
-  it('shows Local Admin Preview bar and Dentistry badge by default for admins, updates live on cutoff change, and allows toggling off', async () => {
-    const user = userEvent.setup()
-
+    // Borderline 14x in 6h = 2.33x/hr -> Silver Dentistry under locked 2/3/4 cutoffs
     render(
       <TimeZoneProvider initialTimeZone="UTC">
-        <EventRaceResults raceResults={[makeResult()]} isAdmin={true} />
+        <EventRaceResults raceResults={[makeResult()]} />
+      </TimeZoneProvider>
+    )
+    expect(screen.getByText(/Silver Dentistry · 2\.33x\/hr \(14x in 6h\)/)).toBeInTheDocument()
+  })
+
+  it('renders Dentistry-only non-podium finish with Dentistry tooltip and footer but no podium badge', () => {
+    render(
+      <TimeZoneProvider initialTimeZone="UTC">
+        <EventRaceResults
+          raceResults={[makeResult({ finishPosition: 12, finishPositionInClass: 6, incidents: 2 })]}
+        />
       </TimeZoneProvider>
     )
 
-    expect(screen.getByTestId('event-dentistry-preview-bar')).toBeInTheDocument()
-    const toggle = screen.getByRole('switch', { name: /enable dentistry awards preview/i })
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
-    // 14x in 6h = 2.33x/hr -> Silver Dentistry under default 2/3/4 immediately
-    expect(screen.getByText(/Silver Dentistry · 2\.33x\/hr \(14x in 6h\)/)).toBeInTheDocument()
-
-    // Raise Gold cutoff to 2.5 -> promotes live to Gold Dentistry!
-    const goldInput = screen.getByLabelText(/gold dentistry cutoff/i)
-    fireEvent.change(goldInput, { target: { value: '2.5' } })
-    expect(screen.getByText(/Gold Dentistry · 2\.33x\/hr \(14x in 6h\)/)).toBeInTheDocument()
-
-    // Reset restores 2/3/4 -> back to Silver Dentistry
-    await user.click(screen.getByRole('button', { name: /reset \(2x \/ 3x \/ 4x\)/i }))
-    expect(screen.getByText(/Silver Dentistry · 2\.33x\/hr \(14x in 6h\)/)).toBeInTheDocument()
-
-    // Admin can still toggle Dentistry preview OFF locally
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
-    expect(screen.queryByText(/Dentistry ·/)).not.toBeInTheDocument()
-    expect(screen.queryByLabelText(/gold dentistry cutoff/i)).not.toBeInTheDocument()
+    const dentistryBadge = screen.getByText(/Gold Dentistry · 0\.33x\/hr \(2x in 6h\)/)
+    expect(dentistryBadge).toBeInTheDocument()
+    expect(dentistryBadge).toHaveAttribute('aria-describedby')
+    expect(screen.queryByText(/of 18 in GT3/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.',
+        { selector: 'p' }
+      )
+    ).toBeInTheDocument()
   })
 
-  it('renders regular non-award finish and DNF/DQ without award badges', () => {
+  it('renders Podium-only high-incident finish and null-duration finish without Dentistry badge, tooltip, or footer', () => {
+    const podiumOnly = makeResult({
+      id: 'rr-podium-only',
+      teamName: 'APEX Gold',
+      finishPosition: 1,
+      finishPositionInClass: 1,
+      incidents: 40, // 6.67x/hr -> no Dentistry
+    })
+    const nullDuration = makeResult({
+      id: 'rr-null-duration',
+      teamName: 'APEX White',
+      finishPosition: 8,
+      finishPositionInClass: 5,
+      incidents: 0,
+      raceDurationMins: null,
+    })
+
+    render(
+      <TimeZoneProvider initialTimeZone="UTC">
+        <EventRaceResults raceResults={[podiumOnly, nullDuration]} />
+      </TimeZoneProvider>
+    )
+
+    const podiumBadge = screen.getByText('1st of 18 in GT3')
+    expect(podiumBadge).toBeInTheDocument()
+    expect(podiumBadge).not.toHaveAttribute('aria-describedby')
+    expect(screen.queryByText(/Dentistry/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
+
+  it('assigns distinct tooltip IDs across multiple Dentistry results while rendering a single footer', () => {
+    const teamA = makeResult({
+      id: 'rr-clean-a',
+      teamName: 'APEX Red',
+      incidents: 2, // Gold Dentistry
+    })
+    const teamB = makeResult({
+      id: 'rr-clean-b',
+      teamName: 'APEX Blue',
+      finishPosition: 5,
+      finishPositionInClass: 4,
+      incidents: 14, // Silver Dentistry
+    })
+
+    render(
+      <TimeZoneProvider initialTimeZone="UTC">
+        <EventRaceResults raceResults={[teamA, teamB]} />
+      </TimeZoneProvider>
+    )
+
+    const badgeA = screen.getByText(/Gold Dentistry · 0\.33x\/hr \(2x in 6h\)/)
+    const badgeB = screen.getByText(/Silver Dentistry · 2\.33x\/hr \(14x in 6h\)/)
+    const idA = badgeA.getAttribute('aria-describedby')
+    const idB = badgeB.getAttribute('aria-describedby')
+    expect(idA).toBeTruthy()
+    expect(idB).toBeTruthy()
+    expect(idA).not.toBe(idB)
+    expect(document.getElementById(idA!)).toHaveAttribute('role', 'tooltip')
+    expect(document.getElementById(idB!)).toHaveAttribute('role', 'tooltip')
+
+    const footnotes = screen.getAllByText(
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.',
+      { selector: 'p' }
+    )
+    expect(footnotes).toHaveLength(1)
+  })
+
+  it('renders regular non-award finish, DNF, and DQ without award badges or Dentistry footer', () => {
     const regular = makeResult({
       id: 'rr-regular',
       teamName: 'APEX Silver',
@@ -176,18 +235,31 @@ describe('EventRaceResults', () => {
       isFinished: false,
       reasonOut: 'Disconnected',
     })
+    const dq = makeResult({
+      id: 'rr-dq',
+      teamName: 'APEX Black',
+      finishPosition: 28,
+      finishPositionInClass: 1,
+      incidents: 0,
+      isFinished: true,
+      isDisqualified: true,
+      reasonOut: 'Incident limit',
+    })
 
     render(
       <TimeZoneProvider initialTimeZone="UTC">
-        <EventRaceResults raceResults={[regular, dnf]} />
+        <EventRaceResults raceResults={[regular, dnf, dq]} />
       </TimeZoneProvider>
     )
 
-    expect(screen.getByText('2 Results')).toBeInTheDocument()
+    expect(screen.getByText('3 Results')).toBeInTheDocument()
     expect(screen.getByText('APEX Silver')).toBeInTheDocument()
     expect(screen.getByText('APEX Red')).toBeInTheDocument()
+    expect(screen.getByText('APEX Black')).toBeInTheDocument()
     expect(screen.getByText('DNF · Disconnected')).toBeInTheDocument()
+    expect(screen.getByText('Disqualified · Incident limit')).toBeInTheDocument()
     expect(screen.queryByText(/Dentistry/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     expect(screen.queryByText('1st of 18 in GT3')).not.toBeInTheDocument()
   })
 })

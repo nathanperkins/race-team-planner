@@ -1,11 +1,12 @@
 'use client'
 
-import { ExternalLink, Sparkles, Trophy } from 'lucide-react'
+import { useId } from 'react'
+import { ExternalLink, Trophy } from 'lucide-react'
+import Tooltip from '@/components/Tooltip'
 import { useTimeZone } from '@/components/TimeZoneProvider'
-import DentistryThresholdControls from '@/app/components/DentistryThresholdControls'
-import { useAdminPreviewSettings } from '@/lib/admin-preview'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import {
+  DENTISTRY_AWARD_EXPLANATION,
   formatDentistryBadge,
   formatDentistrySummary,
   formatOrdinal,
@@ -60,7 +61,6 @@ export interface EventRaceResultItem {
 
 interface EventRaceResultsProps {
   raceResults: readonly EventRaceResultItem[]
-  isAdmin?: boolean
 }
 
 const PODIUM_MEDAL: Record<TrophyTier, string> = {
@@ -88,16 +88,13 @@ function getCardHighlightClass(podiumTier: TrophyTier | null, hasDentistry: bool
   return ''
 }
 
-export default function EventRaceResults({ raceResults, isAdmin = false }: EventRaceResultsProps) {
+export default function EventRaceResults({ raceResults }: EventRaceResultsProps) {
   const { timeZone } = useTimeZone()
-  const { settings, setShowDentistryAwards, setDentistryThresholds, resetDentistryThresholds } =
-    useAdminPreviewSettings(isAdmin)
+  const dentistryTooltipBaseId = useId()
 
   if (!raceResults || raceResults.length === 0) {
     return null
   }
-
-  const showDentistry = isAdmin && settings.showDentistryAwards
 
   const sortedResults = [...raceResults].sort((a, b) => {
     const posDiff = a.finishPositionInClass - b.finishPositionInClass
@@ -109,6 +106,19 @@ export default function EventRaceResults({ raceResults, isAdmin = false }: Event
     }
     return a.id.localeCompare(b.id)
   })
+
+  const preparedResults = sortedResults.map((result) => ({
+    result,
+    podiumTier: getPodiumTier(result),
+    dentistryAward: getDentistryAward({
+      ...result,
+      raceDurationMins: result.raceDurationMins ?? null,
+    }),
+  }))
+
+  const hasAnyDentistry = preparedResults.some(
+    ({ dentistryAward, result }) => dentistryAward && typeof result.raceDurationMins === 'number'
+  )
 
   return (
     <section
@@ -126,68 +136,12 @@ export default function EventRaceResults({ raceResults, isAdmin = false }: Event
         )}
       </div>
 
-      {isAdmin && (
-        <div
-          className={styles.adminPreviewBar}
-          data-testid="event-dentistry-preview-bar"
-          aria-label="Local Admin Preview — Dentistry Awards"
-        >
-          <div className={styles.adminPreviewTop}>
-            <div className={styles.adminPreviewTitleGroup}>
-              <span className={styles.adminPreviewPill}>
-                <Sparkles size={11} aria-hidden="true" />
-                Local Admin Preview — Dentistry Awards
-              </span>
-              <span className={styles.adminPreviewNote}>
-                Secret upcoming feature (shhh!) · Local to this browser · Hidden from regular
-                members
-              </span>
-            </div>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.showDentistryAwards}
-              aria-label="Enable Dentistry Awards Preview"
-              className={`${styles.switchTrack} ${
-                settings.showDentistryAwards ? styles.switchTrackOn : ''
-              }`}
-              onClick={() => setShowDentistryAwards(!settings.showDentistryAwards)}
-            >
-              <span
-                className={`${styles.switchThumb} ${
-                  settings.showDentistryAwards ? styles.switchThumbOn : ''
-                }`}
-              />
-            </button>
-          </div>
-
-          {settings.showDentistryAwards && (
-            <DentistryThresholdControls
-              thresholds={settings.dentistryThresholds}
-              onChange={setDentistryThresholds}
-              onReset={resetDentistryThresholds}
-              compact
-            />
-          )}
-        </div>
-      )}
-
       <div className={styles.resultsList}>
-        {sortedResults.map((result) => {
-          const podiumTier = getPodiumTier(result)
-          const dentistryAward = showDentistry
-            ? getDentistryAward(
-                {
-                  ...result,
-                  raceDurationMins: result.raceDurationMins ?? null,
-                },
-                settings.dentistryThresholds
-              )
-            : null
+        {preparedResults.map(({ result, podiumTier, dentistryAward }) => {
           const cardHighlight = getCardHighlightClass(podiumTier, Boolean(dentistryAward))
           const carsNoun = result.carsInClass === 1 ? 'car' : 'cars'
           const iracingUrl = getIracingResultUrl(result.subsessionId)
+          const dentistryTooltipId = `${dentistryTooltipBaseId}-${result.id}`
 
           const resolvedDrivers = result.drivers.map((driver) => {
             const plannerName = driver.user?.name?.trim()
@@ -247,11 +201,22 @@ export default function EventRaceResults({ raceResults, isAdmin = false }: Event
                     </span>
                   )}
                   {dentistryAward && typeof result.raceDurationMins === 'number' && (
-                    <span className={`${styles.badge} ${styles.badgeDentistry}`}>
-                      <span aria-hidden="true">🦷✨</span>
-                      {formatDentistryBadge(dentistryAward)} (
-                      {formatDentistrySummary(result.incidents, result.raceDurationMins)})
-                    </span>
+                    <Tooltip
+                      id={dentistryTooltipId}
+                      content={DENTISTRY_AWARD_EXPLANATION}
+                      position="bottom"
+                      multiline
+                    >
+                      <span
+                        className={`${styles.badge} ${styles.badgeDentistry} ${styles.badgeInteractive}`}
+                        tabIndex={0}
+                        aria-describedby={dentistryTooltipId}
+                      >
+                        <span aria-hidden="true">🦷✨</span>
+                        {formatDentistryBadge(dentistryAward)} (
+                        {formatDentistrySummary(result.incidents, result.raceDurationMins)})
+                      </span>
+                    </Tooltip>
                   )}
                   {result.isDisqualified && (
                     <span className={`${styles.badge} ${styles.badgeStatus}`}>
@@ -322,6 +287,8 @@ export default function EventRaceResults({ raceResults, isAdmin = false }: Event
           )
         })}
       </div>
+
+      {hasAnyDentistry && <p className={styles.footnote}>{DENTISTRY_AWARD_EXPLANATION}</p>}
     </section>
   )
 }
