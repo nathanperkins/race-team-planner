@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-10">December 10, 2026</time>**
 
-[4 issues completed][Milestone 19] by **[Nathan]**.
+[5 issues completed][Milestone 19] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**, and speeds up Discord thread updates by storing main message IDs in PostgreSQL.
+Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**, speeds up Discord thread updates by storing main message IDs in PostgreSQL, and expands automated GitHub security scanning with CodeQL, Dependency Review, and Trivy SARIF/IaC analysis.
 
 ### Trophy Room & Dentistry Awards
 
@@ -24,6 +24,10 @@ Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` G
 ### Discord & Notifications
 
 - **Store Discord main thread message IDs in the database** - Added nullable `discordMainMessageId` columns on `Event` and `RaceTeam` so steady-state event and team thread updates `PATCH` the bot's main message directly without searching threads via `findBotMessageInThread`, while keeping automatic fallback discovery on `null` or `404` (`10008 Unknown Message`), fast thread replacement on `10003 Unknown Channel`, and clean message-ID reconciliation across event merges and registration drops ([#435](https://github.com/nathanperkins/race-team-planner/issues/435) by [Nathan])
+
+### Security & CI
+
+- **Expand automated GitHub code analysis & security scanning** - Added SHA-pinned CodeQL (`javascript-typescript` & `actions`, `security-extended`) workflow, PR Dependency Review (`high`+ across `runtime`, `development`, and `unknown` scopes), Trivy container SARIF uploads to GitHub Security, and Trivy IaC/Dockerfile config scanning ([#449](https://github.com/nathanperkins/race-team-planner/issues/449) by [Nathan])
 
 ## Version 1.9.1 {#version-1.9.1}
 
