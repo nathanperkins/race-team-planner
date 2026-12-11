@@ -33,7 +33,7 @@ gh stack rebase && gh stack push            # Cascade-rebase stack onto main and
 2. **Start**: Check open GitHub Issues (`gh issue list`) and branch from an up-to-date `main`.
 3. **Tests (TDD) & Changelog**: Design architecture with testing in mind; add tests before implementing where possible (otherwise immediately after). Update `CHANGELOG.md` (and bump `package.json` / `package-lock.json` on the first PR of a new milestone) as part of the PR.
 4. **Code Review**: Run a comprehensive code review before committing (`/prepare-commit` or specialized review subagents for quality, security, performance, and tests). Fix any critical issues before proceeding.
-5. **Quality Checks**: `.husky/pre-commit` automatically runs `prettier --check`, `terraform fmt -check`, `npm run lint`, `npm run build`, and `npm test -- --run` on every `git commit` (docs-only `*.md` commits still check formatting and skip lint, build, and tests). Simply run `npm run format` before `git add` & `git commit` rather than running `git hook run pre-commit` redundantly beforehand (use `npm run format && git hook run pre-commit` only when verifying without committing).
+5. **Quality Checks**: `.husky/pre-commit` (via `scripts/git-hooks.mjs`) runs fast staged-aware checks on every `git commit`: `prettier --check` on staged files, `terraform fmt -check` on staged `.tf` files, `eslint --max-warnings=0` on staged JS/TS files, incremental `tsc --noEmit`, and `vitest related --run` on affected tests (escalating to full repo checks if global config/schema files are staged, or skipping lint/typecheck/tests on docs-only `*.md` commits). `.husky/pre-push` automatically runs fast full-repo `prettier --check .`, `terraform fmt -check`, `npm run lint`, and `npm run typecheck` once before pushing (skipping tags, deletions, and `pr-screenshots`; docs-only pushes check Prettier only), while GitHub Actions CI runs full `next build` and full `npm test -- --run` in parallel on PRs. Simply run `npm run format` before `git add` & `git commit` rather than running hooks redundantly beforehand (use `npm run format && git hook run pre-commit` only when verifying without committing).
    When touching `prisma/schema.prisma`, `lib/prisma.ts`, or auth adapter code, also run real-PostgreSQL integration tests:
    ```bash
    npm run db:test && npm run test:integration
@@ -45,7 +45,7 @@ gh stack rebase && gh stack push            # Cascade-rebase stack onto main and
 
 > [!IMPORTANT]
 > Do NOT run `npm run lint`, `npm run build`, or `npm test` individually.
-> Run `npm run format` before `git add` & `git commit` (which executes `.husky/pre-commit`), or use `npm run format && git hook run pre-commit` when checking without committing.
+> Run `npm run format` before `git add` & `git commit` (fast staged `.husky/pre-commit`) and let `.husky/pre-push` + GitHub Actions CI run full-repo checks (or use `npm run format && git hook run pre-commit` when checking without committing).
 
 - **NEVER add `Co-Authored-By` trailers** to commits (enforced by `.husky/commit-msg`).
 
