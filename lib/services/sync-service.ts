@@ -119,6 +119,7 @@ interface ExistingEventSnapshot {
   raceWeekNum?: number | null
   seriesId?: number | null
   seasonId?: number | null
+  sportingRuleset?: string | null
   carClasses?: Array<{ id: string }>
   races?: ExistingRaceSnapshot[]
 }
@@ -236,7 +237,8 @@ function hasEventMetadataChanged(
     hasScalarChanged(existing.durationMins, event.durationMins) ||
     hasScalarChanged(existing.raceWeekNum, event.raceWeekNum) ||
     hasScalarChanged(existing.seriesId, event.seriesId) ||
-    hasScalarChanged(existing.seasonId, event.seasonId)
+    hasScalarChanged(existing.seasonId, event.seasonId) ||
+    hasScalarChanged(existing.sportingRuleset, event.sportingRuleset)
   )
 }
 
@@ -456,6 +458,7 @@ async function syncEvents(
             raceWeekNum: true,
             seriesId: true,
             seasonId: true,
+            sportingRuleset: true,
             carClasses: { select: { id: true } },
             races: {
               select: {
@@ -639,6 +642,7 @@ async function syncEvents(
                 raceWeekNum: event.raceWeekNum,
                 seriesId: event.seriesId,
                 seasonId: event.seasonId,
+                sportingRuleset: event.sportingRuleset,
                 ...(!currentSnapshot || carClassesChanged
                   ? {
                       carClasses: {
@@ -665,6 +669,7 @@ async function syncEvents(
                 raceWeekNum: event.raceWeekNum,
                 seriesId: event.seriesId,
                 seasonId: event.seasonId,
+                sportingRuleset: event.sportingRuleset,
                 carClasses: {
                   connect: dbCarClassIds.map((id) => ({ id })),
                 },
@@ -751,6 +756,10 @@ async function syncEvents(
             event.seriesId !== undefined ? event.seriesId : (currentSnapshot?.seriesId ?? null),
           seasonId:
             event.seasonId !== undefined ? event.seasonId : (currentSnapshot?.seasonId ?? null),
+          sportingRuleset:
+            event.sportingRuleset !== undefined
+              ? event.sportingRuleset
+              : (currentSnapshot?.sportingRuleset ?? null),
           carClasses: dbCarClassIds.map((id) => ({ id })),
           races: Array.from(updatedRaces.values()),
         }

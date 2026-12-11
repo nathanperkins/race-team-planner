@@ -6,16 +6,20 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-10">December 10, 2026</time>**
 
-[6 issues completed][Milestone 19] by **[Nathan]**.
+[7 issues completed][Milestone 19] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—adds a bulk **CSV/JSON Custom Event Importer** with an AI prompt/template copier and interactive preview confirmation to the Admin Panel, simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**, speeds up Discord thread updates by storing main message IDs in PostgreSQL, and expands automated GitHub security scanning with CodeQL, Dependency Review, and Trivy SARIF/IaC analysis.
+Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—adds **series-specific iRacing Sporting Rulesets** (synced from `season.car_ruleset` with interactive pit-stop & fuel-rate popovers in Event Details, `⛽ Pit Rules` in Discord team embeds, and full Admin/Importer/Merge support), introduces a bulk **CSV/JSON Custom Event Importer** with an AI prompt/template copier and interactive preview confirmation, simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**, speeds up Discord thread updates by storing main message IDs in PostgreSQL, and expands automated GitHub security scanning with CodeQL, Dependency Review, and Trivy SARIF/IaC analysis.
 
 ### Trophy Room & Dentistry Awards
 
 - **Graduate Trophy Room (Podiums) to all members** - Opened `/trophy-room` and its Sidebar navigation link below **Hall of Fame** to all authenticated onboarded members (removing the admin-only preview gate and sidebar badge), and enabled the **View Trophy Room** link button on post-race Discord podium notifications ([#413](https://github.com/nathanperkins/race-team-planner/issues/413) by [Nathan])
 - **Lock Dentistry Awards cutoffs (`2x` / `3x` / `4x`) and graduate to all members** - Finalized clean-driving Dentistry Award tiers (`Gold < 2x/hr`, `Silver < 3x/hr`, `Bronze < 4x/hr`), enabled Dentistry Awards with cutoff tooltips and footer explanations across Trophy Room, Event Details race result cards, and the Admin Result Import modal as well as public Discord race result embeds & **View Trophy Room** buttons, and replaced the temporary admin preview controls with a clean empty-state placeholder under `/admin#feature-previews` ([#385](https://github.com/nathanperkins/race-team-planner/issues/385) by [Nathan])
+
+### Events & Team Planning
+
+- **Series-specific iRacing sporting rulesets (fuel rate & pit stop rules)** - Added `Event.sportingRuleset` synced automatically from iRacing `/data/series/seasons` (`car_ruleset`, storing `'NONE'` for confirmed Global/Default and `null` for unsynced legacy events) with a registry of all 11 official iRacing rulesets (`NONE`, `IMSA`, `NEC`, `DTM`, `WSC2017`, `ROOKIE`, `INDY`, `PMNA`, `NOTC`, `NOABS`, `NOABSTC`), an interactive click/hover popover in Event Details showing tires-while-fueling order, fuel rate, notes, and a direct link to the official iRacing regulations guide, concise `⛽ Pit Rules` summaries in Discord team thread embeds, and full support across Admin Add/Edit Custom Event, Bulk CSV/JSON Import, and Merge Event summary previews & carryover ([#374](https://github.com/nathanperkins/race-team-planner/issues/374) by [Nathan])
 
 ### Admin & Event Management
 

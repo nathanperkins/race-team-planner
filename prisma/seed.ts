@@ -613,6 +613,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       skies: 1,
       precipChance: 15,
       licenseGroup: 3,
+      sportingRuleset: 'IMSA',
       carClasses: { set: allCarClassIds },
     },
     create: {
@@ -634,6 +635,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       skies: 1,
       precipChance: 15,
       licenseGroup: 3,
+      sportingRuleset: 'IMSA',
       carClasses: { connect: allCarClassIds },
     },
   })
@@ -697,6 +699,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       skies: 0,
       precipChance: 10,
       licenseGroup: 3,
+      sportingRuleset: 'IMSA',
       carClasses: { set: [{ id: gt3.id }, { id: gtp.id }] },
     },
     create: {
@@ -717,6 +720,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       skies: 0,
       precipChance: 10,
       licenseGroup: 3,
+      sportingRuleset: 'IMSA',
       carClasses: { connect: [{ id: gt3.id }, { id: gtp.id }] },
     },
   })
@@ -760,6 +764,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       skies: 1,
       precipChance: 20,
       licenseGroup: 4,
+      sportingRuleset: 'NONE',
       carClasses: { set: [{ id: gt3.id }] },
     },
     create: {
@@ -781,6 +786,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       skies: 1,
       precipChance: 20,
       licenseGroup: 4,
+      sportingRuleset: 'NONE',
       carClasses: { connect: [{ id: gt3.id }] },
     },
   })
@@ -823,6 +829,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       skies: 0,
       precipChance: 5,
       licenseGroup: 3,
+      sportingRuleset: 'DTM',
       carClasses: { set: allCarClassIds },
     },
     create: {
@@ -843,6 +850,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       skies: 0,
       precipChance: 5,
       licenseGroup: 3,
+      sportingRuleset: 'DTM',
       carClasses: { connect: allCarClassIds },
     },
   })
@@ -880,6 +888,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       description:
         'THIS IS MOCK DATA. Manual placeholder event with an in-window (±3 days) and out-of-window synced target.',
       licenseGroup: 3,
+      sportingRuleset: 'IMSA',
       carClasses: { set: [{ id: gt3.id }, { id: gtp.id }] },
     },
     create: {
@@ -894,6 +903,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       description:
         'THIS IS MOCK DATA. Manual placeholder event with an in-window (±3 days) and out-of-window synced target.',
       licenseGroup: 3,
+      sportingRuleset: 'IMSA',
       carClasses: { connect: [{ id: gt3.id }, { id: gtp.id }] },
     },
   })
@@ -932,6 +942,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       description:
         'THIS IS MOCK DATA. Synced iRacing event within ±3 days of Manual Interlagos 6hr.',
       licenseGroup: 3,
+      sportingRuleset: 'NEC',
       carClasses: { set: [{ id: gt3.id }, { id: gtp.id }] },
     },
     create: {
@@ -949,6 +960,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       description:
         'THIS IS MOCK DATA. Synced iRacing event within ±3 days of Manual Interlagos 6hr.',
       licenseGroup: 3,
+      sportingRuleset: 'NEC',
       carClasses: { connect: [{ id: gt3.id }, { id: gtp.id }] },
     },
   })
@@ -989,6 +1001,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       description:
         'THIS IS MOCK DATA. Synced iRacing event outside ±3 days of Manual Interlagos 6hr (visible via Show All).',
       licenseGroup: 3,
+      sportingRuleset: 'NONE',
       carClasses: { set: [{ id: gt3.id }] },
     },
     create: {
@@ -1006,6 +1019,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       description:
         'THIS IS MOCK DATA. Synced iRacing event outside ±3 days of Manual Interlagos 6hr (visible via Show All).',
       licenseGroup: 3,
+      sportingRuleset: 'NONE',
       carClasses: { connect: [{ id: gt3.id }] },
     },
   })
@@ -1257,6 +1271,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5204,
       raceWeekNum: 6,
       description: 'THIS IS MOCK DATA. Completed 6-hour endurance victory with Gold Dentistry.',
+      sportingRuleset: 'IMSA',
       carClasses: { set: allCarClassIds },
     },
     create: {
@@ -1271,6 +1286,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5204,
       raceWeekNum: 6,
       description: 'THIS IS MOCK DATA. Completed 6-hour endurance victory with Gold Dentistry.',
+      sportingRuleset: 'IMSA',
       carClasses: { connect: allCarClassIds },
     },
   })
@@ -1347,6 +1363,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5102,
       raceWeekNum: 5,
       description: 'THIS IS MOCK DATA. Completed 3-hour endurance race at Spa.',
+      sportingRuleset: 'NONE',
       carClasses: { set: allCarClassIds },
     },
     create: {
@@ -1361,6 +1378,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5102,
       raceWeekNum: 5,
       description: 'THIS IS MOCK DATA. Completed 3-hour endurance race at Spa.',
+      sportingRuleset: 'NONE',
       carClasses: { connect: allCarClassIds },
     },
   })
@@ -1436,6 +1454,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       relHumidity: 45,
       skies: 0,
       precipChance: 0,
+      sportingRuleset: 'IMSA',
       carClasses: { set: allCarClassIds },
     },
     create: {
@@ -1455,6 +1474,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       relHumidity: 45,
       skies: 0,
       precipChance: 0,
+      sportingRuleset: 'IMSA',
       carClasses: { connect: allCarClassIds },
     },
   })
@@ -1602,6 +1622,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5004,
       raceWeekNum: 9,
       description: "THIS IS MOCK DATA. Last year's classic (disqualified result).",
+      sportingRuleset: 'IMSA',
       carClasses: { set: allCarClassIds },
     },
     create: {
@@ -1616,6 +1637,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5004,
       raceWeekNum: 9,
       description: "THIS IS MOCK DATA. Last year's classic (disqualified result).",
+      sportingRuleset: 'IMSA',
       carClasses: { connect: allCarClassIds },
     },
   })
@@ -1689,6 +1711,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       raceWeekNum: 9,
       description:
         'THIS IS MOCK DATA. Multi-timeslot completed race showcasing backup slot collapsing.',
+      sportingRuleset: 'NOABS',
       carClasses: { set: [{ id: gt3.id }] },
     },
     create: {
@@ -1705,6 +1728,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       raceWeekNum: 9,
       description:
         'THIS IS MOCK DATA. Multi-timeslot completed race showcasing backup slot collapsing.',
+      sportingRuleset: 'NOABS',
       carClasses: { connect: [{ id: gt3.id }] },
     },
   })
@@ -1829,6 +1853,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5103,
       raceWeekNum: 12,
       description: 'THIS IS MOCK DATA. GTP Gold Podium + Silver Dentistry without Alice.',
+      sportingRuleset: 'WSC2017',
       carClasses: { set: [{ id: gtp.id }] },
     },
     create: {
@@ -1844,6 +1869,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5103,
       raceWeekNum: 12,
       description: 'THIS IS MOCK DATA. GTP Gold Podium + Silver Dentistry without Alice.',
+      sportingRuleset: 'WSC2017',
       carClasses: { connect: [{ id: gtp.id }] },
     },
   })
@@ -1915,6 +1941,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5103,
       raceWeekNum: 4,
       description: 'THIS IS MOCK DATA. LMP2 Silver Podium + Gold Dentistry without Alice.',
+      sportingRuleset: 'DTM',
       carClasses: { set: [{ id: lmp2.id }] },
     },
     create: {
@@ -1930,6 +1957,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5103,
       raceWeekNum: 4,
       description: 'THIS IS MOCK DATA. LMP2 Silver Podium + Gold Dentistry without Alice.',
+      sportingRuleset: 'DTM',
       carClasses: { connect: [{ id: lmp2.id }] },
     },
   })
@@ -2001,6 +2029,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5102,
       raceWeekNum: 11,
       description: 'THIS IS MOCK DATA. GT3 Bronze Podium + Bronze Dentistry without Alice.',
+      sportingRuleset: 'NONE',
       carClasses: { set: [{ id: gt3.id }] },
     },
     create: {
@@ -2016,6 +2045,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5102,
       raceWeekNum: 11,
       description: 'THIS IS MOCK DATA. GT3 Bronze Podium + Bronze Dentistry without Alice.',
+      sportingRuleset: 'NONE',
       carClasses: { connect: [{ id: gt3.id }] },
     },
   })
@@ -2091,6 +2121,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       raceWeekNum: 12,
       description:
         'THIS IS MOCK DATA. Solo entry (countsForParticipation: false) visible in My Registrations only.',
+      sportingRuleset: 'NEC',
       carClasses: { set: [{ id: gt3.id }] },
     },
     create: {
@@ -2107,6 +2138,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       raceWeekNum: 12,
       description:
         'THIS IS MOCK DATA. Solo entry (countsForParticipation: false) visible in My Registrations only.',
+      sportingRuleset: 'NEC',
       carClasses: { connect: [{ id: gt3.id }] },
     },
   })
@@ -2173,6 +2205,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       raceWeekNum: 12,
       description:
         'THIS IS MOCK DATA. Team race with only 1 SRG driver + guest (countsForParticipation: false).',
+      sportingRuleset: 'PMNA',
       carClasses: { set: [{ id: lmp2.id }] },
     },
     create: {
@@ -2189,6 +2222,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       raceWeekNum: 12,
       description:
         'THIS IS MOCK DATA. Team race with only 1 SRG driver + guest (countsForParticipation: false).',
+      sportingRuleset: 'PMNA',
       carClasses: { connect: [{ id: lmp2.id }] },
     },
   })
@@ -2242,7 +2276,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
     },
   })
 
-  // 5k. Silverstone 3hr (DNS — >=2 signups, did not start)
+  // 5k. Silverstone 3hr (DNS — >=2 signups, did not start; sportingRuleset: null showcases Unknown synced state)
   const silverstoneStart = dateWithTime(-3, 14, 0)
   const silverstoneEnd = new Date(silverstoneStart.getTime() + 3 * HOUR_MS)
 
@@ -2260,6 +2294,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5204,
       raceWeekNum: 12,
       description: 'THIS IS MOCK DATA. Completed event where registered drivers did not start.',
+      sportingRuleset: null,
       carClasses: { set: [{ id: gt3.id }] },
     },
     create: {
@@ -2275,6 +2310,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5204,
       raceWeekNum: 12,
       description: 'THIS IS MOCK DATA. Completed event where registered drivers did not start.',
+      sportingRuleset: null,
       carClasses: { connect: [{ id: gt3.id }] },
     },
   })
@@ -2338,6 +2374,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5204,
       raceWeekNum: 12,
       description: 'THIS IS MOCK DATA. Single signup where no SRG team formed.',
+      sportingRuleset: 'ROOKIE',
       carClasses: { set: [{ id: gt3.id }] },
     },
     create: {
@@ -2353,6 +2390,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5204,
       raceWeekNum: 12,
       description: 'THIS IS MOCK DATA. Single signup where no SRG team formed.',
+      sportingRuleset: 'ROOKIE',
       carClasses: { connect: [{ id: gt3.id }] },
     },
   })
@@ -2415,6 +2453,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5204,
       raceWeekNum: 13,
       description: 'THIS IS MOCK DATA. Recently completed race awaiting iRacing results sync.',
+      sportingRuleset: 'NOTC',
       carClasses: { set: [{ id: gt3.id }] },
     },
     create: {
@@ -2430,6 +2469,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       seasonId: 5204,
       raceWeekNum: 13,
       description: 'THIS IS MOCK DATA. Recently completed race awaiting iRacing results sync.',
+      sportingRuleset: 'NOTC',
       carClasses: { connect: [{ id: gt3.id }] },
     },
   })

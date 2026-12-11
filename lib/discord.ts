@@ -25,6 +25,7 @@ import {
 } from './discord-utils'
 import { isSafeIRacePlanUrl, toSafeDiscordMarkdownUrl } from './iraceplan-utils'
 import { createLogger } from './logger'
+import { formatDiscordPitRules } from './sporting-ruleset'
 
 const logger = createLogger('discord')
 
@@ -1450,6 +1451,7 @@ export async function createOrUpdateTeamThread(options: {
   trackConfig?: string
   tempValue?: number | null
   precipChance?: number | null
+  sportingRuleset?: string | null
   carClassName?: string
   members?: string[]
   actorName?: string
@@ -1702,6 +1704,18 @@ export async function createOrUpdateTeamThread(options: {
             },
           ]
         : []),
+      ...(() => {
+        const pitRulesSummary = formatDiscordPitRules(options.sportingRuleset)
+        return pitRulesSummary
+          ? [
+              {
+                name: '⛽ Pit Rules',
+                value: pitRulesSummary,
+                inline: false,
+              },
+            ]
+          : []
+      })(),
       ...(options.track
         ? [
             {
@@ -1918,6 +1932,7 @@ export async function refreshAllTeamThreads(
       trackConfig: string | null
       tempValue: number | null
       precipChance: number | null
+      sportingRuleset?: string | null
     }
     teams: Array<{
       id: string
@@ -2004,6 +2019,7 @@ export async function refreshAllTeamThreads(
         trackConfig: event.trackConfig ?? undefined,
         tempValue: event.tempValue,
         precipChance: event.precipChance,
+        ...(event.sportingRuleset !== undefined ? { sportingRuleset: event.sportingRuleset } : {}),
         carClassName,
         members: memberNames,
         memberDiscordIds,

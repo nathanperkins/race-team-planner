@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DEFAULT_TIMEZONE, isValidTimeZone, parseDateTimeInTimeZone } from '@/lib/timezone-utils'
+import { normalizeSportingRuleset } from '@/lib/sporting-ruleset'
 import { ROUTE_ID_PATTERN } from '@/lib/validation'
 
 export const MAX_CUSTOM_EVENT_CAR_CLASSES = 30
@@ -31,6 +32,25 @@ export function parseCustomCarClassNames(raw: string): string[] {
 
   return names
 }
+
+export const sportingRulesetFieldSchema = z
+  .string()
+  .max(64, 'Invalid sporting ruleset')
+  .trim()
+  .nullable()
+  .optional()
+  .transform((val, ctx) => {
+    if (!val) return null
+    const normalized = normalizeSportingRuleset(val)
+    if (!normalized) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Invalid sporting ruleset selected',
+      })
+      return z.NEVER
+    }
+    return normalized
+  })
 
 export const customEventSchema = z
   .object({
@@ -93,6 +113,7 @@ export const customEventSchema = z
     relHumidity: z.number().int().min(0).max(100).nullable().optional(),
     skies: z.number().int().min(0).max(10).nullable().optional(),
     precipChance: z.number().int().min(0).max(100).nullable().optional(),
+    sportingRuleset: sportingRulesetFieldSchema,
   })
   .superRefine((data, ctx) => {
     const uniqueCarClassIds = Array.from(new Set(data.carClassIds))
@@ -148,6 +169,7 @@ export interface CustomEventData {
   relHumidity?: number | null
   skies?: number | null
   precipChance?: number | null
+  sportingRuleset?: string | null
   carClasses?: Array<{ id?: string; name?: string; shortName: string; externalId?: number }>
   races?: Array<{
     id: string
@@ -198,6 +220,7 @@ export function validateCustomEventForm(formData: FormData) {
     relHumidity: formData.get('relHumidity') ? Number(formData.get('relHumidity')) : null,
     skies: formData.get('skies') ? Number(formData.get('skies')) : null,
     precipChance: formData.get('precipChance') ? Number(formData.get('precipChance')) : null,
+    sportingRuleset: formData.get('sportingRuleset')?.toString() || null,
   }
 
   const result = customEventSchema.safeParse(data)

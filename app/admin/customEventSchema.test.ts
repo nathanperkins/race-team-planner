@@ -235,4 +235,38 @@ describe('validateCustomEventForm', () => {
       expect(result.error).toContain('10080')
     }
   })
+
+  it('validates, normalizes, clears, and rejects invalid sportingRuleset form values', () => {
+    const buildForm = (sportingRuleset?: string) => {
+      const formData = new FormData()
+      formData.append('name', 'Sebring 12hr')
+      formData.append('track', 'Sebring')
+      formData.append('carClasses', 'GTP')
+      formData.append('startTimes', '2027-03-21T13:00')
+      if (sportingRuleset !== undefined) {
+        formData.append('sportingRuleset', sportingRuleset)
+      }
+      return formData
+    }
+
+    const imsa = validateCustomEventForm(buildForm('imsa'))
+    expect(imsa.success).toBe(true)
+    if (imsa.success) expect(imsa.data.sportingRuleset).toBe('IMSA')
+
+    const globalDefault = validateCustomEventForm(buildForm('Global / Default'))
+    expect(globalDefault.success).toBe(true)
+    if (globalDefault.success) expect(globalDefault.data.sportingRuleset).toBe('NONE')
+
+    const blank = validateCustomEventForm(buildForm(''))
+    expect(blank.success).toBe(true)
+    if (blank.success) expect(blank.data.sportingRuleset).toBeNull()
+
+    const invalid = validateCustomEventForm(buildForm('BOGUS_CODE'))
+    expect(invalid.success).toBe(false)
+    if (!invalid.success) expect(invalid.error).toContain('Invalid sporting ruleset selected')
+
+    const oversized = validateCustomEventForm(buildForm('A'.repeat(65)))
+    expect(oversized.success).toBe(false)
+    if (!oversized.success) expect(oversized.error).toContain('Invalid sporting ruleset')
+  })
 })

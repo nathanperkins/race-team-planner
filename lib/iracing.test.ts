@@ -229,6 +229,54 @@ describe('transformSeasonsToEvents', () => {
     })
   })
 
+  describe('sportingRuleset (season.car_ruleset)', () => {
+    it('extracts car_ruleset when present on a team season (e.g. NEC, IMSA)', () => {
+      const necSeason = makeSeason({
+        series_id: 275,
+        season_id: 6236,
+        car_ruleset: 'NEC',
+        schedules: [makeWeek()],
+      })
+      const imsaSeason = makeSeason({
+        series_id: 447,
+        season_id: 6237,
+        car_ruleset: 'imsa',
+        schedules: [makeWeek()],
+      })
+      const events = transformSeasonsToEvents([necSeason, imsaSeason], NOW)
+
+      expect(events).toHaveLength(2)
+      expect(events[0].sportingRuleset).toBe('NEC')
+      expect(events[1].sportingRuleset).toBe('IMSA')
+    })
+
+    it('defaults to NONE (Global / Default) when car_ruleset is omitted or empty', () => {
+      const omittedSeason = makeSeason({ schedules: [makeWeek()] })
+      const nullSeason = makeSeason({
+        series_id: 451,
+        season_id: 6434,
+        car_ruleset: null,
+        schedules: [makeWeek()],
+      })
+      const events = transformSeasonsToEvents([omittedSeason, nullSeason], NOW)
+
+      expect(events).toHaveLength(2)
+      expect(events[0].sportingRuleset).toBe('NONE')
+      expect(events[1].sportingRuleset).toBe('NONE')
+    })
+
+    it('preserves future safe car_ruleset tokens verbatim in uppercase', () => {
+      const futureSeason = makeSeason({
+        car_ruleset: 'wec_2027',
+        schedules: [makeWeek()],
+      })
+      const events = transformSeasonsToEvents([futureSeason], NOW)
+
+      expect(events).toHaveLength(1)
+      expect(events[0].sportingRuleset).toBe('WEC_2027')
+    })
+  })
+
   describe('team season filtering', () => {
     it('matches all team-enabled special events and series regardless of naming format', () => {
       const seasonNames = [

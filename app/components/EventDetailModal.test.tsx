@@ -24,9 +24,13 @@ vi.mock('lucide-react', () => ({
   ChevronDown: () => <div data-testid="icon-chevron-down" />,
   ChevronRight: () => <div data-testid="icon-chevron-right" />,
   ExternalLink: () => <div data-testid="icon-external-link" />,
+  Fuel: () => <div data-testid="icon-fuel" />,
+  Info: () => <div data-testid="icon-info" />,
   RotateCcw: () => <div data-testid="icon-rotate-ccw" />,
+  Scale: () => <div data-testid="icon-scale" />,
   Sparkles: () => <div data-testid="icon-sparkles" />,
   Trophy: () => <div data-testid="icon-trophy" />,
+  Wrench: () => <div data-testid="icon-wrench" />,
 }))
 
 vi.mock('@/components/AddToCalendarButton', () => ({
@@ -973,6 +977,54 @@ describe('EventDetailModal', () => {
       expect(container.querySelector('[class*="modalDim"]')).not.toBeNull()
       rerender(<EventDetailModal {...defaultProps} event={secondEvent as any} />)
       expect(container.querySelector('[class*="modalDim"]')).toBeNull()
+    })
+  })
+
+  describe('sporting ruleset stat item (issue #374)', () => {
+    it('renders interactive Ruleset stat and popover with pit & fuel details for known rulesets', async () => {
+      const user = userEvent.setup()
+      render(
+        <EventDetailModal
+          {...defaultProps}
+          event={{ ...mockEvent, externalId: 'ir-sebring-12h', sportingRuleset: 'IMSA' } as any}
+        />
+      )
+
+      const trigger = screen.getByRole('button', { name: /Sporting ruleset: IMSA/i })
+      expect(trigger).toHaveTextContent('IMSA')
+      await user.click(trigger)
+      expect(screen.getByText(/Simultaneous \(tires while fueling\)/i)).toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: /iRacing Sporting Regulations Guide/i })
+      ).toBeVisible()
+    })
+
+    it('distinguishes synced null (Unknown) from synced NONE (Global / Default) and hides null on custom events', () => {
+      const { rerender } = render(
+        <EventDetailModal
+          {...defaultProps}
+          event={{ ...mockEvent, externalId: 'ir-legacy', sportingRuleset: null } as any}
+        />
+      )
+      expect(screen.getByRole('button', { name: /Sporting ruleset: Unknown/i })).toBeInTheDocument()
+
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          event={{ ...mockEvent, externalId: 'ir-creventic', sportingRuleset: 'NONE' } as any}
+        />
+      )
+      expect(
+        screen.getByRole('button', { name: /Sporting ruleset: Global \/ Default/i })
+      ).toBeInTheDocument()
+
+      rerender(
+        <EventDetailModal
+          {...defaultProps}
+          event={{ ...mockEvent, externalId: null, sportingRuleset: null } as any}
+        />
+      )
+      expect(screen.queryByRole('button', { name: /Sporting ruleset:/i })).not.toBeInTheDocument()
     })
   })
 })

@@ -2957,6 +2957,90 @@ describe('createOrUpdateTeamThread', () => {
       expect.objectContaining({ method: 'POST' })
     )
   })
+
+  it('includes Pit Rules embed field when sportingRuleset is known and omits it when null', async () => {
+    const getLastThreadCreateEmbed = () => {
+      const postCalls = vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([url, opts]) => url?.toString().endsWith('/threads') && opts?.method === 'POST'
+        )
+      const lastCall = postCalls[postCalls.length - 1]
+      expect(lastCall).toBeDefined()
+      return JSON.parse(lastCall![1]!.body as string).message.embeds[0]
+    }
+
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-nec', message: { id: 'msg-nec' } }),
+      } as Response)
+      .mockResolvedValueOnce({ ok: true, status: 204 } as Response)
+
+    await createOrUpdateTeamThread({
+      teamName: 'Team Red',
+      eventName: 'Nürburgring Endurance Championship',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      sportingRuleset: 'NEC',
+      members: ['Alice'],
+    })
+
+    const necPitField = getLastThreadCreateEmbed().fields.find(
+      (f: { name: string; value: string }) => f.name === '⛽ Pit Rules'
+    )
+    expect(necPitField).toEqual({
+      name: '⛽ Pit Rules',
+      value: '**NEC** — Simultaneous fuel & tires • Slow Nürburgring fuel pumps',
+      inline: false,
+    })
+
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-unknown', message: { id: 'msg-unknown' } }),
+      } as Response)
+      .mockResolvedValueOnce({ ok: true, status: 204 } as Response)
+
+    await createOrUpdateTeamThread({
+      teamName: 'Team Red',
+      eventName: 'Custom League Race',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      sportingRuleset: null,
+      members: ['Alice'],
+    })
+
+    const unknownPitField = getLastThreadCreateEmbed().fields.find(
+      (f: { name: string }) => f.name === '⛽ Pit Rules'
+    )
+    expect(unknownPitField).toBeUndefined()
+
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-default', message: { id: 'msg-default' } }),
+      } as Response)
+      .mockResolvedValueOnce({ ok: true, status: 204 } as Response)
+
+    await createOrUpdateTeamThread({
+      teamName: 'Team Red',
+      eventName: 'Creventic Endurance Series',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      sportingRuleset: 'NONE',
+      members: ['Alice'],
+    })
+
+    const defaultPitField = getLastThreadCreateEmbed().fields.find(
+      (f: { name: string; value: string }) => f.name === '⛽ Pit Rules'
+    )
+    expect(defaultPitField).toEqual({
+      name: '⛽ Pit Rules',
+      value: '**Global / Default** — Fuel before tires • Standard fuel rate',
+      inline: false,
+    })
+  })
 })
 
 describe('createOrUpdateEventThread', () => {

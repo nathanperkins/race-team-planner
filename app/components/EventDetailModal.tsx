@@ -40,6 +40,7 @@ import TimeZoneSelector from '@/components/TimeZoneSelector'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import { resolveRaceTeamThreads } from '@/lib/discord-thread-map'
 import type { OverlappingRaceInfo } from '@/lib/registration-utils'
+import { SportingRulesetStat } from '@/components/SportingRulesetBadge'
 import EventRaceResults, { type EventRaceResultItem } from './EventRaceResults'
 import styles from './EventDetailModal.module.css'
 
@@ -242,6 +243,7 @@ export default function EventDetailModal({
                       relHumidity: event.relHumidity,
                       skies: event.skies,
                       precipChance: event.precipChance,
+                      sportingRuleset: event.sportingRuleset,
                       carClasses: event.carClasses,
                       races: event.races.map((r) => ({
                         id: r.id,
@@ -400,6 +402,11 @@ export default function EventDetailModal({
                   </div>
                 </div>
               )}
+
+              <SportingRulesetStat
+                sportingRuleset={event.sportingRuleset}
+                isSyncedEvent={Boolean(event.externalId)}
+              />
             </div>
 
             {/* Verified Race Results */}

@@ -10,6 +10,7 @@ import {
   GitMerge,
   Info,
   MapPin,
+  Scale,
   X,
 } from 'lucide-react'
 import LoadingOverlay from '@/components/LoadingOverlay'
@@ -23,6 +24,7 @@ import {
   computeMergePreview,
   formatTimeDelta,
 } from '@/lib/event-merge-utils'
+import { computeMergeSportingRulesetChange, getSportingRulesetInfo } from '@/lib/sporting-ruleset'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import {
   getMergeTargetEvents,
@@ -262,6 +264,14 @@ export default function MergeEventModal({
     return computeMergePreview(sourceEvent, selectedTarget, raceMapping, carClassMapping)
   }, [sourceEvent, selectedTarget, raceMapping, carClassMapping])
 
+  const sportingRulesetChange = useMemo(() => {
+    if (!sourceEvent || !selectedTarget) return null
+    return computeMergeSportingRulesetChange(
+      sourceEvent.sportingRuleset,
+      selectedTarget.sportingRuleset
+    )
+  }, [sourceEvent, selectedTarget])
+
   const threadPlan = useMemo(() => {
     if (!sourceEvent || !selectedTarget) return null
     return computeDiscordThreadPlan(sourceEvent, selectedTarget, raceMapping)
@@ -482,6 +492,12 @@ export default function MergeEventModal({
                       <Calendar size={14} aria-hidden="true" />
                       {formatDateRange(sourceEvent.startTime, sourceEvent.endTime, timeZone)}
                     </span>
+                    {sourceEvent.sportingRuleset && (
+                      <span className={styles.sourceEventMetaItem}>
+                        <Scale size={14} aria-hidden="true" />
+                        Ruleset: {getSportingRulesetInfo(sourceEvent.sportingRuleset).label}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -1062,6 +1078,26 @@ export default function MergeEventModal({
                             </span>
                           </div>
                         </div>
+
+                        {sportingRulesetChange && (
+                          <div
+                            className={
+                              sportingRulesetChange.status === 'changed'
+                                ? styles.calloutWarning
+                                : styles.calloutInfo
+                            }
+                          >
+                            <div className={styles.calloutTitle}>
+                              {sportingRulesetChange.status === 'changed' ? (
+                                <AlertTriangle size={16} aria-hidden="true" />
+                              ) : (
+                                <Scale size={16} aria-hidden="true" />
+                              )}{' '}
+                              Sporting ruleset
+                            </div>
+                            <span>{sportingRulesetChange.summary}</span>
+                          </div>
+                        )}
 
                         {preview.duplicateConflicts.length > 0 && (
                           <div className={styles.calloutWarning}>

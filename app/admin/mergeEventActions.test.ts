@@ -735,6 +735,17 @@ describe('mergeEventActions', () => {
         deduplicatedRegistrations: 0,
         deletedOrphanClasses: 1,
         discordRefreshed: false,
+        sportingRulesetChange: {
+          status: 'both-unknown',
+          sourceRuleset: null,
+          targetRuleset: null,
+          effectiveRuleset: null,
+          shouldUpdateTarget: false,
+          sourceLabel: 'Unknown',
+          targetLabel: 'Unknown',
+          effectiveLabel: 'Unknown',
+          summary: 'Unknown on both events (stays Unknown)',
+        },
         warning: 'Event merged, but Discord threads could not be refreshed automatically.',
       })
       expect(mockRefreshMergedEventDiscordThreads).toHaveBeenCalledWith('evt_tgt', 'Admin User', {
@@ -1346,6 +1357,88 @@ describe('mergeEventActions', () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it('carries over manual sportingRuleset when target is null and preserves target sportingRuleset when known', async () => {
+      // Case 1: Target sportingRuleset is null, manual has IMSA -> carries over onto target
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          sportingRuleset: 'IMSA',
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          sportingRuleset: null,
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const addedResult = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(addedResult).toMatchObject({
+        success: true,
+        sportingRulesetChange: expect.objectContaining({
+          status: 'added',
+          sourceRuleset: 'IMSA',
+          targetRuleset: null,
+          effectiveRuleset: 'IMSA',
+          shouldUpdateTarget: true,
+        }),
+      })
+      expect(mockPrisma.event.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'evt_tgt' },
+          data: expect.objectContaining({ sportingRuleset: 'IMSA' }),
+        })
+      )
+
+      // Case 2: Target sportingRuleset is NEC, manual has IMSA + Discord thread -> synced NEC takes precedence and event.update never clobbers sportingRuleset
+      vi.mocked(mockPrisma.event.update).mockClear()
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordTeamsThreadId: 'thread-src-event',
+          discordTeamThreads: null,
+          sportingRuleset: 'IMSA',
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          sportingRuleset: 'NEC',
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const changedResult = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(changedResult).toMatchObject({
+        success: true,
+        sportingRulesetChange: expect.objectContaining({
+          status: 'changed',
+          sourceRuleset: 'IMSA',
+          targetRuleset: 'NEC',
+          effectiveRuleset: 'NEC',
+          shouldUpdateTarget: false,
+        }),
+      })
+      expect(mockPrisma.event.update).toHaveBeenCalledTimes(1)
+      const updateCallArg = vi.mocked(mockPrisma.event.update).mock.calls[0][0] as {
+        data: Record<string, unknown>
+      }
+      expect(updateCallArg.data).not.toHaveProperty('sportingRuleset')
     })
   })
 })

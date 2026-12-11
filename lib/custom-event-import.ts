@@ -4,8 +4,10 @@ import { ROUTE_ID_PATTERN } from '@/lib/validation'
 import {
   MAX_CAR_CLASS_NAME_LENGTH,
   MAX_CUSTOM_EVENT_CAR_CLASSES,
+  sportingRulesetFieldSchema,
   type SyncedCarClassOption,
 } from '@/app/admin/customEventSchema'
+import { KNOWN_SPORTING_RULESET_CODES, normalizeSportingRuleset } from '@/lib/sporting-ruleset'
 
 export type ImportFormat = 'json' | 'csv'
 export type ImportFormatSelection = 'auto' | ImportFormat
@@ -91,6 +93,7 @@ export interface NormalizedImportEvent {
   timeZone: string
   durationMins: number | null
   licenseGroup: number | null
+  sportingRuleset: string | null
   tempValue: number | null
   tempUnits: number | null
   relHumidity: number | null
@@ -193,6 +196,7 @@ export const importCustomEventSubmissionSchema = z
       .nullable()
       .optional()
       .transform((val) => val ?? null),
+    sportingRuleset: sportingRulesetFieldSchema,
     tempValue: z
       .number()
       .int()
@@ -368,6 +372,12 @@ const FIELD_ALIASES: Record<string, string> = {
   licensegroup: 'licenseGroup',
   license: 'licenseGroup',
   licenselevel: 'licenseGroup',
+  sportingruleset: 'sportingRuleset',
+  ruleset: 'sportingRuleset',
+  carruleset: 'sportingRuleset',
+  sportingrules: 'sportingRuleset',
+  pitrules: 'sportingRuleset',
+  pitruleset: 'sportingRuleset',
   tempvalue: 'tempValue',
   temperature: 'tempValue',
   temp: 'tempValue',
@@ -823,6 +833,21 @@ function validateAndNormalizeRecord(
   )
   if (licenseGroup.error) pushError(licenseGroup.error)
 
+  let sportingRuleset: string | null = null
+  const sportingRulesetField = parseTextField(record.sportingRuleset, 'sportingRuleset')
+  if (sportingRulesetField.error) {
+    pushError(sportingRulesetField.error)
+  } else if (sportingRulesetField.value) {
+    const normalized = normalizeSportingRuleset(sportingRulesetField.value)
+    if (!normalized) {
+      pushError(
+        `Invalid sportingRuleset "${truncateToken(sportingRulesetField.value)}" (use one of: ${KNOWN_SPORTING_RULESET_CODES.join(', ')})`
+      )
+    } else {
+      sportingRuleset = normalized
+    }
+  }
+
   const tempValue = parseOptionalInt(record.tempValue, 'tempValue', -100, 200)
   if (tempValue.error) pushError(tempValue.error)
 
@@ -885,6 +910,7 @@ function validateAndNormalizeRecord(
       timeZone: effectiveTimeZone,
       durationMins: duration.value,
       licenseGroup: licenseGroup.value,
+      sportingRuleset,
       tempValue: tempValue.value,
       tempUnits: tempUnits.value,
       relHumidity: relHumidity.value,
@@ -1133,6 +1159,7 @@ export const CSV_TEMPLATE_HEADERS = [
   'startTimes',
   'durationMins',
   'licenseGroup',
+  'sportingRuleset',
   'description',
   'tempValue',
   'tempUnits',
@@ -1154,6 +1181,7 @@ export function buildRawImportTemplate(format: ImportFormat): string {
           startTimes: ['2026-03-21T01:00:00Z', '2026-03-21T13:00:00Z', '2026-03-21T17:00:00Z'],
           durationMins: 720,
           licenseGroup: 'Class C',
+          sportingRuleset: 'IMSA',
           tempValue: 78,
           tempUnits: 'F',
           relHumidity: 62,
@@ -1168,7 +1196,7 @@ export function buildRawImportTemplate(format: ImportFormat): string {
 
   return [
     CSV_TEMPLATE_HEADERS.join(','),
-    '"iRacing Sebring 12 Hour","Sebring International Raceway","International","GT3;GTP;LMP2","2026-03-21T01:00:00Z;2026-03-21T13:00:00Z;2026-03-21T17:00:00Z",720,"Class C","Official iRacing Special Event — 12 hours of endurance racing.",78,"F",62,"Partly Cloudy",15',
+    '"iRacing Sebring 12 Hour","Sebring International Raceway","International","GT3;GTP;LMP2","2026-03-21T01:00:00Z;2026-03-21T13:00:00Z;2026-03-21T17:00:00Z",720,"Class C","IMSA","Official iRacing Special Event — 12 hours of endurance racing.",78,"F",62,"Partly Cloudy",15',
   ].join('\n')
 }
 
@@ -1213,6 +1241,7 @@ export function buildImportPromptTemplate(
     '  - `trackConfig` (string, e.g. "Grand Prix", "Boot", "International")',
     '  - `durationMins` (whole minutes, e.g. 720 for 12h, 1440 for 24h)',
     '  - `licenseGroup` ("Rookie", "Class D", "Class C", "Class B", "Class A", "Pro", or "PWC")',
+    `  - \`sportingRuleset\` (${KNOWN_SPORTING_RULESET_CODES.map((c) => `"${c}"`).join(', ')})`,
     '  - `description` (concise plain-text summary, <=5000 chars)',
     '  - `tempValue` (integer), `tempUnits` ("F" or "C"), `relHumidity` (0–100), `skies` ("Clear", "Partly Cloudy", "Mostly Cloudy", or "Overcast"), `precipChance` (0–100)',
     knownClassesLine,

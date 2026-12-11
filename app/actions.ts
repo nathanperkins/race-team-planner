@@ -972,6 +972,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                   trackConfig: true,
                   tempValue: true,
                   precipChance: true,
+                  sportingRuleset: true,
                   discordTeamsThreadId: true,
                   discordMainMessageId: true,
                   discordTeamThreads: true,
@@ -2437,6 +2438,7 @@ interface RaceWithTeamsInput {
     trackConfig?: string | null
     tempValue?: number | null
     precipChance?: number | null
+    sportingRuleset?: string | null
     carClasses: Array<{ name: string }>
     customCarClasses: string[]
   }
@@ -2469,6 +2471,7 @@ interface RaceWithTeamsOutput {
     trackConfig: string | null
     tempValue: number | null
     precipChance: number | null
+    sportingRuleset?: string | null
     carClasses: Array<{ name: string }>
     customCarClasses: string[]
   }
@@ -2590,6 +2593,7 @@ export async function updateRaceTeamIRacePlanUrl(input: {
                 trackConfig: true,
                 tempValue: true,
                 precipChance: true,
+                sportingRuleset: true,
                 discordTeamsThreadId: true,
                 discordTeamThreads: true,
               },
@@ -2677,6 +2681,9 @@ export async function updateRaceTeamIRacePlanUrl(input: {
           trackConfig: event.trackConfig ?? undefined,
           tempValue: event.tempValue,
           precipChance: event.precipChance,
+          ...(event.sportingRuleset !== undefined
+            ? { sportingRuleset: event.sportingRuleset }
+            : {}),
           carClassName: raceTeam.carClass.shortName || raceTeam.carClass.name,
           members: memberNames,
           actorName: session.user.name || 'Admin',

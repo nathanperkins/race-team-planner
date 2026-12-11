@@ -550,4 +550,69 @@ describe('MergeEventModal', () => {
     })
     expect(screen.queryByText(/Distant Synced Daytona/i)).not.toBeInTheDocument()
   })
+
+  it.each([
+    {
+      label: 'changed',
+      sourceRuleset: 'IMSA',
+      targetRuleset: 'NEC',
+      expectedBanner: 'Ruleset: IMSA',
+      expectedSummary: 'Changed from IMSA → NEC (Nürburgring) (synced event takes precedence)',
+    },
+    {
+      label: 'added',
+      sourceRuleset: 'IMSA',
+      targetRuleset: null,
+      expectedBanner: 'Ruleset: IMSA',
+      expectedSummary: 'Added IMSA (carried over from manual event)',
+    },
+    {
+      label: 'unchanged',
+      sourceRuleset: 'IMSA',
+      targetRuleset: 'IMSA',
+      expectedBanner: 'Ruleset: IMSA',
+      expectedSummary: 'Unchanged (IMSA)',
+    },
+    {
+      label: 'kept-target',
+      sourceRuleset: null,
+      targetRuleset: 'NEC',
+      expectedBanner: null,
+      expectedSummary: 'Kept synced NEC (Nürburgring) (manual event had none)',
+    },
+    {
+      label: 'both-unknown',
+      sourceRuleset: null,
+      targetRuleset: null,
+      expectedBanner: null,
+      expectedSummary: 'Unknown on both events (stays Unknown)',
+    },
+  ])(
+    'displays sporting ruleset status ($label) cleanly in Step 5 Merge Summary Preview',
+    async ({ sourceRuleset, targetRuleset, expectedBanner, expectedSummary }) => {
+      mockGetMergeTargetEvents.mockResolvedValueOnce({
+        success: true,
+        sourceEvent: { ...mockSourceEvent, sportingRuleset: sourceRuleset },
+        targets: [{ ...mockTargetEvent, sportingRuleset: targetRuleset }],
+        discordGuildId: 'guild-123',
+        teamNamesById: { 'team-1': 'Team Red' },
+      })
+
+      renderModal()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Target synced event')).toBeInTheDocument()
+      })
+
+      const banner = screen.getByLabelText('Manual event details')
+      if (expectedBanner) {
+        expect(banner).toHaveTextContent(expectedBanner)
+      } else {
+        expect(banner).not.toHaveTextContent('Ruleset:')
+      }
+
+      expect(screen.getByText('Sporting ruleset')).toBeInTheDocument()
+      expect(screen.getByText(expectedSummary)).toBeInTheDocument()
+    }
+  )
 })

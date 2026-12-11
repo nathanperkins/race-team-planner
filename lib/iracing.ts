@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import pRetry, { AbortError } from 'p-retry'
 import { createLogger } from '@/lib/logger'
+import { extractSportingRulesetFromSeason } from '@/lib/sporting-ruleset'
 
 const logger = createLogger('iracing')
 
@@ -32,6 +33,7 @@ export interface IRacingEvent {
   raceWeekNum?: number
   seriesId?: number
   seasonId?: number
+  sportingRuleset?: string | null
 }
 
 export interface IRacingCarClass {
@@ -291,6 +293,7 @@ const MOCK_EVENTS: IRacingEvent[] = [
     relHumidity: 55,
     skies: 1,
     durationMins: 720,
+    sportingRuleset: 'IMSA',
   },
 ]
 
@@ -1054,6 +1057,7 @@ export interface IRacingRawSeason {
   car_class_ids?: number[] | null
   license_group?: number
   schedule_description?: string | null
+  car_ruleset?: string | null
   schedules?: IRacingRawScheduleWeek[] | null
 }
 
@@ -1078,6 +1082,7 @@ export function transformSeasonsToEvents(
     if (!season.schedules) continue
 
     const name = season.season_name || ''
+    const sportingRuleset = extractSportingRulesetFromSeason(season)
 
     for (const week of season.schedules) {
       const weekEnd = new Date(week.week_end_time || week.start_date)
@@ -1180,6 +1185,7 @@ export function transformSeasonsToEvents(
           raceWeekNum,
           seriesId,
           seasonId,
+          sportingRuleset,
         })
       }
     }

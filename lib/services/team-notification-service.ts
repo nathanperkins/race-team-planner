@@ -139,6 +139,7 @@ export type RaceAssignmentData = {
       trackConfig: string | null
       tempValue: number | null
       precipChance: number | null
+      sportingRuleset?: string | null
       discordTeamsThreadId: string | null
       discordMainMessageId?: string | null
       discordTeamThreads: Prisma.JsonValue | null
@@ -517,6 +518,7 @@ export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssign
           trackConfig: true,
           tempValue: true,
           precipChance: true,
+          sportingRuleset: true,
           discordTeamsThreadId: true,
           discordMainMessageId: true,
           discordTeamThreads: true,
@@ -715,6 +717,9 @@ export async function sendTeamsAssignmentNotificationWithData(
             trackConfig: event.trackConfig ?? undefined,
             tempValue: event.tempValue,
             precipChance: event.precipChance,
+            ...(event.sportingRuleset !== undefined
+              ? { sportingRuleset: event.sportingRuleset }
+              : {}),
             carClassName: team.carClassName,
             members: team.members.map((m) => m.name),
             actorName: user.name || 'Admin',
@@ -762,6 +767,9 @@ export async function sendTeamsAssignmentNotificationWithData(
             trackConfig: event.trackConfig ?? undefined,
             tempValue: event.tempValue,
             precipChance: event.precipChance,
+            ...(event.sportingRuleset !== undefined
+              ? { sportingRuleset: event.sportingRuleset }
+              : {}),
             carClassName: canonicalOrLastKnownCarClass,
             members: [],
             actorName: user.name || 'Admin',
@@ -1149,6 +1157,7 @@ export async function refreshMergedEventDiscordThreads(
       trackConfig: true,
       tempValue: true,
       precipChance: true,
+      sportingRuleset: true,
       discordTeamsThreadId: true,
       discordMainMessageId: true,
       discordTeamThreads: true,
@@ -1340,6 +1349,9 @@ export async function refreshMergedEventDiscordThreads(
               trackConfig: event.trackConfig ?? undefined,
               tempValue: event.tempValue,
               precipChance: event.precipChance,
+              ...(event.sportingRuleset !== undefined
+                ? { sportingRuleset: event.sportingRuleset }
+                : {}),
               carClassName,
               members: memberNames,
               actorName,
