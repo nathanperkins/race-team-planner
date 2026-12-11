@@ -6,6 +6,10 @@ import type { Prisma } from '@/lib/generated/prisma/client'
 import prisma from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/logger'
+import {
+  importCustomEventsBatchSchema,
+  type ImportCustomEventSubmission,
+} from '@/lib/custom-event-import'
 import { parseCustomCarClassNames, validateCustomEventForm } from './customEventSchema'
 
 const logger = createLogger('admin-actions')
@@ -209,6 +213,269 @@ export async function createCustomEvent(prevState: State, formData: FormData): P
     }
     logger.error({ err: error }, 'Error creating custom event')
     return { message: 'Failed to create event. Please try again.' }
+  }
+}
+
+export type ImportCustomEventsResult =
+  | {
+      success: true
+      importedCount: number
+      totalRacesCount: number
+      createdEvents: Array<{ id: string; name: string; racesCount: number }>
+    }
+  | {
+      success: false
+      error: string
+    }
+
+const MAX_NEW_CUSTOM_CAR_CLASSES_PER_BATCH = 50
+
+export async function importCustomEvents(input: {
+  events: ImportCustomEventSubmission[]
+}): Promise<ImportCustomEventsResult> {
+  try {
+    const guard = await verifyAdminSession()
+
+    if (!guard.authorized) {
+      return { success: false, error: 'Unauthorized. Admin access required.' }
+    }
+
+    const parsed = importCustomEventsBatchSchema.safeParse(input)
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]
+      if (firstIssue) {
+        const eventIdx =
+          firstIssue.path[0] === 'events' && typeof firstIssue.path[1] === 'number'
+            ? firstIssue.path[1]
+            : null
+        const prefix = eventIdx !== null ? `Event #${eventIdx + 1}: ` : ''
+        return { success: false, error: `${prefix}${firstIssue.message}` }
+      }
+      return { success: false, error: 'Invalid import payload.' }
+    }
+
+    const createdEvents = await runWithCarClassConflictRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          // 1. Batch-verify all referenced synced carClassIds in a single query
+          const allSyncedIds = Array.from(
+            new Set(parsed.data.events.flatMap((ev) => ev.carClassIds))
+          )
+          const syncedById = new Map<string, { id: string; shortName: string }>()
+
+          if (allSyncedIds.length > 0) {
+            const foundSynced = await tx.carClass.findMany({
+              where: { id: { in: allSyncedIds } },
+              select: { id: true, shortName: true },
+            })
+            if (foundSynced.length !== allSyncedIds.length) {
+              throw new UserFacingError('One or more selected car classes could not be found.')
+            }
+            for (const cc of foundSynced) {
+              syncedById.set(cc.id, cc)
+            }
+          }
+
+          // 2. Collect deduplicated custom class names needed across the batch
+          const neededCustomNames = new Map<string, string>()
+          for (const ev of parsed.data.events) {
+            const evSyncedShortNames = new Set<string>()
+            for (const id of ev.carClassIds) {
+              const cc = syncedById.get(id)
+              if (cc?.shortName) {
+                evSyncedShortNames.add(cc.shortName.trim().toLowerCase())
+              }
+            }
+            for (const rawName of ev.customCarClasses) {
+              const trimmed = rawName.trim()
+              if (!trimmed) continue
+              const lower = trimmed.toLowerCase()
+              if (!evSyncedShortNames.has(lower) && !neededCustomNames.has(lower)) {
+                neededCustomNames.set(lower, trimmed)
+              }
+            }
+          }
+
+          // 3. Resolve existing custom classes in one batched query (preferring synced externalId >= 0)
+          const resolvedCustomByLower = new Map<string, { id: string; shortName: string }>()
+          if (neededCustomNames.size > 0) {
+            const existingMatches = await tx.carClass.findMany({
+              where: {
+                OR: Array.from(neededCustomNames.values()).map((name) => ({
+                  shortName: { equals: name, mode: 'insensitive' as const },
+                })),
+              },
+              orderBy: { externalId: 'desc' },
+              select: { id: true, shortName: true },
+            })
+            for (const cc of existingMatches) {
+              const key = cc.shortName.trim().toLowerCase()
+              if (key && !resolvedCustomByLower.has(key)) {
+                resolvedCustomByLower.set(key, cc)
+              }
+            }
+
+            const missingNames = Array.from(neededCustomNames.entries()).filter(
+              ([lower]) => !resolvedCustomByLower.has(lower)
+            )
+            if (missingNames.length > MAX_NEW_CUSTOM_CAR_CLASSES_PER_BATCH) {
+              throw new UserFacingError(
+                `At most ${MAX_NEW_CUSTOM_CAR_CLASSES_PER_BATCH} new custom car classes can be created in a single import.`
+              )
+            }
+
+            if (missingNames.length > 0) {
+              const minNegativeClass = await tx.carClass.findFirst({
+                where: { externalId: { lt: 0 } },
+                orderBy: { externalId: 'asc' },
+                select: { externalId: true },
+              })
+              let nextExternalId = (minNegativeClass?.externalId ?? 0) - 1
+
+              for (const [lower, className] of missingNames) {
+                try {
+                  const createdClass = await tx.carClass.create({
+                    data: {
+                      name: className,
+                      shortName: className,
+                      externalId: nextExternalId,
+                    },
+                  })
+                  nextExternalId -= 1
+                  resolvedCustomByLower.set(lower, {
+                    id: createdClass.id,
+                    shortName: createdClass.shortName,
+                  })
+                } catch (error: unknown) {
+                  const dbError = error as { code?: string }
+                  if (dbError.code === 'P2002') {
+                    throw new CarClassCreateConflictError(error)
+                  }
+                  throw error
+                }
+              }
+            }
+          }
+
+          // 4. Create each event and its timeslots using pre-resolved car class connections
+          const results: Array<{ id: string; name: string; racesCount: number }> = []
+
+          for (const ev of parsed.data.events) {
+            const uniqueTimes = new Map<number, Date>()
+            for (const iso of ev.startTimesIso) {
+              const date = new Date(iso)
+              const timeMs = date.getTime()
+              if (Number.isFinite(timeMs) && !uniqueTimes.has(timeMs)) {
+                uniqueTimes.set(timeMs, date)
+              }
+            }
+
+            const sortedStartDates = Array.from(uniqueTimes.values()).sort(
+              (a, b) => a.getTime() - b.getTime()
+            )
+            if (sortedStartDates.length === 0) {
+              throw new UserFacingError(`Event "${ev.name}" has no valid start times.`)
+            }
+
+            const duration = ev.durationMins ? ev.durationMins : 60
+            const earliestStart = sortedStartDates[0]
+            const latestEnd = new Date(
+              sortedStartDates[sortedStartDates.length - 1].getTime() + duration * 60000
+            )
+
+            const connectedIds = new Set<string>()
+            const selectedShortNames = new Set<string>()
+            const carClassConnections: { id: string }[] = []
+
+            for (const id of ev.carClassIds) {
+              const cc = syncedById.get(id)
+              if (!cc || connectedIds.has(cc.id)) continue
+              connectedIds.add(cc.id)
+              if (cc.shortName) selectedShortNames.add(cc.shortName.trim().toLowerCase())
+              carClassConnections.push({ id: cc.id })
+            }
+
+            for (const rawName of ev.customCarClasses) {
+              const lower = rawName.trim().toLowerCase()
+              if (!lower || selectedShortNames.has(lower)) continue
+              const cc = resolvedCustomByLower.get(lower)
+              if (!cc || connectedIds.has(cc.id)) continue
+              connectedIds.add(cc.id)
+              selectedShortNames.add(lower)
+              carClassConnections.push({ id: cc.id })
+            }
+
+            const eventData: Prisma.EventCreateInput = {
+              name: ev.name,
+              track: ev.track,
+              trackConfig: ev.trackConfig,
+              description: ev.description,
+              durationMins: ev.durationMins,
+              licenseGroup: ev.licenseGroup,
+              tempValue: ev.tempValue,
+              tempUnits: ev.tempUnits,
+              relHumidity: ev.relHumidity,
+              skies: ev.skies,
+              precipChance: ev.precipChance,
+              startTime: earliestStart,
+              endTime: latestEnd,
+              races: {
+                create: sortedStartDates.map((sd) => ({
+                  startTime: sd,
+                  endTime: new Date(sd.getTime() + duration * 60000),
+                })),
+              },
+              ...(carClassConnections.length > 0
+                ? {
+                    carClasses: {
+                      connect: carClassConnections,
+                    },
+                  }
+                : {}),
+            }
+
+            const created = await tx.event.create({
+              data: eventData,
+              select: { id: true, name: true },
+            })
+            results.push({
+              id: created.id,
+              name: created.name,
+              racesCount: sortedStartDates.length,
+            })
+          }
+
+          return results
+        },
+        { timeout: 15_000 }
+      )
+    )
+
+    revalidatePath('/events')
+    revalidatePath('/admin')
+
+    const totalRacesCount = createdEvents.reduce((sum, ev) => sum + ev.racesCount, 0)
+    logger.info(
+      {
+        userId: guard.userId,
+        importedCount: createdEvents.length,
+        totalRacesCount,
+      },
+      'Imported custom events'
+    )
+
+    return {
+      success: true,
+      importedCount: createdEvents.length,
+      totalRacesCount,
+      createdEvents,
+    }
+  } catch (error: unknown) {
+    if (error instanceof UserFacingError) {
+      return { success: false, error: error.message }
+    }
+    logger.error({ err: error }, 'Error importing custom events')
+    return { success: false, error: 'Failed to import events. Please try again.' }
   }
 }
 

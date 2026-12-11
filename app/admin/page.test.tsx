@@ -26,7 +26,15 @@ vi.mock('@/lib/maintenance', () => ({
   getServerNowMs: vi.fn(() => 1_765_000_000_000),
 }))
 
+const mockImportCustomEventsButton = vi.fn()
+
 vi.mock('./AddEventButton', () => ({ default: () => <div data-testid="add-event-btn" /> }))
+vi.mock('./ImportCustomEventsButton', () => ({
+  default: (props: unknown) => {
+    mockImportCustomEventsButton(props)
+    return <div data-testid="import-custom-events-btn" />
+  },
+}))
 vi.mock('./ManualEventsList', () => ({ default: () => <div data-testid="manual-events-list" /> }))
 vi.mock('@/app/components/SyncButton', () => ({ default: () => <div data-testid="sync-btn" /> }))
 vi.mock('./TriggerReportButton', () => ({
@@ -77,18 +85,45 @@ describe('AdminPage', () => {
     expect(getMaintenanceState).not.toHaveBeenCalled()
   })
 
-  it('renders the Feature Previews placeholder section inside #feature-previews with no active preview toggles', async () => {
+  it('renders Event Management with wired ImportCustomEventsButton props and Feature Previews placeholder', async () => {
     const { verifyAdminSession } = await import('@/lib/auth-guards')
     const prisma = (await import('@/lib/prisma')).default
     const { getMaintenanceState } = await import('@/lib/maintenance')
 
+    const mockCarClasses = [{ id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', externalId: 4011 }]
     vi.mocked(verifyAdminSession).mockResolvedValueOnce({
       authorized: true,
       userId: 'admin-1',
       session: { user: { id: 'admin-1', role: 'ADMIN' } },
     } as never)
-    vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([])
-    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce(mockCarClasses as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([
+      {
+        id: 'evt-manual-1',
+        name: 'Sebring 12hr',
+        track: 'Sebring',
+        trackConfig: null,
+        description: null,
+        startTime: new Date('2026-03-21T01:00:00.000Z'),
+        endTime: new Date('2026-03-21T13:00:00.000Z'),
+        durationMins: 720,
+        licenseGroup: 3,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        carClasses: mockCarClasses,
+        races: [
+          {
+            id: 'race-1',
+            startTime: new Date('2026-03-21T01:00:00.000Z'),
+            endTime: new Date('2026-03-21T13:00:00.000Z'),
+            _count: { registrations: 2 },
+          },
+        ],
+      },
+    ] as never)
     vi.mocked(getMaintenanceState).mockResolvedValueOnce({
       enabled: false,
       activatedAt: null,
@@ -103,6 +138,12 @@ describe('AdminPage', () => {
 
     expect(getMaintenanceState).toHaveBeenCalledWith({ bypassCache: true })
     expect(screen.getByRole('heading', { level: 1, name: 'Admin Panel' })).toBeInTheDocument()
+    expect(screen.getByTestId('import-custom-events-btn')).toBeInTheDocument()
+    expect(screen.getByTestId('add-event-btn')).toBeInTheDocument()
+    expect(mockImportCustomEventsButton).toHaveBeenCalledWith({
+      availableCarClasses: mockCarClasses,
+      existingEventNames: ['Sebring 12hr'],
+    })
     const previewsSection = container.querySelector('#feature-previews')
     expect(previewsSection).not.toBeNull()
     const previewsScope = within(previewsSection as HTMLElement)

@@ -6,16 +6,20 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-10">December 10, 2026</time>**
 
-[5 issues completed][Milestone 19] by **[Nathan]**.
+[6 issues completed][Milestone 19] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**, speeds up Discord thread updates by storing main message IDs in PostgreSQL, and expands automated GitHub security scanning with CodeQL, Dependency Review, and Trivy SARIF/IaC analysis.
+Version 1.10 graduates the **Trophy Room** and **Dentistry Awards** (`< 2x/hr` Gold, `< 3x/hr` Silver, `< 4x/hr` Bronze) out of internal preview to all team members—opening `/trophy-room` in the Sidebar, displaying clean-driving Dentistry Awards alongside Podium Trophies in Trophy Room, Event Details, and the Admin Import modal, and celebrating both awards in public Discord race result notifications with a direct **View Trophy Room** button—adds a bulk **CSV/JSON Custom Event Importer** with an AI prompt/template copier and interactive preview confirmation to the Admin Panel, simplifies My Registrations outcomes by collapsing **No Team Formed** into **Did Not Race**, speeds up Discord thread updates by storing main message IDs in PostgreSQL, and expands automated GitHub security scanning with CodeQL, Dependency Review, and Trivy SARIF/IaC analysis.
 
 ### Trophy Room & Dentistry Awards
 
 - **Graduate Trophy Room (Podiums) to all members** - Opened `/trophy-room` and its Sidebar navigation link below **Hall of Fame** to all authenticated onboarded members (removing the admin-only preview gate and sidebar badge), and enabled the **View Trophy Room** link button on post-race Discord podium notifications ([#413](https://github.com/nathanperkins/race-team-planner/issues/413) by [Nathan])
 - **Lock Dentistry Awards cutoffs (`2x` / `3x` / `4x`) and graduate to all members** - Finalized clean-driving Dentistry Award tiers (`Gold < 2x/hr`, `Silver < 3x/hr`, `Bronze < 4x/hr`), enabled Dentistry Awards with cutoff tooltips and footer explanations across Trophy Room, Event Details race result cards, and the Admin Result Import modal as well as public Discord race result embeds & **View Trophy Room** buttons, and replaced the temporary admin preview controls with a clean empty-state placeholder under `/admin#feature-previews` ([#385](https://github.com/nathanperkins/race-team-planner/issues/385) by [Nathan])
+
+### Admin & Event Management
+
+- **Bulk custom event importer (CSV & JSON) with AI prompt helper & preview** - Added an **Import Events** workflow in Admin Panel **Event Management** supporting pasted or uploaded `.json`/`.csv` payloads (including single or bulk events up to 50 at a time and automatic Markdown code-fence unwrapping), a one-click **Copy AI Prompt & Template** button (populated with live synced car class short names) and downloadable `.json`/`.csv` templates, an interactive preview and confirmation step displaying matched synced vs. new car classes, local + UTC timeslots, duplicate-name warnings, and per-row validation errors, and an atomic server action creating all confirmed events and timeslots in one transaction ([#43](https://github.com/nathanperkins/race-team-planner/issues/43) by [Nathan])
 
 ### Registrations & Sync
 

@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma'
 import { redirect } from 'next/navigation'
 import styles from './admin.module.css'
 import AddEventButton from './AddEventButton'
+import ImportCustomEventsButton from './ImportCustomEventsButton'
 import ManualEventsList, { type AdminManualEventItem } from './ManualEventsList'
 import SyncButton from '@/app/components/SyncButton'
 import TriggerReportButton from './TriggerReportButton'
@@ -71,6 +72,7 @@ export default async function AdminPage() {
     })),
   }))
 
+  const existingManualEventNames = manualEvents.map((event) => event.name)
   const serverNowMs = getServerNowMs()
   const maintenanceControlKey = `${maintenanceState.enabled}-${maintenanceState.activatedAt ?? ''}-${maintenanceState.expectedDurationMinutes ?? ''}-${maintenanceState.message ?? ''}`
 
@@ -83,10 +85,17 @@ export default async function AdminPage() {
       <section className={styles.section}>
         <div className={styles.sectionHeader}>
           <h2 className={styles.sectionTitle}>Event Management</h2>
-          <AddEventButton availableCarClasses={availableCarClasses} />
+          <div className={styles.sectionActions}>
+            <ImportCustomEventsButton
+              availableCarClasses={availableCarClasses}
+              existingEventNames={existingManualEventNames}
+            />
+            <AddEventButton availableCarClasses={availableCarClasses} />
+          </div>
         </div>
         <p className={styles.description}>
-          Add custom events or merge manual placeholder events into synced iRacing events.
+          Add custom events manually, bulk-import from CSV/JSON, or merge manual placeholder events
+          into synced iRacing events.
         </p>
         <ManualEventsList events={manualEvents} availableCarClasses={availableCarClasses} />
       </section>

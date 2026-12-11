@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { createCustomEvent, updateCustomEvent } from './actions'
+import { createCustomEvent, importCustomEvents, updateCustomEvent } from './actions'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
+import { revalidatePath } from 'next/cache'
 
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -488,6 +489,355 @@ describe('admin actions', () => {
       expect(result).toEqual({
         message: 'Failed to create event. Please try again.',
       })
+    })
+  })
+
+  describe('importCustomEvents', () => {
+    it('rejects unauthenticated, non-admin session, and DB-demoted admin callers before touching the transaction', async () => {
+      vi.mocked(auth).mockResolvedValueOnce(null as any)
+      const unauthResult = await importCustomEvents({
+        events: [
+          {
+            name: 'Daytona 24h',
+            track: 'Daytona',
+            carClassIds: ['cc-gt3'],
+            customCarClasses: [],
+            startTimesIso: ['2027-01-17T13:00:00.000Z'],
+          },
+        ],
+      })
+      expect(unauthResult).toEqual({
+        success: false,
+        error: 'Unauthorized. Admin access required.',
+      })
+      expect(prisma.$transaction).not.toHaveBeenCalled()
+
+      // Non-admin session short-circuits before prisma.user.findUnique
+      vi.mocked(auth).mockResolvedValueOnce({ user: { id: 'member-1', role: 'USER' } } as any)
+      const nonAdminResult = await importCustomEvents({
+        events: [
+          {
+            name: 'Daytona 24h',
+            track: 'Daytona',
+            carClassIds: ['cc-gt3'],
+            customCarClasses: [],
+            startTimesIso: ['2027-01-17T13:00:00.000Z'],
+          },
+        ],
+      })
+      expect(nonAdminResult).toEqual({
+        success: false,
+        error: 'Unauthorized. Admin access required.',
+      })
+      expect(prisma.user.findUnique).not.toHaveBeenCalled()
+      expect(prisma.$transaction).not.toHaveBeenCalled()
+
+      // Stale ADMIN JWT whose DB role was demoted to USER
+      vi.mocked(auth).mockResolvedValueOnce(mockAdminSession as any)
+      vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({ role: 'USER' } as any)
+      const demotedResult = await importCustomEvents({
+        events: [
+          {
+            name: 'Daytona 24h',
+            track: 'Daytona',
+            carClassIds: ['cc-gt3'],
+            customCarClasses: [],
+            startTimesIso: ['2027-01-17T13:00:00.000Z'],
+          },
+        ],
+      })
+      expect(demotedResult).toEqual({
+        success: false,
+        error: 'Unauthorized. Admin access required.',
+      })
+      expect(prisma.$transaction).not.toHaveBeenCalled()
+    })
+
+    it('rejects empty, invalid, or oversized batches with clear validation errors', async () => {
+      const emptyRes = await importCustomEvents({ events: [] })
+      expect(emptyRes).toEqual({
+        success: false,
+        error: 'Select at least one valid event to import.',
+      })
+
+      const invalidEventRes = await importCustomEvents({
+        events: [
+          {
+            name: 'Valid Event',
+            track: 'Spa',
+            carClassIds: [],
+            customCarClasses: ['GT3'],
+            startTimesIso: ['2027-07-18T12:00:00.000Z'],
+          },
+          {
+            name: 'Missing Classes',
+            track: 'Monza',
+            carClassIds: [],
+            customCarClasses: [],
+            startTimesIso: ['2027-08-01T12:00:00.000Z'],
+          },
+        ],
+      })
+      expect(invalidEventRes).toEqual({
+        success: false,
+        error: 'Event #2: At least one car class is required',
+      })
+
+      const oversizedRes = await importCustomEvents({
+        events: Array.from({ length: 51 }, (_, i) => ({
+          name: `Event ${i}`,
+          track: 'Spa',
+          carClassIds: [],
+          customCarClasses: ['GT3'],
+          startTimesIso: ['2027-07-18T12:00:00.000Z'],
+        })),
+      })
+      expect(oversizedRes).toEqual({
+        success: false,
+        error: 'At most 50 events can be imported at once.',
+      })
+      expect(prisma.$transaction).not.toHaveBeenCalled()
+    })
+
+    it('atomically creates multiple events with batched car-class resolution, exact metadata/races, and path revalidation', async () => {
+      vi.mocked(prisma.carClass.findMany)
+        .mockResolvedValueOnce([{ id: 'cc-gt3', shortName: 'GT3' }] as any) // synced ID batch
+        .mockResolvedValueOnce([] as any) // existing custom names batch
+      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce({ externalId: -2 } as any)
+      vi.mocked(prisma.carClass.create).mockResolvedValueOnce({
+        id: 'cc-custom-cup',
+        shortName: 'Custom Cup',
+        externalId: -3,
+      } as any)
+      vi.mocked(prisma.event.create)
+        .mockResolvedValueOnce({ id: 'evt-1', name: 'Sebring 12hr' } as any)
+        .mockResolvedValueOnce({ id: 'evt-2', name: 'Bathurst 12hr' } as any)
+
+      const result = await importCustomEvents({
+        events: [
+          {
+            name: 'Sebring 12hr',
+            track: 'Sebring International Raceway',
+            trackConfig: 'International',
+            description: 'Endurance special',
+            carClassIds: ['cc-gt3'],
+            customCarClasses: ['Custom Cup'],
+            startTimesIso: [
+              '2027-03-21T13:00:00.000Z',
+              '2027-03-21T01:00:00Z',
+              '2027-03-21T01:00:00.000Z',
+            ],
+            durationMins: 720,
+            licenseGroup: 3,
+            tempValue: 0,
+            tempUnits: 0,
+            relHumidity: 0,
+            skies: 0,
+            precipChance: 0,
+          },
+          {
+            name: 'Bathurst 12hr',
+            track: 'Mount Panorama Circuit',
+            carClassIds: ['cc-gt3'],
+            customCarClasses: ['Custom Cup'],
+            startTimesIso: ['2027-02-07T12:00:00.000Z'],
+            durationMins: null,
+          },
+        ],
+      })
+
+      expect(result).toEqual({
+        success: true,
+        importedCount: 2,
+        totalRacesCount: 3,
+        createdEvents: [
+          { id: 'evt-1', name: 'Sebring 12hr', racesCount: 2 },
+          { id: 'evt-2', name: 'Bathurst 12hr', racesCount: 1 },
+        ],
+      })
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1)
+      // Batched: 1 synced lookup + 1 custom lookup (not per-event N+1), and Custom Cup created once
+      expect(prisma.carClass.findMany).toHaveBeenCalledTimes(2)
+      expect(prisma.carClass.create).toHaveBeenCalledTimes(1)
+      expect(prisma.event.create).toHaveBeenCalledTimes(2)
+
+      const firstCreate = vi.mocked(prisma.event.create).mock.calls[0][0] as any
+      expect(firstCreate.data).toMatchObject({
+        name: 'Sebring 12hr',
+        track: 'Sebring International Raceway',
+        trackConfig: 'International',
+        description: 'Endurance special',
+        durationMins: 720,
+        licenseGroup: 3,
+        tempValue: 0,
+        tempUnits: 0,
+        relHumidity: 0,
+        skies: 0,
+        precipChance: 0,
+      })
+      expect(firstCreate.data.startTime.toISOString()).toBe('2027-03-21T01:00:00.000Z')
+      expect(firstCreate.data.endTime.toISOString()).toBe('2027-03-22T01:00:00.000Z')
+      expect(
+        firstCreate.data.races.create.map((r: { startTime: Date; endTime: Date }) => ({
+          start: r.startTime.toISOString(),
+          end: r.endTime.toISOString(),
+        }))
+      ).toEqual([
+        { start: '2027-03-21T01:00:00.000Z', end: '2027-03-21T13:00:00.000Z' },
+        { start: '2027-03-21T13:00:00.000Z', end: '2027-03-22T01:00:00.000Z' },
+      ])
+      expect(firstCreate.data.carClasses).toEqual({
+        connect: [{ id: 'cc-gt3' }, { id: 'cc-custom-cup' }],
+      })
+
+      // Second event reuses pre-resolved cc-gt3 and cc-custom-cup, with default 60m duration
+      const secondCreate = vi.mocked(prisma.event.create).mock.calls[1][0] as any
+      expect(secondCreate.data.durationMins).toBeNull()
+      expect(secondCreate.data.endTime.toISOString()).toBe('2027-02-07T13:00:00.000Z')
+      expect(secondCreate.data.carClasses).toEqual({
+        connect: [{ id: 'cc-gt3' }, { id: 'cc-custom-cup' }],
+      })
+
+      expect(revalidatePath).toHaveBeenCalledWith('/events')
+      expect(revalidatePath).toHaveBeenCalledWith('/admin')
+    })
+
+    it('retries the transaction on carClass.create P2002 conflict and connects the newly created class', async () => {
+      vi.mocked(prisma.carClass.findMany)
+        .mockResolvedValueOnce([] as any)
+        .mockResolvedValueOnce([] as any)
+      vi.mocked(prisma.carClass.findFirst)
+        .mockResolvedValueOnce({ externalId: -1 } as any)
+        .mockResolvedValueOnce({ externalId: -2 } as any)
+      vi.mocked(prisma.carClass.create)
+        .mockRejectedValueOnce({ code: 'P2002' })
+        .mockResolvedValueOnce({ id: 'cc-new', shortName: 'New Spec', externalId: -3 } as any)
+      vi.mocked(prisma.event.create).mockResolvedValueOnce({
+        id: 'evt-1',
+        name: 'Retry Event',
+      } as any)
+
+      const retryRes = await importCustomEvents({
+        events: [
+          {
+            name: 'Retry Event',
+            track: 'Spa',
+            carClassIds: [],
+            customCarClasses: ['New Spec'],
+            startTimesIso: ['2027-07-18T12:00:00.000Z'],
+          },
+        ],
+      })
+      expect(retryRes).toEqual({
+        success: true,
+        importedCount: 1,
+        totalRacesCount: 1,
+        createdEvents: [{ id: 'evt-1', name: 'Retry Event', racesCount: 1 }],
+      })
+      expect(prisma.$transaction).toHaveBeenCalledTimes(2)
+      expect(prisma.carClass.create).toHaveBeenNthCalledWith(2, {
+        data: { name: 'New Spec', shortName: 'New Spec', externalId: -3 },
+      })
+      const createArgs = vi.mocked(prisma.event.create).mock.calls[0][0] as any
+      expect(createArgs.data.carClasses).toEqual({ connect: [{ id: 'cc-new' }] })
+    })
+
+    it('stops after 3 carClass.create P2002 conflicts and does not retry unrelated event.create P2002 errors', async () => {
+      vi.mocked(prisma.carClass.findMany)
+        .mockResolvedValueOnce([] as any)
+        .mockResolvedValueOnce([] as any)
+        .mockResolvedValueOnce([] as any)
+      vi.mocked(prisma.carClass.findFirst).mockResolvedValue(null)
+      vi.mocked(prisma.carClass.create)
+        .mockRejectedValueOnce({ code: 'P2002' })
+        .mockRejectedValueOnce({ code: 'P2002' })
+        .mockRejectedValueOnce({ code: 'P2002' })
+
+      const exhaustedRes = await importCustomEvents({
+        events: [
+          {
+            name: 'Conflict Event',
+            track: 'Spa',
+            carClassIds: [],
+            customCarClasses: ['Spec Racer'],
+            startTimesIso: ['2027-07-18T12:00:00.000Z'],
+          },
+        ],
+      })
+      expect(exhaustedRes).toEqual({
+        success: false,
+        error: 'Failed to import events. Please try again.',
+      })
+      expect(prisma.$transaction).toHaveBeenCalledTimes(3)
+      expect(prisma.event.create).not.toHaveBeenCalled()
+      expect(revalidatePath).not.toHaveBeenCalled()
+
+      vi.clearAllMocks()
+      vi.mocked(auth).mockResolvedValue(mockAdminSession as any)
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+      vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([
+        { id: 'cc-gt3', shortName: 'GT3' },
+      ] as any)
+      vi.mocked(prisma.event.create).mockRejectedValueOnce({ code: 'P2002' })
+
+      const eventP2002Res = await importCustomEvents({
+        events: [
+          {
+            name: 'Event Conflict',
+            track: 'Spa',
+            carClassIds: ['cc-gt3'],
+            customCarClasses: [],
+            startTimesIso: ['2027-07-18T12:00:00.000Z'],
+          },
+        ],
+      })
+      expect(eventP2002Res).toEqual({
+        success: false,
+        error: 'Failed to import events. Please try again.',
+      })
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1)
+      expect(revalidatePath).not.toHaveBeenCalled()
+    })
+
+    it('surfaces UserFacingError for missing synced carClassId and masks unexpected DB errors without revalidating', async () => {
+      vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([] as any)
+      const missingClassRes = await importCustomEvents({
+        events: [
+          {
+            name: 'Missing Synced Class',
+            track: 'Spa',
+            carClassIds: ['cc-missing'],
+            customCarClasses: [],
+            startTimesIso: ['2027-07-18T12:00:00.000Z'],
+          },
+        ],
+      })
+      expect(missingClassRes).toEqual({
+        success: false,
+        error: 'One or more selected car classes could not be found.',
+      })
+      expect(prisma.event.create).not.toHaveBeenCalled()
+      expect(revalidatePath).not.toHaveBeenCalled()
+
+      vi.mocked(prisma.$transaction).mockRejectedValueOnce(
+        new Error('sensitive postgres connection string leaked')
+      )
+      const dbErrRes = await importCustomEvents({
+        events: [
+          {
+            name: 'DB Error Event',
+            track: 'Spa',
+            carClassIds: [],
+            customCarClasses: ['GT3'],
+            startTimesIso: ['2027-07-18T12:00:00.000Z'],
+          },
+        ],
+      })
+      expect(dbErrRes).toEqual({
+        success: false,
+        error: 'Failed to import events. Please try again.',
+      })
+      expect(revalidatePath).not.toHaveBeenCalled()
     })
   })
 })
