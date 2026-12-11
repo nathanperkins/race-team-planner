@@ -166,6 +166,29 @@ describe('parseRegistrationsSearchParams & buildRegistrationsHref', () => {
 
     expect(
       buildRegistrationsHref('user-1', {
+        view: 'completed',
+        outcome: 'did-not-race',
+        q: '',
+        carClass: '',
+        team: '',
+      })
+    ).toBe('/users/user-1/registrations?filter=completed&outcome=did-not-race')
+
+    expect(
+      parseRegistrationsSearchParams({
+        filter: 'completed',
+        outcome: 'did-not-race',
+      })
+    ).toEqual({
+      view: 'completed',
+      outcome: 'did-not-race',
+      q: '',
+      carClass: '',
+      team: '',
+    })
+
+    expect(
+      buildRegistrationsHref('user-1', {
         view: 'upcoming',
         outcome: 'verified',
         q: 'Sebring',
@@ -419,7 +442,7 @@ describe('mergeAndCollapseRegistrations', () => {
     expect(res.items[1].outcome).toBe('UPCOMING')
   })
 
-  it('maps all 5 finalized outcomes plus Pending Sync and attaches non-qualifying iRacing result links', () => {
+  it('maps all 4 finalized outcomes (collapsing legacy NO_TEAM_FORMED into DNS) plus Pending Sync and attaches non-qualifying iRacing result links', () => {
     const regs: RegistrationRecordInput[] = [
       makeReg({
         id: 'reg-solo',
@@ -522,7 +545,7 @@ describe('mergeAndCollapseRegistrations', () => {
       iRacingResultUrl:
         'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=3002',
     })
-    expect(byId.get('reg-reg-no-team')?.outcome).toBe('NO_TEAM_FORMED')
+    expect(byId.get('reg-reg-no-team')?.outcome).toBe('DNS')
     expect(byId.get('reg-reg-dns')?.outcome).toBe('DNS')
     expect(byId.get('reg-reg-pending')).toMatchObject({
       outcome: 'PENDING_SYNC',
@@ -554,6 +577,75 @@ describe('mergeAndCollapseRegistrations', () => {
     expect(res.collapsedBackupCount).toBe(0)
     expect(res.items).toHaveLength(2)
     expect(res.items.map((i) => i.outcome)).toEqual(['PENDING_SYNC', 'DNS'])
+  })
+
+  it('preserves both slots as DNS with collapsedBackupCount === 0 on an un-raced multi-slot event with legacy NO_TEAM_FORMED + DNS (#445)', () => {
+    const slot1 = makeReg({
+      id: 'reg-legacy-1',
+      raceId: 'r-legacy-1',
+      resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+    })
+    const slot2 = makeReg({
+      id: 'reg-legacy-2',
+      raceId: 'r-legacy-2',
+      resultOutcome: RegistrationOutcome.DNS,
+      race: {
+        ...slot1.race,
+        id: 'r-legacy-2',
+        startTime: new Date('2026-12-02T14:00:00Z'),
+        endTime: new Date('2026-12-02T18:00:00Z'),
+      },
+    })
+
+    const res = mergeAndCollapseRegistrations([slot1, slot2], [], 'desc', NOW)
+
+    expect(res.collapsedBackupCount).toBe(0)
+    expect(res.items).toHaveLength(2)
+    expect(res.items.map((i) => i.outcome)).toEqual(['DNS', 'DNS'])
+  })
+
+  it('collapses an unused legacy NO_TEAM_FORMED backup slot into a sibling VERIFIED slot (#445)', () => {
+    const racedSlot = makeReg({
+      id: 'reg-ver-slot',
+      raceId: 'r-ver-slot',
+      resultOutcome: RegistrationOutcome.VERIFIED,
+      teamId: 'team-red',
+      team: { id: 'team-red', name: 'Red Racing', alias: 'Red' },
+    })
+    const backupLegacyNoTeamSlot = makeReg({
+      id: 'reg-backup-no-team',
+      raceId: 'r-backup-no-team',
+      resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+      race: {
+        ...racedSlot.race,
+        id: 'r-backup-no-team',
+        startTime: new Date('2026-12-02T14:00:00Z'),
+        endTime: new Date('2026-12-02T18:00:00Z'),
+        resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
+      },
+    })
+    const verifiedParticipation = makeParticipation({
+      subsessionId: 9101,
+      raceId: 'r-ver-slot',
+      eventId: racedSlot.race.eventId,
+      teamId: 'team-red',
+      team: { name: 'Red Racing', alias: 'Red' },
+    })
+
+    const res = mergeAndCollapseRegistrations(
+      [racedSlot, backupLegacyNoTeamSlot],
+      [verifiedParticipation],
+      'desc',
+      NOW
+    )
+
+    expect(res.collapsedBackupCount).toBe(1)
+    expect(res.items).toHaveLength(1)
+    expect(res.items[0]).toMatchObject({
+      key: 'reg-reg-ver-slot',
+      outcome: 'VERIFIED',
+      collapsedBackupCount: 1,
+    })
   })
 
   it('emits standalone result-only items for both qualifying and unregistered non-qualifying results', () => {
@@ -1140,6 +1232,32 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
           },
         }),
         makeReg({
+          id: 'r3b',
+          raceId: 'race-3b',
+          resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+          race: {
+            id: 'race-3b',
+            eventId: 'evt-3b',
+            startTime: new Date('2026-12-04T14:00:00Z'),
+            endTime: new Date('2026-12-04T16:00:00Z'),
+            teamsAssigned: false,
+            resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
+            event: {
+              id: 'evt-3b',
+              name: 'Brands Legacy Sprint',
+              track: 'Brands Hatch',
+              trackConfig: null,
+              discordTeamsThreadId: null,
+              carClasses: [],
+              races: [],
+              durationMins: 120,
+              tempValue: null,
+              tempUnits: null,
+              relHumidity: null,
+            },
+          },
+        }),
+        makeReg({
           id: 'r4',
           raceId: 'race-4',
           resultOutcome: null,
@@ -1201,17 +1319,23 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
     expect(nonQual.filteredItems).toHaveLength(1)
     expect(nonQual.filteredItems[0].key).toBe('reg-r2')
 
-    expect(
-      filterRegistrationItems(items, { outcome: 'did-not-race', q: '', carClass: '', team: '' })
-        .filteredItems
-    ).toHaveLength(1)
+    const didNotRace = filterRegistrationItems(items, {
+      outcome: 'did-not-race',
+      q: '',
+      carClass: '',
+      team: '',
+    }).filteredItems
+    expect(didNotRace).toHaveLength(2)
+    expect(didNotRace.map((item) => item.key)).toEqual(['reg-r3b', 'reg-r3'])
+    expect(didNotRace.every((item) => item.outcome === 'DNS')).toBe(true)
+
     expect(
       filterRegistrationItems(items, { outcome: 'pending', q: '', carClass: '', team: '' })
         .filteredItems
     ).toHaveLength(1)
   })
 
-  it('produces explanatory tooltips and non-counted labels for all 5 outcomes and Pending Sync', () => {
+  it('produces explanatory tooltips and non-counted labels for all 4 finalized outcomes and Pending Sync', () => {
     const verifiedMeta = getRegistrationOutcomeMeta('VERIFIED', {
       teamSwapped: true,
       registeredTeamName: 'Blue',
@@ -1236,13 +1360,9 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
     expect(noMateMeta.tooltip).toContain('Not counted toward SRG team participation')
     expect(noMateMeta.tooltip).toContain('2 backup availability timeslots')
 
-    const noTeamMeta = getRegistrationOutcomeMeta('NO_TEAM_FORMED')
-    expect(noTeamMeta.label).toBe('No Team Formed')
-    expect(noTeamMeta.tooltip).toContain('Not counted toward SRG team participation')
-    expect(noTeamMeta.tooltip).toContain('only 1 driver')
-
     const dnsMeta = getRegistrationOutcomeMeta('DNS')
     expect(dnsMeta.label).toBe('Did Not Race')
+    expect(dnsMeta.tone).toBe('muted')
     expect(dnsMeta.tooltip).toContain('Not counted toward SRG team participation')
     expect(dnsMeta.tooltip).toContain('did not race')
 

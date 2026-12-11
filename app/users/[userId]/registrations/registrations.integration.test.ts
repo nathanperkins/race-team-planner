@@ -502,7 +502,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
       ],
     })
 
-    // 6. Brands Hatch 2hr (NO_TEAM_FORMED)
+    // 6. Brands Hatch 2hr (legacy NO_TEAM_FORMED DB row — must render & filter uniformly as Did Not Race per #445)
     const brandsEvent = await testPrisma.event.create({
       data: {
         name: 'Brands Hatch 2hr',
@@ -641,13 +641,15 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(table.getAllByText('Bathurst 12hr')).toHaveLength(1)
     expect(table.getAllByText('Watkins Glen 6hr')).toHaveLength(1)
 
-    // All 5 finalized outcomes + Pending Sync present
+    // All 4 finalized UI outcomes + Pending Sync present (legacy NO_TEAM_FORMED renders uniformly as Did Not Race)
     expect(table.getAllByText('Verified Result')).toHaveLength(3)
     expect(table.getByText('Solo Race')).toBeInTheDocument()
     expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
-    expect(table.getByText('No Team Formed')).toBeInTheDocument()
-    expect(table.getByText('Did Not Race')).toBeInTheDocument()
+    expect(table.queryByText('No Team Formed')).not.toBeInTheDocument()
+    expect(table.getAllByText('Did Not Race')).toHaveLength(2)
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Did Not Race' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /No Team Formed/i })).not.toBeInTheDocument()
 
     // Non-counting statuses expose participation callout in tooltips (no separate text) + non-qualifying iRacing links
     expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
@@ -659,22 +661,42 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     ).toHaveLength(4)
     expect(
       tooltips.filter((el) =>
+        /expressed interest on a synced event, but did not race in official iRacing results/.test(
+          el.textContent ?? ''
+        )
+      )
+    ).toHaveLength(2)
+    expect(
+      tooltips.filter((el) =>
         /Not yet counted toward SRG team participation/.test(el.textContent ?? '')
       )
     ).toHaveLength(1)
     expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(5)
     unmount()
 
-    // Outcome filtering via URL query param against real DB
+    // Outcome filtering via URL query param against real DB: non-qualifying
     const filteredJsx = await UserRegistrationsPage({
       params: Promise.resolve({ userId: alice.id }),
       searchParams: Promise.resolve({ filter: 'completed', outcome: 'non-qualifying' }),
     })
-    render(filteredJsx)
+    const nonQualView = render(filteredJsx)
 
     expect(screen.getByText('Showing 2 of 8')).toBeInTheDocument()
     expect(screen.getByText('Nurburgring 4hr')).toBeInTheDocument()
     expect(screen.getByText('Imola 6hr')).toBeInTheDocument()
+    expect(screen.queryByText('Bathurst 12hr')).not.toBeInTheDocument()
+    nonQualView.unmount()
+
+    // Outcome filtering via URL query param against real DB: did-not-race matches both DNS and legacy NO_TEAM_FORMED
+    const dnrJsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: alice.id }),
+      searchParams: Promise.resolve({ filter: 'completed', outcome: 'did-not-race' }),
+    })
+    render(dnrJsx)
+
+    expect(screen.getByText('Showing 2 of 8')).toBeInTheDocument()
+    expect(screen.getByText('Silverstone 3hr')).toBeInTheDocument()
+    expect(screen.getByText('Brands Hatch 2hr')).toBeInTheDocument()
     expect(screen.queryByText('Bathurst 12hr')).not.toBeInTheDocument()
   })
 
@@ -825,7 +847,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(screen.getByText('[MOCK] Nürburgring 4hr Solo')).toBeInTheDocument()
     recentView.unmount()
 
-    // 2. Completed view renders all 10 items, backup collapse, and all 5 outcome states + Pending Sync
+    // 2. Completed view renders all 10 items, backup collapse, and all 4 active outcome states + Pending Sync
     const completedJsx = await UserRegistrationsPage({
       params: Promise.resolve({ userId: SEED_IDS.users.alice }),
       searchParams: Promise.resolve({ filter: 'completed' }),
@@ -839,8 +861,8 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(table.getAllByText('Verified Result')).toHaveLength(5)
     expect(table.getByText('Solo Race')).toBeInTheDocument()
     expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
-    expect(table.getByText('No Team Formed')).toBeInTheDocument()
-    expect(table.getByText('Did Not Race')).toBeInTheDocument()
+    expect(table.queryByText('No Team Formed')).not.toBeInTheDocument()
+    expect(table.getAllByText('Did Not Race')).toHaveLength(2)
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
     expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
     const seedTooltips = table.getAllByRole('tooltip')
@@ -867,6 +889,17 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(screen.getByText('[MOCK] Nürburgring 4hr Solo')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Zolder 4hr Cup')).toBeInTheDocument()
     nonQualView.unmount()
+
+    // 3b. Outcome filter: did-not-race
+    const dnrSeedJsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: SEED_IDS.users.alice }),
+      searchParams: Promise.resolve({ filter: 'completed', outcome: 'did-not-race' }),
+    })
+    const dnrSeedView = render(dnrSeedJsx)
+    expect(screen.getByText('Showing 2 of 10')).toBeInTheDocument()
+    expect(screen.getByText('[MOCK] Silverstone 3hr')).toBeInTheDocument()
+    expect(screen.getByText('[MOCK] Brands Hatch 2hr')).toBeInTheDocument()
+    dnrSeedView.unmount()
 
     // 4. Roster Completed counts match qualifying SRG team finishes across all 8 seeded drivers
     const rosterJsx = await RosterPage({

@@ -213,7 +213,7 @@ describe('backfill-race-results CLI', () => {
         resultsReclassified: 0,
         racesChecked: 5,
         outcomesUpdated: 4,
-        outcomesByTarget: { NO_TEAM_FORMED: 3, NO_SRG_TEAMMATE: 1 },
+        outcomesByTarget: { DNS: 3, NO_SRG_TEAMMATE: 1 },
         durationMs: 42,
       })
 

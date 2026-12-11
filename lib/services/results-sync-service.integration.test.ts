@@ -350,7 +350,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
     expect(bulkNoop).toEqual({ linkedCount: 0 })
   })
 
-  it('executes full two-pass discovery against PostgreSQL covering manual events, solo/insufficient/spontaneous results, all 5 RegistrationOutcomes, and 4h SyncLog throttling (#406)', async () => {
+  it('executes full two-pass discovery against PostgreSQL covering manual events, solo/insufficient/spontaneous results, all 4 active RegistrationOutcomes, and 4h SyncLog throttling (#406, #445)', async () => {
     const carClass = await testPrisma.carClass.create({
       data: { externalId: 2708, name: 'GT3 Class', shortName: 'GT3' },
     })
@@ -446,7 +446,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       }),
     ])
 
-    // Event 2: Manual event (seriesId: null) with ONLY 1 distinct user who didn't race -> NO_TEAM_FORMED
+    // Event 2: Manual event (seriesId: null) with ONLY 1 distinct user who didn't race -> DNS (collapsed from NO_TEAM_FORMED in #445)
     const lonelyStart = new Date('2026-06-20T10:00:00Z')
     const lonelyEnd = new Date('2026-06-20T14:00:00Z')
     const lonelyEvent = await testPrisma.event.create({
@@ -697,7 +697,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
     // Discord notifications sent ONLY for the 2 QUALIFIED results (not SOLO_ENTRY or INSUFFICIENT_SRG_DRIVERS)
     expect(sendRaceResultNotification).toHaveBeenCalledTimes(2)
 
-    // Verify all 5 RegistrationOutcome variants persisted in PostgreSQL!
+    // Verify all 4 active RegistrationOutcome variants persisted in PostgreSQL (single-signup exhausted event -> DNS, #445)
     const [rAlice, rBob, rCharlie, rDana, rEvan, rLonely] = await Promise.all([
       testPrisma.registration.findUniqueOrThrow({ where: { id: regAlice.id } }),
       testPrisma.registration.findUniqueOrThrow({ where: { id: regBob.id } }),
@@ -711,7 +711,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
     expect(rCharlie.resultOutcome).toBe(RegistrationOutcome.SOLO_RACE)
     expect(rDana.resultOutcome).toBe(RegistrationOutcome.NO_SRG_TEAMMATE)
     expect(rEvan.resultOutcome).toBe(RegistrationOutcome.DNS)
-    expect(rLonely.resultOutcome).toBe(RegistrationOutcome.NO_TEAM_FORMED)
+    expect(rLonely.resultOutcome).toBe(RegistrationOutcome.DNS)
 
     // SyncLog recorded RESULTS_SWEEP
     const sweepLogs = await testPrisma.syncLog.findMany({
@@ -1049,7 +1049,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       },
     })
 
-    // 3. Single-signup exhausted event with null resultOutcome (must become NO_TEAM_FORMED)
+    // 3. Single-signup exhausted event with legacy NO_TEAM_FORMED resultOutcome (must reconcile to DNS per #445)
     const noTeamEvent = await testPrisma.event.create({
       data: {
         name: 'Brands Lonely Event',
@@ -1073,7 +1073,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
         raceId: noTeamRace.id,
         carClassId: carClass.id,
         teamId: null,
-        resultOutcome: null,
+        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
       },
     })
 
@@ -1176,9 +1176,8 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       outcomesUpdated: 5,
       outcomesByTarget: {
         [RegistrationOutcome.NO_SRG_TEAMMATE]: 1,
-        [RegistrationOutcome.DNS]: 1,
+        [RegistrationOutcome.DNS]: 2,
         [RegistrationOutcome.VERIFIED]: 1,
-        [RegistrationOutcome.NO_TEAM_FORMED]: 1,
         [RegistrationOutcome.SOLO_RACE]: 1,
       },
     })
@@ -1192,6 +1191,10 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       (await testPrisma.registration.findUniqueOrThrow({ where: { id: regCarolLegacy.id } }))
         .resultOutcome
     ).toBeNull()
+    expect(
+      (await testPrisma.registration.findUniqueOrThrow({ where: { id: regCharlieNoTeam.id } }))
+        .resultOutcome
+    ).toBe(RegistrationOutcome.NO_TEAM_FORMED)
     expect(
       (await testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrPecSoloReclassify.id } }))
         .qualificationReason
@@ -1212,6 +1215,12 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       resultsReclassified: 1,
       racesChecked: 4,
       outcomesUpdated: 5,
+      outcomesByTarget: {
+        [RegistrationOutcome.NO_SRG_TEAMMATE]: 1,
+        [RegistrationOutcome.DNS]: 2,
+        [RegistrationOutcome.VERIFIED]: 1,
+        [RegistrationOutcome.SOLO_RACE]: 1,
+      },
     })
 
     const [
@@ -1255,7 +1264,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
     expect(carolRegAfter.resultOutcome).toBe(RegistrationOutcome.NO_SRG_TEAMMATE)
     expect(bobRegAfter.resultOutcome).toBe(RegistrationOutcome.DNS)
     expect(aliceRegAfter.resultOutcome).toBe(RegistrationOutcome.VERIFIED)
-    expect(charlieRegAfter.resultOutcome).toBe(RegistrationOutcome.NO_TEAM_FORMED)
+    expect(charlieRegAfter.resultOutcome).toBe(RegistrationOutcome.DNS)
     expect(bobPecRegAfter.resultOutcome).toBe(RegistrationOutcome.SOLO_RACE)
 
     // C. Re-running is strictly idempotent with zero writes and zero iRacing/Discord calls

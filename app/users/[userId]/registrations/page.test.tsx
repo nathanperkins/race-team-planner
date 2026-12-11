@@ -1085,4 +1085,135 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
     expect(screen.getByText('Two-Week Endurance')).toBeInTheDocument()
     expect(screen.queryByText('Older Unrelated Event')).not.toBeInTheDocument()
   })
+
+  it('renders both DNS and legacy NO_TEAM_FORMED rows uniformly as Did Not Race with consistent tooltip and matches both under outcome=did-not-race (#445)', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+    const { RegistrationOutcome, ResultsSyncStatus } = await import('@/lib/generated/prisma/enums')
+
+    vi.clearAllMocks()
+    vi.setSystemTime(now)
+    vi.mocked(auth as any).mockResolvedValue(viewerSession)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(targetUser)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      {
+        id: 'reg-dns',
+        raceId: 'race-dns',
+        carClassId: 'cc-gt3',
+        teamId: null,
+        resultOutcome: RegistrationOutcome.DNS,
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        team: null,
+        race: {
+          id: 'race-dns',
+          eventId: 'evt-silverstone',
+          startTime: new Date('2026-11-28T14:00:00Z'),
+          endTime: new Date('2026-11-28T17:00:00Z'),
+          teamsAssigned: false,
+          resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+          event: {
+            id: 'evt-silverstone',
+            name: 'Silverstone 3hr',
+            track: 'Silverstone Circuit',
+            trackConfig: null,
+            discordTeamsThreadId: null,
+            carClasses: [],
+            races: [],
+            durationMins: 180,
+            tempValue: null,
+            tempUnits: null,
+            relHumidity: null,
+          },
+        },
+      },
+      {
+        id: 'reg-legacy-no-team',
+        raceId: 'race-legacy-no-team',
+        carClassId: 'cc-gt3',
+        teamId: null,
+        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        team: null,
+        race: {
+          id: 'race-legacy-no-team',
+          eventId: 'evt-brands',
+          startTime: new Date('2026-11-27T14:00:00Z'),
+          endTime: new Date('2026-11-27T16:00:00Z'),
+          teamsAssigned: false,
+          resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
+          event: {
+            id: 'evt-brands',
+            name: 'Brands Hatch 2hr',
+            track: 'Brands Hatch Circuit',
+            trackConfig: null,
+            discordTeamsThreadId: null,
+            carClasses: [],
+            races: [],
+            durationMins: 120,
+            tempValue: null,
+            tempUnits: null,
+            relHumidity: null,
+          },
+        },
+      },
+      {
+        id: 'reg-pending',
+        raceId: 'race-pending',
+        carClassId: 'cc-gt3',
+        teamId: null,
+        resultOutcome: null,
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
+        team: null,
+        race: {
+          id: 'race-pending',
+          eventId: 'evt-suzuka',
+          startTime: new Date('2026-11-30T08:00:00Z'),
+          endTime: new Date('2026-11-30T10:00:00Z'),
+          teamsAssigned: false,
+          resultsSyncStatus: ResultsSyncStatus.PENDING,
+          event: {
+            id: 'evt-suzuka',
+            name: 'Suzuka 2hr',
+            track: 'Suzuka',
+            trackConfig: null,
+            discordTeamsThreadId: null,
+            carClasses: [],
+            races: [],
+            durationMins: 120,
+            tempValue: null,
+            tempUnits: null,
+            relHumidity: null,
+          },
+        },
+      },
+    ] as any)
+
+    const UserRegistrationsPage = (await import('./page')).default
+    const jsx = await UserRegistrationsPage({
+      params: Promise.resolve({ userId: 'driver-1' }),
+      searchParams: Promise.resolve({ filter: 'completed', outcome: 'did-not-race' }),
+    })
+    render(jsx)
+
+    expect(screen.getByRole('option', { name: 'Did Not Race' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /No Team Formed/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Showing 2 of 3')).toBeInTheDocument()
+
+    const table = within(screen.getByRole('table'))
+    expect(table.getByText('Silverstone 3hr')).toBeInTheDocument()
+    expect(table.getByText('Brands Hatch 2hr')).toBeInTheDocument()
+    expect(table.queryByText('Suzuka 2hr')).not.toBeInTheDocument()
+    expect(table.queryByText('No Team Formed')).not.toBeInTheDocument()
+    expect(table.getAllByText('Did Not Race')).toHaveLength(2)
+
+    const tooltips = table.getAllByRole('tooltip')
+    expect(
+      tooltips.filter((el) =>
+        /Not counted toward SRG team participation — expressed interest on a synced event, but did not race in official iRacing results\./.test(
+          el.textContent ?? ''
+        )
+      )
+    ).toHaveLength(2)
+  })
 })

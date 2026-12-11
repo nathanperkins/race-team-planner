@@ -3,17 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import {
-  CalendarOff,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  Info,
-  Search,
-  User,
-  Users,
-  X,
-} from 'lucide-react'
+import { CalendarOff, CheckCircle2, Clock, ExternalLink, Info, Search, User, X } from 'lucide-react'
 import AddToCalendarButton from '@/components/AddToCalendarButton'
 import DropRegistrationButton from '@/components/DropRegistrationButton'
 import EditableCarClass from '@/components/EditableCarClass'
@@ -61,7 +51,7 @@ const OUTCOME_OPTIONS: ReadonlyArray<{ value: RegistrationsOutcomeFilter; label:
   { value: 'all', label: 'All Outcomes' },
   { value: 'verified', label: 'Verified SRG Team' },
   { value: 'non-qualifying', label: 'Non-Qualifying (Solo / No SRG Teammate)' },
-  { value: 'did-not-race', label: 'Did Not Race / No Team Formed' },
+  { value: 'did-not-race', label: 'Did Not Race' },
   { value: 'pending', label: 'Pending Sync' },
 ]
 
@@ -94,8 +84,6 @@ function renderOutcomeIcon(outcome: Exclude<RegistrationRowOutcome, 'UPCOMING'>)
   switch (outcome) {
     case 'VERIFIED':
       return <CheckCircle2 size={13} aria-hidden="true" />
-    case 'NO_TEAM_FORMED':
-      return <Users size={13} aria-hidden="true" />
     case 'SOLO_RACE':
       return <User size={13} aria-hidden="true" />
     case 'NO_SRG_TEAMMATE':
@@ -113,8 +101,6 @@ function getOutcomeBadgeClass(tone: ReturnType<typeof getRegistrationOutcomeMeta
       return styles.verifiedBadge
     case 'non-qualifying':
       return styles.nonQualifyingBadge
-    case 'neutral':
-      return styles.neutralBadge
     case 'muted':
       return styles.mutedBadge
     case 'pending':

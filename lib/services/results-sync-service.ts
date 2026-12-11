@@ -518,23 +518,19 @@ export interface OutcomeRaceResultRef {
 /**
  * Computes the authoritative `RegistrationOutcome` for a single user registration
  * when its race is finalized (`COMPLETE` or `EXHAUSTED` with no fetch errors).
+ *
+ * Returns one of the 4 active finalized outcomes (`VERIFIED`, `SOLO_RACE`,
+ * `NO_SRG_TEAMMATE`, `DNS`). Deprecated `NO_TEAM_FORMED` is no longer written
+ * (#445; enum removal tracked in #447).
  */
 export function computeRegistrationOutcome(params: {
   raceId: string
   eventId: string
   userId: string
   iracingCustomerId: number | null
-  distinctEventRegisteredUserCount: number
   eventRaceResults: readonly OutcomeRaceResultRef[]
 }): RegistrationOutcome {
-  const {
-    raceId,
-    eventId,
-    userId,
-    iracingCustomerId,
-    distinctEventRegisteredUserCount,
-    eventRaceResults,
-  } = params
+  const { raceId, eventId, userId, iracingCustomerId, eventRaceResults } = params
 
   const matchesDriver = (rr: OutcomeRaceResultRef): boolean =>
     rr.drivers.some(
@@ -578,16 +574,6 @@ export function computeRegistrationOutcome(params: {
     )
   ) {
     return RegistrationOutcome.NO_SRG_TEAMMATE
-  }
-
-  const hasAnyQualifiedEventResult = eventRaceResults.some(
-    (rr) =>
-      rr.eventId === eventId &&
-      (rr.qualificationReason === ParticipationQualification.QUALIFIED || rr.countsForParticipation)
-  )
-
-  if (distinctEventRegisteredUserCount < 2 && !hasAnyQualifiedEventResult) {
-    return RegistrationOutcome.NO_TEAM_FORMED
   }
 
   return RegistrationOutcome.DNS
@@ -937,24 +923,17 @@ async function updateRegistrationOutcomesForRaces(
   const raceIds = Array.from(new Set(finalizedRaces.map((r) => r.id)))
   const eventIds = Array.from(new Set(finalizedRaces.map((r) => r.eventId)))
 
-  const [eventRegistrations, eventRaceResults] = await Promise.all([
+  const [raceRegistrations, eventRaceResults] = await Promise.all([
     db.registration.findMany({
       where: {
         userId: { not: null },
-        race: {
-          eventId: { in: eventIds },
-        },
+        raceId: { in: raceIds },
       },
       select: {
         id: true,
         raceId: true,
         userId: true,
         resultOutcome: true,
-        race: {
-          select: {
-            eventId: true,
-          },
-        },
         user: {
           select: {
             iracingCustomerId: true,
@@ -982,18 +961,10 @@ async function updateRegistrationOutcomesForRaces(
     }),
   ])
 
-  const distinctUserIdsByEventId = new Map<string, Set<string>>()
-  const regsByRaceId = new Map<string, typeof eventRegistrations>()
+  const regsByRaceId = new Map<string, typeof raceRegistrations>()
 
-  for (const reg of eventRegistrations ?? []) {
+  for (const reg of raceRegistrations ?? []) {
     if (!reg.userId) continue
-    const evId = reg.race.eventId
-    let userSet = distinctUserIdsByEventId.get(evId)
-    if (!userSet) {
-      userSet = new Set()
-      distinctUserIdsByEventId.set(evId, userSet)
-    }
-    userSet.add(reg.userId)
 
     let raceRegs = regsByRaceId.get(reg.raceId)
     if (!raceRegs) {
@@ -1009,7 +980,6 @@ async function updateRegistrationOutcomesForRaces(
     const raceRegs = regsByRaceId.get(race.id)
     if (!raceRegs || raceRegs.length === 0) continue
 
-    const distinctEventRegisteredUserCount = distinctUserIdsByEventId.get(race.eventId)?.size ?? 0
     const scopedResults = (eventRaceResults ?? [])
       .filter((rr) => rr.raceId === race.id || rr.eventId === race.eventId)
       .map((rr) => {
@@ -1030,7 +1000,6 @@ async function updateRegistrationOutcomesForRaces(
         eventId: race.eventId,
         userId: reg.userId,
         iracingCustomerId: reg.user?.iracingCustomerId ?? null,
-        distinctEventRegisteredUserCount,
         eventRaceResults: scopedResults,
       })
 

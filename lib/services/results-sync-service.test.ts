@@ -1357,6 +1357,46 @@ describe('results-sync-service', () => {
         data: { resultOutcome: RegistrationOutcome.VERIFIED },
       })
     })
+
+    it('refreshFinalizedOutcomesForEvent reconciles legacy NO_TEAM_FORMED registrations to DNS when no results exist (#445)', async () => {
+      vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
+        { id: 'race-fin-legacy', eventId: 'evt-legacy' },
+      ] as never)
+      vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([
+        {
+          id: 'reg-legacy',
+          raceId: 'race-fin-legacy',
+          userId: 'user-alice',
+          resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+          user: { iracingCustomerId: 1001 },
+        },
+      ] as never)
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([] as never)
+
+      await refreshFinalizedOutcomesForEvent('evt-legacy')
+
+      expect(prisma.registration.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: { not: null },
+          raceId: { in: ['race-fin-legacy'] },
+        },
+        select: {
+          id: true,
+          raceId: true,
+          userId: true,
+          resultOutcome: true,
+          user: {
+            select: {
+              iracingCustomerId: true,
+            },
+          },
+        },
+      })
+      expect(prisma.registration.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['reg-legacy'] } },
+        data: { resultOutcome: RegistrationOutcome.DNS },
+      })
+    })
   })
 
   describe('post-race Discord notifications (#48)', () => {
@@ -2189,7 +2229,7 @@ describe('results-sync-service', () => {
       ).toBe(false)
     })
 
-    it('computes all 5 RegistrationOutcome variants with strict precedence', () => {
+    it('computes all 4 active RegistrationOutcome variants with strict precedence and never writes NO_TEAM_FORMED (#445)', () => {
       const base = { raceId: 'race-1', eventId: 'ev-1' }
 
       // 1. VERIFIED takes top priority over SOLO_ENTRY / INSUFFICIENT
@@ -2198,7 +2238,6 @@ describe('results-sync-service', () => {
           ...base,
           userId: 'u1',
           iracingCustomerId: 1001,
-          distinctEventRegisteredUserCount: 1,
           eventRaceResults: [
             {
               id: 'rr-solo',
@@ -2220,13 +2259,12 @@ describe('results-sync-service', () => {
         })
       ).toBe(RegistrationOutcome.VERIFIED)
 
-      // 2. SOLO_RACE beats NO_SRG_TEAMMATE and NO_TEAM_FORMED
+      // 2. SOLO_RACE beats NO_SRG_TEAMMATE and DNS
       expect(
         computeRegistrationOutcome({
           ...base,
           userId: 'u1',
           iracingCustomerId: 1001,
-          distinctEventRegisteredUserCount: 1,
           eventRaceResults: [
             {
               id: 'rr-solo',
@@ -2246,7 +2284,6 @@ describe('results-sync-service', () => {
           ...base,
           userId: 'u1',
           iracingCustomerId: 1001,
-          distinctEventRegisteredUserCount: 2,
           eventRaceResults: [
             {
               id: 'rr-insuff',
@@ -2260,24 +2297,22 @@ describe('results-sync-service', () => {
         })
       ).toBe(RegistrationOutcome.NO_SRG_TEAMMATE)
 
-      // 4. NO_TEAM_FORMED (< 2 distinct users across event and 0 QUALIFIED results)
+      // 4. DNS when 0 results exist on the event (previously NO_TEAM_FORMED when < 2 users registered)
       expect(
         computeRegistrationOutcome({
           ...base,
           userId: 'u1',
           iracingCustomerId: 1001,
-          distinctEventRegisteredUserCount: 1,
           eventRaceResults: [],
         })
-      ).toBe(RegistrationOutcome.NO_TEAM_FORMED)
+      ).toBe(RegistrationOutcome.DNS)
 
-      // 5. DNS (>= 2 users OR a QUALIFIED result exists on the event)
+      // 5. DNS when another driver has a QUALIFIED result on the event but this user did not race
       expect(
         computeRegistrationOutcome({
           ...base,
           userId: 'u2',
           iracingCustomerId: 1002,
-          distinctEventRegisteredUserCount: 2,
           eventRaceResults: [
             {
               id: 'rr-qual',
@@ -2286,6 +2321,33 @@ describe('results-sync-service', () => {
               countsForParticipation: true,
               qualificationReason: ParticipationQualification.QUALIFIED,
               drivers: [{ userId: 'u1', custId: 1001 }],
+            },
+          ],
+        })
+      ).toBe(RegistrationOutcome.DNS)
+
+      // 6. DNS when event has only non-qualifying results for another driver (0 qualified results)
+      expect(
+        computeRegistrationOutcome({
+          ...base,
+          userId: 'u2',
+          iracingCustomerId: 1002,
+          eventRaceResults: [
+            {
+              id: 'rr-solo-other',
+              raceId: 'race-1',
+              eventId: 'ev-1',
+              countsForParticipation: false,
+              qualificationReason: ParticipationQualification.SOLO_ENTRY,
+              drivers: [{ userId: 'u1', custId: 1001 }],
+            },
+            {
+              id: 'rr-insuff-other',
+              raceId: 'race-2',
+              eventId: 'ev-1',
+              countsForParticipation: false,
+              qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+              drivers: [{ userId: 'u3', custId: 1003 }],
             },
           ],
         })

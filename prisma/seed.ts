@@ -448,7 +448,7 @@ const TEAM_SPECS: readonly SeedTeamSpec[] = [
  * - Manual merge candidate event with in-window (±3 days) and out-of-window synced targets (#410)
  * - Canonical RaceTeam slots & iRacePlan strategy URLs (#118, #16), including a pre-allocated
  *   empty team slot
- * - All 5 Registration.resultOutcome states + Pending Sync (#406, #407) plus backup timeslot collapse
+ * - All 4 active Registration.resultOutcome states + Pending Sync (#406, #407, #445) plus backup timeslot collapse
  * - Non-qualifying RaceResults (SOLO_ENTRY and INSUFFICIENT_SRG_DRIVERS) excluded from HoF/Trophy/Roster
  * - Multi-class / multi-tier Trophy Room (#414) across GT3/GTP/LMP2 and GOLD/SILVER/BRONZE
  *   both WITH and WITHOUT the signed-in dev user, plus Hall of Fame ties (#384)
@@ -2069,8 +2069,8 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
     })
   }
 
-  // 5i–5m. Recent completed races covering all remaining outcome states (#406, #407):
-  //        SOLO_RACE, NO_SRG_TEAMMATE, DNS, NO_TEAM_FORMED, and Pending Sync (null).
+  // 5i–5m. Recent completed races covering all remaining outcome states (#406, #407, #445):
+  //        SOLO_RACE, NO_SRG_TEAMMATE, DNS (including single-signup exhausted), and Pending Sync (null).
 
   // 5i. Nürburgring 4hr Solo (SOLO_RACE / SOLO_ENTRY — countsForParticipation: false)
   const nurbSoloStart = dateWithTime(-5, 14, 0)
@@ -2320,7 +2320,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
     })
   }
 
-  // 5l. Brands Hatch 2hr (NO_TEAM_FORMED — single signup, sync exhausted)
+  // 5l. Brands Hatch 2hr (DNS — single signup, sync exhausted; collapsed from NO_TEAM_FORMED in #445)
   const brandsStart = dateWithTime(-2, 14, 0)
   const brandsEnd = new Date(brandsStart.getTime() + 2 * HOUR_MS)
 
@@ -2384,7 +2384,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       carClassId: gt3.id,
       teamId: null,
       raceTeamId: null,
-      resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+      resultOutcome: RegistrationOutcome.DNS,
     },
     create: {
       userId: SEED_IDS.users.alice,
@@ -2392,7 +2392,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       carClassId: gt3.id,
       teamId: null,
       raceTeamId: null,
-      resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+      resultOutcome: RegistrationOutcome.DNS,
     },
   })
 
