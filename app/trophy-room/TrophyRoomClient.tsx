@@ -2,7 +2,17 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Layers, LayoutGrid, RotateCcw, Search, Table2, User, X } from 'lucide-react'
+import {
+  Database,
+  Layers,
+  LayoutGrid,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Table2,
+  User,
+  X,
+} from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import ResultsTimeframeFilters from '@/components/ResultsTimeframeFilters'
 import Tooltip from '@/components/Tooltip'
@@ -42,6 +52,7 @@ import GlassCabinetView from './views/GlassCabinetView'
 import HeritageWallView from './views/HeritageWallView'
 import MetallicPlaquesView from './views/MetallicPlaquesView'
 import PaddockTableView from './views/PaddockTableView'
+import { PREVIEW_MOCK_RACE_COUNT, buildPreviewMockResults } from './views/previewMockData'
 import SeasonLedgerView from './views/SeasonLedgerView'
 import TrophySpotlightModal from './views/TrophySpotlightModal'
 import styles from './trophy-room.module.css'
@@ -56,6 +67,7 @@ interface TrophyRoomClientProps {
   viewerCustomerId?: number | null
   rawSearchParams: TrophyRoomRawSearchParams
   serverNowIso: string
+  defaultUseSampleData?: boolean
 }
 
 const SEARCH_DEBOUNCE_MS = 250
@@ -65,12 +77,40 @@ const SHOWCASE_VIEW_OPTIONS = TROPHY_ROOM_VIEW_OPTIONS.filter(
 )
 const TABLE_VIEW_OPTIONS = TROPHY_ROOM_VIEW_OPTIONS.filter((option) => option.category === 'table')
 
+function parseSampleQueryParam(raw: string | string[] | undefined): boolean | null {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (typeof value !== 'string') {
+    return null
+  }
+  const normalized = value.trim().toLowerCase()
+  if (
+    normalized === '0' ||
+    normalized === 'false' ||
+    normalized === 'no' ||
+    normalized === 'off' ||
+    normalized === 'live'
+  ) {
+    return false
+  }
+  if (
+    normalized === '1' ||
+    normalized === 'true' ||
+    normalized === 'yes' ||
+    normalized === 'on' ||
+    normalized === 'sample'
+  ) {
+    return true
+  }
+  return null
+}
+
 export default function TrophyRoomClient({
   results,
   viewerTimeZone,
   viewerCustomerId = null,
   rawSearchParams,
   serverNowIso,
+  defaultUseSampleData,
 }: TrophyRoomClientProps) {
   const router = useRouter()
   const tierSelectId = useId()
@@ -84,8 +124,16 @@ export default function TrophyRoomClient({
   const now = useMemo(() => new Date(serverNowIso), [serverNowIso])
 
   const parsedRawFilters = useMemo(() => parseTrophyRoomFilters(rawSearchParams), [rawSearchParams])
+  const parsedSampleParam = useMemo(
+    () => parseSampleQueryParam(rawSearchParams.sample),
+    [rawSearchParams.sample]
+  )
+  const resolvedDefaultUseSampleData = defaultUseSampleData ?? process.env.NODE_ENV !== 'test'
   const lastDispatchedSearchRef = useRef(parsedRawFilters.search)
 
+  const [useSampleData, setUseSampleData] = useState<boolean>(
+    parsedSampleParam ?? resolvedDefaultUseSampleData
+  )
   const [mine, setMine] = useState(parsedRawFilters.mine)
   const [typeFilter, setTypeFilter] = useState<TrophyRoomTypeFilter>(parsedRawFilters.type)
   const [tierFilter, setTierFilter] = useState<TrophyRoomTierFilter>(parsedRawFilters.tier)
@@ -97,6 +145,15 @@ export default function TrophyRoomClient({
   const [searchInput, setSearchInput] = useState(parsedRawFilters.search)
   const [lastDispatchedSearch, setLastDispatchedSearch] = useState(parsedRawFilters.search)
   const [inFlightSearches, setInFlightSearches] = useState<string[]>([])
+
+  const [prevSampleParam, setPrevSampleParam] = useState(parsedSampleParam)
+  if (parsedSampleParam !== prevSampleParam) {
+    setPrevSampleParam(parsedSampleParam)
+    if (parsedSampleParam !== null) {
+      setUseSampleData(parsedSampleParam)
+      setInspectedItem(null)
+    }
+  }
 
   const rawDiscreteKey = `${parsedRawFilters.mine ? '1' : '0'}|${parsedRawFilters.type}|${parsedRawFilters.tier}|${parsedRawFilters.carClass}|${parsedRawFilters.view}|${parsedRawFilters.paired ? '1' : '0'}`
   const [prevRawDiscreteKey, setPrevRawDiscreteKey] = useState(rawDiscreteKey)
@@ -137,12 +194,19 @@ export default function TrophyRoomClient({
 
   useEffect(() => clearPendingSearchSync, [clearPendingSearchSync])
 
+  const sampleResults = useMemo(
+    () => buildPreviewMockResults(now, viewerCustomerId),
+    [now, viewerCustomerId]
+  )
+
+  const activeResults = useSampleData ? sampleResults : results
+
   const allEligibleCards = useMemo(
     () =>
-      expandTrophyCards(results, {
+      expandTrophyCards(activeResults, {
         viewerCustomerId,
       }),
-    [results, viewerCustomerId]
+    [activeResults, viewerCustomerId]
   )
 
   const filter = useMemo(
@@ -327,6 +391,14 @@ export default function TrophyRoomClient({
     setInspectedItem(null)
   }, [])
 
+  const handleDataSourceChange = (nextUseSampleData: boolean) => {
+    if (nextUseSampleData === useSampleData) {
+      return
+    }
+    setUseSampleData(nextUseSampleData)
+    setInspectedItem(null)
+  }
+
   const hasAnyTrophies = allEligibleCards.length > 0
   const isPeriodEmpty = hasAnyTrophies && timeframeCards.length === 0 && filter.timeframe !== 'all'
   const isFilterEmpty = timeframeCards.length > 0 && cards.length === 0
@@ -398,92 +470,137 @@ export default function TrophyRoomClient({
         </header>
 
         <section className={styles.previewBar} aria-label="Trophy Room layout switcher">
-          <div className={styles.previewGroups}>
-            <div className={styles.previewGroup} role="group" aria-label="Showcase views">
-              <span className={styles.previewGroupLabel}>
-                <LayoutGrid size={13} aria-hidden="true" />
-                <span>Showcase</span>
-              </span>
-              <div className={styles.previewButtonTrack}>
-                {SHOWCASE_VIEW_OPTIONS.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={viewMode === option.id}
-                    onClick={() => handleViewChange(option.id)}
-                    className={`${styles.previewButton} ${
-                      viewMode === option.id ? styles.previewButtonActive : ''
-                    }`}
-                    title={`${option.shortLabel}: ${option.title} (${option.badge})`}
-                  >
-                    <span className={styles.previewKey}>{option.shortLabel}</span>
-                    <span className={styles.previewLabel}>{option.title}</span>
-                  </button>
-                ))}
+          <div className={styles.previewBarTop}>
+            <div className={styles.previewGroups}>
+              <div className={styles.previewGroup} role="group" aria-label="Showcase views">
+                <span className={styles.previewGroupLabel}>
+                  <LayoutGrid size={13} aria-hidden="true" />
+                  <span>Showcase</span>
+                </span>
+                <div className={styles.previewButtonTrack}>
+                  {SHOWCASE_VIEW_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={viewMode === option.id}
+                      onClick={() => handleViewChange(option.id)}
+                      className={`${styles.previewButton} ${
+                        viewMode === option.id ? styles.previewButtonActive : ''
+                      }`}
+                      title={`${option.shortLabel}: ${option.title} (${option.badge})`}
+                    >
+                      <span className={styles.previewKey}>{option.shortLabel}</span>
+                      <span className={styles.previewLabel}>{option.title}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className={styles.previewGroup} role="group" aria-label="Table views">
+                <span className={styles.previewGroupLabel}>
+                  <Table2 size={13} aria-hidden="true" />
+                  <span>Table</span>
+                </span>
+                <div className={styles.previewButtonTrack}>
+                  {TABLE_VIEW_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={viewMode === option.id}
+                      onClick={() => handleViewChange(option.id)}
+                      className={`${styles.previewButton} ${
+                        viewMode === option.id ? styles.previewButtonActive : ''
+                      }`}
+                      title={`${option.shortLabel}: ${option.title} (${option.badge})`}
+                    >
+                      <span className={styles.previewKey}>{option.shortLabel}</span>
+                      <span className={styles.previewLabel}>{option.title}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <div className={styles.previewGroup} role="group" aria-label="Table views">
-              <span className={styles.previewGroupLabel}>
-                <Table2 size={13} aria-hidden="true" />
-                <span>Table</span>
-              </span>
-              <div className={styles.previewButtonTrack}>
-                {TABLE_VIEW_OPTIONS.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={viewMode === option.id}
-                    onClick={() => handleViewChange(option.id)}
-                    className={`${styles.previewButton} ${
-                      viewMode === option.id ? styles.previewButtonActive : ''
-                    }`}
-                    title={`${option.shortLabel}: ${option.title} (${option.badge})`}
-                  >
-                    <span className={styles.previewKey}>{option.shortLabel}</span>
-                    <span className={styles.previewLabel}>{option.title}</span>
-                  </button>
-                ))}
+            <div className={styles.previewToggles}>
+              <div
+                className={styles.dataSourceGroup}
+                role="group"
+                aria-label="Trophy Room data source"
+              >
+                <button
+                  type="button"
+                  aria-pressed={useSampleData}
+                  onClick={() => handleDataSourceChange(true)}
+                  className={`${styles.dataSourceButton} ${
+                    useSampleData ? styles.dataSourceButtonSampleActive : ''
+                  }`}
+                >
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>Sample Data ({PREVIEW_MOCK_RACE_COUNT})</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!useSampleData}
+                  onClick={() => handleDataSourceChange(false)}
+                  className={`${styles.dataSourceButton} ${
+                    !useSampleData ? styles.dataSourceButtonLiveActive : ''
+                  }`}
+                >
+                  <Database size={13} aria-hidden="true" />
+                  <span>Live DB ({results.length})</span>
+                </button>
               </div>
+
+              <button
+                type="button"
+                aria-pressed={paired}
+                onClick={handleTogglePaired}
+                className={`${styles.pairToggleButton} ${paired ? styles.pairToggleButtonActive : ''}`}
+              >
+                <Layers size={14} aria-hidden="true" />
+                <span>Pair Double-Awards</span>
+              </button>
+
+              {viewMode === 'b' && (
+                <div
+                  className={styles.densityGroup}
+                  role="group"
+                  aria-label="Heritage Wall density"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={density === 'showcase'}
+                    onClick={() => setDensity('showcase')}
+                    className={`${styles.densityButton} ${
+                      density === 'showcase' ? styles.densityButtonActive : ''
+                    }`}
+                  >
+                    Showcase
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={density === 'compact'}
+                    onClick={() => setDensity('compact')}
+                    className={`${styles.densityButton} ${
+                      density === 'compact' ? styles.densityButtonActive : ''
+                    }`}
+                  >
+                    Compact Archive
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
-          <div className={styles.previewToggles}>
-            <button
-              type="button"
-              aria-pressed={paired}
-              onClick={handleTogglePaired}
-              className={`${styles.pairToggleButton} ${paired ? styles.pairToggleButtonActive : ''}`}
-            >
-              <Layers size={14} aria-hidden="true" />
-              <span>Pair Double-Awards</span>
-            </button>
-
-            {viewMode === 'b' && (
-              <div className={styles.densityGroup} role="group" aria-label="Heritage Wall density">
-                <button
-                  type="button"
-                  aria-pressed={density === 'showcase'}
-                  onClick={() => setDensity('showcase')}
-                  className={`${styles.densityButton} ${
-                    density === 'showcase' ? styles.densityButtonActive : ''
-                  }`}
-                >
-                  Showcase
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={density === 'compact'}
-                  onClick={() => setDensity('compact')}
-                  className={`${styles.densityButton} ${
-                    density === 'compact' ? styles.densityButtonActive : ''
-                  }`}
-                >
-                  Compact Archive
-                </button>
-              </div>
-            )}
-          </div>
+          {useSampleData && (
+            <div className={styles.previewSampleNotice} role="status">
+              <span className={styles.previewSamplePill}>Sample Preview</span>
+              <span>
+                Showing {PREVIEW_MOCK_RACE_COUNT} sample trophies for layout preview — staging DB
+                untouched
+              </span>
+            </div>
+          )}
         </section>
 
         {cards.length > 0 && (

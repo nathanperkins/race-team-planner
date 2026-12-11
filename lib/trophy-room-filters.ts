@@ -86,6 +86,7 @@ export interface TrophyRoomRawSearchParams extends ResultsTimeframeRawSearchPara
   q?: string | string[]
   view?: string | string[]
   paired?: string | string[]
+  sample?: string | string[]
 }
 
 export type TrophyRoomTimeframeSelection =

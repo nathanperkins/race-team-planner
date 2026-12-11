@@ -923,11 +923,11 @@
   outline-offset: 2px;
 }
 
-/* Preview layout switcher bar (A-D Showcase, E-F Table, Pair toggle, Concept B density) */
+/* Preview layout switcher bar (A-D Showcase, E-F Table, Data Source, Pair toggle, Concept B density) */
 .previewBar {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.65rem;
   margin-bottom: 1rem;
   padding: 0.75rem 0.9rem;
   border-radius: 0.875rem;
@@ -935,12 +935,19 @@
   border: 1px solid #334155;
 }
 
+.previewBarTop {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
 @media (min-width: 1024px) {
-  .previewBar {
+  .previewBarTop {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.75rem 1rem;
   }
 }
 
@@ -1135,6 +1142,99 @@
   color: #f8fafc;
 }
 
+.dataSourceGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 0.55rem;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+  max-width: 100%;
+}
+
+.dataSourceButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.3rem 0.625rem;
+  border-radius: 0.38rem;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.dataSourceButton:hover {
+  color: #f8fafc;
+  background-color: rgba(148, 163, 184, 0.12);
+}
+
+.dataSourceButton:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.dataSourceButtonSampleActive {
+  background-color: rgba(139, 92, 246, 0.22);
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #ede9fe;
+}
+
+.dataSourceButtonSampleActive:hover {
+  background-color: rgba(139, 92, 246, 0.3);
+  border-color: rgba(196, 181, 253, 0.75);
+  color: #ffffff;
+}
+
+.dataSourceButtonLiveActive {
+  background-color: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #d1fae5;
+}
+
+.dataSourceButtonLiveActive:hover {
+  background-color: rgba(16, 185, 129, 0.28);
+  border-color: rgba(110, 231, 183, 0.72);
+  color: #ffffff;
+}
+
+.previewSampleNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(51, 65, 85, 0.75);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+.previewSamplePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background-color: rgba(139, 92, 246, 0.2);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  color: #ddd6fe;
+  white-space: nowrap;
+}
+
 /* Strictly team-wide cabinet totals strip */
 .cabinetTotals {
   display: grid;
@@ -1227,7 +1327,8 @@
   .resetFiltersButton,
   .previewButton,
   .pairToggleButton,
-  .densityButton {
+  .densityButton,
+  .dataSourceButton {
     transition: none;
   }
 

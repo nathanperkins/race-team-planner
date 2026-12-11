@@ -44,6 +44,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     q: resolvedSearchParams.q,
     view: resolvedSearchParams.view,
     paired: resolvedSearchParams.paired,
+    sample: resolvedSearchParams.sample,
   }
   const serverNowIso = new Date().toISOString()
 

@@ -1188,4 +1188,141 @@ describe('TrophyRoomPage', () => {
     expect(container.querySelectorAll('img')).toHaveLength(0)
     expect(container.innerHTML).not.toContain('evil.example.com')
   })
+
+  it('toggles between Live DB and Sample Data (16), works across views/filters/My Trophies, resets Spotlight modal, and supports ?sample=1', async () => {
+    const user = userEvent.setup()
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    const jsx = await TrophyRoomPage({
+      searchParams: Promise.resolve({ timeframe: 'all' }),
+    })
+    const { container, unmount } = render(jsx)
+
+    // Starts on Live DB in test mode
+    const sourceGroup = screen.getByRole('group', { name: 'Trophy Room data source' })
+    const sampleBtn = within(sourceGroup).getByRole('button', { name: 'Sample Data (16)' })
+    const liveBtn = within(sourceGroup).getByRole('button', { name: 'Live DB (3)' })
+
+    expect(liveBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(sampleBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(
+      screen.queryByText('Showing 16 sample trophies for layout preview — staging DB untouched')
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+
+    // Switch to Sample Data (16) -> renders all 16 curated races (26 trophies: 13 Podiums + 13 Dentistry)
+    await user.click(sampleBtn)
+    expect(sampleBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(liveBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(
+      screen.getByText('Showing 16 sample trophies for layout preview — staging DB untouched')
+    ).toBeInTheDocument()
+    expect(screen.getByText('26 trophies · 13 Podiums · 13 Dentistry')).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(16)
+    expect(screen.getByText('Petit Le Mans 6 Hours')).toBeInTheDocument()
+    expect(screen.getByText('Daytona 24 Hours')).toBeInTheDocument()
+
+    // Car class dropdown dynamically includes all 5 showcase classes
+    const classSelect = screen.getByLabelText('Car Class')
+    expect(Array.from(classSelect.querySelectorAll('option')).map((o) => o.value)).toEqual([
+      '',
+      'GT3',
+      'GT4',
+      'GTP',
+      'LMP2',
+      'PCup',
+    ])
+
+    // Season view / Paddock Table works cleanly on Sample Data
+    await user.click(screen.getByRole('button', { name: /Paddock Table/i }))
+    expect(container.querySelectorAll('table')).toHaveLength(1)
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(16)
+
+    // Switch back to Clean Web Cards and filter by My Trophies -> 9 viewerDrove sample races with viewer chip highlight
+    await user.click(screen.getByRole('button', { name: /Clean Web Cards/i }))
+    await user.click(screen.getByRole('button', { name: /my trophies/i }))
+    expect(screen.getAllByRole('article')).toHaveLength(9)
+    expect(container.querySelectorAll('[data-viewer="true"]').length).toBeGreaterThanOrEqual(9)
+    expect(screen.queryByText('Imola 4h')).not.toBeInTheDocument()
+
+    // Open Spotlight Modal on a sample race, then switch back to Live DB -> modal closes and Live DB restores
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Inspect trophy details for Petit Le Mans 6 Hours',
+      })
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    await user.click(liveBtn)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(liveBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(sampleBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(
+      screen.queryByText('Showing 16 sample trophies for layout preview — staging DB untouched')
+    ).not.toBeInTheDocument()
+    // My Trophies filter is still active, leaving Nathan's 1 Live DB card (Watkins Glen)
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('IMSA Endurance — 6 Hours of the Glen')).toBeInTheDocument()
+    unmount()
+
+    // ?sample=1 initializes Sample Data directly even when Live DB is empty
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    render(
+      await TrophyRoomPage({
+        searchParams: Promise.resolve({ timeframe: 'all', sample: '1' }),
+      })
+    )
+    expect(screen.getByRole('button', { name: 'Sample Data (16)' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Live DB (0)' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    )
+    expect(screen.getAllByRole('article')).toHaveLength(16)
+  })
+
+  it('covers all 15 unique podium/dentistry award combinations across 7 seasons in PREVIEW_MOCK_TROPHY_RESULTS', async () => {
+    const { PREVIEW_MOCK_TROPHY_RESULTS } = await import('./views/previewMockData')
+    const { buildTrophyDisplayItems, expandTrophyCards } = await import('@/lib/trophy-utils')
+
+    expect(PREVIEW_MOCK_TROPHY_RESULTS).toHaveLength(16)
+
+    const cards = expandTrophyCards(PREVIEW_MOCK_TROPHY_RESULTS)
+    const pairedItems = buildTrophyDisplayItems(cards, { paired: true })
+    expect(pairedItems).toHaveLength(16)
+
+    const combos = new Set(
+      pairedItems.map((item) => `${item.podium?.tier ?? 'NONE'}+${item.dentistry?.tier ?? 'NONE'}`)
+    )
+    expect(combos).toEqual(
+      new Set([
+        'GOLD+NONE',
+        'SILVER+NONE',
+        'BRONZE+NONE',
+        'NONE+GOLD',
+        'NONE+SILVER',
+        'NONE+BRONZE',
+        'GOLD+GOLD',
+        'SILVER+SILVER',
+        'BRONZE+BRONZE',
+        'GOLD+SILVER',
+        'GOLD+BRONZE',
+        'SILVER+GOLD',
+        'SILVER+BRONZE',
+        'BRONZE+GOLD',
+        'BRONZE+SILVER',
+      ])
+    )
+
+    const seasons = new Set(pairedItems.map((item) => item.seasonLabel))
+    expect(seasons).toEqual(
+      new Set(['2026 S4', '2026 S3', '2026 S2', '2026 S1', '2025 S4', '2025 S3', '2025 S2'])
+    )
+  })
 })
