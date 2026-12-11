@@ -5,7 +5,12 @@ import { auth } from '@/lib/auth'
 import prisma from '@/lib/prisma'
 import type { TrophyRoomRawSearchParams } from '@/lib/trophy-room-filters'
 import { DEFAULT_TIMEZONE, TIMEZONE_COOKIE_NAME, parseTimeZoneCookie } from '@/lib/timezone-utils'
-import { getDentistryAward, getPodiumTier } from '@/lib/trophy-utils'
+import {
+  getDentistryAward,
+  getPodiumTier,
+  sanitizeAvatarUrl,
+  sanitizeEventId,
+} from '@/lib/trophy-utils'
 import TrophyRoomClient, { type SerializedTrophyRaceResult } from './TrophyRoomClient'
 
 export const metadata: Metadata = {
@@ -37,6 +42,8 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     tier: resolvedSearchParams.tier,
     class: resolvedSearchParams.class,
     q: resolvedSearchParams.q,
+    view: resolvedSearchParams.view,
+    paired: resolvedSearchParams.paired,
   }
   const serverNowIso = new Date().toISOString()
 
@@ -61,12 +68,16 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       select: {
         id: true,
         subsessionId: true,
+        eventId: true,
         eventName: true,
+        seriesName: true,
+        teamName: true,
         trackName: true,
         trackConfig: true,
         carClassName: true,
         startTime: true,
         raceDurationMins: true,
+        lapsComplete: true,
         finishPositionInClass: true,
         carsInClass: true,
         strengthOfField: true,
@@ -81,6 +92,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
             user: {
               select: {
                 name: true,
+                image: true,
               },
             },
           },
@@ -101,6 +113,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     .filter((result) => Boolean(getPodiumTier(result) || getDentistryAward(result)))
     .map((result) => ({
       ...result,
+      eventId: sanitizeEventId(result.eventId),
       viewerDrove: result.drivers.some(
         (driver) =>
           driver.userId === userId ||
@@ -109,7 +122,9 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       drivers: result.drivers.map((driver) => ({
         custId: driver.custId,
         displayName: driver.displayName,
-        user: driver.user ? { name: driver.user.name } : null,
+        user: driver.user
+          ? { name: driver.user.name, image: sanitizeAvatarUrl(driver.user.image) }
+          : null,
       })),
       startTime: result.startTime.toISOString(),
     }))

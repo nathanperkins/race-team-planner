@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { RotateCcw, Search, User, X } from 'lucide-react'
+import { Layers, LayoutGrid, RotateCcw, Search, Table2, User, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import ResultsTimeframeFilters from '@/components/ResultsTimeframeFilters'
 import Tooltip from '@/components/Tooltip'
@@ -13,6 +13,7 @@ import {
 } from '@/lib/results-timeframe-utils'
 import {
   DEFAULT_TROPHY_ROOM_FILTERS,
+  TROPHY_ROOM_VIEW_OPTIONS,
   TROPHY_TIER_OPTIONS,
   TROPHY_TYPE_OPTIONS,
   applyTrophyRoomFilters,
@@ -24,15 +25,25 @@ import {
   type TrophyRoomTierFilter,
   type TrophyRoomTimeframeSelection,
   type TrophyRoomTypeFilter,
+  type TrophyRoomViewMode,
 } from '@/lib/trophy-room-filters'
 import {
   DENTISTRY_AWARD_EXPLANATION,
   DENTISTRY_THRESHOLDS,
+  buildTrophyDisplayItems,
+  computeTeamTrophyTotals,
   expandTrophyCards,
+  type TrophyDisplayItem,
   type TrophyRaceResultInput,
 } from '@/lib/trophy-utils'
-import TrophyCard from './TrophyCard'
 import { DentistryAwardEmblem, PodiumTrophyEmblem } from './TrophyEmblems'
+import CleanWebCardsView from './views/CleanWebCardsView'
+import GlassCabinetView from './views/GlassCabinetView'
+import HeritageWallView from './views/HeritageWallView'
+import MetallicPlaquesView from './views/MetallicPlaquesView'
+import PaddockTableView from './views/PaddockTableView'
+import SeasonLedgerView from './views/SeasonLedgerView'
+import TrophySpotlightModal from './views/TrophySpotlightModal'
 import styles from './trophy-room.module.css'
 
 export interface SerializedTrophyRaceResult extends Omit<TrophyRaceResultInput, 'startTime'> {
@@ -49,6 +60,11 @@ interface TrophyRoomClientProps {
 
 const SEARCH_DEBOUNCE_MS = 250
 
+const SHOWCASE_VIEW_OPTIONS = TROPHY_ROOM_VIEW_OPTIONS.filter(
+  (option) => option.category === 'showcase'
+)
+const TABLE_VIEW_OPTIONS = TROPHY_ROOM_VIEW_OPTIONS.filter((option) => option.category === 'table')
+
 export default function TrophyRoomClient({
   results,
   viewerTimeZone,
@@ -62,6 +78,7 @@ export default function TrophyRoomClient({
   const classTooltipId = useId()
   const dentistryFilterTooltipId = useId()
   const searchInputId = useId()
+  const emptyEmblemIdPrefix = useId()
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const now = useMemo(() => new Date(serverNowIso), [serverNowIso])
@@ -73,11 +90,15 @@ export default function TrophyRoomClient({
   const [typeFilter, setTypeFilter] = useState<TrophyRoomTypeFilter>(parsedRawFilters.type)
   const [tierFilter, setTierFilter] = useState<TrophyRoomTierFilter>(parsedRawFilters.tier)
   const [carClassFilter, setCarClassFilter] = useState(parsedRawFilters.carClass)
+  const [viewMode, setViewMode] = useState<TrophyRoomViewMode>(parsedRawFilters.view)
+  const [paired, setPaired] = useState(parsedRawFilters.paired)
+  const [density, setDensity] = useState<'showcase' | 'compact'>('showcase')
+  const [inspectedItem, setInspectedItem] = useState<TrophyDisplayItem | null>(null)
   const [searchInput, setSearchInput] = useState(parsedRawFilters.search)
   const [lastDispatchedSearch, setLastDispatchedSearch] = useState(parsedRawFilters.search)
   const [inFlightSearches, setInFlightSearches] = useState<string[]>([])
 
-  const rawDiscreteKey = `${parsedRawFilters.mine ? '1' : '0'}|${parsedRawFilters.type}|${parsedRawFilters.tier}|${parsedRawFilters.carClass}`
+  const rawDiscreteKey = `${parsedRawFilters.mine ? '1' : '0'}|${parsedRawFilters.type}|${parsedRawFilters.tier}|${parsedRawFilters.carClass}|${parsedRawFilters.view}|${parsedRawFilters.paired ? '1' : '0'}`
   const [prevRawDiscreteKey, setPrevRawDiscreteKey] = useState(rawDiscreteKey)
   if (rawDiscreteKey !== prevRawDiscreteKey) {
     setPrevRawDiscreteKey(rawDiscreteKey)
@@ -85,6 +106,9 @@ export default function TrophyRoomClient({
     setTypeFilter(parsedRawFilters.type)
     setTierFilter(parsedRawFilters.tier)
     setCarClassFilter(parsedRawFilters.carClass)
+    setViewMode(parsedRawFilters.view)
+    setPaired(parsedRawFilters.paired)
+    setInspectedItem(null)
   }
 
   const [prevRawSearch, setPrevRawSearch] = useState(parsedRawFilters.search)
@@ -138,8 +162,10 @@ export default function TrophyRoomClient({
       tier: tierFilter,
       carClass: carClassFilter,
       search: searchInput,
+      view: viewMode,
+      paired,
     }),
-    [mine, typeFilter, tierFilter, carClassFilter, searchInput]
+    [mine, typeFilter, tierFilter, carClassFilter, searchInput, viewMode, paired]
   )
 
   const filterResult = useMemo(
@@ -151,6 +177,10 @@ export default function TrophyRoomClient({
   )
 
   const cards = filterResult.filteredCards
+
+  const displayItems = useMemo(() => buildTrophyDisplayItems(cards, { paired }), [cards, paired])
+
+  const teamTotals = useMemo(() => computeTeamTrophyTotals(cards), [cards])
 
   const timeframeSelection: TrophyRoomTimeframeSelection = useMemo(() => {
     if (filter.timeframe === 'all') {
@@ -223,6 +253,8 @@ export default function TrophyRoomClient({
       tier: tierFilter,
       carClass: filterResult.resolvedCarClass,
       search: trimmedSearch,
+      view: viewMode,
+      paired,
     }
     searchTimerRef.current = setTimeout(() => {
       searchTimerRef.current = null
@@ -255,6 +287,21 @@ export default function TrophyRoomClient({
     syncFiltersToUrl({ ...activeFilters, carClass: nextClass })
   }
 
+  const handleViewChange = (nextView: TrophyRoomViewMode) => {
+    setViewMode(nextView)
+    syncFiltersToUrl({ ...activeFilters, carClass: filterResult.resolvedCarClass, view: nextView })
+  }
+
+  const handleTogglePaired = () => {
+    const nextPaired = !paired
+    setPaired(nextPaired)
+    syncFiltersToUrl({
+      ...activeFilters,
+      carClass: filterResult.resolvedCarClass,
+      paired: nextPaired,
+    })
+  }
+
   const handleClearSearch = () => {
     setSearchInput('')
     syncFiltersToUrl(
@@ -269,40 +316,61 @@ export default function TrophyRoomClient({
     setTierFilter(DEFAULT_TROPHY_ROOM_FILTERS.tier)
     setCarClassFilter(DEFAULT_TROPHY_ROOM_FILTERS.carClass)
     setSearchInput(DEFAULT_TROPHY_ROOM_FILTERS.search)
-    syncFiltersToUrl(DEFAULT_TROPHY_ROOM_FILTERS)
+    syncFiltersToUrl({
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      view: viewMode,
+      paired,
+    })
   }
+
+  const handleCloseSpotlight = useCallback(() => {
+    setInspectedItem(null)
+  }, [])
 
   const hasAnyTrophies = allEligibleCards.length > 0
   const isPeriodEmpty = hasAnyTrophies && timeframeCards.length === 0 && filter.timeframe !== 'all'
   const isFilterEmpty = timeframeCards.length > 0 && cards.length === 0
 
-  const { podiumCount, dentistryCount } = useMemo(() => {
-    let podium = 0
-    let dentistry = 0
-    for (const card of cards) {
-      if (card.kind === 'PODIUM') {
-        podium += 1
-      } else {
-        dentistry += 1
-      }
-    }
-    return { podiumCount: podium, dentistryCount: dentistry }
-  }, [cards])
-
   const toolbarSummary = useMemo(() => {
-    const podiumLabel = `${podiumCount} ${podiumCount === 1 ? 'Podium' : 'Podiums'}`
-    const dentistryLabel = `${dentistryCount} Dentistry`
+    const podiumLabel = `${teamTotals.podiumTotal} ${teamTotals.podiumTotal === 1 ? 'Podium' : 'Podiums'}`
+    const dentistryLabel = `${teamTotals.dentistryTotal} Dentistry`
     if (filterResult.hasActiveFilters) {
       return `Showing ${cards.length} of ${timeframeCards.length} ${timeframeCards.length === 1 ? 'trophy' : 'trophies'} · ${podiumLabel} · ${dentistryLabel}`
     }
     return `${cards.length} ${cards.length === 1 ? 'trophy' : 'trophies'} · ${podiumLabel} · ${dentistryLabel}`
   }, [
-    podiumCount,
-    dentistryCount,
+    teamTotals.podiumTotal,
+    teamTotals.dentistryTotal,
     filterResult.hasActiveFilters,
     cards.length,
     timeframeCards.length,
   ])
+
+  const renderActiveView = () => {
+    const sharedProps = {
+      items: displayItems,
+      timeZone: viewerTimeZone,
+      viewerCustomerId,
+      paired,
+      onInspect: setInspectedItem,
+    }
+
+    switch (viewMode) {
+      case 'a':
+        return <GlassCabinetView {...sharedProps} />
+      case 'b':
+        return <HeritageWallView {...sharedProps} density={density} />
+      case 'c':
+        return <MetallicPlaquesView {...sharedProps} />
+      case 'e':
+        return <PaddockTableView {...sharedProps} />
+      case 'f':
+        return <SeasonLedgerView {...sharedProps} />
+      case 'd':
+      default:
+        return <CleanWebCardsView {...sharedProps} />
+    }
+  }
 
   return (
     <div className={styles.container}>
@@ -328,6 +396,116 @@ export default function TrophyRoomClient({
             onBeforeNavigate={handleBeforeTimeframeNavigate}
           />
         </header>
+
+        <section className={styles.previewBar} aria-label="Trophy Room layout switcher">
+          <div className={styles.previewGroups}>
+            <div className={styles.previewGroup} role="group" aria-label="Showcase views">
+              <span className={styles.previewGroupLabel}>
+                <LayoutGrid size={13} aria-hidden="true" />
+                <span>Showcase</span>
+              </span>
+              <div className={styles.previewButtonTrack}>
+                {SHOWCASE_VIEW_OPTIONS.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={viewMode === option.id}
+                    onClick={() => handleViewChange(option.id)}
+                    className={`${styles.previewButton} ${
+                      viewMode === option.id ? styles.previewButtonActive : ''
+                    }`}
+                    title={`${option.shortLabel}: ${option.title} (${option.badge})`}
+                  >
+                    <span className={styles.previewKey}>{option.shortLabel}</span>
+                    <span className={styles.previewLabel}>{option.title}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className={styles.previewGroup} role="group" aria-label="Table views">
+              <span className={styles.previewGroupLabel}>
+                <Table2 size={13} aria-hidden="true" />
+                <span>Table</span>
+              </span>
+              <div className={styles.previewButtonTrack}>
+                {TABLE_VIEW_OPTIONS.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={viewMode === option.id}
+                    onClick={() => handleViewChange(option.id)}
+                    className={`${styles.previewButton} ${
+                      viewMode === option.id ? styles.previewButtonActive : ''
+                    }`}
+                    title={`${option.shortLabel}: ${option.title} (${option.badge})`}
+                  >
+                    <span className={styles.previewKey}>{option.shortLabel}</span>
+                    <span className={styles.previewLabel}>{option.title}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className={styles.previewToggles}>
+            <button
+              type="button"
+              aria-pressed={paired}
+              onClick={handleTogglePaired}
+              className={`${styles.pairToggleButton} ${paired ? styles.pairToggleButtonActive : ''}`}
+            >
+              <Layers size={14} aria-hidden="true" />
+              <span>Pair Double-Awards</span>
+            </button>
+
+            {viewMode === 'b' && (
+              <div className={styles.densityGroup} role="group" aria-label="Heritage Wall density">
+                <button
+                  type="button"
+                  aria-pressed={density === 'showcase'}
+                  onClick={() => setDensity('showcase')}
+                  className={`${styles.densityButton} ${
+                    density === 'showcase' ? styles.densityButtonActive : ''
+                  }`}
+                >
+                  Showcase
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={density === 'compact'}
+                  onClick={() => setDensity('compact')}
+                  className={`${styles.densityButton} ${
+                    density === 'compact' ? styles.densityButtonActive : ''
+                  }`}
+                >
+                  Compact Archive
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {cards.length > 0 && (
+          <section className={styles.cabinetTotals} aria-label="Team cabinet summary">
+            <div className={`${styles.cabinetStat} ${styles.cabinetStatGold}`}>
+              <span className={styles.cabinetStatValue}>{teamTotals.podiumGold}</span>
+              <span className={styles.cabinetStatLabel}>Gold Podiums</span>
+            </div>
+            <div className={`${styles.cabinetStat} ${styles.cabinetStatSilver}`}>
+              <span className={styles.cabinetStatValue}>{teamTotals.podiumSilver}</span>
+              <span className={styles.cabinetStatLabel}>Silver Podiums</span>
+            </div>
+            <div className={`${styles.cabinetStat} ${styles.cabinetStatBronze}`}>
+              <span className={styles.cabinetStatValue}>{teamTotals.podiumBronze}</span>
+              <span className={styles.cabinetStatLabel}>Bronze Podiums</span>
+            </div>
+            <div className={`${styles.cabinetStat} ${styles.cabinetStatDentistry}`}>
+              <span className={styles.cabinetStatValue}>{teamTotals.dentistryTotal}</span>
+              <span className={styles.cabinetStatLabel}>Dentistry</span>
+            </div>
+          </section>
+        )}
 
         <section className={styles.filtersToolbar} aria-label="Trophy Room filters">
           <div className={styles.filtersControlsRow}>
@@ -486,23 +664,19 @@ export default function TrophyRoomClient({
           </div>
         </section>
 
-        {cards.length > 0 ? (
-          <section className={styles.grid} aria-label="Team podium trophies and dentistry awards">
-            {cards.map((card) => (
-              <TrophyCard key={card.cardId} card={card} timeZone={viewerTimeZone} />
-            ))}
-          </section>
+        {displayItems.length > 0 ? (
+          renderActiveView()
         ) : (
           <section className={styles.emptyState} aria-label="Empty trophy room">
             <div className={styles.emptyEmblems} aria-hidden="true">
               <PodiumTrophyEmblem
                 tier="GOLD"
-                idSuffix="empty-podium"
+                idSuffix={`${emptyEmblemIdPrefix}-empty-podium`}
                 className={styles.emptyEmblem}
               />
               <DentistryAwardEmblem
                 tier="GOLD"
-                idSuffix="empty-dentistry"
+                idSuffix={`${emptyEmblemIdPrefix}-empty-dentistry`}
                 className={styles.emptyEmblem}
               />
             </div>
@@ -596,6 +770,13 @@ export default function TrophyRoomClient({
           <strong>Podium Trophies</strong> award 1st–3rd in class. {DENTISTRY_AWARD_EXPLANATION}
         </footer>
       </div>
+
+      <TrophySpotlightModal
+        item={inspectedItem}
+        timeZone={viewerTimeZone}
+        viewerCustomerId={viewerCustomerId}
+        onClose={handleCloseSpotlight}
+      />
     </div>
   )
 }

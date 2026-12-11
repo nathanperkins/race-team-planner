@@ -45,12 +45,14 @@ export interface TrophyDriverInput {
   user?: {
     id?: string
     name: string | null
+    image?: string | null
   } | null
 }
 
 export interface TrophyRaceResultInput {
   id: string
   subsessionId: number
+  eventId?: string | null
   eventName: string
   seriesName?: string | null
   trackName: string
@@ -59,6 +61,7 @@ export interface TrophyRaceResultInput {
   teamName?: string | null
   startTime: Date | string
   raceDurationMins: number | null | undefined
+  lapsComplete?: number | null
   finishPositionInClass: number
   carsInClass: number
   strengthOfField: number
@@ -74,21 +77,27 @@ export interface TrophyDriverDisplay {
   custId: number
   name: string
   isRegisteredUser: boolean
+  image: string | null
 }
 
-interface TrophyCardBase {
+export interface TrophyCardBase {
   cardId: string
   kind: TrophyKind
   tier: TrophyTier
   raceResultId: string
   subsessionId: number
+  eventId?: string | null
   eventName: string
+  seriesName?: string | null
+  teamName?: string | null
   trackName: string
   trackConfig: string | null
   carClassName: string
   startTime: Date
   seasonLabel: string
   strengthOfField: number
+  raceDurationMins?: number | null
+  lapsComplete?: number | null
   drivers: TrophyDriverDisplay[]
   viewerDrove: boolean
   iracingResultUrl: string
@@ -107,6 +116,57 @@ export interface DentistryTrophyCard extends TrophyCardBase {
 }
 
 export type TrophyCard = PodiumTrophyCard | DentistryTrophyCard
+
+export interface MarqueeEnduranceEventInput {
+  raceDurationMins?: number | null
+  eventName?: string | null
+  seriesName?: string | null
+}
+
+export interface TrophyDisplayItem {
+  itemId: string
+  raceResultId: string
+  subsessionId: number
+  eventId: string | null
+  eventName: string
+  seriesName: string | null
+  teamName: string | null
+  trackName: string
+  trackConfig: string | null
+  carClassName: string
+  startTime: Date
+  seasonLabel: string
+  strengthOfField: number
+  raceDurationMins: number | null
+  lapsComplete: number | null
+  drivers: TrophyDriverDisplay[]
+  viewerDrove: boolean
+  iracingResultUrl: string
+  podium: PodiumTrophyCard | null
+  dentistry: DentistryTrophyCard | null
+  isDual: boolean
+  primaryTier: TrophyTier
+  primaryKind: TrophyKind
+  isMarquee: boolean
+}
+
+export interface TeamTrophyTotals {
+  totalTrophies: number
+  podiumTotal: number
+  podiumGold: number
+  podiumSilver: number
+  podiumBronze: number
+  dentistryTotal: number
+  dentistryGold: number
+  dentistrySilver: number
+  dentistryBronze: number
+  uniqueRaces: number
+}
+
+export interface TrophySeasonGroup {
+  seasonLabel: string
+  items: TrophyDisplayItem[]
+}
 
 export interface ExpandTrophyCardsOptions {
   viewerUserId?: string | null
@@ -307,6 +367,134 @@ export function getIracingResultUrl(subsessionId: number): string {
   return `https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=${encodeURIComponent(String(subsessionId))}`
 }
 
+const MARQUEE_ENDURANCE_PATTERNS: readonly RegExp[] = [
+  /\bdaytona\s*24(?:h|hr|hrs|hour|hours)?\b|\b24\s*(?:h|hr|hrs|hour|hours)?\s*(?:of\s+)?daytona\b|\brolex\s*24\b/i,
+  /\bsebring\s*12(?:h|hr|hrs|hour|hours)?\b|\b12\s*(?:h|hr|hrs|hour|hours)?\s*(?:of\s+)?sebring\b/i,
+  /\bbathurst\s*12(?:h|hr|hrs|hour|hours)?\b|\b12\s*(?:h|hr|hrs|hour|hours)?\s*(?:of\s+)?bathurst\b/i,
+  /\bspa\s*24(?:h|hr|hrs|hour|hours)?\b|\b24\s*(?:h|hr|hrs|hour|hours)?\s*(?:of\s+)?spa\b/i,
+  /\ble\s*mans\s*24(?:h|hr|hrs|hour|hours)?\b|\b24\s*(?:h|hr|hrs|hour|hours)?\s*(?:of\s+|du\s+)?le\s*mans\b/i,
+  /\bn[uü]rburgring\s*24(?:h|hr|hrs|hour|hours)?\b|\b24\s*(?:h|hr|hrs|hour|hours)?\s*(?:of\s+)?n[uü]rburgring\b/i,
+  /\bpetit\s+le\s+mans\b/i,
+  /\bwatkins\s+glen\s*6(?:h|hr|hrs|hour|hours)?\b|\b6\s*(?:h|hr|hrs|hour|hours)?\s*(?:of\s+(?:the\s+)?)?(?:watkins\s+)?glen\b/i,
+  /\bsuzuka\s*10(?:h|hr|hrs|hour|hours)?\b|\b10\s*(?:h|hr|hrs|hour|hours)?\s*(?:of\s+)?suzuka\b/i,
+]
+
+/**
+ * Identifies marquee endurance races: 10h+ races (`raceDurationMins >= 600`) or iconic
+ * special endurance events (Daytona 24, Sebring 12, Bathurst 12, Spa 24, Le Mans 24,
+ * Nürburgring 24, Petit Le Mans, Watkins Glen 6, Suzuka 10).
+ */
+export function isMarqueeEnduranceEvent({
+  raceDurationMins,
+  eventName,
+  seriesName,
+}: MarqueeEnduranceEventInput): boolean {
+  if (
+    typeof raceDurationMins === 'number' &&
+    Number.isFinite(raceDurationMins) &&
+    raceDurationMins >= 600
+  ) {
+    return true
+  }
+
+  const combined = [eventName ?? '', seriesName ?? ''].join(' ').trim()
+  if (!combined) {
+    return false
+  }
+
+  return MARQUEE_ENDURANCE_PATTERNS.some((pattern) => pattern.test(combined))
+}
+
+const DISCORD_AVATAR_PATH_RE = /^\/(?:avatars|embed\/avatars)\//
+const DICEBEAR_AVATAR_PATH_RE = /^\/9\.x\/avataaars\//
+const UNSAFE_URL_CHARS_RE = /[\u0000-\u001F\u007F\s\\]/
+const SAFE_EVENT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/
+const MAX_AVATAR_URL_LENGTH = 2048
+
+/**
+ * Validates avatar URLs strictly against the allowlisted remote patterns in `next.config.ts`:
+ * - `https://cdn.discordapp.com/avatars/...`
+ * - `https://cdn.discordapp.com/embed/avatars/...`
+ * - `https://api.dicebear.com/9.x/avataaars/...`
+ * Rejects relative paths, arbitrary hosts, ports, userinfo, control chars, whitespace,
+ * backslashes, and `..` path traversal segments.
+ */
+export function sanitizeAvatarUrl(url: string | null | undefined): string | null {
+  if (typeof url !== 'string') {
+    return null
+  }
+
+  const trimmed = url.trim()
+  if (!trimmed || trimmed.length > MAX_AVATAR_URL_LENGTH) {
+    return null
+  }
+
+  if (UNSAFE_URL_CHARS_RE.test(trimmed)) {
+    return null
+  }
+
+  const authorityMatch = trimmed.match(/^https:\/\/([^/?#]+)(\/[^?#]*)?/i)
+  if (!authorityMatch) {
+    return null
+  }
+
+  const rawAuthority = authorityMatch[1]
+  const rawPath = authorityMatch[2] ?? ''
+  if (/[:@]/.test(rawAuthority) || rawPath.includes('..')) {
+    return null
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return null
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return null
+  }
+  if (parsed.username !== '' || parsed.password !== '' || parsed.port !== '') {
+    return null
+  }
+
+  const hostname = parsed.hostname.toLowerCase()
+  const pathname = parsed.pathname
+  if (pathname.includes('..')) {
+    return null
+  }
+
+  try {
+    const decodedPath = decodeURIComponent(pathname)
+    if (decodedPath.includes('..') || UNSAFE_URL_CHARS_RE.test(decodedPath)) {
+      return null
+    }
+  } catch {
+    return null
+  }
+
+  if (hostname === 'cdn.discordapp.com' && DISCORD_AVATAR_PATH_RE.test(pathname)) {
+    return parsed.toString()
+  }
+
+  if (hostname === 'api.dicebear.com' && DICEBEAR_AVATAR_PATH_RE.test(pathname)) {
+    return parsed.toString()
+  }
+
+  return null
+}
+
+/**
+ * Validates an internal event identifier before rendering `/events/<id>` links.
+ */
+export function sanitizeEventId(eventId: string | null | undefined): string | null {
+  if (typeof eventId !== 'string') {
+    return null
+  }
+  const trimmed = eventId.trim()
+  return SAFE_EVENT_ID_RE.test(trimmed) ? trimmed : null
+}
+
 function resolveDrivers(drivers: readonly TrophyDriverInput[]): TrophyDriverDisplay[] {
   return drivers
     .map((driver) => {
@@ -316,6 +504,7 @@ function resolveDrivers(drivers: readonly TrophyDriverInput[]): TrophyDriverDisp
         custId: driver.custId,
         name: plannerName || iracingName || `Driver #${driver.custId}`,
         isRegisteredUser: Boolean(plannerName),
+        image: sanitizeAvatarUrl(driver.user?.image),
       }
     })
     .sort(
@@ -378,16 +567,34 @@ export function expandTrophyCards(
 
     const startTime =
       result.startTime instanceof Date ? result.startTime : new Date(result.startTime)
+    const raceDurationMins =
+      typeof result.raceDurationMins === 'number' &&
+      Number.isFinite(result.raceDurationMins) &&
+      result.raceDurationMins > 0
+        ? result.raceDurationMins
+        : null
+    const lapsComplete =
+      typeof result.lapsComplete === 'number' &&
+      Number.isFinite(result.lapsComplete) &&
+      result.lapsComplete > 0
+        ? Math.trunc(result.lapsComplete)
+        : null
+
     const sharedBase = {
       raceResultId: result.id,
       subsessionId: result.subsessionId,
+      eventId: sanitizeEventId(result.eventId),
       eventName: result.eventName,
+      seriesName: result.seriesName?.trim() ? result.seriesName.trim() : null,
+      teamName: result.teamName?.trim() ? result.teamName.trim() : null,
       trackName: result.trackName,
       trackConfig: result.trackConfig?.trim() ? result.trackConfig.trim() : null,
       carClassName: result.carClassName,
       startTime,
       seasonLabel: getIracingSeasonLabel(startTime),
       strengthOfField: result.strengthOfField,
+      raceDurationMins,
+      lapsComplete,
       drivers: resolveDrivers(result.drivers),
       viewerDrove,
       iracingResultUrl: getIracingResultUrl(result.subsessionId),
@@ -404,17 +611,241 @@ export function expandTrophyCards(
       })
     }
 
-    if (dentistryAward && typeof result.raceDurationMins === 'number') {
+    if (dentistryAward && raceDurationMins !== null) {
       cards.push({
         ...sharedBase,
         cardId: `${result.id}:dentistry`,
         kind: 'DENTISTRY',
         tier: dentistryAward.tier,
         award: dentistryAward,
-        raceDurationMins: result.raceDurationMins,
+        raceDurationMins,
       })
     }
   }
 
   return cards
+}
+
+function createDisplayItemFromCard(card: TrophyCard, itemId: string): TrophyDisplayItem {
+  const podium = card.kind === 'PODIUM' ? card : null
+  const dentistry = card.kind === 'DENTISTRY' ? card : null
+  const raceDurationMins =
+    card.kind === 'DENTISTRY' ? card.raceDurationMins : (card.raceDurationMins ?? null)
+
+  return {
+    itemId,
+    raceResultId: card.raceResultId,
+    subsessionId: card.subsessionId,
+    eventId: sanitizeEventId(card.eventId),
+    eventName: card.eventName,
+    seriesName: card.seriesName ?? null,
+    teamName: card.teamName ?? null,
+    trackName: card.trackName,
+    trackConfig: card.trackConfig,
+    carClassName: card.carClassName,
+    startTime: card.startTime,
+    seasonLabel: card.seasonLabel,
+    strengthOfField: card.strengthOfField,
+    raceDurationMins,
+    lapsComplete: card.lapsComplete ?? null,
+    drivers: card.drivers,
+    viewerDrove: card.viewerDrove,
+    iracingResultUrl: card.iracingResultUrl,
+    podium,
+    dentistry,
+    isDual: false,
+    primaryTier: card.tier,
+    primaryKind: card.kind,
+    isMarquee: isMarqueeEnduranceEvent({
+      raceDurationMins,
+      eventName: card.eventName,
+      seriesName: card.seriesName,
+    }),
+  }
+}
+
+/**
+ * Converts flat `TrophyCard` entries into `TrophyDisplayItem` records for rendering.
+ * When `paired` is true, merges a race's PODIUM + DENTISTRY cards by `raceResultId`
+ * into a single dual-award item (with `isDual: true` and `primaryTier: podium.tier`).
+ */
+export function buildTrophyDisplayItems(
+  cards: readonly TrophyCard[],
+  options: { paired: boolean }
+): TrophyDisplayItem[] {
+  if (!options.paired) {
+    return cards.map((card) => createDisplayItemFromCard(card, card.cardId))
+  }
+
+  const items: TrophyDisplayItem[] = []
+  const byRaceResultId = new Map<string, TrophyDisplayItem>()
+
+  for (const card of cards) {
+    const existing = byRaceResultId.get(card.raceResultId)
+    if (!existing) {
+      const item = createDisplayItemFromCard(card, card.raceResultId)
+      byRaceResultId.set(card.raceResultId, item)
+      items.push(item)
+      continue
+    }
+
+    if (card.kind === 'PODIUM') {
+      existing.podium = card
+      existing.primaryTier = card.tier
+      existing.primaryKind = 'PODIUM'
+    } else {
+      existing.dentistry = card
+      if (existing.raceDurationMins === null) {
+        existing.raceDurationMins = card.raceDurationMins
+      }
+    }
+
+    existing.isDual = Boolean(existing.podium && existing.dentistry)
+    existing.isMarquee = isMarqueeEnduranceEvent({
+      raceDurationMins: existing.raceDurationMins,
+      eventName: existing.eventName,
+      seriesName: existing.seriesName,
+    })
+  }
+
+  return items
+}
+
+/**
+ * Computes strictly team-wide Trophy Room totals across the active card set.
+ * Intentionally never computes per-driver counts or rankings.
+ */
+export function computeTeamTrophyTotals(cards: readonly TrophyCard[]): TeamTrophyTotals {
+  const uniqueRaceIds = new Set<string>()
+  let podiumGold = 0
+  let podiumSilver = 0
+  let podiumBronze = 0
+  let dentistryGold = 0
+  let dentistrySilver = 0
+  let dentistryBronze = 0
+
+  for (const card of cards) {
+    uniqueRaceIds.add(card.raceResultId)
+    if (card.kind === 'PODIUM') {
+      if (card.tier === 'GOLD') podiumGold += 1
+      else if (card.tier === 'SILVER') podiumSilver += 1
+      else podiumBronze += 1
+    } else {
+      if (card.tier === 'GOLD') dentistryGold += 1
+      else if (card.tier === 'SILVER') dentistrySilver += 1
+      else dentistryBronze += 1
+    }
+  }
+
+  const podiumTotal = podiumGold + podiumSilver + podiumBronze
+  const dentistryTotal = dentistryGold + dentistrySilver + dentistryBronze
+
+  return {
+    totalTrophies: podiumTotal + dentistryTotal,
+    podiumTotal,
+    podiumGold,
+    podiumSilver,
+    podiumBronze,
+    dentistryTotal,
+    dentistryGold,
+    dentistrySilver,
+    dentistryBronze,
+    uniqueRaces: uniqueRaceIds.size,
+  }
+}
+
+/**
+ * Groups display items by `seasonLabel` while preserving their incoming chronological order.
+ */
+export function groupTrophyDisplayItemsBySeason(
+  items: readonly TrophyDisplayItem[]
+): TrophySeasonGroup[] {
+  const groups: TrophySeasonGroup[] = []
+  const bySeason = new Map<string, TrophySeasonGroup>()
+
+  for (const item of items) {
+    const label = item.seasonLabel.trim() || 'Other'
+    let group = bySeason.get(label)
+    if (!group) {
+      group = { seasonLabel: label, items: [] }
+      bySeason.set(label, group)
+      groups.push(group)
+    }
+    group.items.push(item)
+  }
+
+  return groups
+}
+
+function formatDiscordDate(date: Date, timeZone: string): string {
+  if (!Number.isFinite(date.getTime())) {
+    return ''
+  }
+
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone,
+  }).format(date)
+}
+
+/**
+ * Formats a celebratory, community-first Discord message for a Trophy Room item.
+ */
+export function formatDiscordTrophySummary(item: TrophyDisplayItem, timeZone: string): string {
+  const medal = item.primaryTier === 'GOLD' ? '🥇' : item.primaryTier === 'SILVER' ? '🥈' : '🥉'
+  const headerIcon = item.podium ? medal : '🦷'
+  const seasonSuffix = item.seasonLabel ? ` (${item.seasonLabel})` : ''
+  const trackLabel = item.trackConfig ? `${item.trackName} — ${item.trackConfig}` : item.trackName
+  const dateLabel = formatDiscordDate(item.startTime, timeZone)
+
+  const lines: string[] = [
+    `${headerIcon} **${item.eventName}**${seasonSuffix}`,
+    dateLabel ? `📍 ${trackLabel} · ${dateLabel}` : `📍 ${trackLabel}`,
+  ]
+
+  if (item.podium) {
+    lines.push(
+      `🏆 Podium: ${formatPodiumBadge(
+        item.podium.finishPositionInClass,
+        item.podium.carsInClass,
+        item.podium.carClassName
+      )}`
+    )
+  }
+
+  if (item.dentistry) {
+    const cleanSummary = formatDentistrySummary(
+      item.dentistry.award.incidents,
+      item.dentistry.raceDurationMins
+    )
+    lines.push(`🦷 Dentistry: ${formatDentistryBadge(item.dentistry.award)} (${cleanSummary})`)
+  }
+
+  const telemetryParts: string[] = []
+  if (item.teamName) {
+    telemetryParts.push(`Team: ${item.teamName}`)
+  }
+  if (item.strengthOfField > 0) {
+    telemetryParts.push(`SOF ${item.strengthOfField.toLocaleString('en-US')}`)
+  }
+  if (item.raceDurationMins) {
+    const dur = formatTrophyDuration(item.raceDurationMins)
+    if (dur) telemetryParts.push(dur)
+  }
+  if (item.lapsComplete) {
+    telemetryParts.push(`${item.lapsComplete.toLocaleString('en-US')} laps`)
+  }
+  if (telemetryParts.length > 0) {
+    lines.push(`🏎️ ${telemetryParts.join(' · ')}`)
+  }
+
+  if (item.drivers.length > 0) {
+    lines.push(`👥 Drivers: ${item.drivers.map((d) => d.name).join(', ')}`)
+  }
+
+  lines.push(`🔗 ${item.iracingResultUrl}`)
+
+  return lines.join('\n')
 }

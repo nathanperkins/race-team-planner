@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_TROPHY_ROOM_FILTERS,
+  DEFAULT_TROPHY_ROOM_VIEW,
+  TROPHY_ROOM_VIEW_OPTIONS,
   applyTrophyRoomFilters,
   buildTrophyRoomHref,
   matchesMyTrophies,
   matchesTrophySearch,
   matchesTrophyTier,
   parseTrophyRoomFilters,
+  parseTrophyRoomPairedParam,
+  parseTrophyRoomViewParam,
   toTrophyRoomQueryParams,
 } from './trophy-room-filters'
 import { expandTrophyCards, type TrophyCard, type TrophyRaceResultInput } from './trophy-utils'
@@ -77,6 +81,8 @@ function makeSampleCards(): TrophyCard[] {
 
 describe('parseTrophyRoomFilters', () => {
   it('returns defaults when search params are empty or unrecognized', () => {
+    expect(DEFAULT_TROPHY_ROOM_VIEW).toBe('d')
+    expect(TROPHY_ROOM_VIEW_OPTIONS.map((o) => o.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
     expect(parseTrophyRoomFilters({})).toEqual(DEFAULT_TROPHY_ROOM_FILTERS)
     expect(
       parseTrophyRoomFilters({
@@ -85,11 +91,13 @@ describe('parseTrophyRoomFilters', () => {
         tier: 'platinum',
         class: 'all',
         q: '   ',
+        view: 'z',
+        paired: 'yes',
       })
     ).toEqual(DEFAULT_TROPHY_ROOM_FILTERS)
   })
 
-  it('normalizes valid query params including arrays, case, and aliases', () => {
+  it('normalizes valid query params including arrays, case, aliases, view, and paired', () => {
     expect(
       parseTrophyRoomFilters({
         mine: ['1', '0'],
@@ -97,6 +105,8 @@ describe('parseTrophyRoomFilters', () => {
         tier: 'Silver+',
         class: '  GT3 ',
         q: '  watkins  ',
+        view: 'A',
+        paired: '0',
       })
     ).toEqual({
       mine: true,
@@ -104,6 +114,8 @@ describe('parseTrophyRoomFilters', () => {
       tier: 'silver',
       carClass: 'GT3',
       search: 'watkins',
+      view: 'a',
+      paired: false,
     })
 
     expect(
@@ -118,7 +130,31 @@ describe('parseTrophyRoomFilters', () => {
       tier: 'gold',
       carClass: '',
       search: '',
+      view: DEFAULT_TROPHY_ROOM_VIEW,
+      paired: true,
     })
+
+    expect(parseTrophyRoomViewParam('F')).toBe('f')
+    expect(parseTrophyRoomViewParam('invalid')).toBe('d')
+    expect(parseTrophyRoomPairedParam('0')).toBe(false)
+    expect(parseTrophyRoomPairedParam('false')).toBe(false)
+    expect(parseTrophyRoomPairedParam('1')).toBe(true)
+    expect(parseTrophyRoomPairedParam(undefined)).toBe(true)
+  })
+
+  it('caps class and search params at 200 chars and ignores non-string runtime values', () => {
+    const longValue = 'x'.repeat(250)
+    const parsed = parseTrophyRoomFilters({
+      class: longValue,
+      q: longValue,
+      view: 42 as unknown as string,
+      paired: [] as unknown as string[],
+    })
+
+    expect(parsed.carClass).toHaveLength(200)
+    expect(parsed.search).toHaveLength(200)
+    expect(parsed.view).toBe(DEFAULT_TROPHY_ROOM_VIEW)
+    expect(parsed.paired).toBe(true)
   })
 })
 
@@ -258,6 +294,8 @@ describe('URL serialization round-trip', () => {
       tier: 'silver' as const,
       carClass: 'GT3',
       search: 'Watkins',
+      view: DEFAULT_TROPHY_ROOM_VIEW,
+      paired: true,
     }
     const href = buildTrophyRoomHref({ timeframe: 'all' }, custom)
     expect(href).toBe(
@@ -268,6 +306,21 @@ describe('URL serialization round-trip', () => {
       Object.fromEntries(new URLSearchParams(href.split('?')[1]).entries())
     )
     expect(parsedBack).toEqual(custom)
+
+    const viewHref = buildTrophyRoomHref(
+      { timeframe: 'rolling', rollingWindow: '1y' },
+      { ...DEFAULT_TROPHY_ROOM_FILTERS, view: 'b', paired: false }
+    )
+    expect(viewHref).toBe('/trophy-room?view=b&paired=0')
+    expect(
+      parseTrophyRoomFilters(
+        Object.fromEntries(new URLSearchParams(viewHref.split('?')[1]).entries())
+      )
+    ).toEqual({
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      view: 'b',
+      paired: false,
+    })
 
     const dentistryHref = buildTrophyRoomHref(
       { timeframe: 'rolling', rollingWindow: '1y' },

@@ -7,6 +7,63 @@ import type { TrophyCard, TrophyTier } from '@/lib/trophy-utils'
 
 export type TrophyRoomTypeFilter = 'all' | 'podium' | 'dentistry'
 export type TrophyRoomTierFilter = 'all' | 'silver' | 'gold'
+export type TrophyRoomViewMode = 'a' | 'b' | 'c' | 'd' | 'e' | 'f'
+export type TrophyRoomViewCategory = 'showcase' | 'table'
+
+export interface TrophyRoomViewOption {
+  id: TrophyRoomViewMode
+  shortLabel: string
+  title: string
+  badge: string
+  category: TrophyRoomViewCategory
+}
+
+export const DEFAULT_TROPHY_ROOM_VIEW: TrophyRoomViewMode = 'd'
+
+export const TROPHY_ROOM_VIEW_OPTIONS: readonly TrophyRoomViewOption[] = [
+  {
+    id: 'a',
+    shortLabel: 'A',
+    title: 'Glass Cabinet',
+    badge: 'Display Case',
+    category: 'showcase',
+  },
+  {
+    id: 'b',
+    shortLabel: 'B',
+    title: 'Heritage Wall',
+    badge: 'Gallery Shelves',
+    category: 'showcase',
+  },
+  {
+    id: 'c',
+    shortLabel: 'C',
+    title: 'Metallic Plaques',
+    badge: 'Engraved Metal',
+    category: 'showcase',
+  },
+  {
+    id: 'd',
+    shortLabel: 'D',
+    title: 'Clean Web Cards',
+    badge: 'Modern Cards',
+    category: 'showcase',
+  },
+  {
+    id: 'e',
+    shortLabel: 'E',
+    title: 'Paddock Table',
+    badge: 'Compact Rows',
+    category: 'table',
+  },
+  {
+    id: 'f',
+    shortLabel: 'F',
+    title: 'Season Ledger',
+    badge: 'Season Groups',
+    category: 'table',
+  },
+] as const
 
 export interface TrophyRoomFilterState {
   mine: boolean
@@ -14,7 +71,12 @@ export interface TrophyRoomFilterState {
   tier: TrophyRoomTierFilter
   carClass: string
   search: string
+  view: TrophyRoomViewMode
+  paired: boolean
 }
+
+export type TrophyRoomFilterInput = Omit<TrophyRoomFilterState, 'view' | 'paired'> &
+  Partial<Pick<TrophyRoomFilterState, 'view' | 'paired'>>
 
 export interface TrophyRoomRawSearchParams extends ResultsTimeframeRawSearchParams {
   mine?: string | string[]
@@ -22,6 +84,8 @@ export interface TrophyRoomRawSearchParams extends ResultsTimeframeRawSearchPara
   tier?: string | string[]
   class?: string | string[]
   q?: string | string[]
+  view?: string | string[]
+  paired?: string | string[]
 }
 
 export type TrophyRoomTimeframeSelection =
@@ -36,6 +100,8 @@ export const DEFAULT_TROPHY_ROOM_FILTERS: TrophyRoomFilterState = Object.freeze(
   tier: 'all',
   carClass: '',
   search: '',
+  view: DEFAULT_TROPHY_ROOM_VIEW,
+  paired: true,
 })
 
 export const TROPHY_TYPE_OPTIONS: ReadonlyArray<{
@@ -56,9 +122,11 @@ export const TROPHY_TIER_OPTIONS: ReadonlyArray<{
   { value: 'gold', label: 'Gold only' },
 ]
 
+const MAX_FILTER_PARAM_LENGTH = 200
+
 function firstParam(value: string | string[] | undefined): string | undefined {
-  if (Array.isArray(value)) return value[0]
-  return value
+  const candidate = Array.isArray(value) ? value[0] : value
+  return typeof candidate === 'string' ? candidate : undefined
 }
 
 export function parseMyTrophiesParam(raw: string | undefined): boolean {
@@ -92,13 +160,44 @@ export function parseTrophyTierParam(raw: string | undefined): TrophyRoomTierFil
 
 export function parseTrophyClassParam(raw: string | undefined): string {
   if (!raw) return ''
-  const trimmed = raw.trim()
+  const trimmed = raw.trim().slice(0, MAX_FILTER_PARAM_LENGTH).trim()
   if (!trimmed || trimmed.toLowerCase() === 'all') return ''
   return trimmed
 }
 
 export function parseTrophySearchParam(raw: string | undefined): string {
-  return raw ? raw.trim() : ''
+  return raw ? raw.trim().slice(0, MAX_FILTER_PARAM_LENGTH) : ''
+}
+
+export function parseTrophyRoomViewParam(raw: string | undefined): TrophyRoomViewMode {
+  if (!raw) return DEFAULT_TROPHY_ROOM_VIEW
+  const normalized = raw.trim().toLowerCase()
+  if (
+    normalized === 'a' ||
+    normalized === 'b' ||
+    normalized === 'c' ||
+    normalized === 'd' ||
+    normalized === 'e' ||
+    normalized === 'f'
+  ) {
+    return normalized
+  }
+  return DEFAULT_TROPHY_ROOM_VIEW
+}
+
+export function parseTrophyRoomPairedParam(raw: string | undefined): boolean {
+  if (!raw) return true
+  const normalized = raw.trim().toLowerCase()
+  if (
+    normalized === '0' ||
+    normalized === 'false' ||
+    normalized === 'no' ||
+    normalized === 'off' ||
+    normalized === 'unpaired'
+  ) {
+    return false
+  }
+  return true
 }
 
 export function parseTrophyRoomFilters(
@@ -110,6 +209,8 @@ export function parseTrophyRoomFilters(
     tier: parseTrophyTierParam(firstParam(rawParams.tier)),
     carClass: parseTrophyClassParam(firstParam(rawParams.class)),
     search: parseTrophySearchParam(firstParam(rawParams.q)),
+    view: parseTrophyRoomViewParam(firstParam(rawParams.view)),
+    paired: parseTrophyRoomPairedParam(firstParam(rawParams.paired)),
   }
 }
 
@@ -175,7 +276,7 @@ export interface AppliedTrophyRoomFiltersResult<T extends TrophyCard = TrophyCar
 
 export function applyTrophyRoomFilters<T extends TrophyCard>(
   cards: readonly T[],
-  filters: TrophyRoomFilterState,
+  filters: TrophyRoomFilterInput,
   options?: ApplyTrophyRoomFiltersOptions
 ): AppliedTrophyRoomFiltersResult<T> {
   const viewerCustomerId = options?.viewerCustomerId ?? null
@@ -246,7 +347,7 @@ export function applyTrophyRoomFilters<T extends TrophyCard>(
   }
 }
 
-export function toTrophyRoomQueryParams(filters: TrophyRoomFilterState): Record<string, string> {
+export function toTrophyRoomQueryParams(filters: TrophyRoomFilterInput): Record<string, string> {
   const params: Record<string, string> = {}
 
   if (filters.mine) {
@@ -266,13 +367,19 @@ export function toTrophyRoomQueryParams(filters: TrophyRoomFilterState): Record<
   if (trimmedSearch) {
     params.q = trimmedSearch
   }
+  if (filters.view && filters.view !== DEFAULT_TROPHY_ROOM_VIEW) {
+    params.view = filters.view
+  }
+  if (filters.paired === false) {
+    params.paired = '0'
+  }
 
   return params
 }
 
 export function buildTrophyRoomHref(
   timeframeSelection: TrophyRoomTimeframeSelection,
-  filters: TrophyRoomFilterState
+  filters: TrophyRoomFilterInput
 ): string {
   return buildResultsTimeframeHref(
     '/trophy-room',

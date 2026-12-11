@@ -923,6 +923,280 @@
   outline-offset: 2px;
 }
 
+/* Preview layout switcher bar (A-D Showcase, E-F Table, Pair toggle, Concept B density) */
+.previewBar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.875rem;
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.95) 100%);
+  border: 1px solid #334155;
+}
+
+@media (min-width: 1024px) {
+  .previewBar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+}
+
+.previewGroups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1rem;
+  min-width: 0;
+}
+
+.previewGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
+}
+
+.previewGroupLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.previewButtonTrack {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 0.6rem;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+}
+
+.previewButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.42rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.previewButton:hover {
+  color: #f8fafc;
+  background-color: rgba(148, 163, 184, 0.12);
+}
+
+.previewButton:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.previewButtonActive {
+  background-color: #3b82f6;
+  color: #ffffff;
+}
+
+.previewButtonActive:hover {
+  background-color: #2563eb;
+  color: #ffffff;
+}
+
+.previewKey {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  background-color: rgba(148, 163, 184, 0.16);
+  color: inherit;
+}
+
+.previewButtonActive .previewKey {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.previewLabel {
+  line-height: 1.2;
+}
+
+.previewToggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pairToggleButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.15rem;
+  padding: 0 0.75rem;
+  border-radius: 0.55rem;
+  border: 1px solid #334155;
+  background-color: #0f172a;
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.pairToggleButton:hover {
+  border-color: #475569;
+  color: #f8fafc;
+  background-color: #172033;
+}
+
+.pairToggleButton:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.pairToggleButtonActive {
+  background-color: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.pairToggleButtonActive:hover {
+  background-color: rgba(245, 158, 11, 0.26);
+  border-color: rgba(251, 191, 36, 0.75);
+  color: #fef3c7;
+}
+
+.densityGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 0.55rem;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+}
+
+.densityButton {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.38rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.densityButton:hover {
+  color: #f8fafc;
+  background-color: rgba(148, 163, 184, 0.12);
+}
+
+.densityButton:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.densityButtonActive {
+  background-color: #334155;
+  color: #f8fafc;
+}
+
+/* Strictly team-wide cabinet totals strip */
+.cabinetTotals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin-bottom: 1rem;
+}
+
+@media (min-width: 640px) {
+  .cabinetTotals {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.cabinetStat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.75rem;
+  background-color: #1e293b;
+  border: 1px solid #334155;
+}
+
+.cabinetStatGold {
+  border-color: rgba(245, 158, 11, 0.38);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, #1e293b 70%);
+}
+
+.cabinetStatSilver {
+  border-color: rgba(148, 163, 184, 0.38);
+  background: linear-gradient(135deg, rgba(203, 213, 225, 0.11) 0%, #1e293b 70%);
+}
+
+.cabinetStatBronze {
+  border-color: rgba(217, 119, 6, 0.38);
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.12) 0%, #1e293b 70%);
+}
+
+.cabinetStatDentistry {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.11) 0%, #1e293b 70%);
+}
+
+.cabinetStatValue {
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.cabinetStatLabel {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  text-align: right;
+}
+
 .footnote {
   margin: 1.75rem 0 0;
   padding-top: 1rem;
@@ -950,7 +1224,10 @@
   .filterSelect,
   .searchInput,
   .clearSearchButton,
-  .resetFiltersButton {
+  .resetFiltersButton,
+  .previewButton,
+  .pairToggleButton,
+  .densityButton {
     transition: none;
   }
 

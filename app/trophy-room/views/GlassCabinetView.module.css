@@ -1,0 +1,1097 @@
+/* Concept A: Illuminated Glass Display Cabinet */
+
+.root {
+  --ca-wood-dark: #100c09;
+  --ca-wood-mid: #1a130e;
+  --ca-wood-edge: #2d2118;
+  --ca-obsidian: #0b0e14;
+  --ca-obsidian-deep: #07090e;
+  --ca-brass: #d4a24c;
+  --ca-brass-hi: #fde68a;
+  --ca-silver: #cbd5e1;
+  --ca-bronze: #d9823b;
+  --ca-emerald: #34d399;
+  --ca-text-main: #f8fafc;
+  --ca-text-soft: #cbd5e1;
+  --ca-text-muted: #94a3b8;
+  color: var(--ca-text-main);
+}
+
+/* Outer Architectural Walnut-Mahogany & Obsidian Display Cabinet */
+.cabinet {
+  position: relative;
+  border-radius: 18px;
+  padding: 20px;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(45, 31, 20, 0.55) 0px,
+      rgba(16, 12, 9, 0) 22px,
+      rgba(16, 12, 9, 0) calc(100% - 22px),
+      rgba(45, 31, 20, 0.55) 100%
+    ),
+    linear-gradient(180deg, #17110d 0%, #0e0b09 40%, #0b0d12 100%);
+  border: 1px solid rgba(212, 162, 76, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(253, 230, 138, 0.16),
+    inset 0 0 0 5px rgba(14, 10, 7, 0.85),
+    inset 0 0 0 6px rgba(212, 162, 76, 0.12),
+    0 24px 56px rgba(0, 0, 0, 0.55);
+}
+
+/* Top Cabinet Crown Fascia */
+.crown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px 14px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid rgba(212, 162, 76, 0.22);
+  background: linear-gradient(180deg, rgba(212, 162, 76, 0.06) 0%, rgba(212, 162, 76, 0) 100%);
+  border-radius: 10px 10px 0 0;
+}
+
+.crownTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.crownEmblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.2), rgba(146, 64, 14, 0.3));
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  color: var(--ca-brass-hi);
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.crownHeading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fef3c7;
+}
+
+.crownCount {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ca-text-soft);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.dentistryLegend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #a7f3d0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(6, 78, 59, 0.26);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+}
+
+.dentistryLegend strong {
+  color: #ecfdf5;
+  font-weight: 600;
+}
+
+/* Season Display Compartments */
+.seasonsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.seasonCompartment {
+  position: relative;
+  border-radius: 14px;
+  padding: 16px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    linear-gradient(180deg, #0b0e14 0%, #0f131b 55%, #090c11 100%);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow:
+    inset 0 10px 26px rgba(0, 0, 0, 0.65),
+    inset 0 -1px 0 rgba(212, 162, 76, 0.14);
+}
+
+/* Engraved Brass Season Header Rail */
+.seasonRail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.seasonPlaque {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #241c14 0%, #16110c 100%);
+  border: 1px solid rgba(212, 162, 76, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(253, 230, 138, 0.22),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.seasonPin {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #fef3c7, #92400e);
+  flex-shrink: 0;
+}
+
+.seasonName {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+.seasonRule {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(212, 162, 76, 0.35),
+    rgba(148, 163, 184, 0.12),
+    rgba(212, 162, 76, 0.2)
+  );
+}
+
+.seasonBadge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ca-text-muted);
+  white-space: nowrap;
+}
+
+/* Compartment Shelf Bay Grid */
+.bayGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: 16px;
+}
+
+.bayWide {
+  grid-column: span 2;
+}
+
+/* Individual Illuminated Glass Display Bay */
+.bay {
+  --ca-mx: 50%;
+  --ca-my: 24%;
+  --ca-sheen-opacity: 0;
+  --ca-accent: #f59e0b;
+  --ca-spot-rgb: 251, 191, 36;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 12px;
+  background: #0d1118;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition:
+    transform 0.22s ease,
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.bay:hover {
+  z-index: 15;
+  transform: translateY(-3px);
+  border-color: rgba(253, 230, 138, 0.48);
+  box-shadow:
+    0 18px 38px rgba(0, 0, 0, 0.62),
+    0 0 24px rgba(var(--ca-spot-rgb), 0.14);
+}
+
+.bay:focus-within {
+  z-index: 20;
+  border-color: rgba(253, 230, 138, 0.56);
+}
+
+/* Tone Variables */
+.tonePodiumGold {
+  --ca-accent: #f59e0b;
+  --ca-spot-rgb: 251, 191, 36;
+}
+
+.tonePodiumSilver {
+  --ca-accent: #cbd5e1;
+  --ca-spot-rgb: 203, 213, 225;
+}
+
+.tonePodiumBronze {
+  --ca-accent: #d97736;
+  --ca-spot-rgb: 234, 140, 67;
+}
+
+.toneDentistry {
+  --ca-accent: #34d399;
+  --ca-spot-rgb: 52, 211, 153;
+}
+
+.bayMarquee {
+  border-color: rgba(212, 162, 76, 0.42);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.56),
+    inset 0 0 0 1px rgba(253, 230, 138, 0.12);
+}
+
+/* Glass Vitrine Upper Compartment (clips spotlights & glare cleanly to top rounded corners) */
+.vitrine {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 162px;
+  padding: 12px 14px 0;
+  border-radius: 11px 11px 0 0;
+  background:
+    radial-gradient(
+      ellipse 85% 65% at 50% 0%,
+      rgba(var(--ca-spot-rgb), 0.16) 0%,
+      rgba(var(--ca-spot-rgb), 0.04) 48%,
+      transparent 78%
+    ),
+    linear-gradient(180deg, #090c12 0%, #101622 66%, #0c111a 100%);
+  overflow: hidden;
+}
+
+.bayMarquee .vitrine {
+  min-height: 176px;
+}
+
+/* Recessed Overhead LED Lamp Fixture */
+.lampBar {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 44px;
+  width: 68%;
+  height: 5px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.lampLens {
+  width: 44px;
+  height: 4px;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(90deg, transparent, rgba(255, 251, 235, 0.92), transparent);
+  box-shadow: 0 2px 14px 2px rgba(var(--ca-spot-rgb), 0.75);
+}
+
+.bayDual .lampLensSecondary {
+  background: linear-gradient(90deg, transparent, rgba(167, 243, 208, 0.92), transparent);
+  box-shadow: 0 2px 14px 2px rgba(52, 211, 153, 0.72);
+}
+
+/* Volumetric Spotlight Cone */
+.spotlightCone {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 190px;
+  height: 175px;
+  background: radial-gradient(
+    ellipse 52% 85% at 50% 8%,
+    rgba(var(--ca-spot-rgb), 0.24) 0%,
+    rgba(var(--ca-spot-rgb), 0.09) 46%,
+    transparent 76%
+  );
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.82;
+  transition: opacity 0.25s ease;
+}
+
+.bayDual .spotlightPrimary {
+  left: 34%;
+}
+
+.spotlightEmerald {
+  left: 66%;
+  background: radial-gradient(
+    ellipse 50% 85% at 50% 8%,
+    rgba(52, 211, 153, 0.22) 0%,
+    rgba(16, 185, 129, 0.08) 46%,
+    transparent 76%
+  );
+}
+
+.bay:hover .spotlightCone {
+  opacity: 1;
+}
+
+/* Vitrine Top Corner Stamps */
+.vitrineTopBar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  min-height: 24px;
+}
+
+.marqueeCrest {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fef3c7;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.45), rgba(217, 119, 6, 0.22));
+  border: 1px solid rgba(251, 191, 36, 0.48);
+}
+
+.crestStar {
+  color: #fbbf24;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.classTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ca-text-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.classPip {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.dualStamp,
+.durationStamp {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ca-text-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.dualStamp {
+  color: #d1fae5;
+  border-color: rgba(52, 211, 153, 0.36);
+  background: linear-gradient(90deg, rgba(217, 119, 6, 0.24), rgba(16, 185, 129, 0.24));
+}
+
+/* Trophy Sculpture Stage */
+.stage {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 6px 8px 0;
+  min-height: 112px;
+}
+
+.bayMarquee .stage {
+  min-height: 122px;
+}
+
+.singleStage {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  position: relative;
+}
+
+.trophyFigure {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.trophySvg {
+  position: relative;
+  z-index: 2;
+  display: block;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.72));
+  transition:
+    transform 0.24s ease,
+    filter 0.24s ease;
+}
+
+.bay:hover .trophySvg {
+  transform: translateY(-2px) scale(1.03);
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.8));
+}
+
+/* Twin-Pedestal Dual Award Stage */
+.dualStage {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 12px 7px;
+}
+
+.dualStageMarquee {
+  gap: 28px;
+  padding: 0 24px 8px;
+}
+
+.twinDivider {
+  width: 1px;
+  height: 54px;
+  align-self: center;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(212, 162, 76, 0.4),
+    rgba(52, 211, 153, 0.45),
+    transparent
+  );
+  margin-bottom: 10px;
+}
+
+.twinRiser {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 7px;
+  border-radius: 3px 3px 1px 1px;
+  display: flex;
+  overflow: hidden;
+  background: #0d1016;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+  z-index: 1;
+}
+
+.twinRiserLeft {
+  flex: 1;
+  height: 100%;
+}
+
+.riserGold {
+  background: linear-gradient(90deg, rgba(146, 64, 14, 0.5), rgba(251, 191, 36, 0.65));
+}
+
+.riserSilver {
+  background: linear-gradient(90deg, rgba(71, 85, 105, 0.55), rgba(226, 232, 240, 0.6));
+}
+
+.riserBronze {
+  background: linear-gradient(90deg, rgba(124, 45, 18, 0.55), rgba(234, 140, 67, 0.65));
+}
+
+.twinRiserRight {
+  flex: 1;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(52, 211, 153, 0.62), rgba(6, 95, 70, 0.55));
+}
+
+/* Soft Luminous Reflection Pool Beneath Trophy Plinth */
+.shelfGlow {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 78px;
+  height: 14px;
+  border-radius: 999px;
+  filter: blur(5px);
+  opacity: 0.72;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.glowGold {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(251, 191, 36, 0.72) 0%,
+    rgba(217, 119, 6, 0.25) 55%,
+    transparent 80%
+  );
+}
+
+.glowSilver {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(226, 232, 240, 0.68) 0%,
+    rgba(148, 163, 184, 0.22) 55%,
+    transparent 80%
+  );
+}
+
+.glowBronze {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(234, 140, 67, 0.68) 0%,
+    rgba(180, 83, 9, 0.25) 55%,
+    transparent 80%
+  );
+}
+
+.glowEmerald {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(52, 211, 153, 0.72) 0%,
+    rgba(16, 185, 129, 0.24) 55%,
+    transparent 80%
+  );
+}
+
+/* Smoked-Glass Front Reflection + Pointer-Tracked Specular Sheen */
+.glassSheen {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(
+    118deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.015) 26%,
+    transparent 48%,
+    rgba(255, 255, 255, 0.025) 78%,
+    rgba(255, 255, 255, 0.065) 100%
+  );
+}
+
+.glassSheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: var(--ca-sheen-opacity);
+  background: radial-gradient(
+    220px circle at var(--ca-mx) var(--ca-my),
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(var(--ca-spot-rgb), 0.08) 38%,
+    transparent 72%
+  );
+  transition: opacity 0.22s ease;
+}
+
+/* Physical Beveled Smoked-Glass & Metallic Shelf Ledge */
+.shelfLedge {
+  position: relative;
+  z-index: 5;
+  margin: 0 -14px;
+  height: 14px;
+  background: linear-gradient(
+    180deg,
+    rgba(226, 238, 255, 0.16) 0%,
+    rgba(148, 175, 200, 0.1) 36%,
+    rgba(12, 18, 28, 0.92) 76%,
+    rgba(4, 6, 10, 0.98) 100%
+  );
+  border-top: 1px solid rgba(255, 255, 255, 0.26);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.85);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.6);
+}
+
+.shelfReflection {
+  position: absolute;
+  top: 0;
+  left: 18%;
+  right: 18%;
+  height: 5px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(var(--ca-spot-rgb), 0.45), transparent 76%);
+}
+
+.shelfGlassEdge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.08),
+    rgba(186, 230, 253, 0.32),
+    rgba(253, 230, 138, 0.24),
+    rgba(148, 163, 184, 0.08)
+  );
+}
+
+/* Top Metallic Bevel Trim — Split Brass/Silver/Bronze + Emerald on Dual Awards */
+.nameplateTrim {
+  height: 2px;
+  width: 100%;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, transparent, var(--ca-accent), transparent);
+  opacity: 0.72;
+}
+
+.bayDual.tonePodiumGold .nameplateTrim {
+  background: linear-gradient(
+    90deg,
+    #f59e0b 0%,
+    #fde68a 46%,
+    #0f172a 50%,
+    #6ee7b7 54%,
+    #10b981 100%
+  );
+  opacity: 0.9;
+}
+
+.bayDual.tonePodiumSilver .nameplateTrim {
+  background: linear-gradient(
+    90deg,
+    #94a3b8 0%,
+    #f1f5f9 46%,
+    #0f172a 50%,
+    #6ee7b7 54%,
+    #10b981 100%
+  );
+  opacity: 0.9;
+}
+
+.bayDual.tonePodiumBronze .nameplateTrim {
+  background: linear-gradient(
+    90deg,
+    #c2783e 0%,
+    #fdba74 46%,
+    #0f172a 50%,
+    #6ee7b7 54%,
+    #10b981 100%
+  );
+  opacity: 0.9;
+}
+
+/* Engraved Metallic Nameplate Footer (position: static so stretched Inspect hit-area anchors cleanly to .bay) */
+.nameplate {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  padding: 13px 15px 12px;
+  border-radius: 0 0 11px 11px;
+  background:
+    radial-gradient(
+      circle at 8px 8px,
+      rgba(253, 230, 138, 0.4) 0,
+      rgba(253, 230, 138, 0.4) 1.5px,
+      transparent 2.2px
+    ),
+    radial-gradient(
+      circle at calc(100% - 8px) 8px,
+      rgba(253, 230, 138, 0.4) 0,
+      rgba(253, 230, 138, 0.4) 1.5px,
+      transparent 2.2px
+    ),
+    radial-gradient(
+      circle at 8px calc(100% - 8px),
+      rgba(148, 163, 184, 0.3) 0,
+      rgba(148, 163, 184, 0.3) 1.5px,
+      transparent 2.2px
+    ),
+    radial-gradient(
+      circle at calc(100% - 8px) calc(100% - 8px),
+      rgba(148, 163, 184, 0.3) 0,
+      rgba(148, 163, 184, 0.3) 1.5px,
+      transparent 2.2px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #131823 0%, #0d1119 100%);
+}
+
+/* Award Pills */
+.pillRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  border: 1px solid transparent;
+}
+
+.pillPodium::before,
+.pillDentistry::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.pillDentistry::before {
+  background: #34d399;
+}
+
+.pillGold {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+}
+
+.pillSilver {
+  background: rgba(148, 163, 184, 0.18);
+  border-color: rgba(203, 213, 225, 0.38);
+  color: #f1f5f9;
+}
+
+.pillBronze {
+  background: rgba(217, 119, 6, 0.18);
+  border-color: rgba(251, 146, 60, 0.42);
+  color: #fed7aa;
+}
+
+.pillDentistry {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #a7f3d0;
+  cursor: help;
+}
+
+.pillDentistry:focus-visible {
+  outline: 2px solid #34d399;
+  outline-offset: 2px;
+}
+
+.tooltipWrap {
+  position: relative;
+  z-index: 10;
+}
+
+.pillMeta {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(71, 85, 105, 0.45);
+  color: #cbd5e1;
+}
+
+/* Typography — Strictly >= 12px everywhere */
+.eventTitle {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--ca-text-main);
+  overflow-wrap: anywhere;
+}
+
+.bayMarquee .eventTitle {
+  font-size: 16px;
+}
+
+.trackLine {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ca-text-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metaLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ca-text-muted);
+}
+
+.sof {
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.metaSep {
+  color: #475569;
+}
+
+/* Equal Teammate Crew Chips (Non-Clickable, Non-Competitive) */
+.crewRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.crewLabel {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ca-text-muted);
+}
+
+.crewList {
+  gap: 5px;
+}
+
+/* Nameplate Footer Bar */
+.nameplateFooter {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.1);
+}
+
+.teamEngraving {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ca-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.footerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Inspect Trigger: visible accessible button + full-bay stretched hit area via ::before */
+.inspectButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(212, 162, 76, 0.38);
+  background: rgba(212, 162, 76, 0.1);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.inspectButton::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: 12px;
+}
+
+.bay:hover .inspectButton,
+.inspectButton:hover {
+  background: rgba(212, 162, 76, 0.2);
+  border-color: rgba(253, 230, 138, 0.62);
+  color: #fffbeb;
+}
+
+.inspectButton:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+  background: rgba(212, 162, 76, 0.24);
+}
+
+/* Official iRacing External Link sits above the stretched Inspect hit-area */
+.resultLink {
+  position: relative;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #93c5fd;
+  text-decoration: none;
+  padding: 3px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  transition:
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.resultLink:hover {
+  color: #dbeafe;
+  background: rgba(59, 130, 246, 0.16);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.resultLink:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+/* Empty Cabinet State */
+.emptyCabinet {
+  padding: 44px 20px;
+  text-align: center;
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 0%, rgba(212, 162, 76, 0.14), transparent 72%),
+    linear-gradient(180deg, #0b0e14 0%, #101520 100%);
+  border: 1px dashed rgba(212, 162, 76, 0.3);
+}
+
+.emptyTitle {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fef3c7;
+}
+
+.emptyCopy {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ca-text-muted);
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 980px) {
+  .bayGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .cabinet {
+    padding: 12px;
+    border-radius: 14px;
+  }
+
+  .crown {
+    padding: 8px 10px 12px;
+    margin-bottom: 14px;
+  }
+
+  .seasonCompartment {
+    padding: 12px;
+  }
+
+  .bayGrid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .bayWide {
+    grid-column: span 1;
+  }
+
+  .dualStage,
+  .dualStageMarquee {
+    gap: 10px;
+    padding: 0 8px 7px;
+  }
+
+  .nameplate {
+    padding: 12px;
+  }
+
+  .footerActions {
+    margin-left: 0;
+  }
+}
+
+/* Reduced Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  .bay,
+  .trophySvg,
+  .spotlightCone,
+  .glassSheen::after,
+  .inspectButton,
+  .resultLink {
+    transition: none;
+  }
+
+  .bay:hover,
+  .bay:hover .trophySvg {
+    transform: none;
+  }
+
+  .glassSheen::after {
+    display: none;
+  }
+}

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   DENTISTRY_AWARD_EXPLANATION,
   DENTISTRY_THRESHOLDS,
+  buildTrophyDisplayItems,
+  computeTeamTrophyTotals,
   expandTrophyCards,
   formatDentistryBadge,
   formatDentistrySummary,
+  formatDiscordTrophySummary,
   formatOrdinal,
   formatPodiumAccessibleLabel,
   formatPodiumBadge,
@@ -14,6 +17,10 @@ import {
   getIracingResultUrl,
   getIracingSeasonLabel,
   getPodiumTier,
+  groupTrophyDisplayItemsBySeason,
+  isMarqueeEnduranceEvent,
+  sanitizeAvatarUrl,
+  sanitizeEventId,
   type TrophyRaceResultInput,
 } from './trophy-utils'
 
@@ -479,15 +486,27 @@ describe('expandTrophyCards', () => {
     expect(cards).toEqual([])
   })
 
-  it('resolves planner display names for linked users, falls back to iRacing displayName, and sorts drivers alphabetically', () => {
+  it('resolves planner display names and Discord images for linked users, falls back to iRacing displayName, and sorts drivers alphabetically', () => {
     const cards = expandTrophyCards([
       makeResult({
         id: 'drivers-test',
         incidents: 99,
         drivers: [
           { custId: 300, displayName: 'Marcus Bell', user: null },
-          { custId: 100, displayName: 'N. Perkins', user: { id: 'u1', name: 'Nathan Perkins' } },
-          { custId: 200, displayName: 'Devon iRacing', user: { id: 'u4', name: '   ' } },
+          {
+            custId: 100,
+            displayName: 'N. Perkins',
+            user: {
+              id: 'u1',
+              name: 'Nathan Perkins',
+              image: 'https://cdn.discordapp.com/avatars/123/abc.png',
+            },
+          },
+          {
+            custId: 200,
+            displayName: 'Devon iRacing',
+            user: { id: 'u4', name: '   ', image: '   ' },
+          },
           { custId: 400, displayName: '   ', user: null },
         ],
       }),
@@ -495,10 +514,15 @@ describe('expandTrophyCards', () => {
 
     expect(cards).toHaveLength(1)
     expect(cards[0].drivers).toEqual([
-      { custId: 200, name: 'Devon iRacing', isRegisteredUser: false },
-      { custId: 400, name: 'Driver #400', isRegisteredUser: false },
-      { custId: 300, name: 'Marcus Bell', isRegisteredUser: false },
-      { custId: 100, name: 'Nathan Perkins', isRegisteredUser: true },
+      { custId: 200, name: 'Devon iRacing', isRegisteredUser: false, image: null },
+      { custId: 400, name: 'Driver #400', isRegisteredUser: false, image: null },
+      { custId: 300, name: 'Marcus Bell', isRegisteredUser: false, image: null },
+      {
+        custId: 100,
+        name: 'Nathan Perkins',
+        isRegisteredUser: true,
+        image: 'https://cdn.discordapp.com/avatars/123/abc.png',
+      },
     ])
   })
 
@@ -551,5 +575,242 @@ describe('expandTrophyCards', () => {
       ['by-user-id', true],
       ['other-driver', false],
     ])
+  })
+})
+
+describe('isMarqueeEnduranceEvent', () => {
+  it('detects 10h+ races by duration', () => {
+    expect(isMarqueeEnduranceEvent({ raceDurationMins: 600, eventName: 'Club Enduro' })).toBe(true)
+    expect(isMarqueeEnduranceEvent({ raceDurationMins: 1440, eventName: 'Club Enduro' })).toBe(true)
+    expect(isMarqueeEnduranceEvent({ raceDurationMins: 599, eventName: 'Club Enduro' })).toBe(false)
+  })
+
+  it('detects iconic endurance specials by event or series name', () => {
+    const specials = [
+      'Daytona 24hr',
+      '24 Hours of Daytona',
+      'Sebring 12h',
+      '12 Hours of Sebring',
+      'Bathurst 12',
+      'Spa 24h',
+      'Le Mans 24',
+      'Nürburgring 24h',
+      'Nurburgring 24',
+      'Petit Le Mans',
+      'Watkins Glen 6h',
+      'IMSA Endurance — 6 Hours of the Glen',
+      'Suzuka 10h',
+    ]
+
+    for (const eventName of specials) {
+      expect(isMarqueeEnduranceEvent({ raceDurationMins: 180, eventName })).toBe(true)
+    }
+
+    expect(
+      isMarqueeEnduranceEvent({
+        raceDurationMins: 180,
+        eventName: 'Weekly Endurance',
+        seriesName: 'Spa 24 Special Event',
+      })
+    ).toBe(true)
+
+    expect(
+      isMarqueeEnduranceEvent({
+        raceDurationMins: 180,
+        eventName: 'Spa 3hr Endurance',
+        seriesName: 'GT Endurance Series',
+      })
+    ).toBe(false)
+  })
+})
+
+describe('buildTrophyDisplayItems', () => {
+  it('pairs PODIUM and DENTISTRY cards by raceResultId when paired is true and preserves 1:1 when false', () => {
+    const cards = expandTrophyCards([
+      makeResult({
+        id: 'dual-race',
+        eventId: 'evt-dual',
+        lapsComplete: 182,
+        finishPositionInClass: 2, // SILVER podium
+        incidents: 4, // 0.67x/hr -> GOLD dentistry
+        raceDurationMins: 360,
+      }),
+      makeResult({
+        id: 'dentistry-only',
+        subsessionId: 81490000,
+        startTime: new Date('2026-10-10T12:00:00Z'),
+        eventName: 'GT Endurance — Monza',
+        finishPositionInClass: 6,
+        incidents: 10, // 1.67x/hr -> GOLD dentistry
+        raceDurationMins: 360,
+      }),
+    ])
+
+    expect(cards).toHaveLength(3)
+
+    const pairedItems = buildTrophyDisplayItems(cards, { paired: true })
+    expect(pairedItems).toHaveLength(2)
+    expect(pairedItems[0]).toMatchObject({
+      itemId: 'dual-race',
+      raceResultId: 'dual-race',
+      eventId: 'evt-dual',
+      lapsComplete: 182,
+      isDual: true,
+      primaryTier: 'SILVER', // podium tier takes precedence
+      primaryKind: 'PODIUM',
+      isMarquee: true,
+    })
+    expect(pairedItems[0].podium?.cardId).toBe('dual-race:podium')
+    expect(pairedItems[0].dentistry?.cardId).toBe('dual-race:dentistry')
+
+    expect(pairedItems[1]).toMatchObject({
+      itemId: 'dentistry-only',
+      isDual: false,
+      primaryTier: 'GOLD',
+      primaryKind: 'DENTISTRY',
+      isMarquee: false,
+    })
+    expect(pairedItems[1].podium).toBeNull()
+    expect(pairedItems[1].dentistry?.cardId).toBe('dentistry-only:dentistry')
+
+    const unpairedItems = buildTrophyDisplayItems(cards, { paired: false })
+    expect(unpairedItems).toHaveLength(3)
+    expect(unpairedItems.map((i) => i.itemId)).toEqual([
+      'dual-race:podium',
+      'dual-race:dentistry',
+      'dentistry-only:dentistry',
+    ])
+    expect(unpairedItems.every((i) => !i.isDual)).toBe(true)
+  })
+})
+
+describe('computeTeamTrophyTotals & groupTrophyDisplayItemsBySeason', () => {
+  it('computes team-wide counts across tiers and groups items by season preserving order', () => {
+    const cards = expandTrophyCards([
+      makeResult({
+        id: 'r1',
+        startTime: new Date('2026-11-22T18:00:00Z'), // 2026 S4
+        finishPositionInClass: 1,
+        incidents: 4, // Gold podium + Gold dentistry
+        raceDurationMins: 360,
+      }),
+      makeResult({
+        id: 'r2',
+        subsessionId: 80000002,
+        startTime: new Date('2026-10-12T18:00:00Z'), // 2026 S4
+        finishPositionInClass: 2,
+        incidents: 14, // Silver podium + Silver dentistry
+        raceDurationMins: 360,
+      }),
+      makeResult({
+        id: 'r3',
+        subsessionId: 79000003,
+        startTime: new Date('2026-07-12T18:00:00Z'), // 2026 S3
+        finishPositionInClass: 3,
+        incidents: 21, // Bronze podium + Bronze dentistry
+        raceDurationMins: 360,
+      }),
+    ])
+
+    expect(computeTeamTrophyTotals(cards)).toEqual({
+      totalTrophies: 6,
+      podiumTotal: 3,
+      podiumGold: 1,
+      podiumSilver: 1,
+      podiumBronze: 1,
+      dentistryTotal: 3,
+      dentistryGold: 1,
+      dentistrySilver: 1,
+      dentistryBronze: 1,
+      uniqueRaces: 3,
+    })
+
+    const pairedItems = buildTrophyDisplayItems(cards, { paired: true })
+    const groups = groupTrophyDisplayItemsBySeason(pairedItems)
+    expect(groups.map((g) => [g.seasonLabel, g.items.length])).toEqual([
+      ['2026 S4', 2],
+      ['2026 S3', 1],
+    ])
+  })
+})
+
+describe('formatDiscordTrophySummary', () => {
+  it('formats a clean community Discord summary with dual awards, telemetry, and drivers', () => {
+    const cards = expandTrophyCards([
+      makeResult({
+        id: 'discord-sample',
+        lapsComplete: 190,
+        teamName: 'SRG Blue',
+        finishPositionInClass: 1,
+        incidents: 4,
+        raceDurationMins: 360,
+      }),
+    ])
+    const [item] = buildTrophyDisplayItems(cards, { paired: true })
+    const summary = formatDiscordTrophySummary(item, 'UTC')
+
+    expect(summary).toContain('🥇 **IMSA Endurance — 6 Hours of the Glen** (2026 S4)')
+    expect(summary).toContain('📍 Watkins Glen International — Boot · Nov 22, 2026')
+    expect(summary).toContain('🏆 Podium: 1st of 18 in GT3')
+    expect(summary).toContain('🦷 Dentistry: Gold Dentistry · 0.67x/hr (4x in 6h)')
+    expect(summary).toContain('🏎️ Team: SRG Blue · SOF 2,180 · 6h · 190 laps')
+    expect(summary).toContain('👥 Drivers: Maya Lin, Nathan Perkins')
+    expect(summary).toContain(
+      '🔗 https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=81492031'
+    )
+  })
+})
+
+describe('sanitizeAvatarUrl & sanitizeEventId', () => {
+  it('allows only allowlisted Discord CDN and DiceBear HTTPS avatar URLs', () => {
+    expect(sanitizeAvatarUrl('https://cdn.discordapp.com/avatars/123456/hash.png')).toBe(
+      'https://cdn.discordapp.com/avatars/123456/hash.png'
+    )
+    expect(sanitizeAvatarUrl('https://cdn.discordapp.com/embed/avatars/3.png')).toBe(
+      'https://cdn.discordapp.com/embed/avatars/3.png'
+    )
+    expect(sanitizeAvatarUrl('https://api.dicebear.com/9.x/avataaars/svg?seed=Nathan')).toBe(
+      'https://api.dicebear.com/9.x/avataaars/svg?seed=Nathan'
+    )
+  })
+
+  it('rejects relative paths, backslash bypasses, arbitrary hosts, ports, userinfo, and traversal', () => {
+    const unsafe = [
+      null,
+      undefined,
+      '',
+      '   ',
+      '/api/auth/signout',
+      '/\\evil.com/avatar.png',
+      '//cdn.discordapp.com/avatars/123/a.png',
+      'http://cdn.discordapp.com/avatars/123/a.png',
+      'https://evil.example.com/avatars/123/a.png',
+      'https://cdn.discordapp.com/banners/123/a.png',
+      'https://api.dicebear.com/8.x/avataaars/svg?seed=x',
+      'https://user:pass@cdn.discordapp.com/avatars/123/a.png',
+      'https://cdn.discordapp.com:443/avatars/123/a.png',
+      'https://cdn.discordapp.com:8443/avatars/123/a.png',
+      'https://cdn.discordapp.com/avatars/123/../secret.png',
+      'https://cdn.discordapp.com/avatars/%2e%2e/secret.png',
+      'https://cdn.discordapp.com/avatars/123/a.png\nX-Injected: 1',
+      'https://cdn.discordapp.com/avatars/123/a\\b.png',
+      'javascript:alert(1)',
+      'data:image/png;base64,AAAA',
+    ]
+
+    for (const candidate of unsafe) {
+      expect(sanitizeAvatarUrl(candidate)).toBeNull()
+    }
+  })
+
+  it('validates eventId strictly against alphanumeric, hyphen, and underscore bounds', () => {
+    expect(sanitizeEventId('evt-glen_6h')).toBe('evt-glen_6h')
+    expect(sanitizeEventId('  cm1234567890  ')).toBe('cm1234567890')
+    expect(sanitizeEventId('../admin')).toBeNull()
+    expect(sanitizeEventId('evt/foo')).toBeNull()
+    expect(sanitizeEventId('evt?x=1')).toBeNull()
+    expect(sanitizeEventId('a'.repeat(129))).toBeNull()
+    expect(sanitizeEventId('')).toBeNull()
+    expect(sanitizeEventId(null)).toBeNull()
   })
 })

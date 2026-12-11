@@ -1,0 +1,1528 @@
+.wall {
+  position: relative;
+  color: #f8fafc;
+  font-family:
+    var(--font-geist-sans),
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  background:
+    radial-gradient(ellipse 90% 45% at 50% 0%, rgba(56, 189, 248, 0.08), transparent 65%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(148, 163, 184, 0.028) 0px,
+      rgba(148, 163, 184, 0.028) 1px,
+      transparent 1px,
+      transparent 64px
+    ),
+    #0b1120;
+  border: 1px solid rgba(51, 65, 85, 0.72);
+  border-radius: 16px;
+  padding: 24px;
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+.mono {
+  font-family:
+    var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Checkered / Kerb Micro-Motif */
+.kerbFlag {
+  display: inline-block;
+  width: 18px;
+  height: 12px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  background-image: repeating-linear-gradient(
+    -55deg,
+    #ef4444 0px,
+    #ef4444 4px,
+    #f8fafc 4px,
+    #f8fafc 8px
+  );
+  border: 1px solid rgba(248, 250, 252, 0.35);
+}
+
+/* =====================================================================
+   MARQUEE SPECIAL EVENT HERO BANNER
+   ===================================================================== */
+.heroSection {
+  margin-bottom: 28px;
+}
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  border-radius: 16px;
+  border: 1px solid rgba(245, 158, 11, 0.48);
+  background: linear-gradient(
+    135deg,
+    rgba(245, 158, 11, 0.14) 0%,
+    rgba(15, 23, 42, 0.94) 44%,
+    #0f172a 100%
+  );
+  overflow: visible;
+  box-shadow:
+    0 20px 44px -20px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition:
+    transform 0.22s ease,
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.heroTierSilver {
+  border-color: rgba(203, 213, 225, 0.45);
+  background: linear-gradient(
+    135deg,
+    rgba(203, 213, 225, 0.14) 0%,
+    rgba(15, 23, 42, 0.94) 44%,
+    #0f172a 100%
+  );
+}
+
+.heroTierBronze {
+  border-color: rgba(217, 119, 6, 0.48);
+  background: linear-gradient(
+    135deg,
+    rgba(217, 119, 6, 0.15) 0%,
+    rgba(15, 23, 42, 0.94) 44%,
+    #0f172a 100%
+  );
+}
+
+.heroDual {
+  box-shadow:
+    0 20px 44px -20px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(16, 185, 129, 0.18),
+    inset 0 1px 0 rgba(254, 243, 199, 0.14);
+}
+
+.hero:hover,
+.hero:focus-within {
+  z-index: 10;
+}
+
+.hero:hover {
+  transform: translateY(-2px);
+  border-color: rgba(251, 191, 36, 0.82);
+  box-shadow:
+    0 24px 52px -18px rgba(245, 158, 11, 0.24),
+    0 14px 28px -14px rgba(0, 0, 0, 0.75);
+}
+
+.heroTierSilver:hover {
+  border-color: rgba(226, 232, 240, 0.8);
+  box-shadow:
+    0 24px 52px -18px rgba(148, 163, 184, 0.24),
+    0 14px 28px -14px rgba(0, 0, 0, 0.75);
+}
+
+.heroTierBronze:hover {
+  border-color: rgba(251, 146, 60, 0.8);
+  box-shadow:
+    0 24px 52px -18px rgba(217, 119, 6, 0.24),
+    0 14px 28px -14px rgba(0, 0, 0, 0.75);
+}
+
+.hero:has(.heroInspectButton:focus-visible) {
+  border-color: rgba(96, 165, 250, 0.85);
+}
+
+/* Clipped decorative backdrop so tooltips inside .hero are never clipped */
+.heroBackdrop {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Diagonal motorsport kerb accent stripe across top edge */
+.heroKerb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: repeating-linear-gradient(
+    -55deg,
+    var(--hw-class-color, #f59e0b) 0px,
+    var(--hw-class-color, #f59e0b) 16px,
+    rgba(248, 250, 252, 0.82) 16px,
+    rgba(248, 250, 252, 0.82) 28px,
+    rgba(15, 23, 42, 0.9) 28px,
+    rgba(15, 23, 42, 0.9) 34px
+  );
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+/* Interactive subtle museum spotlight wash */
+.heroSpotlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    420px circle at var(--hw-mx, 18%) var(--hw-my, 42%),
+    rgba(251, 191, 36, 0.11),
+    transparent 68%
+  );
+  opacity: 0.85;
+  transition: opacity 0.25s ease;
+}
+
+.heroEyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 16px 22px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(9, 14, 26, 0.45);
+  border-radius: 15px 15px 0 0;
+}
+
+.heroEyebrowLeft,
+.heroEyebrowRight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.eyebrowKicker {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #fcd34d;
+  text-transform: uppercase;
+}
+
+.heroTierSilver .eyebrowKicker {
+  color: #e2e8f0;
+}
+
+.heroTierBronze .eyebrowKicker {
+  color: #fdba74;
+}
+
+.eyebrowSep {
+  color: #475569;
+  font-size: 12px;
+}
+
+.eyebrowMeta {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  letter-spacing: 0.04em;
+}
+
+.heroInspectButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #93c5fd;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  background: rgba(30, 58, 138, 0.28);
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.heroInspectButton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 16px;
+}
+
+.hero:hover .heroInspectButton,
+.heroInspectButton:hover {
+  background: rgba(59, 130, 246, 0.35);
+  border-color: rgba(147, 197, 253, 0.6);
+  color: #ffffff;
+}
+
+.heroInspectButton:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.heroGrid {
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr) 268px;
+  gap: 24px;
+  align-items: center;
+  padding: 22px;
+}
+
+.heroPedestal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 6px 8px;
+}
+
+.heroHalo {
+  position: absolute;
+  width: 126px;
+  height: 126px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.28) 0%, transparent 72%);
+  pointer-events: none;
+}
+
+.heroTierSilver .heroHalo {
+  background: radial-gradient(circle, rgba(203, 213, 225, 0.26) 0%, transparent 72%);
+}
+
+.heroTierBronze .heroHalo {
+  background: radial-gradient(circle, rgba(217, 119, 6, 0.28) 0%, transparent 72%);
+}
+
+.heroSvg {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
+  transition: transform 0.25s ease;
+}
+
+.hero:hover .heroSvg {
+  transform: scale(1.04);
+}
+
+.pedestalBase {
+  width: 84px;
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, rgba(248, 250, 252, 0.25), transparent);
+}
+
+.heroChronicle {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.awardRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.heroTitle {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+
+.heroSubline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+.heroTrack {
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.heroSeries {
+  color: #94a3b8;
+}
+
+.heroTeam {
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.heroTeam strong {
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.crewBlock {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.crewLabel {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  margin-bottom: 8px;
+}
+
+/* Pit-Board Telemetry Grid (Hero Right) */
+.heroTelemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.teleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.teleBox {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(9, 14, 26, 0.78);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  min-width: 0;
+}
+
+.teleLabel {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+
+.teleVal {
+  font-family:
+    var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.teleAccent {
+  color: #fcd34d;
+}
+
+.heroTierSilver .teleAccent {
+  color: #f1f5f9;
+}
+
+.heroTierBronze .teleAccent {
+  color: #fdba74;
+}
+
+.teleClean {
+  color: #34d399;
+}
+
+.teleSub {
+  font-size: 12px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.heroFooterLink {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* =====================================================================
+   SHARED AWARD PILLS, CLASS BADGES & EXTERNAL LINKS
+   ===================================================================== */
+.awardPill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.pillGold {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.48);
+}
+
+.pillSilver {
+  background: rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+  border-color: rgba(203, 213, 225, 0.45);
+}
+
+.pillBronze {
+  background: rgba(217, 119, 6, 0.22);
+  color: #fdba74;
+  border-color: rgba(249, 115, 22, 0.48);
+}
+
+.pillDentistry {
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.25);
+  cursor: help;
+}
+
+.pillDentistry:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+/* Sits above the stretched Inspect button overlay so hover/focus triggers Tooltip */
+.dentistryTooltipWrap {
+  position: relative;
+  z-index: 3;
+}
+
+.dualTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  white-space: nowrap;
+}
+
+.marqueeTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fef3c7;
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.32), rgba(245, 158, 11, 0.28));
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  white-space: nowrap;
+}
+
+.classBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(71, 85, 105, 0.85);
+  white-space: nowrap;
+}
+
+.classBadgeSm {
+  padding: 2px 9px;
+}
+
+.classSwatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.durationTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  white-space: nowrap;
+}
+
+.metaDot {
+  color: #475569;
+}
+
+.extLink {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #60a5fa;
+  text-decoration: none;
+  padding: 3px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.extLink:hover {
+  color: #bfdbfe;
+  background: rgba(59, 130, 246, 0.15);
+  text-decoration: underline;
+}
+
+.extLink:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+/* =====================================================================
+   CHRONOLOGICAL SEASON TIMELINE RAIL & ENDURANCE PLAQUES (SHOWCASE)
+   ===================================================================== */
+.timelineSection {
+  position: relative;
+  padding-left: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.timelineRail {
+  position: absolute;
+  left: 9px;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  background: linear-gradient(
+    180deg,
+    rgba(56, 189, 248, 0.65) 0%,
+    rgba(148, 163, 184, 0.35) 55%,
+    rgba(51, 65, 85, 0.15) 100%
+  );
+  pointer-events: none;
+}
+
+.seasonGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.seasonHeader {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 2px;
+}
+
+.seasonNode {
+  position: absolute;
+  left: -25px;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #0b1120;
+  border: 3px solid #38bdf8;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.14);
+}
+
+.seasonTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #e2e8f0;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.seasonRule {
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.35), rgba(51, 65, 85, 0.25));
+}
+
+.seasonCount {
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.seasonPlaques {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.timelineItem {
+  position: relative;
+}
+
+.timelineTick {
+  position: absolute;
+  left: -19px;
+  top: 50%;
+  width: 19px;
+  height: 1px;
+  background: rgba(148, 163, 184, 0.32);
+  pointer-events: none;
+}
+
+.plaque {
+  position: relative;
+  display: flex;
+  border-radius: 12px;
+  border: 1px solid rgba(51, 65, 85, 0.9);
+  background: linear-gradient(100deg, rgba(30, 41, 59, 0.96) 0%, rgba(15, 23, 42, 0.96) 100%);
+  overflow: visible;
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.plaqueTierGold {
+  background: linear-gradient(
+    105deg,
+    rgba(245, 158, 11, 0.12) 0%,
+    rgba(23, 32, 51, 0.96) 36%,
+    rgba(15, 23, 42, 0.98) 100%
+  );
+  border-color: rgba(245, 158, 11, 0.38);
+}
+
+.plaqueTierSilver {
+  background: linear-gradient(
+    105deg,
+    rgba(203, 213, 225, 0.11) 0%,
+    rgba(23, 32, 51, 0.96) 36%,
+    rgba(15, 23, 42, 0.98) 100%
+  );
+  border-color: rgba(148, 163, 184, 0.38);
+}
+
+.plaqueTierBronze {
+  background: linear-gradient(
+    105deg,
+    rgba(217, 119, 6, 0.13) 0%,
+    rgba(23, 32, 51, 0.96) 36%,
+    rgba(15, 23, 42, 0.98) 100%
+  );
+  border-color: rgba(217, 119, 6, 0.4);
+}
+
+.plaqueDual {
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.22);
+}
+
+.plaque:hover,
+.plaque:focus-within {
+  z-index: 10;
+}
+
+.plaque:hover {
+  transform: translateX(4px);
+  border-color: rgba(96, 165, 250, 0.72);
+  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.65);
+}
+
+.plaqueTierGold:hover {
+  border-color: rgba(251, 191, 36, 0.75);
+  box-shadow: 0 12px 28px -12px rgba(245, 158, 11, 0.22);
+}
+
+.plaque:has(.plaqueInspectButton:focus-visible) {
+  border-color: rgba(96, 165, 250, 0.85);
+}
+
+.classBar {
+  width: 5px;
+  flex-shrink: 0;
+  background-color: var(--hw-class-color, #38bdf8);
+  border-radius: 11px 0 0 11px;
+}
+
+.plaqueInner {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 232px;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 18px;
+}
+
+/* Emblem Bay */
+.emblemBay {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 60px;
+}
+
+.emblemDual {
+  min-width: 88px;
+}
+
+.emblemBayCompact {
+  min-width: 38px;
+}
+
+.emblemBayCompact.emblemDual {
+  min-width: 72px;
+}
+
+.crestSvg {
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+}
+
+.crestPlaque {
+  width: 56px;
+  height: 56px;
+}
+
+.crestDual {
+  width: 44px;
+  height: 44px;
+}
+
+.crestCompact {
+  width: 36px;
+  height: 36px;
+}
+
+.crestMini {
+  width: 34px;
+  height: 34px;
+}
+
+.plaqueBody {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plaqueTags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.plaqueTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #f8fafc;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.plaqueCircuit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.plaqueTrack {
+  color: #cbd5e1;
+  font-weight: 500;
+}
+
+.plaqueTeam {
+  color: #94a3b8;
+}
+
+.plaqueCrew {
+  margin-top: 2px;
+}
+
+/* Right Telemetry Column on Plaque */
+.plaqueTelemetry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding-left: 16px;
+  border-left: 1px solid rgba(148, 163, 184, 0.14);
+  align-self: stretch;
+  min-width: 0;
+}
+
+.plaqueStats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px 14px;
+}
+
+.plaqueStat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.plaqueStatK {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.plaqueStatV {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.cleanText {
+  color: #34d399;
+}
+
+.plaqueActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 10px;
+  margin-top: auto;
+}
+
+.plaqueInspectButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 2px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.plaqueInspectButton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 12px;
+}
+
+.plaque:hover .plaqueInspectButton,
+.plaqueInspectButton:hover {
+  color: #f8fafc;
+}
+
+.inspectArrow {
+  display: inline-flex;
+  align-items: center;
+  transition: transform 0.15s ease;
+}
+
+.plaque:hover .inspectArrow,
+.plaqueInspectButton:hover .inspectArrow {
+  transform: translateX(2px);
+}
+
+.plaqueInspectButton:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+  color: #f8fafc;
+}
+
+/* =====================================================================
+   COMPACT ARCHIVE MODE — TIMING-BOARD HONORS LEDGER (100+ TROPHIES)
+   ===================================================================== */
+.archive {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.archiveHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+}
+
+.archiveHeadLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.archiveKicker {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #38bdf8;
+}
+
+.archiveTotal {
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(71, 85, 105, 0.7);
+}
+
+.archiveHeadCols {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.archiveGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.archiveSeason {
+  border-radius: 12px;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  background: rgba(15, 23, 42, 0.86);
+  overflow: visible;
+}
+
+.archiveSeasonBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: rgba(30, 41, 59, 0.9);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.9);
+  border-radius: 11px 11px 0 0;
+}
+
+.archiveSeasonDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  flex-shrink: 0;
+}
+
+.archiveSeasonTitle {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #f1f5f9;
+  text-transform: uppercase;
+}
+
+.archiveSeasonCount {
+  margin-left: auto;
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.archiveRows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 4px auto minmax(156px, 210px) minmax(170px, 1.35fr) minmax(132px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 14px 9px 0;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.52);
+  background: rgba(15, 23, 42, 0.55);
+  transition: background-color 0.14s ease;
+}
+
+.row:last-child {
+  border-bottom: none;
+  border-radius: 0 0 11px 11px;
+}
+
+.rowAlt {
+  background: rgba(30, 41, 59, 0.34);
+}
+
+.rowMarquee {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.12) 0%, rgba(15, 23, 42, 0.6) 40%);
+}
+
+.row:hover,
+.row:focus-within {
+  z-index: 10;
+}
+
+.row:hover {
+  background: rgba(30, 58, 138, 0.24);
+}
+
+.row:has(.rowInspectButton:focus-visible) {
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.65);
+}
+
+.classBarCompact {
+  width: 4px;
+  height: 100%;
+  align-self: stretch;
+  background-color: var(--hw-class-color, #38bdf8);
+}
+
+.row:last-child .classBarCompact {
+  border-bottom-left-radius: 11px;
+}
+
+.rowEmblem {
+  padding-left: 8px;
+}
+
+.rowHonors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.rowClass {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.rowEvent {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rowEventTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.marqueeDot {
+  color: #fbbf24;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.rowTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowSub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.rowCrew {
+  min-width: 0;
+}
+
+.compactDriverList {
+  gap: 4px;
+}
+
+.rowTele {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.rowTeleTop {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rowSof {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.rowInspectButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 2px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.14s ease;
+}
+
+.rowInspectButton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.row:hover .rowInspectButton,
+.rowInspectButton:hover {
+  color: #f8fafc;
+}
+
+.row:hover .inspectArrow,
+.rowInspectButton:hover .inspectArrow {
+  transform: translateX(2px);
+}
+
+.rowInspectButton:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+  color: #f8fafc;
+}
+
+/* =====================================================================
+   EMPTY STATE (STANDALONE FALLBACK)
+   ===================================================================== */
+.empty {
+  max-width: 520px;
+  margin: 24px auto;
+  padding: 36px 24px;
+  text-align: center;
+  border-radius: 14px;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  background: linear-gradient(160deg, rgba(56, 189, 248, 0.08), rgba(15, 23, 42, 0.92));
+}
+
+.emptyEmblems {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  opacity: 0.75;
+}
+
+.emptyTitle {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.emptyCopy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #94a3b8;
+}
+
+/* =====================================================================
+   RESPONSIVE BREAKPOINTS (TABLET & 375px MOBILE)
+   ===================================================================== */
+@media (max-width: 920px) {
+  .heroGrid {
+    grid-template-columns: 120px minmax(0, 1fr);
+  }
+
+  .heroTelemetry {
+    grid-column: 1 / -1;
+  }
+
+  .archiveHeadCols {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: 4px auto minmax(0, 1fr);
+    gap: 8px 10px;
+    padding: 10px 12px 10px 0;
+  }
+
+  .classBarCompact {
+    grid-column: 1;
+    grid-row: 1 / 5;
+  }
+
+  .rowEmblem {
+    grid-column: 2;
+    grid-row: 1;
+    padding-left: 6px;
+  }
+
+  .rowHonors {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .rowEvent {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    padding-left: 6px;
+  }
+
+  .rowTitle {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .rowCrew {
+    grid-column: 2 / 4;
+    grid-row: 3;
+    padding-left: 6px;
+  }
+
+  .rowTele {
+    grid-column: 2 / 4;
+    grid-row: 4;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(51, 65, 85, 0.5);
+  }
+}
+
+@media (max-width: 860px) {
+  .plaqueInner {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .plaqueTelemetry {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    border-left: none;
+    border-top: 1px solid rgba(148, 163, 184, 0.14);
+    padding-left: 0;
+    padding-top: 10px;
+  }
+
+  .plaqueStats {
+    justify-content: flex-start;
+  }
+
+  .plaqueStat {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .awardPill,
+  .rowClass,
+  .classBadge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 600px) {
+  .wall {
+    padding: 14px;
+    border-radius: 14px;
+  }
+
+  .heroSection {
+    margin-bottom: 20px;
+  }
+
+  .heroEyebrow {
+    padding: 14px 14px 10px;
+  }
+
+  .heroGrid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 16px 14px;
+  }
+
+  .heroPedestal {
+    padding: 4px 0;
+  }
+
+  .heroSvg {
+    width: 92px;
+    height: 92px;
+  }
+
+  .heroTitle {
+    font-size: 20px;
+  }
+
+  .teleBox {
+    padding: 8px 10px;
+  }
+
+  .teleVal {
+    font-size: 16px;
+  }
+
+  .timelineSection {
+    padding-left: 18px;
+    gap: 22px;
+  }
+
+  .timelineRail {
+    left: 5px;
+  }
+
+  .seasonNode {
+    left: -18px;
+    width: 12px;
+    height: 12px;
+    border-width: 2.5px;
+  }
+
+  .timelineTick {
+    left: -13px;
+    width: 13px;
+  }
+
+  .plaqueInner {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    padding: 13px 14px;
+  }
+
+  .emblemBay {
+    justify-content: flex-start;
+  }
+
+  .plaqueTelemetry {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .plaqueActions {
+    justify-content: space-between;
+  }
+}
+
+/* =====================================================================
+   PREFERS-REDUCED-MOTION
+   ===================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .hero,
+  .heroSvg,
+  .heroSpotlight,
+  .heroInspectButton,
+  .plaque,
+  .plaqueInspectButton,
+  .inspectArrow,
+  .row,
+  .rowInspectButton,
+  .extLink {
+    transition: none;
+  }
+
+  .hero:hover,
+  .hero:hover .heroSvg,
+  .plaque:hover,
+  .plaque:hover .inspectArrow,
+  .plaqueInspectButton:hover .inspectArrow,
+  .row:hover .inspectArrow,
+  .rowInspectButton:hover .inspectArrow {
+    transform: none;
+  }
+}
