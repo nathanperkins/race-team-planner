@@ -1507,23 +1507,16 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 10px;
 }
 
-.heroDualPrimary {
-  position: relative;
-  z-index: 2;
-  width: 92px;
-  height: 92px;
-  margin-right: -14px;
-  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
-}
-
+.heroDualPrimary,
 .heroDualSecondary {
   position: relative;
   z-index: 1;
-  width: 84px;
-  height: 84px;
-  margin-left: -6px;
+  width: 88px;
+  height: 88px;
+  margin: 0;
   filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
 }
 

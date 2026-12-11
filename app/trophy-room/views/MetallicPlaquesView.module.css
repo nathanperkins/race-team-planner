@@ -440,14 +440,10 @@
   height: 114px;
 }
 
-.medallionDualPodium {
-  width: 92px;
-  height: 92px;
-}
-
+.medallionDualPodium,
 .medallionDualDentistry {
-  width: 86px;
-  height: 86px;
+  width: 90px;
+  height: 90px;
 }
 
 .plaque:hover .medallionSvg {
@@ -474,7 +470,7 @@
   background: radial-gradient(circle, rgba(16, 185, 129, 0.34) 0%, transparent 72%);
 }
 
-/* Interlocking Dual-Crest Split Medallion */
+/* Equal-Billing Dual-Crest Medallion Stage */
 .dualStage {
   position: relative;
   display: flex;
@@ -487,12 +483,12 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 196px;
+  width: 210px;
   height: 102px;
   transform: translate(-50%, -62%);
   border-radius: 999px;
   background:
-    radial-gradient(circle at 30% 50%, var(--cc-halo) 0%, transparent 62%),
+    radial-gradient(circle at 28% 50%, var(--cc-halo) 0%, transparent 62%),
     radial-gradient(circle at 72% 50%, rgba(16, 185, 129, 0.3) 0%, transparent 62%);
   pointer-events: none;
 }
@@ -502,18 +498,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
 }
 
-.dualLeft {
-  position: relative;
-  z-index: 2;
-  margin-right: -12px;
-}
-
+.dualLeft,
 .dualRight {
   position: relative;
   z-index: 1;
-  margin-left: -12px;
+  margin: 0;
 }
 
 .dualClasp {
@@ -1028,14 +1020,10 @@
   height: 132px;
 }
 
-.medallionHeroDualPodium {
-  width: 108px;
-  height: 108px;
-}
-
+.medallionHeroDualPodium,
 .medallionHeroDualDentistry {
-  width: 100px;
-  height: 100px;
+  width: 102px;
+  height: 102px;
 }
 
 .isWide {
@@ -1050,7 +1038,7 @@
   position: relative;
   z-index: 4;
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 232px minmax(0, 1fr);
   gap: 18px;
   align-items: center;
   padding: 10px 6px 6px;
@@ -1096,14 +1084,10 @@
   height: 122px;
 }
 
-.medallionWideDualPodium {
-  width: 98px;
-  height: 98px;
-}
-
+.medallionWideDualPodium,
 .medallionWideDualDentistry {
-  width: 92px;
-  height: 92px;
+  width: 94px;
+  height: 94px;
 }
 
 @media (max-width: 960px) {
@@ -1175,16 +1159,12 @@
 
   .medallionDualPodium,
   .medallionWideDualPodium,
-  .medallionHeroDualPodium {
-    width: 82px;
-    height: 82px;
-  }
-
+  .medallionHeroDualPodium,
   .medallionDualDentistry,
   .medallionWideDualDentistry,
   .medallionHeroDualDentistry {
-    width: 76px;
-    height: 76px;
+    width: 80px;
+    height: 80px;
   }
 }
 
