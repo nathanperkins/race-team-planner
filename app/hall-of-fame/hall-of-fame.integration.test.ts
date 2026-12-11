@@ -108,7 +108,7 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
     expect(screen.queryByText(/dentistry/i)).not.toBeInTheDocument()
     expect(container.innerHTML).not.toContain('alice@example.com')
 
-    // Top-3 spotlight shows P1 (Alice=5) and =P2 (Bob=4 with You, Emma=4) with TIED badges
+    // Top-3 spotlight shows P1 (Alice=10) and =P2 (Bob=9 with You, Emma=9) with TIED badges
     const spotlight = screen.getByLabelText('Top participation leaders')
     const spotlightLinks = within(spotlight).getAllByRole('link')
     expect(spotlightLinks).toHaveLength(3)
@@ -121,26 +121,26 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
     expect(within(spotlightLinks[2]).getByText('TIED')).toBeInTheDocument()
 
     const yourStanding = screen.getByLabelText('Your standing')
-    expect(yourStanding).toHaveTextContent(/Tied for P2 · 4 races/)
+    expect(yourStanding).toHaveTextContent(/Tied for P2 · 9 races/)
     expect(
       within(yourStanding).queryByRole('button', { name: /show in list/i })
     ).not.toBeInTheDocument()
 
-    // Full standings strictly enforce countsForParticipation: true (Alice has 5, NOT 7 from SOLO_ENTRY / INSUFFICIENT_SRG_DRIVERS)
+    // Full standings strictly enforce countsForParticipation: true (Alice has 10, NOT 12 from SOLO_ENTRY / INSUFFICIENT_SRG_DRIVERS)
     const standings = screen.getByLabelText('Driver standings')
     const rows = within(standings).getAllByRole('listitem')
     expect(rows).toHaveLength(8)
 
-    expect(rows[0]).toHaveTextContent(/1.*Mock Alice \(AI\).*5races/)
-    expect(rows[1]).toHaveTextContent(/=2.*Mock Bob \(Builder\).*You.*4races/)
-    expect(rows[2]).toHaveTextContent(/=2.*Mock Emma \(Steady\).*4races/)
-    expect(rows[3]).toHaveTextContent(/4.*Mock Charlie \(Tester\).*3races/)
-    expect(rows[4]).toHaveTextContent(/=5.*Mock David \(Expert\).*2races/)
-    expect(rows[5]).toHaveTextContent(/=5.*Mock Grace \(Racer\).*2races/)
-    expect(rows[6]).toHaveTextContent(/=5.*Mock Henry \(Casual\).*2races/)
+    expect(rows[0]).toHaveTextContent(/1.*Mock Alice \(AI\).*10races/)
+    expect(rows[1]).toHaveTextContent(/=2.*Mock Bob \(Builder\).*You.*9races/)
+    expect(rows[2]).toHaveTextContent(/=2.*Mock Emma \(Steady\).*9races/)
+    expect(rows[3]).toHaveTextContent(/4.*Mock Charlie \(Tester\).*7races/)
+    expect(rows[4]).toHaveTextContent(/=5.*Mock David \(Expert\).*5races/)
+    expect(rows[5]).toHaveTextContent(/=5.*Mock Grace \(Racer\).*5races/)
+    expect(rows[6]).toHaveTextContent(/=5.*Mock Henry \(Casual\).*5races/)
     expect(rows[7]).toHaveTextContent(/8.*Mock Frank \(Rookie\).*1race/)
 
-    // Unregistered guest is completely excluded
+    // Unregistered guests are completely excluded
     expect(within(standings).queryByText(/Guest/i)).not.toBeInTheDocument()
   })
 
@@ -150,36 +150,39 @@ describe('Hall of Fame real PostgreSQL integration (#384, #406)', () => {
 
     await seedDatabase(testPrisma)
 
-    // 1. Default Rolling 1y: excludes 2025 Fuji & 2025 Sebring DQ
+    // 1. Default Rolling 1y: excludes all 2025 races (Fuji, Sebring DQ, Suzuka 10h, Spa 24h, Interlagos 6h)
     const rollingJsx = await HallOfFamePage({})
     const rollingView = render(rollingJsx)
     expect(screen.getByText('Driver Standings (Last 1 Year)')).toBeInTheDocument()
     const rollingRows = within(screen.getByLabelText('Driver standings')).getAllByRole('listitem')
-    expect(rollingRows[0]).toHaveTextContent(/1.*Mock Alice \(AI\).*4races/)
-    expect(rollingRows[1]).toHaveTextContent(/=2.*Mock Bob \(Builder\).*3races/)
-    expect(rollingRows[2]).toHaveTextContent(/=2.*Mock Emma \(Steady\).*3races/)
+    expect(rollingRows[0]).toHaveTextContent(/1.*Mock Alice \(AI\).*7races/)
+    expect(rollingRows[1]).toHaveTextContent(/=2.*Mock Bob \(Builder\).*6races/)
+    expect(rollingRows[2]).toHaveTextContent(/=2.*Mock Emma \(Steady\).*6races/)
     rollingView.unmount()
 
-    // 2. Year 2025: includes Fuji ADMIN_IMPORT + Sebring 2025 DQ -> Charlie leads with 2
+    // 2. Year 2025: includes Fuji, Sebring DQ, Suzuka 10h, Spa 24h, Interlagos 6h -> 4-way tie at 3 led by Alice
     const yearJsx = await HallOfFamePage({
       searchParams: Promise.resolve({ timeframe: 'year', year: '2025' }),
     })
     const yearView = render(yearJsx)
     expect(screen.getByText('Driver Standings (2025)')).toBeInTheDocument()
     const yearRows = within(screen.getByLabelText('Driver standings')).getAllByRole('listitem')
-    expect(yearRows).toHaveLength(5)
-    expect(yearRows[0]).toHaveTextContent(/1.*Mock Charlie \(Tester\).*2races/)
+    expect(yearRows).toHaveLength(7)
+    expect(yearRows[0]).toHaveTextContent(/=1.*Mock Alice \(AI\).*3races/)
+    expect(yearRows[1]).toHaveTextContent(/=1.*Mock Bob \(Builder\).*3races/)
+    expect(yearRows[2]).toHaveTextContent(/=1.*Mock Charlie \(Tester\).*3races/)
+    expect(yearRows[3]).toHaveTextContent(/=1.*Mock Emma \(Steady\).*3races/)
     yearView.unmount()
 
-    // 3. Season 2026-S3: Watkins + Bathurst + Imola -> Emma leads with 2
+    // 3. Season 2026-S3: Watkins + Bathurst + Imola + Monza -> Emma leads with 3
     const seasonJsx = await HallOfFamePage({
       searchParams: Promise.resolve({ timeframe: 'season', season: '2026-S3' }),
     })
     render(seasonJsx)
     expect(screen.getByText('Driver Standings (2026 S3)')).toBeInTheDocument()
     const seasonRows = within(screen.getByLabelText('Driver standings')).getAllByRole('listitem')
-    expect(seasonRows).toHaveLength(5)
-    expect(seasonRows[0]).toHaveTextContent(/1.*Mock Emma \(Steady\).*2races/)
+    expect(seasonRows).toHaveLength(6)
+    expect(seasonRows[0]).toHaveTextContent(/1.*Mock Emma \(Steady\).*3races/)
   })
 
   it('sorts real PostgreSQL ties by last race time then Safety Rating and paginates at 12 rows with Show more', async () => {
