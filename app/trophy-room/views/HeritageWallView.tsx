@@ -636,9 +636,11 @@ export default function HeritageWallView({
   viewerCustomerId,
   iconStyle,
   borderStyle,
+  specialsLayout = 'hero-wide',
   onInspect,
 }: TrophyRoomViewProps) {
-  const heroItem = useMemo(() => selectHeroItem(items), [items])
+  const showHero = specialsLayout === 'hero-wide' || specialsLayout === 'hero'
+  const heroItem = useMemo(() => (showHero ? selectHeroItem(items) : null), [items, showHero])
 
   const timelineItems = useMemo(
     () => (heroItem ? items.filter((item) => item.itemId !== heroItem.itemId) : items),

@@ -706,6 +706,7 @@ function MetallicPlaqueCard({
   iconStyle,
   borderStyle,
   isWide,
+  isFullRow = false,
   onInspect,
 }: {
   item: TrophyDisplayItem
@@ -714,6 +715,7 @@ function MetallicPlaqueCard({
   iconStyle: TrophyIconStyle
   borderStyle: TrophyBorderStyle
   isWide: boolean
+  isFullRow?: boolean
   onInspect: (item: TrophyDisplayItem) => void
 }) {
   const dentistryTooltipId = useId()
@@ -842,7 +844,7 @@ function MetallicPlaqueCard({
     <div
       className={`${styles.plaqueStage} ${item.isMarquee ? styles.isMarquee : ''} ${
         isWide ? styles.isWide : ''
-      } ${TIER_BORDER_CLASSES[item.primaryTier]} ${
+      } ${isFullRow ? styles.isFullRow : ''} ${TIER_BORDER_CLASSES[item.primaryTier]} ${
         borderStyle === 'ornate' ? styles.ornateBorder : ''
       }`}
       style={stageStyle}
@@ -1063,6 +1065,7 @@ export default function MetallicPlaquesView({
                   iconStyle={iconStyle}
                   borderStyle={borderStyle}
                   isWide={useWideSpecials && item.isMarquee}
+                  isFullRow={useWideSpecials && item.isMarquee && group.items.length === 1}
                   onInspect={onInspect}
                 />
               ))}

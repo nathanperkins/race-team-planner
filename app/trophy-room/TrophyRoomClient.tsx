@@ -679,7 +679,7 @@ export default function TrophyRoomClient({
                 </div>
               </div>
 
-              {viewMode === 'plaques' && (
+              {viewMode === 'plaques' ? (
                 <div
                   className={styles.previewGroup}
                   role="group"
@@ -702,6 +702,44 @@ export default function TrophyRoomClient({
                         <span className={styles.previewLabel}>{option.label}</span>
                       </button>
                     ))}
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className={styles.previewGroup}
+                  role="group"
+                  aria-label="Heritage Wall hero banner"
+                >
+                  <span className={styles.previewGroupLabel}>
+                    <span>Hero</span>
+                  </span>
+                  <div className={styles.previewButtonTrack}>
+                    <button
+                      type="button"
+                      aria-pressed={specialsLayout === 'hero-wide' || specialsLayout === 'hero'}
+                      onClick={() =>
+                        handleSpecialsLayoutChange(specialsLayout === 'hero' ? 'hero' : 'hero-wide')
+                      }
+                      className={`${styles.previewButton} ${
+                        specialsLayout === 'hero-wide' || specialsLayout === 'hero'
+                          ? styles.previewButtonActive
+                          : ''
+                      }`}
+                    >
+                      <span className={styles.previewLabel}>On</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={specialsLayout === 'none' || specialsLayout === 'wide'}
+                      onClick={() => handleSpecialsLayoutChange('none')}
+                      className={`${styles.previewButton} ${
+                        specialsLayout === 'none' || specialsLayout === 'wide'
+                          ? styles.previewButtonActive
+                          : ''
+                      }`}
+                    >
+                      <span className={styles.previewLabel}>Off</span>
+                    </button>
                   </div>
                 </div>
               )}
