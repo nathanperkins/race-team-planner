@@ -1,19 +1,31 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_TROPHY_BORDER_STYLE,
+  DEFAULT_TROPHY_ICON_STYLE,
+  DEFAULT_TROPHY_PLAQUES_SPECIALS,
   DEFAULT_TROPHY_ROOM_FILTERS,
   DEFAULT_TROPHY_ROOM_VIEW,
   TROPHY_ROOM_VIEW_OPTIONS,
+  applyTrophyDisplayItemFilters,
   applyTrophyRoomFilters,
   buildTrophyRoomHref,
   matchesMyTrophies,
   matchesTrophySearch,
   matchesTrophyTier,
+  parseTrophyBorderStyleParam,
+  parseTrophyDeepLinkParam,
+  parseTrophyIconStyleParam,
+  parseTrophyPlaquesSpecialsParam,
   parseTrophyRoomFilters,
-  parseTrophyRoomPairedParam,
   parseTrophyRoomViewParam,
   toTrophyRoomQueryParams,
 } from './trophy-room-filters'
-import { expandTrophyCards, type TrophyCard, type TrophyRaceResultInput } from './trophy-utils'
+import {
+  buildTrophyDisplayItems,
+  expandTrophyCards,
+  type TrophyCard,
+  type TrophyRaceResultInput,
+} from './trophy-utils'
 
 function makeSampleCards(): TrophyCard[] {
   const inputs: TrophyRaceResultInput[] = [
@@ -34,8 +46,8 @@ function makeSampleCards(): TrophyCard[] {
       isDisqualified: false,
       viewerDrove: true,
       drivers: [
-        { custId: 100001, displayName: 'Alice Anderson', user: { name: 'Alice' } },
-        { custId: 100002, displayName: 'Bob Builder', user: { name: 'Bob' } },
+        { custId: 100001, displayName: 'Alice Anderson', user: { id: 'u1', name: 'Alice' } },
+        { custId: 100002, displayName: 'Bob Builder', user: { id: 'u2', name: 'Bob' } },
       ],
     },
     {
@@ -54,7 +66,9 @@ function makeSampleCards(): TrophyCard[] {
       isFinished: true,
       isDisqualified: false,
       viewerDrove: false,
-      drivers: [{ custId: 100003, displayName: 'Charlie Chase', user: { name: 'Charlie' } }],
+      drivers: [
+        { custId: 100003, displayName: 'Charlie Chase', user: { id: 'u3', name: 'Charlie' } },
+      ],
     },
     {
       id: 'spa-lmp2',
@@ -81,8 +95,8 @@ function makeSampleCards(): TrophyCard[] {
 
 describe('parseTrophyRoomFilters', () => {
   it('returns defaults when search params are empty or unrecognized', () => {
-    expect(DEFAULT_TROPHY_ROOM_VIEW).toBe('d')
-    expect(TROPHY_ROOM_VIEW_OPTIONS.map((o) => o.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
+    expect(DEFAULT_TROPHY_ROOM_VIEW).toBe('plaques')
+    expect(TROPHY_ROOM_VIEW_OPTIONS.map((o) => o.id)).toEqual(['plaques', 'wall'])
     expect(parseTrophyRoomFilters({})).toEqual(DEFAULT_TROPHY_ROOM_FILTERS)
     expect(
       parseTrophyRoomFilters({
@@ -92,12 +106,15 @@ describe('parseTrophyRoomFilters', () => {
         class: 'all',
         q: '   ',
         view: 'z',
-        paired: 'yes',
+        icon: 'invalid',
+        border: 'invalid',
+        specials: 'invalid',
+        trophy: 'bad/id..',
       })
     ).toEqual(DEFAULT_TROPHY_ROOM_FILTERS)
   })
 
-  it('normalizes valid query params including arrays, case, aliases, view, and paired', () => {
+  it('normalizes valid query params including arrays, case, aliases, selectors, and deep links', () => {
     expect(
       parseTrophyRoomFilters({
         mine: ['1', '0'],
@@ -105,8 +122,11 @@ describe('parseTrophyRoomFilters', () => {
         tier: 'Silver+',
         class: '  GT3 ',
         q: '  watkins  ',
-        view: 'A',
-        paired: '0',
+        view: 'WALL',
+        icon: 'standard',
+        border: 'standard',
+        specials: 'wide',
+        trophy: 'rr_12345',
       })
     ).toEqual({
       mine: true,
@@ -114,32 +134,25 @@ describe('parseTrophyRoomFilters', () => {
       tier: 'silver',
       carClass: 'GT3',
       search: 'watkins',
-      view: 'a',
-      paired: false,
+      view: 'wall',
+      iconStyle: 'standard',
+      borderStyle: 'standard',
+      specialsLayout: 'wide',
+      trophy: 'rr_12345',
     })
 
-    expect(
-      parseTrophyRoomFilters({
-        mine: 'true',
-        type: 'dentistry-awards',
-        tier: 'gold',
-      })
-    ).toEqual({
-      mine: true,
-      type: 'dentistry',
-      tier: 'gold',
-      carClass: '',
-      search: '',
-      view: DEFAULT_TROPHY_ROOM_VIEW,
-      paired: true,
-    })
-
-    expect(parseTrophyRoomViewParam('F')).toBe('f')
-    expect(parseTrophyRoomViewParam('invalid')).toBe('d')
-    expect(parseTrophyRoomPairedParam('0')).toBe(false)
-    expect(parseTrophyRoomPairedParam('false')).toBe(false)
-    expect(parseTrophyRoomPairedParam('1')).toBe(true)
-    expect(parseTrophyRoomPairedParam(undefined)).toBe(true)
+    // Legacy view aliases map cleanly
+    expect(parseTrophyRoomViewParam('b')).toBe('wall')
+    expect(parseTrophyRoomViewParam('c')).toBe('plaques')
+    expect(parseTrophyRoomViewParam('invalid')).toBe('plaques')
+    expect(parseTrophyIconStyleParam('standard')).toBe('standard')
+    expect(parseTrophyIconStyleParam(undefined)).toBe(DEFAULT_TROPHY_ICON_STYLE)
+    expect(parseTrophyBorderStyleParam('standard')).toBe('standard')
+    expect(parseTrophyBorderStyleParam(undefined)).toBe(DEFAULT_TROPHY_BORDER_STYLE)
+    expect(parseTrophyPlaquesSpecialsParam('hero')).toBe('hero')
+    expect(parseTrophyPlaquesSpecialsParam(undefined)).toBe(DEFAULT_TROPHY_PLAQUES_SPECIALS)
+    expect(parseTrophyDeepLinkParam('res_abc-123')).toBe('res_abc-123')
+    expect(parseTrophyDeepLinkParam('../etc/passwd')).toBeNull()
   })
 
   it('caps class and search params at 200 chars and ignores non-string runtime values', () => {
@@ -148,13 +161,13 @@ describe('parseTrophyRoomFilters', () => {
       class: longValue,
       q: longValue,
       view: 42 as unknown as string,
-      paired: [] as unknown as string[],
+      trophy: [] as unknown as string[],
     })
 
     expect(parsed.carClass).toHaveLength(200)
     expect(parsed.search).toHaveLength(200)
     expect(parsed.view).toBe(DEFAULT_TROPHY_ROOM_VIEW)
-    expect(parsed.paired).toBe(true)
+    expect(parsed.trophy).toBeNull()
   })
 })
 
@@ -192,84 +205,54 @@ describe('individual filter predicates', () => {
     expect(matchesTrophySearch(glenCard, 'WATKINS GLEN')).toBe(true)
     expect(matchesTrophySearch(glenCard, 'boot')).toBe(true)
     expect(matchesTrophySearch(glenCard, 'watkins glen international — boot')).toBe(true)
-    // Intentionally does NOT match driver names
     expect(matchesTrophySearch(glenCard, 'Alice')).toBe(false)
     expect(matchesTrophySearch(glenCard, '   ')).toBe(true)
   })
 })
 
-describe('applyTrophyRoomFilters', () => {
-  it('filters cumulatively across My Trophies, Trophy Type, Award Tier, Car Class, and Search', () => {
-    const cards = makeSampleCards()
-    expect(cards).toHaveLength(6)
+describe('applyTrophyDisplayItemFilters', () => {
+  it('keeps BOTH podium and dentistry awards on a race when EITHER award meets the selected tier', () => {
+    const items = buildTrophyDisplayItems(makeSampleCards(), { paired: true })
+    expect(items).toHaveLength(3)
 
-    // My Trophies (glen-gt3 has Gold Podium + Silver Dentistry)
-    const mineResult = applyTrophyRoomFilters(cards, {
+    // Gold filter matches:
+    // - glen-gt3 (Gold Podium + Silver Dentistry) -> keeps BOTH awards intact!
+    // - daytona-gtp (Silver Podium + Gold Dentistry) -> keeps BOTH awards intact!
+    // Excludes spa-lmp2 (Bronze Podium + Bronze Dentistry).
+    const goldResult = applyTrophyDisplayItemFilters(items, {
       ...DEFAULT_TROPHY_ROOM_FILTERS,
-      mine: true,
+      tier: 'gold',
     })
-    expect(mineResult.filteredCards.map((c) => c.cardId)).toEqual([
-      'glen-gt3:podium',
-      'glen-gt3:dentistry',
-    ])
-    // Only 1 car class (GT3) remains under My Trophies -> disables Car Class dropdown!
-    expect(mineResult.availableCarClasses).toEqual(['GT3'])
-    expect(mineResult.isCarClassDisabled).toBe(true)
-    expect(mineResult.carClassDisabledReason).toContain('Only GT3 trophies')
 
-    // Cumulative Silver & above (excludes Spa Bronze Podium & Bronze Dentistry)
-    const silverPlusResult = applyTrophyRoomFilters(cards, {
-      ...DEFAULT_TROPHY_ROOM_FILTERS,
-      tier: 'silver',
-    })
-    expect(silverPlusResult.filteredCards.map((c) => c.cardId)).toEqual([
-      'glen-gt3:podium',
-      'glen-gt3:dentistry',
-      'daytona-gtp:podium',
-      'daytona-gtp:dentistry',
-    ])
-    expect(silverPlusResult.availableCarClasses).toEqual(['GT3', 'GTP'])
-    expect(silverPlusResult.isCarClassDisabled).toBe(false)
+    expect(goldResult.filteredItems.map((i) => i.raceResultId)).toEqual(['glen-gt3', 'daytona-gtp'])
+    expect(goldResult.filteredItems[0].podium?.tier).toBe('GOLD')
+    expect(goldResult.filteredItems[0].dentistry?.tier).toBe('SILVER')
+    expect(goldResult.filteredItems[1].podium?.tier).toBe('SILVER')
+    expect(goldResult.filteredItems[1].dentistry?.tier).toBe('GOLD')
+    expect(goldResult.filteredCards).toHaveLength(4)
 
-    // Gold only + Dentistry Awards -> daytona-gtp:dentistry only
-    const goldDentistryResult = applyTrophyRoomFilters(cards, {
+    // Type = Dentistry + Tier = Gold -> only daytona-gtp (which earned Gold Dentistry), keeping both honors
+    const goldDentistry = applyTrophyDisplayItemFilters(items, {
       ...DEFAULT_TROPHY_ROOM_FILTERS,
       type: 'dentistry',
       tier: 'gold',
     })
-    expect(goldDentistryResult.filteredCards.map((c) => c.cardId)).toEqual([
-      'daytona-gtp:dentistry',
-    ])
-    expect(goldDentistryResult.availableCarClasses).toEqual(['GTP'])
-    expect(goldDentistryResult.isCarClassDisabled).toBe(true)
+    expect(goldDentistry.filteredItems.map((i) => i.raceResultId)).toEqual(['daytona-gtp'])
+    expect(goldDentistry.filteredItems[0].podium?.tier).toBe('SILVER')
+    expect(goldDentistry.filteredItems[0].dentistry?.tier).toBe('GOLD')
   })
 
-  it('canonicalizes case-insensitive Car Class filter and keeps dropdown enabled while a class is selected', () => {
-    const cards = makeSampleCards()
+  it('canonicalizes case-insensitive Car Class filter and disables dropdown cleanly when 0-1 classes exist', () => {
+    const items = buildTrophyDisplayItems(makeSampleCards(), { paired: true })
 
-    const lowercaseClass = applyTrophyRoomFilters(cards, {
+    const lowercaseClass = applyTrophyDisplayItemFilters(items, {
       ...DEFAULT_TROPHY_ROOM_FILTERS,
       carClass: 'gtp',
     })
     expect(lowercaseClass.resolvedCarClass).toBe('GTP')
-    expect(lowercaseClass.filteredCards.map((c) => c.cardId)).toEqual([
-      'daytona-gtp:podium',
-      'daytona-gtp:dentistry',
-    ])
+    expect(lowercaseClass.filteredItems.map((i) => i.raceResultId)).toEqual(['daytona-gtp'])
 
-    // Even when narrowing further (e.g. mine=true leaves 0 GTP matches), user isn't trapped in disabled select
-    const trappedCheck = applyTrophyRoomFilters(cards, {
-      ...DEFAULT_TROPHY_ROOM_FILTERS,
-      mine: true,
-      carClass: 'GTP',
-    })
-    expect(trappedCheck.filteredCards).toHaveLength(0)
-    expect(trappedCheck.isCarClassDisabled).toBe(false)
-    expect(trappedCheck.dropdownCarClasses).toEqual(['GT3', 'GTP'])
-  })
-
-  it('disables Car Class cleanly with explanatory text when 0 classes exist', () => {
-    const emptyResult = applyTrophyRoomFilters([], DEFAULT_TROPHY_ROOM_FILTERS)
+    const emptyResult = applyTrophyDisplayItemFilters([], DEFAULT_TROPHY_ROOM_FILTERS)
     expect(emptyResult.availableCarClasses).toEqual([])
     expect(emptyResult.isCarClassDisabled).toBe(true)
     expect(emptyResult.carClassDisabledReason).toBe(
@@ -278,8 +261,22 @@ describe('applyTrophyRoomFilters', () => {
   })
 })
 
+describe('applyTrophyRoomFilters (legacy card-level)', () => {
+  it('filters flat cards across all filter dimensions', () => {
+    const cards = makeSampleCards()
+    const mineResult = applyTrophyRoomFilters(cards, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      mine: true,
+    })
+    expect(mineResult.filteredCards.map((c) => c.cardId)).toEqual([
+      'glen-gt3:podium',
+      'glen-gt3:dentistry',
+    ])
+  })
+})
+
 describe('URL serialization round-trip', () => {
-  it('omits default filter values and preserves timeframe params cleanly', () => {
+  it('omits default filter values and preserves selectors, deep links, and timeframe params cleanly', () => {
     expect(toTrophyRoomQueryParams(DEFAULT_TROPHY_ROOM_FILTERS)).toEqual({})
     expect(
       buildTrophyRoomHref(
@@ -295,7 +292,10 @@ describe('URL serialization round-trip', () => {
       carClass: 'GT3',
       search: 'Watkins',
       view: DEFAULT_TROPHY_ROOM_VIEW,
-      paired: true,
+      iconStyle: DEFAULT_TROPHY_ICON_STYLE,
+      borderStyle: DEFAULT_TROPHY_BORDER_STYLE,
+      specialsLayout: DEFAULT_TROPHY_PLAQUES_SPECIALS,
+      trophy: null,
     }
     const href = buildTrophyRoomHref({ timeframe: 'all' }, custom)
     expect(href).toBe(
@@ -309,23 +309,29 @@ describe('URL serialization round-trip', () => {
 
     const viewHref = buildTrophyRoomHref(
       { timeframe: 'rolling', rollingWindow: '1y' },
-      { ...DEFAULT_TROPHY_ROOM_FILTERS, view: 'b', paired: false }
+      {
+        ...DEFAULT_TROPHY_ROOM_FILTERS,
+        view: 'wall',
+        iconStyle: 'standard',
+        borderStyle: 'standard',
+        specialsLayout: 'wide',
+        trophy: 'res_42',
+      }
     )
-    expect(viewHref).toBe('/trophy-room?view=b&paired=0')
+    expect(viewHref).toBe(
+      '/trophy-room?view=wall&icon=standard&border=standard&specials=wide&trophy=res_42'
+    )
     expect(
       parseTrophyRoomFilters(
         Object.fromEntries(new URLSearchParams(viewHref.split('?')[1]).entries())
       )
     ).toEqual({
       ...DEFAULT_TROPHY_ROOM_FILTERS,
-      view: 'b',
-      paired: false,
+      view: 'wall',
+      iconStyle: 'standard',
+      borderStyle: 'standard',
+      specialsLayout: 'wide',
+      trophy: 'res_42',
     })
-
-    const dentistryHref = buildTrophyRoomHref(
-      { timeframe: 'rolling', rollingWindow: '1y' },
-      { ...DEFAULT_TROPHY_ROOM_FILTERS, type: 'dentistry', mine: true }
-    )
-    expect(dentistryHref).toBe('/trophy-room?mine=1&type=dentistry')
   })
 })

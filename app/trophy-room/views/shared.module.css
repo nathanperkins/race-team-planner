@@ -29,6 +29,41 @@
   color: #f8fafc;
 }
 
+.driverChipLink {
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.driverChipLink:hover {
+  border-color: rgba(251, 191, 36, 0.7);
+  background-color: rgba(30, 41, 59, 0.96);
+  color: #fef3c7;
+}
+
+.driverChipLink:hover .driverName {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.driverChipLink:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.driverLinkIcon {
+  color: #94a3b8;
+  flex-shrink: 0;
+  transition: color 150ms ease;
+}
+
+.driverChipLink:hover .driverLinkIcon {
+  color: #fcd34d;
+}
+
 .sizeSm .driverChip {
   padding: 0.125rem 0.45rem 0.125rem 0.2rem;
   font-size: 0.75rem;

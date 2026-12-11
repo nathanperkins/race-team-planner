@@ -85,14 +85,14 @@ describe('getPodiumTier', () => {
 })
 
 describe('getDentistryAward', () => {
-  it('exports strict upper bound defaults (<2, <3, <4) and canonical explanation copy', () => {
+  it('exports inclusive upper bound defaults (<=2, <=3, <=4) and canonical explanation copy', () => {
     expect(DENTISTRY_THRESHOLDS).toEqual({ GOLD: 2, SILVER: 3, BRONZE: 4 })
     expect(DENTISTRY_AWARD_EXPLANATION).toBe(
-      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (duration rounded up to the nearest 5 min).'
     )
   })
 
-  it('enforces strict < 2, < 3, < 4 boundary values', () => {
+  it('enforces inclusive <= 2, <= 3, <= 4 boundary values and rounds duration up to nearest 5 minutes', () => {
     expect(
       getDentistryAward({
         isFinished: true,
@@ -107,40 +107,47 @@ describe('getDentistryAward', () => {
       durationHours: 6,
     })
 
+    // Exact 2.00x/hr (12x in 6h) must be GOLD (inclusive <=)
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 1.99,
-        raceDurationMins: 60,
-      })?.tier
-    ).toBe('GOLD')
-
-    // Exact 2.00x/hr must be SILVER, not GOLD
-    expect(
-      getDentistryAward({
-        isFinished: true,
-        isDisqualified: false,
-        incidents: 2.0,
-        raceDurationMins: 60,
+        incidents: 12,
+        raceDurationMins: 360,
       })
     ).toEqual({
-      tier: 'SILVER',
+      tier: 'GOLD',
       incidentsPerHour: 2,
-      incidents: 2,
-      durationHours: 1,
+      incidents: 12,
+      durationHours: 6,
     })
 
+    // 12x in 5h59m (359m) rounds up to 360m (6h) -> 2.00x/hr -> GOLD
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 2.99,
-        raceDurationMins: 60,
+        incidents: 12,
+        raceDurationMins: 359,
+      })
+    ).toEqual({
+      tier: 'GOLD',
+      incidentsPerHour: 2,
+      incidents: 12,
+      durationHours: 6,
+    })
+
+    // Just over 2.00x/hr -> SILVER
+    expect(
+      getDentistryAward({
+        isFinished: true,
+        isDisqualified: false,
+        incidents: 13,
+        raceDurationMins: 360,
       })?.tier
     ).toBe('SILVER')
 
-    // Exact 3.00x/hr must be BRONZE, not SILVER
+    // Exact 3.00x/hr must be SILVER (inclusive <=)
     expect(
       getDentistryAward({
         isFinished: true,
@@ -149,22 +156,23 @@ describe('getDentistryAward', () => {
         raceDurationMins: 60,
       })
     ).toEqual({
-      tier: 'BRONZE',
+      tier: 'SILVER',
       incidentsPerHour: 3,
       incidents: 3,
       durationHours: 1,
     })
 
+    // Just over 3.00x/hr -> BRONZE
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
-        incidents: 3.99,
+        incidents: 3.01,
         raceDurationMins: 60,
       })?.tier
     ).toBe('BRONZE')
 
-    // Exact 4.00x/hr must return null (no Dentistry Award)
+    // Exact 4.00x/hr must be BRONZE (inclusive <=)
     expect(
       getDentistryAward({
         isFinished: true,
@@ -172,21 +180,46 @@ describe('getDentistryAward', () => {
         incidents: 4.0,
         raceDurationMins: 60,
       })
+    ).toEqual({
+      tier: 'BRONZE',
+      incidentsPerHour: 4,
+      incidents: 4,
+      durationHours: 1,
+    })
+
+    // Over 4.00x/hr must return null (no Dentistry Award)
+    expect(
+      getDentistryAward({
+        isFinished: true,
+        isDisqualified: false,
+        incidents: 4.01,
+        raceDurationMins: 60,
+      })
     ).toBeNull()
   })
 
   it('avoids IEEE 754 floating-point boundary bugs on non-integer hour durations', () => {
-    // 7 incidents in 105 minutes is exact 4.0x/hr -> null
+    // 7 incidents in 105 minutes is exact 4.0x/hr -> BRONZE (inclusive <=)
     expect(
       getDentistryAward({
         isFinished: true,
         isDisqualified: false,
         incidents: 7,
         raceDurationMins: 105,
+      })?.tier
+    ).toBe('BRONZE')
+
+    // 8 incidents in 105 minutes is 4.57x/hr -> null
+    expect(
+      getDentistryAward({
+        isFinished: true,
+        isDisqualified: false,
+        incidents: 8,
+        raceDurationMins: 105,
       })
     ).toBeNull()
 
-    // 7 incidents in 210 minutes is exact 2.0x/hr -> SILVER (not GOLD)
+    // 7 incidents in 210 minutes is exact 2.0x/hr -> GOLD (inclusive <=)
     expect(
       getDentistryAward({
         isFinished: true,
@@ -194,9 +227,9 @@ describe('getDentistryAward', () => {
         incidents: 7,
         raceDurationMins: 210,
       })?.tier
-    ).toBe('SILVER')
+    ).toBe('GOLD')
 
-    // 7 incidents in 140 minutes is exact 3.0x/hr -> BRONZE (not SILVER)
+    // 7 incidents in 140 minutes is exact 3.0x/hr -> SILVER (inclusive <=)
     expect(
       getDentistryAward({
         isFinished: true,
@@ -204,7 +237,7 @@ describe('getDentistryAward', () => {
         incidents: 7,
         raceDurationMins: 140,
       })?.tier
-    ).toBe('BRONZE')
+    ).toBe('SILVER')
   })
 
   it('computes endurance race rates accurately (6h, 12h, 24h)', () => {
@@ -472,8 +505,8 @@ describe('expandTrophyCards', () => {
       makeResult({
         id: 'non-qualifying',
         finishPositionInClass: 7,
-        incidents: 24,
-        raceDurationMins: 360, // exact 4.0x/hr
+        incidents: 25,
+        raceDurationMins: 360, // 4.17x/hr (> 4.0x/hr Bronze threshold)
       }),
       makeResult({
         id: 'no-duration-non-podium',
@@ -514,11 +547,12 @@ describe('expandTrophyCards', () => {
 
     expect(cards).toHaveLength(1)
     expect(cards[0].drivers).toEqual([
-      { custId: 200, name: 'Devon iRacing', isRegisteredUser: false, image: null },
-      { custId: 400, name: 'Driver #400', isRegisteredUser: false, image: null },
-      { custId: 300, name: 'Marcus Bell', isRegisteredUser: false, image: null },
+      { custId: 200, userId: 'u4', name: 'Devon iRacing', isRegisteredUser: true, image: null },
+      { custId: 400, userId: null, name: 'Driver #400', isRegisteredUser: false, image: null },
+      { custId: 300, userId: null, name: 'Marcus Bell', isRegisteredUser: false, image: null },
       {
         custId: 100,
+        userId: 'u1',
         name: 'Nathan Perkins',
         isRegisteredUser: true,
         image: 'https://cdn.discordapp.com/avatars/123/abc.png',

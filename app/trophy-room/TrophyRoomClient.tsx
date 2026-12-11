@@ -2,18 +2,16 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { Database, LayoutGrid, List, RotateCcw, Search, Sparkles, User, X } from 'lucide-react'
 import {
-  Database,
-  Layers,
-  LayoutGrid,
-  RotateCcw,
-  Search,
-  Sparkles,
-  Table2,
-  User,
-  X,
-} from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import ResultsTimeframeFilters from '@/components/ResultsTimeframeFilters'
 import Tooltip from '@/components/Tooltip'
 import {
@@ -23,13 +21,19 @@ import {
 } from '@/lib/results-timeframe-utils'
 import {
   DEFAULT_TROPHY_ROOM_FILTERS,
+  TROPHY_BORDER_STYLE_OPTIONS,
+  TROPHY_ICON_STYLE_OPTIONS,
+  TROPHY_PLAQUES_SPECIALS_OPTIONS,
   TROPHY_ROOM_VIEW_OPTIONS,
   TROPHY_TIER_OPTIONS,
   TROPHY_TYPE_OPTIONS,
-  applyTrophyRoomFilters,
+  applyTrophyDisplayItemFilters,
   buildTrophyRoomHref,
   parseTrophyRoomFilters,
   toTrophyRoomQueryParams,
+  type TrophyBorderStyle,
+  type TrophyIconStyle,
+  type TrophyPlaquesSpecialsLayout,
   type TrophyRoomFilterState,
   type TrophyRoomRawSearchParams,
   type TrophyRoomTierFilter,
@@ -47,13 +51,9 @@ import {
   type TrophyRaceResultInput,
 } from '@/lib/trophy-utils'
 import { DentistryAwardEmblem, PodiumTrophyEmblem } from './TrophyEmblems'
-import CleanWebCardsView from './views/CleanWebCardsView'
-import GlassCabinetView from './views/GlassCabinetView'
 import HeritageWallView from './views/HeritageWallView'
 import MetallicPlaquesView from './views/MetallicPlaquesView'
-import PaddockTableView from './views/PaddockTableView'
 import { PREVIEW_MOCK_RACE_COUNT, buildPreviewMockResults } from './views/previewMockData'
-import SeasonLedgerView from './views/SeasonLedgerView'
 import TrophySpotlightModal from './views/TrophySpotlightModal'
 import styles from './trophy-room.module.css'
 
@@ -71,11 +71,31 @@ interface TrophyRoomClientProps {
 }
 
 const SEARCH_DEBOUNCE_MS = 250
+const VIEW_PREFERENCE_STORAGE_KEY = 'srg:trophy-room:view'
 
-const SHOWCASE_VIEW_OPTIONS = TROPHY_ROOM_VIEW_OPTIONS.filter(
-  (option) => option.category === 'showcase'
-)
-const TABLE_VIEW_OPTIONS = TROPHY_ROOM_VIEW_OPTIONS.filter((option) => option.category === 'table')
+function subscribeViewPreference(callback: () => void): () => void {
+  if (typeof window === 'undefined') return () => {}
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === VIEW_PREFERENCE_STORAGE_KEY) {
+      callback()
+    }
+  }
+  window.addEventListener('storage', onStorage)
+  return () => window.removeEventListener('storage', onStorage)
+}
+
+function getStoredViewPreferenceSnapshot(): TrophyRoomViewMode | null {
+  try {
+    const stored = window.localStorage.getItem(VIEW_PREFERENCE_STORAGE_KEY)
+    return stored === 'plaques' || stored === 'wall' ? stored : null
+  } catch {
+    return null
+  }
+}
+
+function getServerViewPreferenceSnapshot(): TrophyRoomViewMode | null {
+  return null
+}
 
 function parseSampleQueryParam(raw: string | string[] | undefined): boolean | null {
   const value = Array.isArray(raw) ? raw[0] : raw
@@ -102,6 +122,11 @@ function parseSampleQueryParam(raw: string | string[] | undefined): boolean | nu
     return true
   }
   return null
+}
+
+function hasExplicitViewParam(raw: string | string[] | undefined): boolean {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' && value.trim().length > 0
 }
 
 export default function TrophyRoomClient({
@@ -131,6 +156,12 @@ export default function TrophyRoomClient({
   const resolvedDefaultUseSampleData = defaultUseSampleData ?? process.env.NODE_ENV !== 'test'
   const lastDispatchedSearchRef = useRef(parsedRawFilters.search)
 
+  const storedViewPreference = useSyncExternalStore(
+    subscribeViewPreference,
+    getStoredViewPreferenceSnapshot,
+    getServerViewPreferenceSnapshot
+  )
+
   const [useSampleData, setUseSampleData] = useState<boolean>(
     parsedSampleParam ?? resolvedDefaultUseSampleData
   )
@@ -138,24 +169,41 @@ export default function TrophyRoomClient({
   const [typeFilter, setTypeFilter] = useState<TrophyRoomTypeFilter>(parsedRawFilters.type)
   const [tierFilter, setTierFilter] = useState<TrophyRoomTierFilter>(parsedRawFilters.tier)
   const [carClassFilter, setCarClassFilter] = useState(parsedRawFilters.carClass)
-  const [viewMode, setViewMode] = useState<TrophyRoomViewMode>(parsedRawFilters.view)
-  const [paired, setPaired] = useState(parsedRawFilters.paired)
-  const [density, setDensity] = useState<'showcase' | 'compact'>('showcase')
-  const [inspectedItem, setInspectedItem] = useState<TrophyDisplayItem | null>(null)
+  const [explicitViewMode, setExplicitViewMode] = useState<TrophyRoomViewMode | null>(
+    hasExplicitViewParam(rawSearchParams.view) ? parsedRawFilters.view : null
+  )
+  const [iconStyle, setIconStyle] = useState<TrophyIconStyle>(parsedRawFilters.iconStyle)
+  const [borderStyle, setBorderStyle] = useState<TrophyBorderStyle>(parsedRawFilters.borderStyle)
+  const [specialsLayout, setSpecialsLayout] = useState<TrophyPlaquesSpecialsLayout>(
+    parsedRawFilters.specialsLayout
+  )
+  const [inspectedTrophyId, setInspectedTrophyId] = useState<string | null>(parsedRawFilters.trophy)
   const [searchInput, setSearchInput] = useState(parsedRawFilters.search)
   const [lastDispatchedSearch, setLastDispatchedSearch] = useState(parsedRawFilters.search)
   const [inFlightSearches, setInFlightSearches] = useState<string[]>([])
+
+  const viewMode: TrophyRoomViewMode =
+    explicitViewMode ?? storedViewPreference ?? parsedRawFilters.view
 
   const [prevSampleParam, setPrevSampleParam] = useState(parsedSampleParam)
   if (parsedSampleParam !== prevSampleParam) {
     setPrevSampleParam(parsedSampleParam)
     if (parsedSampleParam !== null) {
       setUseSampleData(parsedSampleParam)
-      setInspectedItem(null)
     }
   }
 
-  const rawDiscreteKey = `${parsedRawFilters.mine ? '1' : '0'}|${parsedRawFilters.type}|${parsedRawFilters.tier}|${parsedRawFilters.carClass}|${parsedRawFilters.view}|${parsedRawFilters.paired ? '1' : '0'}`
+  const rawDiscreteKey = [
+    parsedRawFilters.mine ? '1' : '0',
+    parsedRawFilters.type,
+    parsedRawFilters.tier,
+    parsedRawFilters.carClass,
+    parsedRawFilters.view,
+    parsedRawFilters.iconStyle,
+    parsedRawFilters.borderStyle,
+    parsedRawFilters.specialsLayout,
+    parsedRawFilters.trophy ?? '',
+  ].join('|')
   const [prevRawDiscreteKey, setPrevRawDiscreteKey] = useState(rawDiscreteKey)
   if (rawDiscreteKey !== prevRawDiscreteKey) {
     setPrevRawDiscreteKey(rawDiscreteKey)
@@ -163,9 +211,13 @@ export default function TrophyRoomClient({
     setTypeFilter(parsedRawFilters.type)
     setTierFilter(parsedRawFilters.tier)
     setCarClassFilter(parsedRawFilters.carClass)
-    setViewMode(parsedRawFilters.view)
-    setPaired(parsedRawFilters.paired)
-    setInspectedItem(null)
+    if (hasExplicitViewParam(rawSearchParams.view)) {
+      setExplicitViewMode(parsedRawFilters.view)
+    }
+    setIconStyle(parsedRawFilters.iconStyle)
+    setBorderStyle(parsedRawFilters.borderStyle)
+    setSpecialsLayout(parsedRawFilters.specialsLayout)
+    setInspectedTrophyId(parsedRawFilters.trophy)
   }
 
   const [prevRawSearch, setPrevRawSearch] = useState(parsedRawFilters.search)
@@ -194,29 +246,34 @@ export default function TrophyRoomClient({
 
   useEffect(() => clearPendingSearchSync, [clearPendingSearchSync])
 
-  const sampleResults = useMemo(
-    () => buildPreviewMockResults(now, viewerCustomerId),
-    [now, viewerCustomerId]
+  const activeSourceResults = useMemo(
+    () => (useSampleData ? buildPreviewMockResults(serverNowIso, viewerCustomerId) : results),
+    [useSampleData, serverNowIso, viewerCustomerId, results]
   )
 
-  const activeResults = useSampleData ? sampleResults : results
+  const allCards = useMemo(
+    () => expandTrophyCards(activeSourceResults, { viewerCustomerId }),
+    [activeSourceResults, viewerCustomerId]
+  )
 
-  const allEligibleCards = useMemo(
-    () =>
-      expandTrophyCards(activeResults, {
-        viewerCustomerId,
-      }),
-    [activeResults, viewerCustomerId]
+  const allDisplayItems = useMemo(
+    () => buildTrophyDisplayItems(allCards, { paired: true }),
+    [allCards]
   )
 
   const filter = useMemo(
-    () => resolveResultsTimeframeFilter(allEligibleCards, rawSearchParams, now),
-    [allEligibleCards, rawSearchParams, now]
+    () => resolveResultsTimeframeFilter(allCards, rawSearchParams, now),
+    [allCards, rawSearchParams, now]
   )
 
   const timeframeCards = useMemo(
-    () => allEligibleCards.filter((card) => matchesResultsTimeframe(card.startTime, filter, now)),
-    [allEligibleCards, filter, now]
+    () => allCards.filter((card) => matchesResultsTimeframe(card.startTime, filter)),
+    [allCards, filter]
+  )
+
+  const timeframeDisplayItems = useMemo(
+    () => buildTrophyDisplayItems(timeframeCards, { paired: true }),
+    [timeframeCards]
   )
 
   const activeFilters: TrophyRoomFilterState = useMemo(
@@ -227,24 +284,46 @@ export default function TrophyRoomClient({
       carClass: carClassFilter,
       search: searchInput,
       view: viewMode,
-      paired,
+      iconStyle,
+      borderStyle,
+      specialsLayout,
+      trophy: inspectedTrophyId,
     }),
-    [mine, typeFilter, tierFilter, carClassFilter, searchInput, viewMode, paired]
+    [
+      mine,
+      typeFilter,
+      tierFilter,
+      carClassFilter,
+      searchInput,
+      viewMode,
+      iconStyle,
+      borderStyle,
+      specialsLayout,
+      inspectedTrophyId,
+    ]
   )
 
   const filterResult = useMemo(
     () =>
-      applyTrophyRoomFilters(timeframeCards, activeFilters, {
+      applyTrophyDisplayItemFilters(timeframeDisplayItems, activeFilters, {
         viewerCustomerId,
       }),
-    [timeframeCards, activeFilters, viewerCustomerId]
+    [timeframeDisplayItems, activeFilters, viewerCustomerId]
   )
 
+  const displayItems = filterResult.filteredItems
   const cards = filterResult.filteredCards
-
-  const displayItems = useMemo(() => buildTrophyDisplayItems(cards, { paired }), [cards, paired])
-
   const teamTotals = useMemo(() => computeTeamTrophyTotals(cards), [cards])
+
+  // Look up deep-linked / inspected award across ALL earned awards (even if outside the active timeframe)
+  const inspectedItem = useMemo(() => {
+    if (!inspectedTrophyId) return null
+    return (
+      allDisplayItems.find(
+        (item) => item.raceResultId === inspectedTrophyId || item.itemId === inspectedTrophyId
+      ) ?? null
+    )
+  }, [allDisplayItems, inspectedTrophyId])
 
   const timeframeSelection: TrophyRoomTimeframeSelection = useMemo(() => {
     if (filter.timeframe === 'all') {
@@ -259,14 +338,16 @@ export default function TrophyRoomClient({
     return { timeframe: 'rolling', rollingWindow: filter.selectedRollingWindow }
   }, [filter.timeframe, filter.selectedRollingWindow, filter.selectedYear, filter.selectedSeason])
 
-  const extraQueryParams = useMemo(
-    () =>
-      toTrophyRoomQueryParams({
-        ...activeFilters,
-        carClass: filterResult.resolvedCarClass,
-      }),
-    [activeFilters, filterResult.resolvedCarClass]
-  )
+  const extraQueryParams = useMemo(() => {
+    const params = toTrophyRoomQueryParams({
+      ...activeFilters,
+      carClass: filterResult.resolvedCarClass,
+    })
+    if (parsedSampleParam !== null) {
+      params.sample = useSampleData ? '1' : '0'
+    }
+    return params
+  }, [activeFilters, filterResult.resolvedCarClass, parsedSampleParam, useSampleData])
 
   const pushUrl = useCallback(
     (href: string, mode: 'push' | 'replace' = 'push') => {
@@ -290,7 +371,10 @@ export default function TrophyRoomClient({
   }, [clearPendingSearchSync, searchInput])
 
   const syncFiltersToUrl = useCallback(
-    (nextFilters: TrophyRoomFilterState, options?: { mode?: 'push' | 'replace' }) => {
+    (
+      nextFilters: TrophyRoomFilterState,
+      options?: { mode?: 'push' | 'replace'; sampleOverride?: boolean }
+    ) => {
       clearPendingSearchSync()
       const nextSearch = nextFilters.search.trim()
       if (nextSearch !== lastDispatchedSearchRef.current) {
@@ -298,10 +382,20 @@ export default function TrophyRoomClient({
         setLastDispatchedSearch(nextSearch)
         setInFlightSearches((prev) => [...prev.slice(-19), nextSearch])
       }
-      const href = buildTrophyRoomHref(timeframeSelection, nextFilters)
+      const queryParams = toTrophyRoomQueryParams(nextFilters)
+      const sampleVal =
+        options?.sampleOverride !== undefined
+          ? options.sampleOverride
+          : parsedSampleParam !== null
+            ? useSampleData
+            : null
+      if (sampleVal !== null) {
+        queryParams.sample = sampleVal ? '1' : '0'
+      }
+      const href = buildResultsTimeframeHref('/trophy-room', timeframeSelection, queryParams)
       pushUrl(href, options?.mode ?? 'push')
     },
-    [clearPendingSearchSync, pushUrl, timeframeSelection]
+    [clearPendingSearchSync, parsedSampleParam, pushUrl, timeframeSelection, useSampleData]
   )
 
   const handleSearchChange = (nextValue: string) => {
@@ -312,13 +406,9 @@ export default function TrophyRoomClient({
       return
     }
     const snapshotFilters: TrophyRoomFilterState = {
-      mine,
-      type: typeFilter,
-      tier: tierFilter,
+      ...activeFilters,
       carClass: filterResult.resolvedCarClass,
       search: trimmedSearch,
-      view: viewMode,
-      paired,
     }
     searchTimerRef.current = setTimeout(() => {
       searchTimerRef.current = null
@@ -352,19 +442,77 @@ export default function TrophyRoomClient({
   }
 
   const handleViewChange = (nextView: TrophyRoomViewMode) => {
-    setViewMode(nextView)
-    syncFiltersToUrl({ ...activeFilters, carClass: filterResult.resolvedCarClass, view: nextView })
+    setExplicitViewMode(nextView)
+    try {
+      window.localStorage.setItem(VIEW_PREFERENCE_STORAGE_KEY, nextView)
+    } catch {
+      // Ignore storage errors
+    }
+    syncFiltersToUrl(
+      { ...activeFilters, carClass: filterResult.resolvedCarClass, view: nextView },
+      { mode: 'replace' }
+    )
   }
 
-  const handleTogglePaired = () => {
-    const nextPaired = !paired
-    setPaired(nextPaired)
-    syncFiltersToUrl({
-      ...activeFilters,
-      carClass: filterResult.resolvedCarClass,
-      paired: nextPaired,
-    })
+  const handleIconStyleChange = (nextStyle: TrophyIconStyle) => {
+    setIconStyle(nextStyle)
+    syncFiltersToUrl(
+      { ...activeFilters, carClass: filterResult.resolvedCarClass, iconStyle: nextStyle },
+      { mode: 'replace' }
+    )
   }
+
+  const handleBorderStyleChange = (nextStyle: TrophyBorderStyle) => {
+    setBorderStyle(nextStyle)
+    syncFiltersToUrl(
+      { ...activeFilters, carClass: filterResult.resolvedCarClass, borderStyle: nextStyle },
+      { mode: 'replace' }
+    )
+  }
+
+  const handleSpecialsLayoutChange = (nextLayout: TrophyPlaquesSpecialsLayout) => {
+    setSpecialsLayout(nextLayout)
+    syncFiltersToUrl(
+      { ...activeFilters, carClass: filterResult.resolvedCarClass, specialsLayout: nextLayout },
+      { mode: 'replace' }
+    )
+  }
+
+  const handleDataSourceChange = (nextSample: boolean) => {
+    setUseSampleData(nextSample)
+    setInspectedTrophyId(null)
+    syncFiltersToUrl(
+      { ...activeFilters, carClass: filterResult.resolvedCarClass, trophy: null },
+      { mode: 'replace', sampleOverride: nextSample }
+    )
+  }
+
+  const handleInspectItem = useCallback(
+    (item: TrophyDisplayItem) => {
+      setInspectedTrophyId(item.raceResultId)
+      syncFiltersToUrl(
+        {
+          ...activeFilters,
+          carClass: filterResult.resolvedCarClass,
+          trophy: item.raceResultId,
+        },
+        { mode: 'replace' }
+      )
+    },
+    [activeFilters, filterResult.resolvedCarClass, syncFiltersToUrl]
+  )
+
+  const handleCloseModal = useCallback(() => {
+    setInspectedTrophyId(null)
+    syncFiltersToUrl(
+      {
+        ...activeFilters,
+        carClass: filterResult.resolvedCarClass,
+        trophy: null,
+      },
+      { mode: 'replace' }
+    )
+  }, [activeFilters, filterResult.resolvedCarClass, syncFiltersToUrl])
 
   const handleClearSearch = () => {
     setSearchInput('')
@@ -383,39 +531,33 @@ export default function TrophyRoomClient({
     syncFiltersToUrl({
       ...DEFAULT_TROPHY_ROOM_FILTERS,
       view: viewMode,
-      paired,
+      iconStyle,
+      borderStyle,
+      specialsLayout,
+      trophy: inspectedTrophyId,
     })
   }
 
-  const handleCloseSpotlight = useCallback(() => {
-    setInspectedItem(null)
-  }, [])
-
-  const handleDataSourceChange = (nextUseSampleData: boolean) => {
-    if (nextUseSampleData === useSampleData) {
-      return
-    }
-    setUseSampleData(nextUseSampleData)
-    setInspectedItem(null)
-  }
-
-  const hasAnyTrophies = allEligibleCards.length > 0
-  const isPeriodEmpty = hasAnyTrophies && timeframeCards.length === 0 && filter.timeframe !== 'all'
-  const isFilterEmpty = timeframeCards.length > 0 && cards.length === 0
+  const isPeriodEmpty = timeframeDisplayItems.length === 0 && allDisplayItems.length > 0
+  const isFilterEmpty = timeframeDisplayItems.length > 0 && displayItems.length === 0
 
   const toolbarSummary = useMemo(() => {
-    const podiumLabel = `${teamTotals.podiumTotal} ${teamTotals.podiumTotal === 1 ? 'Podium' : 'Podiums'}`
-    const dentistryLabel = `${teamTotals.dentistryTotal} Dentistry`
+    const podiumCount = teamTotals.podiumTotal
+    const dentistryCount = teamTotals.dentistryTotal
+    const totalCount = cards.length
+    const podiumNoun = podiumCount === 1 ? 'Podium' : 'Podiums'
     if (filterResult.hasActiveFilters) {
-      return `Showing ${cards.length} of ${timeframeCards.length} ${timeframeCards.length === 1 ? 'trophy' : 'trophies'} · ${podiumLabel} · ${dentistryLabel}`
+      const poolNoun = timeframeCards.length === 1 ? 'trophy' : 'trophies'
+      return `Showing ${totalCount} of ${timeframeCards.length} ${poolNoun} · ${podiumCount} ${podiumNoun} · ${dentistryCount} Dentistry`
     }
-    return `${cards.length} ${cards.length === 1 ? 'trophy' : 'trophies'} · ${podiumLabel} · ${dentistryLabel}`
+    const trophyNoun = totalCount === 1 ? 'trophy' : 'trophies'
+    return `${totalCount} ${trophyNoun} · ${podiumCount} ${podiumNoun} · ${dentistryCount} Dentistry`
   }, [
+    cards.length,
+    timeframeCards.length,
     teamTotals.podiumTotal,
     teamTotals.dentistryTotal,
     filterResult.hasActiveFilters,
-    cards.length,
-    timeframeCards.length,
   ])
 
   const renderActiveView = () => {
@@ -423,30 +565,21 @@ export default function TrophyRoomClient({
       items: displayItems,
       timeZone: viewerTimeZone,
       viewerCustomerId,
-      paired,
-      onInspect: setInspectedItem,
+      iconStyle,
+      borderStyle,
+      specialsLayout,
+      onInspect: handleInspectItem,
     }
 
-    switch (viewMode) {
-      case 'a':
-        return <GlassCabinetView {...sharedProps} />
-      case 'b':
-        return <HeritageWallView {...sharedProps} density={density} />
-      case 'c':
-        return <MetallicPlaquesView {...sharedProps} />
-      case 'e':
-        return <PaddockTableView {...sharedProps} />
-      case 'f':
-        return <SeasonLedgerView {...sharedProps} />
-      case 'd':
-      default:
-        return <CleanWebCardsView {...sharedProps} />
+    if (viewMode === 'wall') {
+      return <HeritageWallView {...sharedProps} />
     }
+    return <MetallicPlaquesView {...sharedProps} />
   }
 
   return (
-    <div className={styles.container}>
-      <div className={styles.content}>
+    <div className={styles.page}>
+      <div className={styles.container}>
         <header className={styles.header}>
           <div className={styles.titleGroup}>
             <h1 className={styles.title}>Trophy Room</h1>
@@ -469,16 +602,16 @@ export default function TrophyRoomClient({
           />
         </header>
 
-        <section className={styles.previewBar} aria-label="Trophy Room layout switcher">
+        <section className={styles.previewBar} aria-label="Trophy Room layout and style controls">
           <div className={styles.previewBarTop}>
             <div className={styles.previewGroups}>
-              <div className={styles.previewGroup} role="group" aria-label="Showcase views">
+              <div className={styles.previewGroup} role="group" aria-label="Trophy Room view">
                 <span className={styles.previewGroupLabel}>
                   <LayoutGrid size={13} aria-hidden="true" />
-                  <span>Showcase</span>
+                  <span>View</span>
                 </span>
                 <div className={styles.previewButtonTrack}>
-                  {SHOWCASE_VIEW_OPTIONS.map((option) => (
+                  {TROPHY_ROOM_VIEW_OPTIONS.map((option) => (
                     <button
                       key={option.id}
                       type="button"
@@ -487,38 +620,91 @@ export default function TrophyRoomClient({
                       className={`${styles.previewButton} ${
                         viewMode === option.id ? styles.previewButtonActive : ''
                       }`}
-                      title={`${option.shortLabel}: ${option.title} (${option.badge})`}
+                      title={`${option.title} (${option.badge})`}
                     >
-                      <span className={styles.previewKey}>{option.shortLabel}</span>
+                      {option.id === 'plaques' ? (
+                        <LayoutGrid size={13} aria-hidden="true" />
+                      ) : (
+                        <List size={13} aria-hidden="true" />
+                      )}
                       <span className={styles.previewLabel}>{option.title}</span>
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className={styles.previewGroup} role="group" aria-label="Table views">
+              <div className={styles.previewGroup} role="group" aria-label="Icon style">
                 <span className={styles.previewGroupLabel}>
-                  <Table2 size={13} aria-hidden="true" />
-                  <span>Table</span>
+                  <span>Icons</span>
                 </span>
                 <div className={styles.previewButtonTrack}>
-                  {TABLE_VIEW_OPTIONS.map((option) => (
+                  {TROPHY_ICON_STYLE_OPTIONS.map((option) => (
                     <button
-                      key={option.id}
+                      key={option.value}
                       type="button"
-                      aria-pressed={viewMode === option.id}
-                      onClick={() => handleViewChange(option.id)}
+                      aria-pressed={iconStyle === option.value}
+                      onClick={() => handleIconStyleChange(option.value)}
                       className={`${styles.previewButton} ${
-                        viewMode === option.id ? styles.previewButtonActive : ''
+                        iconStyle === option.value ? styles.previewButtonActive : ''
                       }`}
-                      title={`${option.shortLabel}: ${option.title} (${option.badge})`}
                     >
-                      <span className={styles.previewKey}>{option.shortLabel}</span>
-                      <span className={styles.previewLabel}>{option.title}</span>
+                      <span className={styles.previewLabel}>{option.label}</span>
                     </button>
                   ))}
                 </div>
               </div>
+
+              <div
+                className={styles.previewGroup}
+                role="group"
+                aria-label="Border and background style"
+              >
+                <span className={styles.previewGroupLabel}>
+                  <span>Background</span>
+                </span>
+                <div className={styles.previewButtonTrack}>
+                  {TROPHY_BORDER_STYLE_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={borderStyle === option.value}
+                      onClick={() => handleBorderStyleChange(option.value)}
+                      className={`${styles.previewButton} ${
+                        borderStyle === option.value ? styles.previewButtonActive : ''
+                      }`}
+                    >
+                      <span className={styles.previewLabel}>{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {viewMode === 'plaques' && (
+                <div
+                  className={styles.previewGroup}
+                  role="group"
+                  aria-label="Special events layout"
+                >
+                  <span className={styles.previewGroupLabel}>
+                    <span>Specials</span>
+                  </span>
+                  <div className={styles.previewButtonTrack}>
+                    {TROPHY_PLAQUES_SPECIALS_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={specialsLayout === option.value}
+                        onClick={() => handleSpecialsLayoutChange(option.value)}
+                        className={`${styles.previewButton} ${
+                          specialsLayout === option.value ? styles.previewButtonActive : ''
+                        }`}
+                      >
+                        <span className={styles.previewLabel}>{option.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className={styles.previewToggles}>
@@ -550,45 +736,6 @@ export default function TrophyRoomClient({
                   <span>Live DB ({results.length})</span>
                 </button>
               </div>
-
-              <button
-                type="button"
-                aria-pressed={paired}
-                onClick={handleTogglePaired}
-                className={`${styles.pairToggleButton} ${paired ? styles.pairToggleButtonActive : ''}`}
-              >
-                <Layers size={14} aria-hidden="true" />
-                <span>Pair Double-Awards</span>
-              </button>
-
-              {viewMode === 'b' && (
-                <div
-                  className={styles.densityGroup}
-                  role="group"
-                  aria-label="Heritage Wall density"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={density === 'showcase'}
-                    onClick={() => setDensity('showcase')}
-                    className={`${styles.densityButton} ${
-                      density === 'showcase' ? styles.densityButtonActive : ''
-                    }`}
-                  >
-                    Showcase
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={density === 'compact'}
-                    onClick={() => setDensity('compact')}
-                    className={`${styles.densityButton} ${
-                      density === 'compact' ? styles.densityButtonActive : ''
-                    }`}
-                  >
-                    Compact Archive
-                  </button>
-                </div>
-              )}
             </div>
           </div>
 
@@ -806,7 +953,7 @@ export default function TrophyRoomClient({
             </h2>
             <p className={styles.emptyDescription}>
               {isFilterEmpty
-                ? `${timeframeCards.length} ${timeframeCards.length === 1 ? 'trophy is' : 'trophies are'} available in ${filter.periodLabel}, but none match the active filter combination.`
+                ? `${timeframeDisplayItems.length} ${timeframeDisplayItems.length === 1 ? 'race is' : 'races are'} available in ${filter.periodLabel}, but none match the active filter combination.`
                 : isPeriodEmpty
                   ? 'No podium finishes or clean-driving Dentistry Awards were recorded during this time period.'
                   : 'Podium finishes and clean-driving Dentistry Awards from completed team races will appear here automatically once official results sync.'}
@@ -851,40 +998,28 @@ export default function TrophyRoomClient({
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className={styles.emptySecondaryButton}
+                    className={styles.emptySecondaryActionButton}
                   >
                     Reset filters
                   </button>
                 )}
               </div>
             ) : (
-              <>
-                <div className={styles.emptyCriteria}>
-                  <span className={styles.criteriaPill}>Podium: 1st–3rd in class</span>
-                  <span className={styles.criteriaPill}>
-                    Dentistry: Gold &lt; {DENTISTRY_THRESHOLDS.GOLD}x/hr · Silver &lt;{' '}
-                    {DENTISTRY_THRESHOLDS.SILVER}x/hr · Bronze &lt; {DENTISTRY_THRESHOLDS.BRONZE}
-                    x/hr
-                  </span>
-                </div>
-                {filterResult.hasActiveFilters && (
-                  <div className={styles.emptyActionsTopGap}>
-                    <button
-                      type="button"
-                      onClick={handleResetFilters}
-                      className={styles.emptyActionButton}
-                    >
-                      Reset filters
-                    </button>
-                  </div>
-                )}
-              </>
+              <Link href="/events" className={styles.emptyAction}>
+                Browse Upcoming Events
+              </Link>
             )}
           </section>
         )}
 
-        <footer className={styles.footnote} aria-label="Award criteria">
-          <strong>Podium Trophies</strong> award 1st–3rd in class. {DENTISTRY_AWARD_EXPLANATION}
+        <footer className={styles.dentistryFooter} aria-label="Dentistry Award criteria">
+          <p className={styles.dentistryFooterText}>
+            <strong>Dentistry Awards</strong> celebrate clean driving in finished, non-disqualified
+            team races: <strong>Gold ≤ {DENTISTRY_THRESHOLDS.GOLD}x/hr</strong> ·{' '}
+            <strong>Silver ≤ {DENTISTRY_THRESHOLDS.SILVER}x/hr</strong> ·{' '}
+            <strong>Bronze ≤ {DENTISTRY_THRESHOLDS.BRONZE}x/hr</strong> (race duration rounded up to
+            the nearest 5 min).
+          </p>
         </footer>
       </div>
 
@@ -892,7 +1027,8 @@ export default function TrophyRoomClient({
         item={inspectedItem}
         timeZone={viewerTimeZone}
         viewerCustomerId={viewerCustomerId}
-        onClose={handleCloseSpotlight}
+        iconStyle={iconStyle}
+        onClose={handleCloseModal}
       />
     </div>
   )

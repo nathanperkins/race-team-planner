@@ -834,10 +834,314 @@
   }
 }
 
+/* =====================================================================
+   ORNATE TIER BORDER ESCALATION (Bronze -> Silver -> Gold)
+   ===================================================================== */
+.ornateBorder.tierGold .plaqueFrame {
+  padding: 2.5px;
+}
+
+.ornateBorder.tierGold .plaqueFrameBg {
+  background: linear-gradient(
+    135deg,
+    #fef9c3 0%,
+    #f59e0b 26%,
+    #fde047 50%,
+    #b45309 74%,
+    #fef08a 100%
+  );
+}
+
+.ornateBorder.tierBronze .engravedBorder {
+  border-color: rgba(234, 140, 56, 0.24);
+}
+
+.ornateBorder.tierSilver .engravedBorder {
+  border-color: rgba(226, 232, 240, 0.36);
+  box-shadow:
+    inset 0 0 0 2px rgba(15, 23, 42, 0.72),
+    inset 0 0 0 3px rgba(203, 213, 225, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.ornateBorder.tierGold .engravedBorder {
+  border: 1.25px solid rgba(253, 224, 71, 0.52);
+  box-shadow:
+    inset 0 0 0 2.5px rgba(15, 23, 42, 0.8),
+    inset 0 0 0 3.5px rgba(251, 191, 36, 0.28),
+    inset 0 1px 10px rgba(254, 240, 138, 0.14);
+}
+
+.ornateBorder.tierBronze .rivet {
+  width: 5.5px;
+  height: 5.5px;
+  background: radial-gradient(circle at 35% 35%, #fed7aa 0%, #9a3412 55%, #2d0c04 100%);
+  opacity: 0.72;
+}
+
+.ornateBorder.tierGold .rivet {
+  background: radial-gradient(circle at 35% 35%, #fef9c3 0%, #f59e0b 50%, #78350f 100%);
+  box-shadow:
+    0 0 5px rgba(253, 224, 71, 0.55),
+    0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.filigree {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+.filigree svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.filigreeTl {
+  top: 8px;
+  left: 8px;
+}
+
+.filigreeTr {
+  top: 8px;
+  right: 8px;
+  transform: rotate(90deg);
+}
+
+.filigreeBr {
+  bottom: 8px;
+  right: 8px;
+  transform: rotate(180deg);
+}
+
+.filigreeBl {
+  bottom: 8px;
+  left: 8px;
+  transform: rotate(-90deg);
+}
+
+/* =====================================================================
+   PREMIER HERO PLAQUE & WIDE 2-COLUMN SPECIAL EVENT PLAQUES
+   ===================================================================== */
+.heroSection {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.heroSectionTitle {
+  color: #fcd34d;
+}
+
+.heroHeaderLeft {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.heroDateTag {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fde68a;
+}
+
+.heroGrid {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr) 244px;
+  gap: 24px;
+  align-items: center;
+  padding: 16px 12px 10px;
+}
+
+.heroMedallionCol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.heroCenterCol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.heroEventTitle {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+
+.heroTelemetryCol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.heroTeleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.heroTeleBox {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.heroTeleVal {
+  font-size: 17px;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+.heroTeleAccent {
+  color: #fcd34d;
+}
+
+.heroInspectRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.medallionHeroSingle {
+  width: 132px;
+  height: 132px;
+}
+
+.medallionHeroDualPodium {
+  width: 108px;
+  height: 108px;
+}
+
+.medallionHeroDualDentistry {
+  width: 100px;
+  height: 100px;
+}
+
+.isWide {
+  grid-column: span 2;
+}
+
+.wideBody {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+  padding: 10px 6px 6px;
+}
+
+.wideMedallionCol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wideDetailsCol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.identityBlockLeft {
+  align-items: flex-start;
+  text-align: left;
+  padding: 0;
+}
+
+.awardRowLeft {
+  justify-content: flex-start;
+}
+
+.trackLineLeft {
+  justify-content: flex-start;
+}
+
+.eventTitleWide {
+  font-size: 18px;
+}
+
+.telemetryStripWide {
+  margin: 0;
+}
+
+.medallionWideSingle {
+  width: 122px;
+  height: 122px;
+}
+
+.medallionWideDualPodium {
+  width: 98px;
+  height: 98px;
+}
+
+.medallionWideDualDentistry {
+  width: 92px;
+  height: 92px;
+}
+
+@media (max-width: 960px) {
+  .heroGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .heroCenterCol {
+    align-items: center;
+    text-align: center;
+  }
+
+  .heroCenterCol .awardRowLeft,
+  .heroCenterCol .trackLineLeft {
+    justify-content: center;
+  }
+
+  .heroInspectRow {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 780px) {
+  .wideBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .identityBlockLeft {
+    align-items: center;
+    text-align: center;
+  }
+
+  .wideDetailsCol .awardRowLeft,
+  .wideDetailsCol .trackLineLeft {
+    justify-content: center;
+  }
+}
+
 @media (max-width: 640px) {
   .plaqueGrid {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
+  }
+
+  .isWide {
+    grid-column: span 1;
   }
 
   .plaqueInner {
@@ -853,17 +1157,23 @@
     padding: 7px 4px;
   }
 
-  .medallionSingle {
+  .medallionSingle,
+  .medallionWideSingle,
+  .medallionHeroSingle {
     width: 102px;
     height: 102px;
   }
 
-  .medallionDualPodium {
+  .medallionDualPodium,
+  .medallionWideDualPodium,
+  .medallionHeroDualPodium {
     width: 82px;
     height: 82px;
   }
 
-  .medallionDualDentistry {
+  .medallionDualDentistry,
+  .medallionWideDualDentistry,
+  .medallionHeroDualDentistry {
     width: 76px;
     height: 76px;
   }

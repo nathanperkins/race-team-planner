@@ -1455,7 +1455,7 @@ describe('results-sync-service', () => {
         })
       )
       expect(vi.mocked(sendRaceResultNotification).mock.calls[0]?.[0]?.trophyRoomUrl).toBe(
-        'https://planner.example.com/trophy-room'
+        'https://planner.example.com/trophy-room?trophy=rr-80123456--330963'
       )
       vi.unstubAllEnvs()
     })

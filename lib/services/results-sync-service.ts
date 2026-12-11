@@ -2454,7 +2454,7 @@ async function executeRaceResultsSync(
               eventUrl: targetEventId
                 ? `${baseUrl}/events?eventId=${encodeURIComponent(targetEventId)}`
                 : null,
-              trophyRoomUrl: `${baseUrl}/trophy-room`,
+              trophyRoomUrl: `${baseUrl}/trophy-room?trophy=${encodeURIComponent(upsertRes.raceResult.id)}`,
             })
           } catch (notifyError) {
             logger.warn(

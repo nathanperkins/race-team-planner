@@ -18,6 +18,7 @@ const PREVIEW_DRIVERS = {
     custId: PREVIEW_VIEWER_CUST_ID,
     displayName: 'Alex Mercer',
     user: {
+      id: 'preview-user-alex',
       name: 'Alex Mercer',
       image: 'https://api.dicebear.com/9.x/avataaars/svg?seed=AlexMercer',
     },
@@ -26,6 +27,7 @@ const PREVIEW_DRIVERS = {
     custId: 990102,
     displayName: 'Maya Chen',
     user: {
+      id: 'preview-user-maya',
       name: 'Maya Chen',
       image: 'https://api.dicebear.com/9.x/avataaars/svg?seed=MayaChen',
     },
@@ -34,6 +36,7 @@ const PREVIEW_DRIVERS = {
     custId: 990103,
     displayName: 'Lucas Meyer',
     user: {
+      id: 'preview-user-lucas',
       name: 'Lucas Meyer',
       image: 'https://api.dicebear.com/9.x/avataaars/svg?seed=LucasMeyer',
     },
@@ -42,6 +45,7 @@ const PREVIEW_DRIVERS = {
     custId: 990104,
     displayName: 'Sofia Rossi',
     user: {
+      id: 'preview-user-sofia',
       name: 'Sofia Rossi',
       image: null,
     },
@@ -50,6 +54,7 @@ const PREVIEW_DRIVERS = {
     custId: 990105,
     displayName: 'Marcus Webb',
     user: {
+      id: 'preview-user-marcus',
       name: 'Marcus Webb',
       image: 'https://api.dicebear.com/9.x/avataaars/svg?seed=MarcusWebb',
     },
@@ -58,6 +63,7 @@ const PREVIEW_DRIVERS = {
     custId: 990106,
     displayName: 'Chloe Novak',
     user: {
+      id: 'preview-user-chloe',
       name: 'Chloe Novak',
       image: 'https://api.dicebear.com/9.x/avataaars/svg?seed=ChloeNovak',
     },
@@ -66,6 +72,7 @@ const PREVIEW_DRIVERS = {
     custId: 990107,
     displayName: 'Owen Brooks',
     user: {
+      id: 'preview-user-owen',
       name: 'Owen Brooks',
       image: null,
     },
@@ -74,6 +81,7 @@ const PREVIEW_DRIVERS = {
     custId: 990108,
     displayName: 'Hannah Park',
     user: {
+      id: 'preview-user-hannah',
       name: 'Hannah Park',
       image: 'https://api.dicebear.com/9.x/avataaars/svg?seed=HannahPark',
     },
@@ -87,6 +95,7 @@ const PREVIEW_DRIVERS = {
     custId: 990110,
     displayName: 'Elena Cruz',
     user: {
+      id: 'preview-user-elena',
       name: 'Elena Cruz',
       image: 'https://api.dicebear.com/9.x/avataaars/svg?seed=ElenaCruz',
     },
@@ -95,6 +104,7 @@ const PREVIEW_DRIVERS = {
     custId: 990111,
     displayName: 'Theo Grant',
     user: {
+      id: 'preview-user-theo',
       name: 'Theo Grant',
       image: null,
     },

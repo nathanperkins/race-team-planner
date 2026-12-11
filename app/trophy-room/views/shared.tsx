@@ -1,7 +1,9 @@
 'use client'
 
+import Link from 'next/link'
+import { ArrowUpRight } from 'lucide-react'
 import { useState } from 'react'
-import { sanitizeAvatarUrl, type TrophyDriverDisplay } from '@/lib/trophy-utils'
+import { sanitizeAvatarUrl, sanitizeEventId, type TrophyDriverDisplay } from '@/lib/trophy-utils'
 import styles from './shared.module.css'
 
 const DRIVER_AVATAR_PALETTE = [
@@ -118,18 +120,21 @@ export interface DriverAvatarChipsProps {
   viewerCustomerId?: number | null
   size?: 'sm' | 'md' | 'lg'
   maxVisible?: number
+  linkToProfile?: boolean
   className?: string
 }
 
 /**
  * Celebratory equal-billing driver chips with real Discord avatars and deterministic
- * initials fallback. Intentionally non-interactive (no filters, links, or stats).
+ * initials fallback. Links to registered drivers' completed races pages when `linkToProfile` is enabled
+ * (e.g. inside the Inspect modal), while remaining non-interactive on card fronts.
  */
 export function DriverAvatarChips({
   drivers,
   viewerCustomerId = null,
   size = 'md',
   maxVisible,
+  linkToProfile = false,
   className,
 }: DriverAvatarChipsProps) {
   if (drivers.length === 0) {
@@ -153,6 +158,24 @@ export function DriverAvatarChips({
           typeof viewerCustomerId === 'number' &&
           Number.isFinite(viewerCustomerId) &&
           driver.custId === viewerCustomerId
+        const safeUserId = linkToProfile ? sanitizeEventId(driver.userId) : null
+
+        if (safeUserId) {
+          return (
+            <li key={driver.custId} data-viewer={isViewer ? 'true' : undefined}>
+              <Link
+                href={`/users/${encodeURIComponent(safeUserId)}/registrations?filter=completed`}
+                className={`${styles.driverChip} ${styles.driverChipLink} ${
+                  isViewer ? styles.driverChipViewer : ''
+                }`}
+              >
+                <DriverAvatar driver={driver} />
+                <span className={styles.driverName}>{driver.name}</span>
+                <ArrowUpRight size={12} className={styles.driverLinkIcon} aria-hidden="true" />
+              </Link>
+            </li>
+          )
+        }
 
         return (
           <li

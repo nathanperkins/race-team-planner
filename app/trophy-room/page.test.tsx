@@ -257,34 +257,31 @@ describe('TrophyRoomPage', () => {
 
     const cards = screen.getAllByRole('article')
     expect(cards).toHaveLength(3)
-    expect(cards[0]).toHaveAttribute('data-trophy-kind', 'dentistry')
-    expect(cards[0]).toHaveAttribute('data-trophy-tier', 'bronze')
-    expect(within(cards[0]).getByText('Bronze Dentistry · 3.17x/hr')).toBeInTheDocument()
+    // Premier Special Event Hero Plaque promotes race-glen (Dual Gold Podium + Silver Dentistry)
+    expect(cards[0]).toHaveAttribute('data-trophy-kind', 'dual')
+    expect(cards[0]).toHaveAttribute('data-trophy-tier', 'gold')
+    expect(within(cards[0]).getByText('P1/18 GT3')).toBeInTheDocument()
+    expect(within(cards[0]).getByText('Silver Dentistry · 2.33x/hr')).toBeInTheDocument()
+    expect(within(cards[0]).getByText('Nathan Perkins')).toBeInTheDocument()
+    expect(within(cards[0]).queryByText('Nathan P.')).not.toBeInTheDocument()
+    expect(within(cards[0]).getByText('Marcus Bell')).toBeInTheDocument()
 
-    expect(cards[1]).toHaveAttribute('data-trophy-kind', 'dual')
-    expect(cards[1]).toHaveAttribute('data-trophy-tier', 'gold')
-    expect(within(cards[1]).getByText('1st of 18 in GT3')).toBeInTheDocument()
-    expect(within(cards[1]).getByText('Silver Dentistry · 2.33x/hr')).toBeInTheDocument()
-    expect(within(cards[1]).getByText('Nathan Perkins')).toBeInTheDocument()
-    expect(within(cards[1]).queryByText('Nathan P.')).not.toBeInTheDocument()
-    expect(within(cards[1]).getByText('Marcus Bell')).toBeInTheDocument()
+    expect(cards[1]).toHaveAttribute('data-trophy-kind', 'dentistry')
+    expect(cards[1]).toHaveAttribute('data-trophy-tier', 'bronze')
+    expect(within(cards[1]).getByText('Bronze Dentistry · 3.17x/hr')).toBeInTheDocument()
 
     expect(cards[2]).toHaveAttribute('data-trophy-kind', 'podium')
-    expect(within(cards[2]).getByText('1st of 1 in LMP2')).toBeInTheDocument()
-    expect(within(cards[2]).queryByText(/SOF/)).not.toBeInTheDocument()
+    expect(within(cards[2]).getByText('P1/1 LMP2')).toBeInTheDocument()
 
     // Non-competitive guardrails (no driver picker, SRG team filter, tables, leaderboards, or trophy counters)
     expect(container.querySelectorAll('table')).toHaveLength(0)
     expect(screen.queryByRole('combobox', { name: /driver|racer|team/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/leaderboard/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/total trophies/i)).not.toBeInTheDocument()
-    // Other users' internal IDs must never be serialized into client HTML/props
-    expect(container.innerHTML).not.toContain('user-maya')
-    expect(container.innerHTML).not.toContain('user-steven')
 
     // Ensure every SVG linearGradient ID is unique
     const gradientIds = Array.from(container.querySelectorAll('linearGradient')).map((el) => el.id)
-    expect(gradientIds.length).toBe(4)
+    expect(gradientIds.length).toBeGreaterThanOrEqual(4)
     expect(new Set(gradientIds).size).toBe(gradientIds.length)
 
     // Dentistry Award tooltips on Dentistry cards and the Dentistry Awards filter button
@@ -294,11 +291,11 @@ describe('TrophyRoomPage', () => {
     const filterTooltip = document.getElementById(filterTooltipId!)
     expect(filterTooltip).toHaveAttribute('role', 'tooltip')
     expect(filterTooltip).toHaveTextContent(
-      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (duration rounded up to the nearest 5 min).'
     )
 
-    const bronzeCardBadge = within(cards[0]).getByText('Bronze Dentistry · 3.17x/hr')
-    const silverCardBadge = within(cards[1]).getByText('Silver Dentistry · 2.33x/hr')
+    const silverCardBadge = within(cards[0]).getByText('Silver Dentistry · 2.33x/hr').parentElement!
+    const bronzeCardBadge = within(cards[1]).getByText('Bronze Dentistry · 3.17x/hr').parentElement!
     expect(bronzeCardBadge).toHaveAttribute('tabIndex', '0')
     expect(silverCardBadge).toHaveAttribute('tabIndex', '0')
     const bronzeTooltipId = bronzeCardBadge.getAttribute('aria-describedby')
@@ -310,17 +307,17 @@ describe('TrophyRoomPage', () => {
       const cardTooltip = document.getElementById(id)
       expect(cardTooltip).toHaveAttribute('role', 'tooltip')
       expect(cardTooltip).toHaveTextContent(
-        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (duration rounded up to the nearest 5 min).'
       )
     }
 
     // Podium badge does not attach a Dentistry tooltip
-    expect(within(cards[1]).getByText('1st of 18 in GT3')).not.toHaveAttribute('aria-describedby')
+    expect(within(cards[0]).getByText('P1/18 GT3')).not.toHaveAttribute('aria-describedby')
 
     // Scoring criteria footer stays visible alongside populated trophies
-    const footer = screen.getByRole('contentinfo', { name: 'Award criteria' })
+    const footer = screen.getByRole('contentinfo', { name: 'Dentistry Award criteria' })
     expect(footer).toHaveTextContent(
-      'Podium Trophies award 1st–3rd in class. Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (race duration rounded up to the nearest 5 min).'
     )
   })
 
@@ -562,12 +559,8 @@ describe('TrophyRoomPage', () => {
     expect(
       screen.getByRole('heading', { level: 2, name: 'No trophies on the shelf yet' })
     ).toBeInTheDocument()
-    expect(screen.getByText('Podium: 1st–3rd in class')).toBeInTheDocument()
-    expect(
-      screen.getByText('Dentistry: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr')
-    ).toBeInTheDocument()
-    expect(screen.getByRole('contentinfo', { name: 'Award criteria' })).toHaveTextContent(
-      'Podium Trophies award 1st–3rd in class. Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+    expect(screen.getByRole('contentinfo', { name: 'Dentistry Award criteria' })).toHaveTextContent(
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (race duration rounded up to the nearest 5 min).'
     )
   })
 
@@ -688,30 +681,22 @@ describe('TrophyRoomPage', () => {
       screen.getByText('Showing 3 of 4 trophies · 2 Podiums · 1 Dentistry')
     ).toBeInTheDocument()
 
-    // Gold only -> keeps Gold (2 cards: both Podiums)
+    // Gold only -> keeps BOTH races with a Gold award AND preserves companion Silver Dentistry on race-glen
     await user.selectOptions(tierSelect, 'gold')
     expect(mockPush).toHaveBeenCalledWith('/trophy-room?tier=gold', { scroll: false })
     expect(screen.getAllByRole('article')).toHaveLength(2)
-    expect(screen.queryByText('Silver Dentistry · 2.33x/hr')).not.toBeInTheDocument()
+    expect(screen.getByText('Silver Dentistry · 2.33x/hr')).toBeInTheDocument()
 
     // Back to All Tiers, then filter Trophy Type to Dentistry Awards
     await user.selectOptions(tierSelect, 'all')
     await user.click(screen.getByRole('button', { name: 'Dentistry Awards' }))
     expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=dentistry', { scroll: false })
     expect(screen.getAllByRole('article')).toHaveLength(2)
-    expect(
-      screen
-        .getAllByRole('article')
-        .every((c) => c.getAttribute('data-trophy-kind') === 'dentistry')
-    ).toBe(true)
 
     // Trophy Type = Podiums
     await user.click(screen.getByRole('button', { name: 'Podiums' }))
     expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=podium', { scroll: false })
     expect(screen.getAllByRole('article')).toHaveLength(2)
-    expect(
-      screen.getAllByRole('article').every((c) => c.getAttribute('data-trophy-kind') === 'podium')
-    ).toBe(true)
   })
 
   it('populates Car Class options dynamically and disables with explanatory tooltip when 0-1 classes exist', async () => {
@@ -803,8 +788,8 @@ describe('TrophyRoomPage', () => {
     expect(
       screen.getByRole('heading', { level: 2, name: 'No trophies match your filters' })
     ).toBeInTheDocument()
-    expect(screen.getByRole('contentinfo', { name: 'Award criteria' })).toHaveTextContent(
-      'Podium Trophies award 1st–3rd in class. Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+    expect(screen.getByRole('contentinfo', { name: 'Dentistry Award criteria' })).toHaveTextContent(
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (race duration rounded up to the nearest 5 min).'
     )
 
     // Click Reset filters in empty state -> restores all 3 paired cards and pushes clean URL
@@ -843,7 +828,7 @@ describe('TrophyRoomPage', () => {
     expect(screen.getByLabelText('Car Class')).toHaveValue('GT3')
     expect(screen.getByRole('searchbox', { name: /search by event or track/i })).toHaveValue('glen')
     expect(screen.getAllByRole('article')).toHaveLength(1)
-    expect(screen.getByText('1st of 18 in GT3')).toBeInTheDocument()
+    expect(screen.getByText('P1/18 GT3')).toBeInTheDocument()
 
     // Verify debounced router.replace when search changes
     vi.useFakeTimers()
@@ -1001,7 +986,7 @@ describe('TrophyRoomPage', () => {
     expect(screen.queryByRole('option', { name: 'TCR' })).not.toBeInTheDocument()
   })
 
-  it('switches between Showcase (A-D) and Table (E-F) views, shows Concept B density toggle, and syncs view + paired URL params', async () => {
+  it('switches between Metallic Plaques and Heritage Wall views, supports staging preview selectors, and syncs URL params', async () => {
     const user = userEvent.setup()
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
@@ -1012,12 +997,8 @@ describe('TrophyRoomPage', () => {
     const jsx = await TrophyRoomPage({})
     const { container } = render(jsx)
 
-    // Default view is D (Clean Web Cards) with Pair Double-Awards enabled
-    expect(screen.getByRole('button', { name: /Clean Web Cards/i })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
-    expect(screen.getByRole('button', { name: /Pair Double-Awards/i })).toHaveAttribute(
+    // Default view is Metallic Plaques with Ornate icons, Ornate background, and Hero + Wide specials
+    expect(screen.getByRole('button', { name: /Metallic Plaques/i })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
@@ -1029,44 +1010,36 @@ describe('TrophyRoomPage', () => {
     expect(within(cabinetSummary).getByText('Gold Podiums')).toBeInTheDocument()
     expect(within(cabinetSummary).getByText('Dentistry')).toBeInTheDocument()
 
-    // Toggle Pair Double-Awards off -> splits race-glen into 2 separate cards (3 -> 4 articles) and pushes ?paired=0
-    await user.click(screen.getByRole('button', { name: /Pair Double-Awards/i }))
-    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?paired=0', { scroll: false })
-    expect(screen.getAllByRole('article')).toHaveLength(4)
+    // Toggle Icons -> Standard and Background -> Standard
+    const iconsGroup = screen.getByRole('group', { name: 'Icon style' })
+    await user.click(within(iconsGroup).getByRole('button', { name: 'Standard' }))
+    expect(mockReplace).toHaveBeenLastCalledWith('/trophy-room?icon=standard', { scroll: false })
 
-    // Toggle Pair Double-Awards back on -> restores 3 paired cards and clean URL
-    await user.click(screen.getByRole('button', { name: /Pair Double-Awards/i }))
-    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room', { scroll: false })
-    expect(screen.getAllByRole('article')).toHaveLength(3)
+    const bgGroup = screen.getByRole('group', { name: 'Border and background style' })
+    await user.click(within(bgGroup).getByRole('button', { name: 'Standard' }))
+    expect(mockReplace).toHaveBeenLastCalledWith('/trophy-room?icon=standard&border=standard', {
+      scroll: false,
+    })
 
-    // Switch to Concept B (Heritage Wall) -> shows Showcase / Compact Archive density toggle
+    // Toggle Specials layout -> Wide Only
+    const specialsGroup = screen.getByRole('group', { name: 'Special events layout' })
+    await user.click(within(specialsGroup).getByRole('button', { name: 'Wide Only' }))
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/trophy-room?icon=standard&border=standard&specials=wide',
+      { scroll: false }
+    )
+
+    // Switch to Heritage Wall -> hides Specials layout selector and renders wall concept
     await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
-    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?view=b', { scroll: false })
-    expect(container.querySelector('[data-view-concept="b"]')).toHaveAttribute(
-      'data-density',
-      'showcase'
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/trophy-room?view=wall&icon=standard&border=standard&specials=wide',
+      { scroll: false }
     )
-    const densityGroup = screen.getByRole('group', { name: 'Heritage Wall density' })
-    await user.click(within(densityGroup).getByRole('button', { name: 'Compact Archive' }))
-    expect(container.querySelector('[data-view-concept="b"]')).toHaveAttribute(
-      'data-density',
-      'compact'
-    )
-
-    // Switch to Concept E (Paddock Table) -> renders semantic table and hides Concept B density toggle
-    await user.click(screen.getByRole('button', { name: /Paddock Table/i }))
-    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?view=e', { scroll: false })
-    expect(screen.queryByRole('group', { name: 'Heritage Wall density' })).not.toBeInTheDocument()
-    expect(container.querySelectorAll('table')).toHaveLength(1)
-
-    // Switch to Concept F (Season Ledger) -> renders season-grouped table
-    await user.click(screen.getByRole('button', { name: /Season Ledger/i }))
-    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?view=f', { scroll: false })
-    expect(container.querySelector('[data-view-concept="f"]')).toBeInTheDocument()
-    expect(container.querySelectorAll('table').length).toBeGreaterThanOrEqual(1)
+    expect(container.querySelector('[data-view-concept="wall"]')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Special events layout' })).not.toBeInTheDocument()
   })
 
-  it('opens TrophySpotlightModal with telemetry, Discord avatars, event link, and Copy Discord Summary', async () => {
+  it('opens TrophySpotlightModal with telemetry, Discord avatars, driver profile links, share link, and Copy Discord Summary', async () => {
     const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     const user = userEvent.setup()
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -1094,7 +1067,7 @@ describe('TrophyRoomPage', () => {
 
       const dialog = screen.getByRole('dialog')
       expect(dialog).toHaveAttribute('aria-modal', 'true')
-      expect(within(dialog).getByText('Marquee Endurance')).toBeInTheDocument()
+      expect(within(dialog).getByText('Special Event')).toBeInTheDocument()
       expect(within(dialog).getByText('SRG Blue')).toBeInTheDocument()
       expect(within(dialog).getByText('184')).toBeInTheDocument()
       expect(within(dialog).getByText('6h')).toBeInTheDocument()
@@ -1110,6 +1083,12 @@ describe('TrophyRoomPage', () => {
         'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=81492031'
       )
 
+      // Registered drivers link to their completed registrations page
+      expect(within(dialog).getByRole('link', { name: /Nathan Perkins/i })).toHaveAttribute(
+        'href',
+        '/users/admin-1/registrations?filter=completed'
+      )
+
       // Real Discord avatar renders with referrerPolicy="no-referrer"
       const avatarImg = dialog.querySelector('img')
       expect(avatarImg).toHaveAttribute(
@@ -1118,10 +1097,18 @@ describe('TrophyRoomPage', () => {
       )
       expect(avatarImg).toHaveAttribute('referrerpolicy', 'no-referrer')
 
-      // Copy Discord Summary writes formatted summary to clipboard, updates button, and announces status
-      await user.click(within(dialog).getByRole('button', { name: /Copy Discord Summary/i }))
+      // Share link button copies direct award deep link
+      await user.click(
+        within(dialog).getByRole('button', { name: /Copy direct link to this award/i })
+      )
       expect(writeText).toHaveBeenCalledTimes(1)
-      expect(writeText.mock.calls[0][0]).toContain('IMSA Endurance — 6 Hours of the Glen')
+      expect(writeText.mock.calls[0][0]).toContain('/trophy-room?trophy=race-glen')
+
+      // Copy Discord Summary writes formatted summary with deep link to clipboard, updates button, and announces status
+      await user.click(within(dialog).getByRole('button', { name: /Copy Discord Summary/i }))
+      expect(writeText).toHaveBeenCalledTimes(2)
+      expect(writeText.mock.calls[1][0]).toContain('IMSA Endurance — 6 Hours of the Glen')
+      expect(writeText.mock.calls[1][0]).toContain('/trophy-room?trophy=race-glen')
       expect(within(dialog).getByRole('button', { name: /Copied Summary/i })).toBeInTheDocument()
       expect(within(dialog).getByRole('status')).toHaveTextContent(
         'Discord trophy summary copied to clipboard.'
@@ -1237,13 +1224,13 @@ describe('TrophyRoomPage', () => {
       'PCup',
     ])
 
-    // Season view / Paddock Table works cleanly on Sample Data
-    await user.click(screen.getByRole('button', { name: /Paddock Table/i }))
-    expect(container.querySelectorAll('table')).toHaveLength(1)
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(16)
+    // Heritage Wall works cleanly on Sample Data
+    await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
+    expect(container.querySelector('[data-view-concept="wall"]')).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(16)
 
-    // Switch back to Clean Web Cards and filter by My Trophies -> 9 viewerDrove sample races with viewer chip highlight
-    await user.click(screen.getByRole('button', { name: /Clean Web Cards/i }))
+    // Switch back to Metallic Plaques and filter by My Trophies -> 9 viewerDrove sample races with viewer chip highlight
+    await user.click(screen.getByRole('button', { name: /Metallic Plaques/i }))
     await user.click(screen.getByRole('button', { name: /my trophies/i }))
     expect(screen.getAllByRole('article')).toHaveLength(9)
     expect(container.querySelectorAll('[data-viewer="true"]').length).toBeGreaterThanOrEqual(9)

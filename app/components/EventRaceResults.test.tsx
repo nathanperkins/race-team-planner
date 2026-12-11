@@ -88,13 +88,13 @@ describe('EventRaceResults', () => {
     const tooltip = document.getElementById(tooltipId!)
     expect(tooltip).toHaveAttribute('role', 'tooltip')
     expect(tooltip).toHaveTextContent(
-      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (duration rounded up to the nearest 5 min).'
     )
 
     // Footer explanation appears when at least one result earned a Dentistry Award
     expect(
       screen.getByText(
-        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.',
+        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (duration rounded up to the nearest 5 min).',
         { selector: 'p' }
       )
     ).toBeInTheDocument()
@@ -145,7 +145,7 @@ describe('EventRaceResults', () => {
     expect(screen.queryByText(/of 18 in GT3/)).not.toBeInTheDocument()
     expect(
       screen.getByText(
-        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.',
+        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (duration rounded up to the nearest 5 min).',
         { selector: 'p' }
       )
     ).toBeInTheDocument()
@@ -212,7 +212,7 @@ describe('EventRaceResults', () => {
     expect(document.getElementById(idB!)).toHaveAttribute('role', 'tooltip')
 
     const footnotes = screen.getAllByText(
-      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.',
+      'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (duration rounded up to the nearest 5 min).',
       { selector: 'p' }
     )
     expect(footnotes).toHaveLength(1)

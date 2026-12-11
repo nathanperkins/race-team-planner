@@ -1,11 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-import { Calendar, Check, Copy, ExternalLink, Sparkles, X } from 'lucide-react'
+import { Calendar, Check, Copy, ExternalLink, Share2, Sparkles, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import Tooltip from '@/components/Tooltip'
+import { DEFAULT_TROPHY_ICON_STYLE, type TrophyIconStyle } from '@/lib/trophy-room-filters'
 import {
   DENTISTRY_AWARD_EXPLANATION,
+  buildTrophyDeepLinkPath,
   formatDentistryBadge,
   formatDentistrySummary,
   formatDiscordTrophySummary,
@@ -17,14 +19,15 @@ import {
   type TrophyDisplayItem,
   type TrophyTier,
 } from '@/lib/trophy-utils'
-import { DentistryAwardEmblem, PodiumTrophyEmblem } from '../TrophyEmblems'
 import { DriverAvatarChips, formatRaceDate, getCarClassAccent } from './shared'
+import { DentistryMedallionSvg, PodiumMedallionSvg } from './TrophyMedallions'
 import styles from './TrophySpotlightModal.module.css'
 
 export interface TrophySpotlightModalProps {
   item: TrophyDisplayItem | null
   timeZone: string
   viewerCustomerId: number | null
+  iconStyle?: TrophyIconStyle
   onClose: () => void
 }
 
@@ -54,29 +57,40 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   ).filter((el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true')
 }
 
+function buildAbsoluteAwardUrl(raceResultId: string): string {
+  const path = buildTrophyDeepLinkPath(raceResultId)
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${path}`
+  }
+  return path
+}
+
 export default function TrophySpotlightModal({
   item,
   timeZone,
   viewerCustomerId,
+  iconStyle = DEFAULT_TROPHY_ICON_STYLE,
   onClose,
 }: TrophySpotlightModalProps) {
   const titleId = useId()
   const subtitleId = useId()
   const dentistryTooltipId = useId()
-  const svgIdPrefix = useId()
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
   const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const shareResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const currentItemId = item?.itemId ?? null
   const activeItemIdRef = useRef<string | null>(currentItemId)
   const [prevItemId, setPrevItemId] = useState<string | null>(currentItemId)
   const [copiedItemId, setCopiedItemId] = useState<string | null>(null)
+  const [sharedItemId, setSharedItemId] = useState<string | null>(null)
   const [copyAnnouncement, setCopyAnnouncement] = useState('')
 
   if (currentItemId !== prevItemId) {
     setPrevItemId(currentItemId)
     setCopiedItemId(null)
+    setSharedItemId(null)
     setCopyAnnouncement('')
   }
 
@@ -88,10 +102,15 @@ export default function TrophySpotlightModal({
         clearTimeout(copyResetTimerRef.current)
         copyResetTimerRef.current = null
       }
+      if (shareResetTimerRef.current !== null) {
+        clearTimeout(shareResetTimerRef.current)
+        shareResetTimerRef.current = null
+      }
     }
   }, [currentItemId])
 
   const isCopied = Boolean(item && copiedItemId === item.itemId)
+  const isShared = Boolean(item && sharedItemId === item.itemId)
 
   useEffect(() => {
     if (!item) return
@@ -151,9 +170,41 @@ export default function TrophySpotlightModal({
   const classAccent = getCarClassAccent(trimmedCarClass)
   const safeEventId = sanitizeEventId(item.eventId)
 
+  const handleCopyShareLink = async () => {
+    const targetItemId = item.itemId
+    const shareUrl = buildAbsoluteAwardUrl(item.raceResultId)
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl)
+        if (activeItemIdRef.current !== targetItemId) {
+          return
+        }
+        setSharedItemId(targetItemId)
+        setCopyAnnouncement('Award link copied to clipboard.')
+        if (shareResetTimerRef.current !== null) {
+          clearTimeout(shareResetTimerRef.current)
+        }
+        shareResetTimerRef.current = setTimeout(() => {
+          shareResetTimerRef.current = null
+          if (activeItemIdRef.current === targetItemId) {
+            setSharedItemId(null)
+            setCopyAnnouncement('')
+          }
+        }, 2500)
+      } else if (activeItemIdRef.current === targetItemId) {
+        setCopyAnnouncement('Unable to copy award link: clipboard is unavailable.')
+      }
+    } catch {
+      if (activeItemIdRef.current === targetItemId) {
+        setCopyAnnouncement('Unable to copy award link to clipboard.')
+      }
+    }
+  }
+
   const handleCopySummary = async () => {
     const targetItemId = item.itemId
-    const summary = formatDiscordTrophySummary(item, timeZone)
+    const shareUrl = buildAbsoluteAwardUrl(item.raceResultId)
+    const summary = formatDiscordTrophySummary(item, timeZone, shareUrl)
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(summary)
@@ -201,29 +252,45 @@ export default function TrophySpotlightModal({
         className={`${styles.dialog} ${DIALOG_TIER_CLASS[item.primaryTier]}`}
       >
         <div className={`${styles.hero} ${HERO_TIER_CLASS[item.primaryTier]}`}>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            className={styles.closeButton}
-            onClick={onClose}
-            aria-label="Close trophy spotlight"
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
+          <div className={styles.headerActions}>
+            <button
+              type="button"
+              className={`${styles.shareButton} ${isShared ? styles.shareButtonCopied : ''}`}
+              onClick={handleCopyShareLink}
+              aria-label={isShared ? 'Award link copied' : 'Copy direct link to this award'}
+              title={isShared ? 'Award link copied!' : 'Copy direct link to this award'}
+            >
+              {isShared ? (
+                <Check size={15} aria-hidden="true" />
+              ) : (
+                <Share2 size={15} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              ref={closeButtonRef}
+              type="button"
+              className={styles.closeButton}
+              onClick={onClose}
+              aria-label="Close trophy spotlight"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
 
           <div className={styles.heroTop}>
             <div className={styles.emblemStage} aria-hidden="true">
               {item.podium && (
-                <PodiumTrophyEmblem
+                <PodiumMedallionSvg
                   tier={item.podium.tier}
-                  idSuffix={`${svgIdPrefix}-spotlight-podium-${item.itemId}`}
+                  position={item.podium.finishPositionInClass}
+                  iconStyle={iconStyle}
                   className={styles.emblem}
                 />
               )}
               {item.dentistry && (
-                <DentistryAwardEmblem
+                <DentistryMedallionSvg
                   tier={item.dentistry.tier}
-                  idSuffix={`${svgIdPrefix}-spotlight-dentistry-${item.itemId}`}
+                  iconStyle={iconStyle}
                   className={styles.emblem}
                 />
               )}
@@ -232,7 +299,7 @@ export default function TrophySpotlightModal({
             {item.isMarquee && (
               <span className={styles.marqueeBadge}>
                 <Sparkles size={12} aria-hidden="true" />
-                <span>Marquee Endurance</span>
+                <span>Special Event</span>
               </span>
             )}
 
@@ -365,6 +432,7 @@ export default function TrophySpotlightModal({
               drivers={item.drivers}
               viewerCustomerId={viewerCustomerId}
               size="lg"
+              linkToProfile
             />
           </section>
         </div>

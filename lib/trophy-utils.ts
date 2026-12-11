@@ -5,7 +5,8 @@ export type TrophyTier = 'GOLD' | 'SILVER' | 'BRONZE'
 export type TrophyKind = 'PODIUM' | 'DENTISTRY'
 
 /**
- * Strict upper bounds (`incidentsPerHour < threshold`) for Dentistry Award tiers.
+ * Inclusive upper bounds (`incidentsPerHour <= threshold`) for Dentistry Award tiers,
+ * evaluated after rounding race duration up to the nearest 5 minutes.
  */
 export const DENTISTRY_THRESHOLDS = {
   GOLD: 2,
@@ -17,7 +18,7 @@ export const DENTISTRY_THRESHOLDS = {
  * Canonical user-facing explanation of Dentistry Award eligibility and tier cutoffs.
  * Shared across tooltips and footers so copy never drifts from `DENTISTRY_THRESHOLDS`.
  */
-export const DENTISTRY_AWARD_EXPLANATION = `Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < ${DENTISTRY_THRESHOLDS.GOLD}x/hr · Silver < ${DENTISTRY_THRESHOLDS.SILVER}x/hr · Bronze < ${DENTISTRY_THRESHOLDS.BRONZE}x/hr.`
+export const DENTISTRY_AWARD_EXPLANATION = `Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ ${DENTISTRY_THRESHOLDS.GOLD}x/hr · Silver ≤ ${DENTISTRY_THRESHOLDS.SILVER}x/hr · Bronze ≤ ${DENTISTRY_THRESHOLDS.BRONZE}x/hr (duration rounded up to the nearest 5 min).`
 
 export interface PodiumEligibilityInput {
   isFinished: boolean
@@ -75,6 +76,7 @@ export interface TrophyRaceResultInput {
 
 export interface TrophyDriverDisplay {
   custId: number
+  userId: string | null
   name: string
   isRegisteredUser: boolean
   image: string | null
@@ -201,9 +203,19 @@ export function getPodiumTier(result: PodiumEligibilityInput): TrophyTier | null
 }
 
 /**
+ * Rounds a positive race duration (in minutes) up to the nearest 5-minute increment
+ * (e.g. 359m → 360m, 360m → 360m, 361m → 365m) so short iRacing session finishes
+ * don't penalize Dentistry Award clean-driving thresholds.
+ */
+export function roundUpDurationToFiveMins(durationMins: number): number {
+  return Math.ceil(durationMins / 5) * 5
+}
+
+/**
  * Determines whether a team race result qualifies for a clean-driving Dentistry Award.
  * Requires finishing the race without disqualification and a positive race duration.
- * Uses strict `<` thresholds (`< 2` Gold, `< 3` Silver, `< 4` Bronze incidents/hour).
+ * Rounds race duration up to the nearest 5 minutes and uses inclusive `<=` thresholds
+ * (`<= 2` Gold, `<= 3` Silver, `<= 4` Bronze incidents/hour).
  */
 export function getDentistryAward(result: DentistryEligibilityInput): DentistryAward | null {
   if (!result.isFinished || result.isDisqualified) {
@@ -223,15 +235,17 @@ export function getDentistryAward(result: DentistryEligibilityInput): DentistryA
     return null
   }
 
-  // Compare via integer-preserving cross-multiplication (`incidents * 60 < tier * durationMins`)
-  // so exact boundaries like 7x in 105m (4.0x/hr) are not distorted by IEEE 754 rounding.
+  const effectiveDurationMins = roundUpDurationToFiveMins(raceDurationMins)
+
+  // Compare via integer-preserving cross-multiplication (`incidents * 60 <= tier * effectiveDurationMins`)
+  // so exact boundaries like 12x in 360m (2.00x/hr) are never distorted by IEEE 754 rounding.
   const scaledIncidents = incidents * 60
   let tier: TrophyTier | null = null
-  if (scaledIncidents < DENTISTRY_THRESHOLDS.GOLD * raceDurationMins) {
+  if (scaledIncidents <= DENTISTRY_THRESHOLDS.GOLD * effectiveDurationMins) {
     tier = 'GOLD'
-  } else if (scaledIncidents < DENTISTRY_THRESHOLDS.SILVER * raceDurationMins) {
+  } else if (scaledIncidents <= DENTISTRY_THRESHOLDS.SILVER * effectiveDurationMins) {
     tier = 'SILVER'
-  } else if (scaledIncidents < DENTISTRY_THRESHOLDS.BRONZE * raceDurationMins) {
+  } else if (scaledIncidents <= DENTISTRY_THRESHOLDS.BRONZE * effectiveDurationMins) {
     tier = 'BRONZE'
   }
 
@@ -239,8 +253,8 @@ export function getDentistryAward(result: DentistryEligibilityInput): DentistryA
     return null
   }
 
-  const durationHours = raceDurationMins / 60
-  const incidentsPerHour = scaledIncidents / raceDurationMins
+  const durationHours = effectiveDurationMins / 60
+  const incidentsPerHour = scaledIncidents / effectiveDurationMins
 
   return {
     tier,
@@ -495,15 +509,28 @@ export function sanitizeEventId(eventId: string | null | undefined): string | nu
   return SAFE_EVENT_ID_RE.test(trimmed) ? trimmed : null
 }
 
+/**
+ * Builds the canonical deep-link path to open a specific award in the Trophy Room inspect modal.
+ */
+export function buildTrophyDeepLinkPath(raceResultId: string): string {
+  const safeId = sanitizeEventId(raceResultId)
+  if (!safeId) {
+    return '/trophy-room'
+  }
+  return `/trophy-room?trophy=${encodeURIComponent(safeId)}`
+}
+
 function resolveDrivers(drivers: readonly TrophyDriverInput[]): TrophyDriverDisplay[] {
   return drivers
     .map((driver) => {
       const plannerName = driver.user?.name?.trim()
       const iracingName = driver.displayName.trim()
+      const userId = sanitizeEventId(driver.user?.id)
       return {
         custId: driver.custId,
+        userId,
         name: plannerName || iracingName || `Driver #${driver.custId}`,
-        isRegisteredUser: Boolean(plannerName),
+        isRegisteredUser: Boolean(plannerName || userId),
         image: sanitizeAvatarUrl(driver.user?.image),
       }
     })
@@ -792,8 +819,13 @@ function formatDiscordDate(date: Date, timeZone: string): string {
 
 /**
  * Formats a celebratory, community-first Discord message for a Trophy Room item.
+ * Includes the award deep link when `trophyUrl` is provided.
  */
-export function formatDiscordTrophySummary(item: TrophyDisplayItem, timeZone: string): string {
+export function formatDiscordTrophySummary(
+  item: TrophyDisplayItem,
+  timeZone: string,
+  trophyUrl?: string | null
+): string {
   const medal = item.primaryTier === 'GOLD' ? '🥇' : item.primaryTier === 'SILVER' ? '🥈' : '🥉'
   const headerIcon = item.podium ? medal : '🦷'
   const seasonSuffix = item.seasonLabel ? ` (${item.seasonLabel})` : ''
@@ -845,6 +877,10 @@ export function formatDiscordTrophySummary(item: TrophyDisplayItem, timeZone: st
     lines.push(`👥 Drivers: ${item.drivers.map((d) => d.name).join(', ')}`)
   }
 
+  const trimmedTrophyUrl = trophyUrl?.trim()
+  if (trimmedTrophyUrl) {
+    lines.push(`🏅 Trophy Room: ${trimmedTrophyUrl}`)
+  }
   lines.push(`🔗 ${item.iracingResultUrl}`)
 
   return lines.join('\n')

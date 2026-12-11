@@ -3,67 +3,68 @@ import {
   type ResultsTimeframeRawSearchParams,
   type RollingWindowKey,
 } from '@/lib/results-timeframe-utils'
-import type { TrophyCard, TrophyTier } from '@/lib/trophy-utils'
+import {
+  sanitizeEventId,
+  type TrophyCard,
+  type TrophyDisplayItem,
+  type TrophyTier,
+} from '@/lib/trophy-utils'
 
 export type TrophyRoomTypeFilter = 'all' | 'podium' | 'dentistry'
 export type TrophyRoomTierFilter = 'all' | 'silver' | 'gold'
-export type TrophyRoomViewMode = 'a' | 'b' | 'c' | 'd' | 'e' | 'f'
-export type TrophyRoomViewCategory = 'showcase' | 'table'
+export type TrophyRoomViewMode = 'plaques' | 'wall'
+export type TrophyIconStyle = 'ornate' | 'standard'
+export type TrophyBorderStyle = 'ornate' | 'standard'
+export type TrophyPlaquesSpecialsLayout = 'hero-wide' | 'wide' | 'hero'
 
 export interface TrophyRoomViewOption {
   id: TrophyRoomViewMode
-  shortLabel: string
   title: string
   badge: string
-  category: TrophyRoomViewCategory
 }
 
-export const DEFAULT_TROPHY_ROOM_VIEW: TrophyRoomViewMode = 'd'
+export const DEFAULT_TROPHY_ROOM_VIEW: TrophyRoomViewMode = 'plaques'
+export const DEFAULT_TROPHY_ICON_STYLE: TrophyIconStyle = 'ornate'
+export const DEFAULT_TROPHY_BORDER_STYLE: TrophyBorderStyle = 'ornate'
+export const DEFAULT_TROPHY_PLAQUES_SPECIALS: TrophyPlaquesSpecialsLayout = 'hero-wide'
 
 export const TROPHY_ROOM_VIEW_OPTIONS: readonly TrophyRoomViewOption[] = [
   {
-    id: 'a',
-    shortLabel: 'A',
-    title: 'Glass Cabinet',
-    badge: 'Display Case',
-    category: 'showcase',
-  },
-  {
-    id: 'b',
-    shortLabel: 'B',
-    title: 'Heritage Wall',
-    badge: 'Gallery Shelves',
-    category: 'showcase',
-  },
-  {
-    id: 'c',
-    shortLabel: 'C',
+    id: 'plaques',
     title: 'Metallic Plaques',
-    badge: 'Engraved Metal',
-    category: 'showcase',
+    badge: 'Engraved Awards',
   },
   {
-    id: 'd',
-    shortLabel: 'D',
-    title: 'Clean Web Cards',
-    badge: 'Modern Cards',
-    category: 'showcase',
-  },
-  {
-    id: 'e',
-    shortLabel: 'E',
-    title: 'Paddock Table',
-    badge: 'Compact Rows',
-    category: 'table',
-  },
-  {
-    id: 'f',
-    shortLabel: 'F',
-    title: 'Season Ledger',
-    badge: 'Season Groups',
-    category: 'table',
+    id: 'wall',
+    title: 'Heritage Wall',
+    badge: 'Compact List',
   },
 ] as const
+
+export const TROPHY_ICON_STYLE_OPTIONS: ReadonlyArray<{
+  value: TrophyIconStyle
+  label: string
+}> = [
+  { value: 'ornate', label: 'Ornate' },
+  { value: 'standard', label: 'Standard' },
+]
+
+export const TROPHY_BORDER_STYLE_OPTIONS: ReadonlyArray<{
+  value: TrophyBorderStyle
+  label: string
+}> = [
+  { value: 'ornate', label: 'Ornate' },
+  { value: 'standard', label: 'Standard' },
+]
+
+export const TROPHY_PLAQUES_SPECIALS_OPTIONS: ReadonlyArray<{
+  value: TrophyPlaquesSpecialsLayout
+  label: string
+}> = [
+  { value: 'hero-wide', label: 'Hero + Wide' },
+  { value: 'wide', label: 'Wide Only' },
+  { value: 'hero', label: 'Hero Only' },
+]
 
 export interface TrophyRoomFilterState {
   mine: boolean
@@ -72,11 +73,19 @@ export interface TrophyRoomFilterState {
   carClass: string
   search: string
   view: TrophyRoomViewMode
-  paired: boolean
+  iconStyle: TrophyIconStyle
+  borderStyle: TrophyBorderStyle
+  specialsLayout: TrophyPlaquesSpecialsLayout
+  trophy: string | null
 }
 
-export type TrophyRoomFilterInput = Omit<TrophyRoomFilterState, 'view' | 'paired'> &
-  Partial<Pick<TrophyRoomFilterState, 'view' | 'paired'>>
+export type TrophyRoomFilterInput = Pick<
+  TrophyRoomFilterState,
+  'mine' | 'type' | 'tier' | 'carClass' | 'search'
+> &
+  Partial<
+    Pick<TrophyRoomFilterState, 'view' | 'iconStyle' | 'borderStyle' | 'specialsLayout' | 'trophy'>
+  >
 
 export interface TrophyRoomRawSearchParams extends ResultsTimeframeRawSearchParams {
   mine?: string | string[]
@@ -85,7 +94,10 @@ export interface TrophyRoomRawSearchParams extends ResultsTimeframeRawSearchPara
   class?: string | string[]
   q?: string | string[]
   view?: string | string[]
-  paired?: string | string[]
+  icon?: string | string[]
+  border?: string | string[]
+  specials?: string | string[]
+  trophy?: string | string[]
   sample?: string | string[]
 }
 
@@ -102,7 +114,10 @@ export const DEFAULT_TROPHY_ROOM_FILTERS: TrophyRoomFilterState = Object.freeze(
   carClass: '',
   search: '',
   view: DEFAULT_TROPHY_ROOM_VIEW,
-  paired: true,
+  iconStyle: DEFAULT_TROPHY_ICON_STYLE,
+  borderStyle: DEFAULT_TROPHY_BORDER_STYLE,
+  specialsLayout: DEFAULT_TROPHY_PLAQUES_SPECIALS,
+  trophy: null,
 })
 
 export const TROPHY_TYPE_OPTIONS: ReadonlyArray<{
@@ -173,32 +188,52 @@ export function parseTrophySearchParam(raw: string | undefined): string {
 export function parseTrophyRoomViewParam(raw: string | undefined): TrophyRoomViewMode {
   if (!raw) return DEFAULT_TROPHY_ROOM_VIEW
   const normalized = raw.trim().toLowerCase()
-  if (
-    normalized === 'a' ||
-    normalized === 'b' ||
-    normalized === 'c' ||
-    normalized === 'd' ||
-    normalized === 'e' ||
-    normalized === 'f'
-  ) {
-    return normalized
+  if (normalized === 'wall' || normalized === 'heritage' || normalized === 'b') {
+    return 'wall'
+  }
+  if (normalized === 'plaques' || normalized === 'metallic' || normalized === 'c') {
+    return 'plaques'
   }
   return DEFAULT_TROPHY_ROOM_VIEW
 }
 
-export function parseTrophyRoomPairedParam(raw: string | undefined): boolean {
-  if (!raw) return true
+export function parseTrophyIconStyleParam(raw: string | undefined): TrophyIconStyle {
+  if (!raw) return DEFAULT_TROPHY_ICON_STYLE
   const normalized = raw.trim().toLowerCase()
-  if (
-    normalized === '0' ||
-    normalized === 'false' ||
-    normalized === 'no' ||
-    normalized === 'off' ||
-    normalized === 'unpaired'
-  ) {
-    return false
+  if (normalized === 'standard' || normalized === 'simple' || normalized === 'uniform') {
+    return 'standard'
   }
-  return true
+  if (normalized === 'ornate') {
+    return 'ornate'
+  }
+  return DEFAULT_TROPHY_ICON_STYLE
+}
+
+export function parseTrophyBorderStyleParam(raw: string | undefined): TrophyBorderStyle {
+  if (!raw) return DEFAULT_TROPHY_BORDER_STYLE
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === 'standard' || normalized === 'simple' || normalized === 'uniform') {
+    return 'standard'
+  }
+  if (normalized === 'ornate') {
+    return 'ornate'
+  }
+  return DEFAULT_TROPHY_BORDER_STYLE
+}
+
+export function parseTrophyPlaquesSpecialsParam(
+  raw: string | undefined
+): TrophyPlaquesSpecialsLayout {
+  if (!raw) return DEFAULT_TROPHY_PLAQUES_SPECIALS
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === 'wide' || normalized === 'wide-only') return 'wide'
+  if (normalized === 'hero' || normalized === 'hero-only') return 'hero'
+  if (normalized === 'hero-wide' || normalized === 'both') return 'hero-wide'
+  return DEFAULT_TROPHY_PLAQUES_SPECIALS
+}
+
+export function parseTrophyDeepLinkParam(raw: string | undefined): string | null {
+  return sanitizeEventId(raw)
 }
 
 export function parseTrophyRoomFilters(
@@ -211,7 +246,10 @@ export function parseTrophyRoomFilters(
     carClass: parseTrophyClassParam(firstParam(rawParams.class)),
     search: parseTrophySearchParam(firstParam(rawParams.q)),
     view: parseTrophyRoomViewParam(firstParam(rawParams.view)),
-    paired: parseTrophyRoomPairedParam(firstParam(rawParams.paired)),
+    iconStyle: parseTrophyIconStyleParam(firstParam(rawParams.icon)),
+    borderStyle: parseTrophyBorderStyleParam(firstParam(rawParams.border)),
+    specialsLayout: parseTrophyPlaquesSpecialsParam(firstParam(rawParams.specials)),
+    trophy: parseTrophyDeepLinkParam(firstParam(rawParams.trophy)),
   }
 }
 
@@ -260,6 +298,32 @@ export function matchesTrophyCarClass(
   return card.carClassName.trim().toLowerCase() === target
 }
 
+/**
+ * Evaluates whether a paired `TrophyDisplayItem` (representing one race with up to two awards)
+ * satisfies the active `type` and `tier` filters.
+ *
+ * When a tier is selected (e.g. `gold`), if EITHER award on the race meets that tier, the entire
+ * race item stays visible with BOTH awards intact (e.g. P1 Gold + Silver Dentistry stays paired).
+ */
+export function matchesDisplayItemTypeAndTier(
+  item: Pick<TrophyDisplayItem, 'podium' | 'dentistry'>,
+  typeFilter: TrophyRoomTypeFilter,
+  tierFilter: TrophyRoomTierFilter
+): boolean {
+  if (typeFilter === 'podium') {
+    return Boolean(item.podium && matchesTrophyTier(item.podium.tier, tierFilter))
+  }
+  if (typeFilter === 'dentistry') {
+    return Boolean(item.dentistry && matchesTrophyTier(item.dentistry.tier, tierFilter))
+  }
+
+  const podiumMatches = Boolean(item.podium && matchesTrophyTier(item.podium.tier, tierFilter))
+  const dentistryMatches = Boolean(
+    item.dentistry && matchesTrophyTier(item.dentistry.tier, tierFilter)
+  )
+  return podiumMatches || dentistryMatches
+}
+
 export interface ApplyTrophyRoomFiltersOptions {
   viewerCustomerId?: number | null
 }
@@ -275,25 +339,25 @@ export interface AppliedTrophyRoomFiltersResult<T extends TrophyCard = TrophyCar
   hasActiveFilters: boolean
 }
 
-export function applyTrophyRoomFilters<T extends TrophyCard>(
-  cards: readonly T[],
-  filters: TrophyRoomFilterInput,
-  options?: ApplyTrophyRoomFiltersOptions
-): AppliedTrophyRoomFiltersResult<T> {
-  const viewerCustomerId = options?.viewerCustomerId ?? null
+export interface AppliedTrophyDisplayItemsResult {
+  filteredItems: TrophyDisplayItem[]
+  filteredCards: TrophyCard[]
+  availableCarClasses: string[]
+  dropdownCarClasses: string[]
+  resolvedCarClass: string
+  isCarClassDisabled: boolean
+  carClassDisabledReason: string | null
+  activeFilterCount: number
+  hasActiveFilters: boolean
+}
 
-  const cardsBeforeClass = cards.filter((card) => {
-    if (filters.mine && !matchesMyTrophies(card, viewerCustomerId)) return false
-    if (filters.type === 'podium' && card.kind !== 'PODIUM') return false
-    if (filters.type === 'dentistry' && card.kind !== 'DENTISTRY') return false
-    if (!matchesTrophyTier(card.tier, filters.tier)) return false
-    if (!matchesTrophySearch(card, filters.search)) return false
-    return true
-  })
-
+function resolveCarClassDropdown<T extends { carClassName: string }>(
+  itemsBeforeClass: readonly T[],
+  carClassFilter: string
+) {
   const classByLower = new Map<string, string>()
-  for (const card of cardsBeforeClass) {
-    const trimmed = card.carClassName.trim()
+  for (const item of itemsBeforeClass) {
+    const trimmed = item.carClassName.trim()
     if (!trimmed) continue
     const key = trimmed.toLowerCase()
     if (!classByLower.has(key)) {
@@ -305,7 +369,7 @@ export function applyTrophyRoomFilters<T extends TrophyCard>(
     a.localeCompare(b, undefined, { sensitivity: 'base' })
   )
 
-  const trimmedClass = filters.carClass.trim()
+  const trimmedClass = carClassFilter.trim()
   const resolvedCarClass = trimmedClass
     ? (classByLower.get(trimmedClass.toLowerCase()) ?? trimmedClass)
     : ''
@@ -324,25 +388,91 @@ export function applyTrophyRoomFilters<T extends TrophyCard>(
       : `Only ${availableCarClasses[0]} trophies appear in the active set.`
     : null
 
-  const filteredCards = resolvedCarClass
-    ? cardsBeforeClass.filter((card) => matchesTrophyCarClass(card, resolvedCarClass))
+  return {
+    availableCarClasses,
+    dropdownCarClasses,
+    resolvedCarClass,
+    isCarClassDisabled,
+    carClassDisabledReason,
+  }
+}
+
+export function applyTrophyDisplayItemFilters(
+  items: readonly TrophyDisplayItem[],
+  filters: TrophyRoomFilterInput,
+  options?: ApplyTrophyRoomFiltersOptions
+): AppliedTrophyDisplayItemsResult {
+  const viewerCustomerId = options?.viewerCustomerId ?? null
+
+  const itemsBeforeClass = items.filter((item) => {
+    if (filters.mine && !matchesMyTrophies(item, viewerCustomerId)) return false
+    if (!matchesDisplayItemTypeAndTier(item, filters.type, filters.tier)) return false
+    if (!matchesTrophySearch(item, filters.search)) return false
+    return true
+  })
+
+  const classMeta = resolveCarClassDropdown(itemsBeforeClass, filters.carClass)
+
+  const filteredItems = classMeta.resolvedCarClass
+    ? itemsBeforeClass.filter((item) => matchesTrophyCarClass(item, classMeta.resolvedCarClass))
+    : itemsBeforeClass
+
+  const filteredCards: TrophyCard[] = []
+  for (const item of filteredItems) {
+    if (item.podium) filteredCards.push(item.podium)
+    if (item.dentistry) filteredCards.push(item.dentistry)
+  }
+
+  const activeFilterCount = [
+    filters.mine,
+    filters.type !== 'all',
+    filters.tier !== 'all',
+    Boolean(classMeta.resolvedCarClass),
+    Boolean(filters.search.trim()),
+  ].filter(Boolean).length
+
+  return {
+    filteredItems,
+    filteredCards,
+    ...classMeta,
+    activeFilterCount,
+    hasActiveFilters: activeFilterCount > 0,
+  }
+}
+
+export function applyTrophyRoomFilters<T extends TrophyCard>(
+  cards: readonly T[],
+  filters: TrophyRoomFilterInput,
+  options?: ApplyTrophyRoomFiltersOptions
+): AppliedTrophyRoomFiltersResult<T> {
+  const viewerCustomerId = options?.viewerCustomerId ?? null
+
+  const cardsBeforeClass = cards.filter((card) => {
+    if (filters.mine && !matchesMyTrophies(card, viewerCustomerId)) return false
+    if (filters.type === 'podium' && card.kind !== 'PODIUM') return false
+    if (filters.type === 'dentistry' && card.kind !== 'DENTISTRY') return false
+    if (!matchesTrophyTier(card.tier, filters.tier)) return false
+    if (!matchesTrophySearch(card, filters.search)) return false
+    return true
+  })
+
+  const classMeta = resolveCarClassDropdown(cardsBeforeClass, filters.carClass)
+
+  const filteredCards = classMeta.resolvedCarClass
+    ? cardsBeforeClass.filter((card) => matchesTrophyCarClass(card, classMeta.resolvedCarClass))
     : cardsBeforeClass
 
   const activeFilterCount = [
     filters.mine,
     filters.type !== 'all',
     filters.tier !== 'all',
-    Boolean(resolvedCarClass),
+    Boolean(classMeta.resolvedCarClass),
     Boolean(filters.search.trim()),
   ].filter(Boolean).length
 
   return {
     filteredCards,
-    availableCarClasses,
-    dropdownCarClasses,
-    resolvedCarClass,
-    isCarClassDisabled,
-    carClassDisabledReason,
+    ...classMeta,
     activeFilterCount,
     hasActiveFilters: activeFilterCount > 0,
   }
@@ -371,8 +501,18 @@ export function toTrophyRoomQueryParams(filters: TrophyRoomFilterInput): Record<
   if (filters.view && filters.view !== DEFAULT_TROPHY_ROOM_VIEW) {
     params.view = filters.view
   }
-  if (filters.paired === false) {
-    params.paired = '0'
+  if (filters.iconStyle && filters.iconStyle !== DEFAULT_TROPHY_ICON_STYLE) {
+    params.icon = filters.iconStyle
+  }
+  if (filters.borderStyle && filters.borderStyle !== DEFAULT_TROPHY_BORDER_STYLE) {
+    params.border = filters.borderStyle
+  }
+  if (filters.specialsLayout && filters.specialsLayout !== DEFAULT_TROPHY_PLAQUES_SPECIALS) {
+    params.specials = filters.specialsLayout
+  }
+  const safeTrophy = sanitizeEventId(filters.trophy)
+  if (safeTrophy) {
+    params.trophy = safeTrophy
   }
 
   return params

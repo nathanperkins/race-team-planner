@@ -70,10 +70,17 @@
   );
 }
 
-.closeButton {
+.headerActions {
   position: absolute;
   top: 0.9rem;
   right: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.shareButton,
+.closeButton {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -90,12 +97,20 @@
     color 0.15s ease;
 }
 
+.shareButton:hover,
 .closeButton:hover {
   background-color: rgba(51, 65, 85, 0.9);
   border-color: #94a3b8;
   color: #ffffff;
 }
 
+.shareButtonCopied {
+  border-color: rgba(52, 211, 153, 0.7);
+  background-color: rgba(6, 78, 59, 0.75);
+  color: #a7f3d0;
+}
+
+.shareButton:focus-visible,
 .closeButton:focus-visible {
   outline: 2px solid #60a5fa;
   outline-offset: 2px;
@@ -107,8 +122,8 @@
   align-items: center;
   text-align: center;
   gap: 0.75rem;
-  padding-right: 1.5rem;
-  padding-left: 1.5rem;
+  padding-right: 4rem;
+  padding-left: 4rem;
 }
 
 .emblemStage {
@@ -116,7 +131,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.75rem;
-  padding: 0.75rem 1.25rem;
+  padding: 0.5rem 0.75rem;
   border-radius: 1rem;
   background-color: rgba(15, 23, 42, 0.58);
   border: 1px solid rgba(148, 163, 184, 0.22);

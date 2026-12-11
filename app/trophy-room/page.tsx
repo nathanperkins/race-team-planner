@@ -43,7 +43,10 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     class: resolvedSearchParams.class,
     q: resolvedSearchParams.q,
     view: resolvedSearchParams.view,
-    paired: resolvedSearchParams.paired,
+    icon: resolvedSearchParams.icon,
+    border: resolvedSearchParams.border,
+    specials: resolvedSearchParams.specials,
+    trophy: resolvedSearchParams.trophy,
     sample: resolvedSearchParams.sample,
   }
   const serverNowIso = new Date().toISOString()
@@ -108,8 +111,9 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       ? currentUser.iracingCustomerId
       : (session.user.iracingCustomerId ?? null)
 
-  // Exclude non-trophy races and strip driver.userId on the server so only eligible
-  // trophy data (and zero other users' internal account IDs) enters Client Component props.
+  // Exclude non-trophy races and pass sanitized driver userId so authenticated teammates
+  // can link to registered drivers' completed races pages from the Inspect modal
+  // (matching Hall of Fame and Team Roster).
   const serializedResults: SerializedTrophyRaceResult[] = results
     .filter((result) => Boolean(getPodiumTier(result) || getDentistryAward(result)))
     .map((result) => ({
@@ -120,13 +124,21 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
           driver.userId === userId ||
           (viewerCustomerId !== null && driver.custId === viewerCustomerId)
       ),
-      drivers: result.drivers.map((driver) => ({
-        custId: driver.custId,
-        displayName: driver.displayName,
-        user: driver.user
-          ? { name: driver.user.name, image: sanitizeAvatarUrl(driver.user.image) }
-          : null,
-      })),
+      drivers: result.drivers.map((driver) => {
+        const safeDriverUserId = sanitizeEventId(driver.userId)
+        return {
+          custId: driver.custId,
+          displayName: driver.displayName,
+          user:
+            driver.user || safeDriverUserId
+              ? {
+                  id: safeDriverUserId ?? undefined,
+                  name: driver.user?.name ?? null,
+                  image: sanitizeAvatarUrl(driver.user?.image),
+                }
+              : null,
+        }
+      }),
       startTime: result.startTime.toISOString(),
     }))
 
