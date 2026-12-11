@@ -178,7 +178,10 @@ describe('sendTeamsAssignmentNotification', () => {
 
     vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
     vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -238,8 +241,8 @@ describe('sendTeamsAssignmentNotification', () => {
     vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
 
     vi.mocked(createOrUpdateTeamThread)
-      .mockResolvedValueOnce('team-thread-1')
-      .mockResolvedValueOnce('team-thread-2')
+      .mockResolvedValueOnce({ threadId: 'team-thread-1', mainMessageId: 'team-thread-1' })
+      .mockResolvedValueOnce({ threadId: 'team-thread-2', mainMessageId: 'team-thread-2' })
 
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
@@ -301,7 +304,10 @@ describe('sendTeamsAssignmentNotification', () => {
 
     vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
     vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('replacement-thread-id')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'replacement-thread-id',
+      mainMessageId: 'replacement-thread-id',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -341,7 +347,10 @@ describe('sendTeamsAssignmentNotification', () => {
 
     vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
     vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'shared-event-thread',
@@ -374,7 +383,10 @@ describe('sendTeamsAssignmentNotification', () => {
     vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
 
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-2')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-2',
+      mainMessageId: 'team-thread-2',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -495,7 +507,10 @@ describe('sendTeamsAssignmentNotification', () => {
 
     vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
     vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -520,7 +535,10 @@ describe('sendTeamsAssignmentNotification', () => {
       if (query?.where?.teamId) return []
       return [assignedDriver, unassignedDriver] as any
     })
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -635,7 +653,10 @@ describe('sendTeamsAssignmentNotification', () => {
       .mockResolvedValueOnce([reg11PM] as any)
       .mockResolvedValueOnce([reg10AMAssigned, reg10AMUnassigned, reg6AM] as any)
 
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('cobalt-thread')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'cobalt-thread',
+      mainMessageId: 'cobalt-thread',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -692,7 +713,10 @@ describe('sendTeamsAssignmentNotification', () => {
         },
       ] as any
     })
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -754,7 +778,10 @@ describe('sendTeamsAssignmentNotification', () => {
     vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
     vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -786,7 +813,10 @@ describe('sendTeamsAssignmentNotification', () => {
     vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
     vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -843,7 +873,10 @@ describe('sendTeamsAssignmentNotification', () => {
         teamsAssigned: false,
       },
     ] as any)
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-5pm')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-5pm',
+      mainMessageId: 'team-thread-5pm',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -887,7 +920,10 @@ describe('sendTeamsAssignmentNotification', () => {
     vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-5pm')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-5pm',
+      mainMessageId: 'team-thread-5pm',
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -1528,7 +1564,7 @@ describe('deleteRegistration notifications', () => {
       ok: true,
       threadId: 'event-thread-1',
     })
-    vi.mocked(refreshAllTeamThreads).mockResolvedValue(undefined)
+    vi.mocked(refreshAllTeamThreads).mockResolvedValue({})
     process.env.NEXTAUTH_URL = 'http://localhost:3000'
     process.env.DISCORD_GUILD_ID = 'guild-123'
 
@@ -1755,7 +1791,7 @@ describe('deleteRegistration notifications', () => {
       ok: true,
       threadId: 'event-thread-1',
     })
-    vi.mocked(refreshAllTeamThreads).mockResolvedValue(undefined)
+    vi.mocked(refreshAllTeamThreads).mockResolvedValue({})
     process.env.NEXTAUTH_URL = 'http://localhost:3000'
 
     await deleteRegistration('reg-6')
@@ -1897,11 +1933,175 @@ describe('deleteRegistration notifications', () => {
       ok: true,
       threadId: 'event-thread-1',
     })
-    vi.mocked(refreshAllTeamThreads).mockResolvedValue(undefined)
+    vi.mocked(refreshAllTeamThreads).mockResolvedValue({})
 
     await deleteRegistration('reg-7')
 
     expect(findManyCalledBeforeDelete).toBe(false)
+  })
+
+  it('forwards teamMainMessageIds, persists recovered/replaced RaceTeam message IDs, clears only emptied teams on null, preserves non-empty teams on null, and skips unchanged writes (#435)', async () => {
+    const prevBotToken = process.env.DISCORD_BOT_TOKEN
+    process.env.DISCORD_BOT_TOKEN = 'bot-token-435'
+    try {
+      vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+        id: 'reg-drop-435',
+        userId: 'user-1',
+        teamId: 'team-emptied',
+        team: { id: 'team-emptied', name: 'Team Emptied', alias: null },
+        user: { name: 'User One' },
+        manualDriver: null,
+        race: {
+          id: 'race-1',
+          startTime: new Date('2099-01-01T10:00:00Z'),
+          endTime: new Date('2099-01-01T12:00:00Z'),
+          eventId: 'event-1',
+          raceTeams: [
+            { id: 'rt-1', teamId: 'team-recovered', carClassId: 'cc-1', discordThreadId: 'th-rec' },
+            { id: 'rt-2', teamId: 'team-emptied', carClassId: 'cc-1', discordThreadId: 'th-emp' },
+            { id: 'rt-3', teamId: 'team-nonempty', carClassId: 'cc-1', discordThreadId: 'th-non' },
+            { id: 'rt-4', teamId: 'team-unchanged', carClassId: 'cc-1', discordThreadId: 'th-unc' },
+          ],
+          event: {
+            discordTeamsThreadId: 'event-thread-1',
+            discordTeamThreads: null,
+            races: [],
+          },
+        },
+      } as any)
+      vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
+      vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+      vi.mocked(prisma.team.findMany).mockResolvedValue([
+        { id: 'team-recovered', name: 'Team Recovered', alias: null },
+        { id: 'team-emptied', name: 'Team Emptied', alias: null },
+        { id: 'team-nonempty', name: 'Team NonEmpty', alias: null },
+        { id: 'team-unchanged', name: 'Team Unchanged', alias: null },
+      ] as any)
+      vi.mocked(prisma.race.findMany).mockResolvedValue([
+        {
+          id: 'race-1',
+          startTime: new Date('2099-01-01T10:00:00Z'),
+          endTime: new Date('2099-01-01T12:00:00Z'),
+          eventId: 'event-1',
+          raceTeams: [
+            {
+              id: 'rt-1',
+              teamId: 'team-recovered',
+              carClassId: 'cc-1',
+              discordThreadId: 'th-rec',
+              discordMainMessageId: 'stale-msg-rec',
+              iracePlanUrl: null,
+              team: { id: 'team-recovered', name: 'Team Recovered', alias: null },
+              carClass: { id: 'cc-1', name: 'GT3', shortName: 'GT3' },
+            },
+            {
+              id: 'rt-2',
+              teamId: 'team-emptied',
+              carClassId: 'cc-1',
+              discordThreadId: 'th-emp',
+              discordMainMessageId: 'msg-emp',
+              iracePlanUrl: null,
+              team: { id: 'team-emptied', name: 'Team Emptied', alias: null },
+              carClass: { id: 'cc-1', name: 'GT3', shortName: 'GT3' },
+            },
+            {
+              id: 'rt-3',
+              teamId: 'team-nonempty',
+              carClassId: 'cc-1',
+              discordThreadId: 'th-non',
+              discordMainMessageId: 'msg-non',
+              iracePlanUrl: null,
+              team: { id: 'team-nonempty', name: 'Team NonEmpty', alias: null },
+              carClass: { id: 'cc-1', name: 'GT3', shortName: 'GT3' },
+            },
+            {
+              id: 'rt-4',
+              teamId: 'team-unchanged',
+              carClassId: 'cc-1',
+              discordThreadId: 'th-unc',
+              discordMainMessageId: 'msg-unc',
+              iracePlanUrl: null,
+              team: { id: 'team-unchanged', name: 'Team Unchanged', alias: null },
+              carClass: { id: 'cc-1', name: 'GT3', shortName: 'GT3' },
+            },
+          ],
+          registrations: [
+            // team-nonempty still has a remaining driver!
+            {
+              id: 'reg-stay-1',
+              teamId: 'team-nonempty',
+              user: { name: 'Bob', image: null, accounts: [], racerStats: [] },
+              manualDriver: null,
+              team: { id: 'team-nonempty', name: 'Team NonEmpty', alias: null },
+              carClass: { name: 'GT3', shortName: 'GT3' },
+            },
+          ],
+          event: {
+            id: 'event-1',
+            name: 'Test Event',
+            track: null,
+            trackConfig: null,
+            tempValue: null,
+            precipChance: null,
+            discordTeamsThreadId: 'event-thread-1',
+            discordMainMessageId: 'event-msg-1',
+            discordTeamThreads: null,
+            carClasses: [],
+            customCarClasses: [],
+          },
+        },
+      ] as any)
+      vi.mocked(createOrUpdateEventThread).mockResolvedValue({
+        ok: true,
+        threadId: 'event-thread-1',
+        mainMessageId: 'event-msg-1',
+      })
+      vi.mocked(refreshAllTeamThreads).mockResolvedValue({
+        'team-recovered': { threadId: 'th-rec', mainMessageId: 'new-msg-rec' },
+        'team-emptied': null,
+        'team-nonempty': null,
+        'team-unchanged': { threadId: 'th-unc', mainMessageId: 'msg-unc' },
+      })
+
+      await deleteRegistration('reg-drop-435')
+
+      expect(refreshAllTeamThreads).toHaveBeenCalledWith(
+        expect.any(Array),
+        {
+          'team-recovered': 'th-rec',
+          'team-emptied': 'th-emp',
+          'team-nonempty': 'th-non',
+          'team-unchanged': 'th-unc',
+        },
+        'bot-token-435',
+        expect.any(String),
+        expect.objectContaining({
+          teamMainMessageIds: {
+            'team-recovered': 'stale-msg-rec',
+            'team-emptied': 'msg-emp',
+            'team-nonempty': 'msg-non',
+            'team-unchanged': 'msg-unc',
+          },
+        })
+      )
+
+      // Exactly 2 updateMany calls: recovered + emptied (NOT non-empty, NOT unchanged)
+      expect(prisma.raceTeam.updateMany).toHaveBeenCalledTimes(2)
+      expect(prisma.raceTeam.updateMany).toHaveBeenCalledWith({
+        where: { raceId: 'race-1', teamId: 'team-recovered', discordThreadId: 'th-rec' },
+        data: { discordThreadId: 'th-rec', discordMainMessageId: 'new-msg-rec' },
+      })
+      expect(prisma.raceTeam.updateMany).toHaveBeenCalledWith({
+        where: { raceId: 'race-1', teamId: 'team-emptied', discordThreadId: 'th-emp' },
+        data: { discordThreadId: null, discordMainMessageId: null },
+      })
+    } finally {
+      if (prevBotToken === undefined) {
+        delete process.env.DISCORD_BOT_TOKEN
+      } else {
+        process.env.DISCORD_BOT_TOKEN = prevBotToken
+      }
+    }
   })
 })
 
@@ -2345,7 +2545,10 @@ describe('adminRegisterDriver', () => {
       threadId: 'new-event-thread-id',
     })
     vi.mocked(sendRegistrationNotification).mockResolvedValue(true)
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
     process.env.NEXTAUTH_URL = 'http://localhost:3000'
     process.env.DISCORD_GUILD_ID = 'test-guild-id'
     // CRITICAL: Mock fetch to prevent real API calls to Discord
@@ -3613,7 +3816,10 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
     vi.mocked(prisma.team.findMany).mockResolvedValue([
       { id: 'team-1', name: 'Team One', alias: null },
     ] as any)
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
     vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
 
     vi.mocked(prisma.registration.findMany)
@@ -3704,7 +3910,10 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
     vi.mocked(prisma.team.findMany).mockResolvedValue([
       { id: 'team-1', name: 'Team One', alias: null },
     ] as any)
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-1')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-thread-1',
+    })
 
     vi.mocked(prisma.registration.findMany)
       // 1st call: pre-drop lookup in processRegistrationEdits (new signup not in snapshot)
@@ -4554,12 +4763,20 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
   const futureEnd = new Date('2099-07-12T12:00:00Z')
 
   const makeRaceTeamRecord = (
-    overrides?: Partial<{ endTime: Date; discordThreadId: string | null }>
+    overrides?: Partial<{
+      endTime: Date
+      discordThreadId: string | null
+      discordMainMessageId: string | null
+    }>
   ) => ({
     id: 'rt-alpha-1',
     raceId: 'race-1',
     teamId: 'team-alpha',
     discordThreadId: overrides?.discordThreadId ?? 'team-thread-123',
+    discordMainMessageId:
+      overrides?.discordMainMessageId !== undefined
+        ? overrides.discordMainMessageId
+        : 'team-msg-123',
     team: { id: 'team-alpha', name: 'Team Alpha', alias: 'Alpha' },
     carClass: { id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' },
     race: {
@@ -4599,7 +4816,10 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
     vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
     vi.mocked(prisma.raceTeam.findUnique).mockResolvedValue(makeRaceTeamRecord() as any)
     vi.mocked(prisma.raceTeam.update).mockResolvedValue({} as any)
-    vi.mocked(createOrUpdateTeamThread).mockResolvedValue('team-thread-123')
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-123',
+      mainMessageId: 'team-msg-123',
+    })
   })
 
   afterEach(() => {
@@ -4700,11 +4920,42 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
     expect(createOrUpdateTeamThread).toHaveBeenCalledWith(
       expect.objectContaining({
         existingThreadId: 'team-thread-123',
+        existingMainMessageId: 'team-msg-123',
         iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-24',
         mainEventThreadUrl: 'https://discord.com/channels/guild-1/evt-thread-1',
         actorName: 'Race Admin',
       })
     )
+    // No redundant second prisma.raceTeam.update when threadId and mainMessageId are unchanged
+    expect(prisma.raceTeam.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('persists newly discovered discordMainMessageId when RaceTeam.discordMainMessageId was previously null', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValue(
+      makeRaceTeamRecord({ discordMainMessageId: null }) as any
+    )
+    vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
+      threadId: 'team-thread-123',
+      mainMessageId: 'discovered-msg-456',
+    })
+
+    const result = await updateRaceTeamIRacePlanUrl({
+      raceTeamId: 'rt-alpha-1',
+      iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-24',
+    })
+
+    expect(result).toEqual({
+      success: true,
+      iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-24',
+    })
+    expect(prisma.raceTeam.update).toHaveBeenCalledWith({
+      where: { id: 'rt-alpha-1' },
+      data: { discordMainMessageId: 'discovered-msg-456' },
+    })
   })
 
   it('allows a verified admin to clear the URL and still succeeds if Discord sync throws', async () => {

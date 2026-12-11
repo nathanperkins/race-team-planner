@@ -535,6 +535,7 @@ describe('RaceTeam PostgreSQL schema & backfill integration (#118)', () => {
 
     const saved = await testPrisma.raceTeam.findUniqueOrThrow({ where: { id: raceTeam.id } })
     expect(saved.iracePlanUrl).toBe('https://app.iraceplan.com/plan/daytona-alpha')
+    expect(saved.discordMainMessageId).toBe('existing-alpha-thread')
     expect(patchPayloads).toHaveLength(1)
     expect(patchPayloads[0].components).toEqual([
       {
@@ -550,7 +551,8 @@ describe('RaceTeam PostgreSQL schema & backfill integration (#118)', () => {
       },
     ])
 
-    // 4. Verified admin can clear the link; DB stores null and Discord button is cleared
+    // 4. Verified admin can clear the link; DB stores null and Discord button is cleared via direct PATCH (no thread search)
+    vi.mocked(fetch).mockClear()
     const clearRes = await updateRaceTeamIRacePlanUrl({
       raceTeamId: raceTeam.id,
       iracePlanUrl: null,
@@ -559,7 +561,15 @@ describe('RaceTeam PostgreSQL schema & backfill integration (#118)', () => {
 
     const cleared = await testPrisma.raceTeam.findUniqueOrThrow({ where: { id: raceTeam.id } })
     expect(cleared.iracePlanUrl).toBeNull()
+    expect(cleared.discordMainMessageId).toBe('existing-alpha-thread')
     expect(patchPayloads).toHaveLength(2)
     expect(patchPayloads[1].components).toEqual([])
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([url]) => url.toString().includes('/users/@me') || url.toString().includes('/messages?')
+        )
+    ).toHaveLength(0)
   })
 })

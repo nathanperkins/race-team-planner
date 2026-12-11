@@ -5,6 +5,13 @@ const mockPrisma = vi.hoisted(() => ({
     findUnique: vi.fn(),
     update: vi.fn(),
   },
+  race: {
+    findMany: vi.fn(),
+    update: vi.fn(),
+  },
+  raceTeam: {
+    updateMany: vi.fn(),
+  },
   team: {
     findMany: vi.fn(),
   },
@@ -32,7 +39,11 @@ vi.mock('@/lib/prisma', () => ({
 
 vi.mock('@/lib/discord', () => mockDiscord)
 
-import { refreshMergedEventDiscordThreads } from './team-notification-service'
+import {
+  refreshEventDiscussionThread,
+  refreshMergedEventDiscordThreads,
+  sendTeamsAssignmentNotificationWithData,
+} from './team-notification-service'
 
 describe('refreshMergedEventDiscordThreads', () => {
   beforeEach(() => {
@@ -47,7 +58,10 @@ describe('refreshMergedEventDiscordThreads', () => {
       ok: true,
       threadId: 'event-thread-1',
     })
-    mockDiscord.createOrUpdateTeamThread.mockResolvedValue('team-thread-1')
+    mockDiscord.createOrUpdateTeamThread.mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-msg-1',
+    })
     mockPrisma.$queryRaw.mockResolvedValue([])
     mockPrisma.$transaction.mockImplementation(
       async (callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma)
@@ -85,7 +99,7 @@ describe('refreshMergedEventDiscordThreads', () => {
     const callOrder: string[] = []
     mockDiscord.createOrUpdateTeamThread.mockImplementation(async () => {
       callOrder.push('team-upsert')
-      return 'team-thread-1'
+      return { threadId: 'team-thread-1', mainMessageId: 'team-msg-1' }
     })
     mockDiscord.renameDiscordThread.mockImplementation(async (threadId: string) => {
       callOrder.push(`rename:${threadId}`)
@@ -93,7 +107,7 @@ describe('refreshMergedEventDiscordThreads', () => {
     })
     mockDiscord.createOrUpdateEventThread.mockImplementation(async () => {
       callOrder.push('event-upsert')
-      return { ok: true, threadId: 'event-thread-1' }
+      return { ok: true, threadId: 'event-thread-1', mainMessageId: 'event-msg-1' }
     })
 
     mockPrisma.event.findUnique.mockResolvedValue({
@@ -106,6 +120,7 @@ describe('refreshMergedEventDiscordThreads', () => {
       tempValue: 72,
       precipChance: 15,
       discordTeamsThreadId: 'event-thread-1',
+      discordMainMessageId: 'event-msg-1',
       discordTeamThreads: {
         'race-1': { 'team-1': 'team-thread-1' },
       },
@@ -155,6 +170,7 @@ describe('refreshMergedEventDiscordThreads', () => {
       expect.objectContaining({
         eventName: 'iRacing Daytona 24 - 2026',
         threadId: 'event-thread-1',
+        mainMessageId: 'event-msg-1',
         track: 'Daytona International Speedway',
         trackConfig: 'Road Course',
       })
@@ -189,6 +205,7 @@ describe('refreshMergedEventDiscordThreads', () => {
         tempValue: 72,
         precipChance: 10,
         discordTeamsThreadId: 'old-event-thread',
+        discordMainMessageId: 'old-event-msg',
         discordTeamThreads: {
           'race-1': { 'team-1': 'old-team-thread' },
         },
@@ -227,10 +244,14 @@ describe('refreshMergedEventDiscordThreads', () => {
     mockPrisma.team.findMany.mockResolvedValue([
       { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
     ])
-    mockDiscord.createOrUpdateTeamThread.mockResolvedValueOnce('recreated-team-thread')
+    mockDiscord.createOrUpdateTeamThread.mockResolvedValueOnce({
+      threadId: 'recreated-team-thread',
+      mainMessageId: 'recreated-team-msg',
+    })
     mockDiscord.createOrUpdateEventThread.mockResolvedValueOnce({
       ok: true,
       threadId: 'recreated-event-thread',
+      mainMessageId: 'recreated-event-msg',
     })
 
     const ok = await refreshMergedEventDiscordThreads('evt-1', 'Admin')
@@ -241,6 +262,17 @@ describe('refreshMergedEventDiscordThreads', () => {
 
     // Team thread replacement persisted under FOR UPDATE lock preserving concurrent race-2 slice
     expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1)
+    expect(mockPrisma.raceTeam.updateMany).toHaveBeenCalledWith({
+      where: {
+        raceId: 'race-1',
+        teamId: 'team-1',
+        OR: [{ discordThreadId: null }, { discordThreadId: 'old-team-thread' }],
+      },
+      data: {
+        discordThreadId: 'recreated-team-thread',
+        discordMainMessageId: 'recreated-team-msg',
+      },
+    })
     expect(mockPrisma.event.update).toHaveBeenCalledWith({
       where: { id: 'evt-1' },
       data: {
@@ -255,6 +287,7 @@ describe('refreshMergedEventDiscordThreads', () => {
     expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledWith(
       expect.objectContaining({
         threadId: 'old-event-thread',
+        mainMessageId: 'old-event-msg',
         timeslots: [
           expect.objectContaining({
             teams: [
@@ -267,10 +300,13 @@ describe('refreshMergedEventDiscordThreads', () => {
       })
     )
 
-    // Recreated event thread ID persisted to Event
+    // Recreated event thread ID + replacement main message ID persisted to Event
     expect(mockPrisma.event.update).toHaveBeenCalledWith({
       where: { id: 'evt-1' },
-      data: { discordTeamsThreadId: 'recreated-event-thread' },
+      data: {
+        discordTeamsThreadId: 'recreated-event-thread',
+        discordMainMessageId: 'recreated-event-msg',
+      },
     })
   })
 
@@ -314,6 +350,10 @@ describe('refreshMergedEventDiscordThreads', () => {
     const ok = await refreshMergedEventDiscordThreads('evt-1', 'Admin')
     expect(ok).toBe(true)
 
+    expect(mockPrisma.raceTeam.updateMany).toHaveBeenCalledWith({
+      where: { raceId: 'race-1', teamId: 'team-empty', discordThreadId: 'deleted-empty-thread' },
+      data: { discordThreadId: null, discordMainMessageId: null },
+    })
     expect(mockPrisma.event.update).toHaveBeenCalledWith({
       where: { id: 'evt-1' },
       data: { discordTeamThreads: {} },
@@ -381,7 +421,7 @@ describe('refreshMergedEventDiscordThreads', () => {
         if (existingThreadId === 'thread-fail') {
           throw new Error('Discord 503')
         }
-        return 'thread-ok'
+        return { threadId: 'thread-ok', mainMessageId: 'msg-ok' }
       }
     )
 
@@ -470,7 +510,10 @@ describe('refreshMergedEventDiscordThreads', () => {
       { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
     ])
     // Kept team thread was 404-recreated to a brand-new thread ID!
-    mockDiscord.createOrUpdateTeamThread.mockResolvedValueOnce('recreated-team-thread')
+    mockDiscord.createOrUpdateTeamThread.mockResolvedValueOnce({
+      threadId: 'recreated-team-thread',
+      mainMessageId: 'recreated-team-msg',
+    })
     mockDiscord.createOrUpdateEventThread.mockResolvedValueOnce({
       ok: true,
       threadId: 'kept-event-thread',
@@ -674,5 +717,348 @@ describe('buildEventTimeslots canonical RaceTeam behavior (#118)', () => {
         threadUrl: undefined,
       }),
     ])
+  })
+})
+
+describe('discordMainMessageId persistence (#435)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('DISCORD_BOT_TOKEN', 'bot-token-123')
+    vi.stubEnv('DISCORD_GUILD_ID', 'guild-123')
+    vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
+    mockPrisma.$queryRaw.mockResolvedValue([])
+    mockPrisma.$transaction.mockImplementation(
+      async (callback: (tx: typeof mockPrisma) => unknown) => callback(mockPrisma)
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('skips redundant Event DB write when refreshEventDiscussionThread reuses unchanged threadId and mainMessageId', async () => {
+    mockDiscord.createOrUpdateEventThread.mockResolvedValueOnce({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+    })
+
+    const res = await refreshEventDiscussionThread({
+      eventId: 'evt-1',
+      preloaded: {
+        event: {
+          id: 'evt-1',
+          name: 'Daytona 24',
+          track: 'Daytona',
+          trackConfig: null,
+          tempValue: null,
+          precipChance: null,
+          discordTeamsThreadId: 'evt-thread-1',
+          discordMainMessageId: 'evt-msg-1',
+          discordTeamThreads: null,
+          carClasses: [{ name: 'GT3' }],
+          customCarClasses: [],
+        },
+        races: [],
+      },
+    })
+
+    expect(res).toEqual({ threadId: 'evt-thread-1', createdOrReplaced: false })
+    expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: 'evt-thread-1',
+        mainMessageId: 'evt-msg-1',
+      })
+    )
+    expect(mockPrisma.event.update).not.toHaveBeenCalled()
+  })
+
+  it('persists fallback-discovered Event.discordMainMessageId when previously null', async () => {
+    mockDiscord.createOrUpdateEventThread.mockResolvedValueOnce({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'discovered-evt-msg-9',
+    })
+
+    const res = await refreshEventDiscussionThread({
+      eventId: 'evt-1',
+      preloaded: {
+        event: {
+          id: 'evt-1',
+          name: 'Daytona 24',
+          track: 'Daytona',
+          trackConfig: null,
+          tempValue: null,
+          precipChance: null,
+          discordTeamsThreadId: 'evt-thread-1',
+          discordMainMessageId: null,
+          discordTeamThreads: null,
+          carClasses: [{ name: 'GT3' }],
+          customCarClasses: [],
+        },
+        races: [],
+      },
+    })
+
+    expect(res).toEqual({ threadId: 'evt-thread-1', createdOrReplaced: false })
+    expect(mockPrisma.event.update).toHaveBeenCalledWith({
+      where: { id: 'evt-1' },
+      data: { discordMainMessageId: 'discovered-evt-msg-9' },
+    })
+  })
+
+  it('passes stored RaceTeam and Event discordMainMessageId and persists updated message IDs on sendTeamsAssignmentNotificationWithData', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue({ discordTeamThreads: {} })
+    mockDiscord.createOrUpdateTeamThread.mockResolvedValueOnce({
+      threadId: 'team-thread-1',
+      mainMessageId: 'recovered-team-msg-2',
+    })
+    mockDiscord.createOrUpdateEventThread.mockResolvedValueOnce({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+    })
+
+    const startTime = new Date('2026-07-11T12:00:00Z')
+    const result = await sendTeamsAssignmentNotificationWithData(
+      {
+        raceWithEvent: {
+          id: 'race-1',
+          startTime,
+          teamsAssigned: true,
+          discordTeamsSnapshot: null,
+          raceTeams: [
+            {
+              id: 'rt-1',
+              teamId: 'team-1',
+              carClassId: 'cc-gt3',
+              discordThreadId: 'team-thread-1',
+              discordMainMessageId: 'stale-team-msg-1',
+              team: { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+              carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+            },
+          ],
+          event: {
+            id: 'evt-1',
+            name: 'Daytona 24',
+            track: 'Daytona',
+            trackConfig: null,
+            tempValue: null,
+            precipChance: null,
+            discordTeamsThreadId: 'evt-thread-1',
+            discordMainMessageId: 'evt-msg-1',
+            discordTeamThreads: null,
+            carClasses: [{ name: 'GT3' }],
+            customCarClasses: [],
+          },
+        },
+        registrations: [
+          {
+            id: 'reg-1',
+            teamId: 'team-1',
+            raceTeamId: 'rt-1',
+            carClassId: 'cc-gt3',
+            userId: 'u-1',
+            manualDriverId: null,
+            team: { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+            carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+            user: { name: 'Alice', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+        ],
+        allTeams: [{ id: 'team-1', name: 'Team Alpha', alias: 'Alpha' }],
+        siblingRaces: [],
+        siblingRaceRegistrations: [],
+      },
+      { id: 'admin-1', name: 'Admin', role: 'ADMIN' }
+    )
+
+    expect(result).toEqual({ message: 'Success' })
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        existingThreadId: 'team-thread-1',
+        existingMainMessageId: 'stale-team-msg-1',
+      })
+    )
+    expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: 'evt-thread-1',
+        mainMessageId: 'evt-msg-1',
+      })
+    )
+    expect(mockPrisma.raceTeam.updateMany).toHaveBeenCalledWith({
+      where: { raceId: 'race-1', teamId: 'team-1' },
+      data: {
+        discordThreadId: 'team-thread-1',
+        discordMainMessageId: 'recovered-team-msg-2',
+      },
+    })
+    // Event mainMessageId did not change, so discordMainMessageId is not rewritten redundantly
+    expect(mockPrisma.event.update).toHaveBeenCalledWith({
+      where: { id: 'evt-1' },
+      data: {
+        discordTeamsThreadId: 'evt-thread-1',
+        discordTeamThreads: { 'race-1': { 'team-1': 'team-thread-1' } },
+      },
+    })
+  })
+
+  it('skips redundant RaceTeam.updateMany when threadId and discordMainMessageId are unchanged', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue({ discordTeamThreads: {} })
+    mockDiscord.createOrUpdateTeamThread.mockResolvedValueOnce({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-msg-1',
+    })
+    mockDiscord.createOrUpdateEventThread.mockResolvedValueOnce({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+    })
+
+    const result = await sendTeamsAssignmentNotificationWithData(
+      {
+        raceWithEvent: {
+          id: 'race-1',
+          startTime: new Date('2026-07-11T12:00:00Z'),
+          teamsAssigned: true,
+          discordTeamsSnapshot: null,
+          raceTeams: [
+            {
+              id: 'rt-1',
+              teamId: 'team-1',
+              carClassId: 'cc-gt3',
+              discordThreadId: 'team-thread-1',
+              discordMainMessageId: 'team-msg-1',
+              team: { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+              carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+            },
+          ],
+          event: {
+            id: 'evt-1',
+            name: 'Daytona 24',
+            track: 'Daytona',
+            trackConfig: null,
+            tempValue: null,
+            precipChance: null,
+            discordTeamsThreadId: 'evt-thread-1',
+            discordMainMessageId: 'evt-msg-1',
+            discordTeamThreads: null,
+            carClasses: [{ name: 'GT3' }],
+            customCarClasses: [],
+          },
+        },
+        registrations: [
+          {
+            id: 'reg-1',
+            teamId: 'team-1',
+            raceTeamId: 'rt-1',
+            carClassId: 'cc-gt3',
+            userId: 'u-1',
+            manualDriverId: null,
+            team: { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+            carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+            user: { name: 'Alice', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+        ],
+        allTeams: [{ id: 'team-1', name: 'Team Alpha', alias: 'Alpha' }],
+        siblingRaces: [],
+        siblingRaceRegistrations: [],
+      },
+      { id: 'admin-1', name: 'Admin', role: 'ADMIN' }
+    )
+
+    expect(result).toEqual({ message: 'Success' })
+    expect(mockPrisma.raceTeam.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('passes RaceTeam.discordMainMessageId in refreshMergedEventDiscordThreads, persists recovered IDs on reused threads, and skips mismatched legacy rows', async () => {
+    mockDiscord.renameDiscordThread.mockResolvedValue(true)
+    mockDiscord.createOrUpdateTeamThread.mockImplementation(
+      async ({ existingThreadId }: { existingThreadId?: string }) => {
+        if (existingThreadId === 'team-thread-1') {
+          return { threadId: 'team-thread-1', mainMessageId: 'recovered-msg-1' }
+        }
+        return { threadId: 'legacy-thread-2', mainMessageId: 'legacy-msg-2' }
+      }
+    )
+    mockDiscord.createOrUpdateEventThread.mockResolvedValueOnce({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+    })
+
+    mockPrisma.event.findUnique.mockResolvedValue({
+      id: 'evt-1',
+      name: 'Daytona 24',
+      startTime: new Date('2026-07-11T12:00:00Z'),
+      endTime: new Date('2026-07-12T12:00:00Z'),
+      track: 'Daytona',
+      trackConfig: null,
+      tempValue: null,
+      precipChance: null,
+      discordTeamsThreadId: 'evt-thread-1',
+      discordMainMessageId: 'evt-msg-1',
+      discordTeamThreads: {
+        'race-1': { 'team-2': 'legacy-thread-2' },
+      },
+      carClasses: [{ name: 'GT3' }],
+      customCarClasses: [],
+      races: [
+        {
+          id: 'race-1',
+          startTime: new Date('2026-07-11T12:00:00Z'),
+          discordTeamsSnapshot: null,
+          raceTeams: [
+            {
+              id: 'rt-1',
+              teamId: 'team-1',
+              carClassId: 'cc-gt3',
+              discordThreadId: 'team-thread-1',
+              discordMainMessageId: 'stale-msg-1',
+              team: { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+              carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+            },
+            {
+              id: 'rt-2',
+              teamId: 'team-2',
+              carClassId: 'cc-gt3',
+              // Legacy mismatch: canonical row has discordThreadId: null while legacy JSON has legacy-thread-2
+              discordThreadId: null,
+              discordMainMessageId: null,
+              team: { id: 'team-2', name: 'Team Beta', alias: 'Beta' },
+              carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+            },
+          ],
+          registrations: [],
+        },
+      ],
+    })
+    mockPrisma.team.findMany.mockResolvedValue([
+      { id: 'team-1', name: 'Team Alpha', alias: 'Alpha' },
+      { id: 'team-2', name: 'Team Beta', alias: 'Beta' },
+    ])
+
+    const ok = await refreshMergedEventDiscordThreads('evt-1', 'Admin')
+    expect(ok).toBe(true)
+
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        existingThreadId: 'team-thread-1',
+        existingMainMessageId: 'stale-msg-1',
+      })
+    )
+    expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        existingThreadId: 'legacy-thread-2',
+        existingMainMessageId: null,
+      })
+    )
+    // Only team-1 (canonical discordThreadId === threadId) receives updateMany; team-2 (discordThreadId: null) is skipped
+    expect(mockPrisma.raceTeam.updateMany).toHaveBeenCalledTimes(1)
+    expect(mockPrisma.raceTeam.updateMany).toHaveBeenCalledWith({
+      where: { raceId: 'race-1', teamId: 'team-1', discordThreadId: 'team-thread-1' },
+      data: { discordMainMessageId: 'recovered-msg-1' },
+    })
   })
 })
