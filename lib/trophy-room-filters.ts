@@ -21,6 +21,7 @@ export type TrophyClubhouseSizeMetric = 'all-splits' | 'overall' | 'in-class'
 export type TrophyClubhouseDualLayout = 'paired-full' | 'own-shelf'
 export type TrophyClubhouseCuration = 'curated' | 'shuffle' | 'bays' | 'all'
 export type TrophyClubhousePlaqueLayout = 'nailed-above' | 'mixed' | 'top-and-shelf' | 'alternating'
+export type TrophyClubhouseJitter = 'none' | 'subtle' | 'lived-in' | 'chaotic'
 
 export interface TrophyRoomViewOption {
   id: TrophyRoomViewMode
@@ -37,6 +38,7 @@ export const DEFAULT_CLUBHOUSE_SIZE_METRIC: TrophyClubhouseSizeMetric = 'all-spl
 export const DEFAULT_CLUBHOUSE_DUAL_LAYOUT: TrophyClubhouseDualLayout = 'paired-full'
 export const DEFAULT_CLUBHOUSE_CURATION: TrophyClubhouseCuration = 'curated'
 export const DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT: TrophyClubhousePlaqueLayout = 'nailed-above'
+export const DEFAULT_CLUBHOUSE_JITTER: TrophyClubhouseJitter = 'lived-in'
 
 export const TROPHY_ROOM_VIEW_OPTIONS: readonly TrophyRoomViewOption[] = [
   {
@@ -129,6 +131,16 @@ export const TROPHY_CLUBHOUSE_PLAQUE_OPTIONS: ReadonlyArray<{
   { value: 'alternating', label: 'Alternating Rows' },
 ]
 
+export const TROPHY_CLUBHOUSE_JITTER_OPTIONS: ReadonlyArray<{
+  value: TrophyClubhouseJitter
+  label: string
+}> = [
+  { value: 'none', label: 'Aligned' },
+  { value: 'subtle', label: 'Subtle' },
+  { value: 'lived-in', label: 'Lived-In' },
+  { value: 'chaotic', label: 'Packed' },
+]
+
 export interface TrophyRoomFilterState {
   mine: boolean
   type: TrophyRoomTypeFilter
@@ -144,6 +156,7 @@ export interface TrophyRoomFilterState {
   clubhouseDualLayout: TrophyClubhouseDualLayout
   clubhouseCuration: TrophyClubhouseCuration
   clubhousePlaqueLayout: TrophyClubhousePlaqueLayout
+  clubhouseJitter: TrophyClubhouseJitter
   trophy: string | null
 }
 
@@ -163,6 +176,7 @@ export type TrophyRoomFilterInput = Pick<
       | 'clubhouseDualLayout'
       | 'clubhouseCuration'
       | 'clubhousePlaqueLayout'
+      | 'clubhouseJitter'
       | 'trophy'
     >
   >
@@ -182,6 +196,7 @@ export interface TrophyRoomRawSearchParams extends ResultsTimeframeRawSearchPara
   dual?: string | string[]
   shelf?: string | string[]
   plaques?: string | string[]
+  jitter?: string | string[]
   trophy?: string | string[]
   sample?: string | string[]
 }
@@ -207,6 +222,7 @@ export const DEFAULT_TROPHY_ROOM_FILTERS: TrophyRoomFilterState = Object.freeze(
   clubhouseDualLayout: DEFAULT_CLUBHOUSE_DUAL_LAYOUT,
   clubhouseCuration: DEFAULT_CLUBHOUSE_CURATION,
   clubhousePlaqueLayout: DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT,
+  clubhouseJitter: DEFAULT_CLUBHOUSE_JITTER,
   trophy: null,
 })
 
@@ -354,6 +370,34 @@ export function parseClubhousePlaqueLayoutParam(
   return DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT
 }
 
+export function parseClubhouseJitterParam(raw: string | undefined): TrophyClubhouseJitter {
+  if (!raw) return DEFAULT_CLUBHOUSE_JITTER
+  const normalized = raw.trim().toLowerCase()
+  if (
+    normalized === 'none' ||
+    normalized === 'off' ||
+    normalized === 'aligned' ||
+    normalized === '0'
+  ) {
+    return 'none'
+  }
+  if (normalized === 'subtle' || normalized === 'low' || normalized === 'light') {
+    return 'subtle'
+  }
+  if (
+    normalized === 'chaotic' ||
+    normalized === 'packed' ||
+    normalized === 'high' ||
+    normalized === 'heavy'
+  ) {
+    return 'chaotic'
+  }
+  if (normalized === 'lived-in' || normalized === 'medium' || normalized === 'default') {
+    return 'lived-in'
+  }
+  return DEFAULT_CLUBHOUSE_JITTER
+}
+
 export function parseTrophyIconStyleParam(raw: string | undefined): TrophyIconStyle {
   if (!raw) return DEFAULT_TROPHY_ICON_STYLE
   const normalized = raw.trim().toLowerCase()
@@ -424,6 +468,7 @@ export function parseTrophyRoomFilters(
     clubhouseDualLayout: parseClubhouseDualLayoutParam(firstParam(rawParams.dual)),
     clubhouseCuration: parseClubhouseCurationParam(firstParam(rawParams.shelf)),
     clubhousePlaqueLayout: parseClubhousePlaqueLayoutParam(firstParam(rawParams.plaques)),
+    clubhouseJitter: parseClubhouseJitterParam(firstParam(rawParams.jitter)),
     trophy: parseTrophyDeepLinkParam(firstParam(rawParams.trophy)),
   }
 }
@@ -708,6 +753,9 @@ export function toTrophyRoomQueryParams(filters: TrophyRoomFilterInput): Record<
     filters.clubhousePlaqueLayout !== DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT
   ) {
     params.plaques = filters.clubhousePlaqueLayout
+  }
+  if (filters.clubhouseJitter && filters.clubhouseJitter !== DEFAULT_CLUBHOUSE_JITTER) {
+    params.jitter = filters.clubhouseJitter
   }
   const safeTrophy = sanitizeEventId(filters.trophy)
   if (safeTrophy) {

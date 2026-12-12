@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_CLUBHOUSE_DUAL_LAYOUT,
+  DEFAULT_CLUBHOUSE_JITTER,
   DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT,
   DEFAULT_TROPHY_BORDER_STYLE,
   DEFAULT_TROPHY_ICON_STYLE,
@@ -16,6 +17,7 @@ import {
   matchesTrophySearch,
   matchesTrophyTier,
   parseClubhouseDualLayoutParam,
+  parseClubhouseJitterParam,
   parseClubhousePlaqueLayoutParam,
   parseTrophyBorderStyleParam,
   parseTrophyDeepLinkParam,
@@ -120,6 +122,7 @@ describe('parseTrophyRoomFilters', () => {
         dual: 'invalid',
         shelf: 'invalid',
         plaques: 'invalid',
+        jitter: 'invalid',
         trophy: 'bad/id..',
       })
     ).toEqual(DEFAULT_TROPHY_ROOM_FILTERS)
@@ -142,6 +145,7 @@ describe('parseTrophyRoomFilters', () => {
         dual: 'own-shelf',
         shelf: 'shuffle',
         plaques: 'alternating',
+        jitter: 'chaotic',
         trophy: 'rr_12345',
       })
     ).toEqual({
@@ -159,6 +163,7 @@ describe('parseTrophyRoomFilters', () => {
       clubhouseDualLayout: 'own-shelf',
       clubhouseCuration: 'shuffle',
       clubhousePlaqueLayout: 'alternating',
+      clubhouseJitter: 'chaotic',
       trophy: 'rr_12345',
     })
 
@@ -193,6 +198,14 @@ describe('parseTrophyRoomFilters', () => {
     expect(parseClubhousePlaqueLayoutParam('top-and-shelf')).toBe('top-and-shelf')
     expect(parseClubhousePlaqueLayoutParam('alternating')).toBe('alternating')
     expect(parseClubhousePlaqueLayoutParam(undefined)).toBe(DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT)
+    expect(DEFAULT_CLUBHOUSE_JITTER).toBe('lived-in')
+    expect(parseClubhouseJitterParam('none')).toBe('none')
+    expect(parseClubhouseJitterParam('aligned')).toBe('none')
+    expect(parseClubhouseJitterParam('subtle')).toBe('subtle')
+    expect(parseClubhouseJitterParam('lived-in')).toBe('lived-in')
+    expect(parseClubhouseJitterParam('chaotic')).toBe('chaotic')
+    expect(parseClubhouseJitterParam('packed')).toBe('chaotic')
+    expect(parseClubhouseJitterParam(undefined)).toBe(DEFAULT_CLUBHOUSE_JITTER)
     expect(parseTrophyDeepLinkParam('res_abc-123')).toBe('res_abc-123')
     expect(parseTrophyDeepLinkParam('../etc/passwd')).toBeNull()
   })

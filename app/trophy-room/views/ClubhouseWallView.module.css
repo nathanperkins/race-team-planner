@@ -2,6 +2,9 @@
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
+  width: 100%;
+  max-width: 1180px;
+  margin-inline: auto;
 }
 
 /* Bucket Legend Strip */
@@ -288,8 +291,8 @@
 .aboveWallZone {
   display: flex;
   align-items: flex-start;
-  justify-content: space-evenly;
-  gap: 20px;
+  justify-content: center;
+  gap: 10px;
   padding: 12px 18px 4px;
   flex-wrap: wrap;
 }
@@ -297,6 +300,12 @@
 .aboveWallItem {
   display: flex;
   flex: 0 0 auto;
+  margin-left: var(--jx-l, 0px);
+  margin-right: var(--jx-r, 0px);
+  margin-top: var(--jy, 0px);
+  transition:
+    margin 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .shelfHeader {
@@ -354,9 +363,9 @@
 
 .wallPlaquesRow {
   display: flex;
-  align-items: center;
-  justify-content: space-around;
-  gap: 16px;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
   padding: 10px 12px 4px;
   flex-wrap: wrap;
 }
@@ -403,13 +412,26 @@
   display: flex;
   align-items: flex-end;
   justify-content: safe center;
-  gap: 20px;
+  gap: 10px;
   padding: 16px 14px 0;
   min-height: 220px;
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: thin;
   scrollbar-color: #475569 transparent;
+}
+
+.shelfUnitWrap {
+  display: flex;
+  align-items: flex-end;
+  flex: 0 0 auto;
+  margin-left: var(--jx-l, 0px);
+  margin-right: var(--jx-r, 0px);
+  transform: translateY(var(--jy, 0px)) rotate(var(--jrot, 0deg));
+  transform-origin: center bottom;
+  transition:
+    margin 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .trophiesLineupHero {
@@ -721,5 +743,11 @@
   .trophiesLineup {
     justify-content: flex-start;
     padding: 14px 6px 0;
+  }
+
+  .aboveWallItem,
+  .shelfUnitWrap {
+    margin-left: calc(var(--jx-l, 0px) * 0.35);
+    margin-right: calc(var(--jx-r, 0px) * 0.35);
   }
 }

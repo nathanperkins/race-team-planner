@@ -1,11 +1,12 @@
 'use client'
 
 import { Dices, Wrench } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { type CSSProperties, useId, useMemo, useState } from 'react'
 import Tooltip from '@/components/Tooltip'
 import type {
   TrophyClubhouseCuration,
   TrophyClubhouseDualLayout,
+  TrophyClubhouseJitter,
   TrophyClubhousePlaqueLayout,
   TrophyClubhouseSizeMetric,
   TrophyRoomTypeFilter,
@@ -18,6 +19,7 @@ import {
   CLUBHOUSE_SHELF_CAPACITY,
   buildClubhouseEntries,
   curateClubhouseEntries,
+  hashClubhouseSeed,
   type ClubhouseSizeBucket,
   type ClubhouseWallEntry,
 } from './clubhouseTrophyCatalog'
@@ -30,6 +32,7 @@ interface ClubhouseWallViewProps {
   dualLayout: TrophyClubhouseDualLayout
   curation: TrophyClubhouseCuration
   plaqueLayout: TrophyClubhousePlaqueLayout
+  jitter: TrophyClubhouseJitter
   onCurationChange: (next: TrophyClubhouseCuration) => void
   onInspect: (item: TrophyDisplayItem) => void
 }
@@ -183,15 +186,134 @@ function chunkWallPlaques(
   return bands
 }
 
+type JitterCssVars = CSSProperties & {
+  '--jx-l'?: string
+  '--jx-r'?: string
+  '--jy'?: string
+  '--jrot'?: string
+}
+
+const JITTER_CONFIG: Record<
+  TrophyClubhouseJitter,
+  {
+    wallMaxX: number
+    wallMaxY: number
+    wallTiltMult: number
+    shelfMaxX: number
+    shelfDepthY: number
+    shelfSmallRot: number
+    shelfLargeRot: number
+  }
+> = {
+  none: {
+    wallMaxX: 0,
+    wallMaxY: 0,
+    wallTiltMult: 0,
+    shelfMaxX: 0,
+    shelfDepthY: 0,
+    shelfSmallRot: 0,
+    shelfLargeRot: 0,
+  },
+  subtle: {
+    wallMaxX: 14,
+    wallMaxY: 14,
+    wallTiltMult: 0.75,
+    shelfMaxX: 10,
+    shelfDepthY: 2,
+    shelfSmallRot: 0.55,
+    shelfLargeRot: 0.2,
+  },
+  'lived-in': {
+    wallMaxX: 28,
+    wallMaxY: 26,
+    wallTiltMult: 1.35,
+    shelfMaxX: 20,
+    shelfDepthY: 3.5,
+    shelfSmallRot: 1.15,
+    shelfLargeRot: 0.35,
+  },
+  chaotic: {
+    wallMaxX: 44,
+    wallMaxY: 42,
+    wallTiltMult: 2.1,
+    shelfMaxX: 32,
+    shelfDepthY: 5,
+    shelfSmallRot: 1.9,
+    shelfLargeRot: 0.65,
+  },
+}
+
+function getEntryJitterSeed(entry: ClubhouseWallEntry): number {
+  return hashClubhouseSeed(
+    entry.item.subsessionId * 3 + (entry.focusKind === 'DENTISTRY' ? 14717 : 2909)
+  )
+}
+
+function getPlaqueTiltDeg(entry: ClubhouseWallEntry, jitter: TrophyClubhouseJitter): number {
+  const cfg = JITTER_CONFIG[jitter]
+  if (cfg.wallTiltMult === 0) return 0
+  // Even plaques with base tiltDeg === 0 (like acrylics) get a subtle organic hang angle under jitter
+  const seed = getEntryJitterSeed(entry)
+  const fallbackTilt = (((seed >>> 11) % 7) - 3) * 0.45
+  const baseTilt = entry.visual.tiltDeg !== 0 ? entry.visual.tiltDeg : fallbackTilt
+  return baseTilt * cfg.wallTiltMult
+}
+
+function getWallPlaqueJitterStyle(
+  entry: ClubhouseWallEntry,
+  jitter: TrophyClubhouseJitter
+): JitterCssVars | undefined {
+  const cfg = JITTER_CONFIG[jitter]
+  if (cfg.wallMaxX === 0 && cfg.wallMaxY === 0) return undefined
+  const seed = getEntryJitterSeed(entry)
+  const leftPx = Math.round(((seed & 0xff) / 255) * cfg.wallMaxX)
+  const rightPx = Math.round((((seed >>> 8) & 0xff) / 255) * cfg.wallMaxX)
+  const topPx = Math.round((((seed >>> 16) & 0xff) / 255) * cfg.wallMaxY)
+  return {
+    '--jx-l': `${leftPx}px`,
+    '--jx-r': `${rightPx}px`,
+    '--jy': `${topPx}px`,
+  }
+}
+
+function getShelfUnitJitterStyle(
+  unit: ShelfDisplayUnit,
+  jitter: TrophyClubhouseJitter
+): JitterCssVars | undefined {
+  const cfg = JITTER_CONFIG[jitter]
+  if (cfg.shelfMaxX === 0 && cfg.shelfDepthY === 0 && cfg.shelfSmallRot === 0) return undefined
+  const lead = unit.entries[0]
+  const seed = getEntryJitterSeed(lead)
+  // Asymmetric horizontal spacing creates natural hand-placed clusters & gaps on the oak shelf
+  const leftPx = Math.round(((seed & 0xff) / 255) * cfg.shelfMaxX)
+  const rightPx = Math.round((((seed >>> 8) & 0xff) / 255) * cfg.shelfMaxX)
+  // Subtle plank-depth shift keeps bases grounded on the 30px oak plank while varying front/back depth
+  const depthNorm = (((seed >>> 16) & 0xff) / 255) * 2 - 1 // -1..+1
+  const depthY = Number((depthNorm * cfg.shelfDepthY).toFixed(1))
+  // Tiny placement lean: larger on light shop trophies, barely perceptible on heavy Crown Jewels
+  const isHeavy = unit.maxBucketRank >= 2 || unit.isPair
+  const maxRot = isHeavy ? cfg.shelfLargeRot : cfg.shelfSmallRot
+  const rotNorm = (((seed >>> 22) & 0x3f) / 63) * 2 - 1 // -1..+1
+  const rotDeg = Number((rotNorm * maxRot).toFixed(2))
+  return {
+    '--jx-l': `${leftPx}px`,
+    '--jx-r': `${rightPx}px`,
+    '--jy': `${depthY}px`,
+    '--jrot': `${rotDeg}deg`,
+  }
+}
+
 function TrophySpotButton({
   entry,
   mountMode,
+  jitter,
   hideMineBadge = false,
   inDualPair = false,
   onInspect,
 }: {
   entry: ClubhouseWallEntry
   mountMode: 'wall-row' | 'inline-wall' | 'shelf'
+  jitter: TrophyClubhouseJitter
   hideMineBadge?: boolean
   inDualPair?: boolean
   onInspect: (item: TrophyDisplayItem) => void
@@ -207,6 +329,7 @@ function TrophySpotButton({
   const artwork = <ClubhouseTrophyArtwork entry={entry} />
   const titleTooltip = `${item.eventName} · ${visual.variantDesc} (${visual.layer})`
   const isDentistry = entry.focusKind === 'DENTISTRY'
+  const plaqueTilt = getPlaqueTiltDeg(entry, jitter)
 
   if (mountMode === 'wall-row') {
     return (
@@ -223,7 +346,7 @@ function TrophySpotButton({
         </span>
         <div
           className={styles.svgWrap}
-          style={{ transform: `rotate(${visual.tiltDeg.toFixed(1)}deg)` }}
+          style={{ transform: `rotate(${plaqueTilt.toFixed(1)}deg)` }}
         >
           {artwork}
         </div>
@@ -272,7 +395,7 @@ function TrophySpotButton({
           <span className={styles.wallNail} aria-hidden="true" />
           <div
             className={`${styles.svgWrap} ${styles.inlineWallSvg}`}
-            style={{ transform: `rotate(${visual.tiltDeg.toFixed(1)}deg)` }}
+            style={{ transform: `rotate(${plaqueTilt.toFixed(1)}deg)` }}
           >
             {artwork}
           </div>
@@ -299,12 +422,14 @@ function WallPlaquesBand({
   badgeText,
   badgeTone,
   entries,
+  jitter,
   onInspect,
 }: {
   stencil: string
   badgeText: string
   badgeTone: 'default' | 'gold' | 'emerald'
   entries: readonly ClubhouseWallEntry[]
+  jitter: TrophyClubhouseJitter
   onInspect: (item: TrophyDisplayItem) => void
 }) {
   const badgeClass =
@@ -322,12 +447,18 @@ function WallPlaquesBand({
       </div>
       <div className={styles.wallPlaquesRow}>
         {entries.map((entry) => (
-          <TrophySpotButton
+          <div
             key={entry.key}
-            entry={entry}
-            mountMode="wall-row"
-            onInspect={onInspect}
-          />
+            className={styles.aboveWallItem}
+            style={getWallPlaqueJitterStyle(entry, jitter)}
+          >
+            <TrophySpotButton
+              entry={entry}
+              mountMode="wall-row"
+              jitter={jitter}
+              onInspect={onInspect}
+            />
+          </div>
         ))}
       </div>
     </div>
@@ -342,6 +473,7 @@ function WoodShelfRow({
   abovePlaques,
   isHero,
   allowInlineWall,
+  jitter,
   onInspect,
 }: {
   stencil: string
@@ -351,6 +483,7 @@ function WoodShelfRow({
   abovePlaques?: readonly ClubhouseWallEntry[]
   isHero: boolean
   allowInlineWall: boolean
+  jitter: TrophyClubhouseJitter
   onInspect: (item: TrophyDisplayItem) => void
 }) {
   const badgeClass =
@@ -374,18 +507,20 @@ function WoodShelfRow({
 
       {hasAbovePlaques && abovePlaques && (
         <div className={styles.aboveWallZone}>
-          {abovePlaques.map((entry, idx) => {
-            const staggerY = idx % 3 === 1 ? 8 : idx % 3 === 2 ? 3 : 0
-            return (
-              <div
-                key={entry.key}
-                className={styles.aboveWallItem}
-                style={staggerY > 0 ? { marginTop: `${staggerY}px` } : undefined}
-              >
-                <TrophySpotButton entry={entry} mountMode="wall-row" onInspect={onInspect} />
-              </div>
-            )
-          })}
+          {abovePlaques.map((entry) => (
+            <div
+              key={entry.key}
+              className={styles.aboveWallItem}
+              style={getWallPlaqueJitterStyle(entry, jitter)}
+            >
+              <TrophySpotButton
+                entry={entry}
+                mountMode="wall-row"
+                jitter={jitter}
+                onInspect={onInspect}
+              />
+            </div>
+          ))}
         </div>
       )}
 
@@ -394,32 +529,39 @@ function WoodShelfRow({
           hasAbovePlaques ? styles.trophiesLineupLowered : ''
         }`}
       >
-        {units.map((unit) =>
-          unit.isPair && unit.entries.length > 1 ? (
-            <div key={unit.id} className={styles.dualPairGroup}>
-              <span className={styles.dualPairRibbon}>DUAL AWARD · SAME RACE</span>
-              <div className={styles.dualPairRow}>
-                {unit.entries.map((entry, idx) => (
-                  <TrophySpotButton
-                    key={entry.key}
-                    entry={entry}
-                    mountMode={resolveMount(entry)}
-                    hideMineBadge={idx > 0}
-                    inDualPair
-                    onInspect={onInspect}
-                  />
-                ))}
+        {units.map((unit) => (
+          <div
+            key={unit.id}
+            className={styles.shelfUnitWrap}
+            style={getShelfUnitJitterStyle(unit, jitter)}
+          >
+            {unit.isPair && unit.entries.length > 1 ? (
+              <div className={styles.dualPairGroup}>
+                <span className={styles.dualPairRibbon}>DUAL AWARD · SAME RACE</span>
+                <div className={styles.dualPairRow}>
+                  {unit.entries.map((entry, idx) => (
+                    <TrophySpotButton
+                      key={entry.key}
+                      entry={entry}
+                      mountMode={resolveMount(entry)}
+                      jitter={jitter}
+                      hideMineBadge={idx > 0}
+                      inDualPair
+                      onInspect={onInspect}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : (
-            <TrophySpotButton
-              key={unit.entries[0].key}
-              entry={unit.entries[0]}
-              mountMode={resolveMount(unit.entries[0])}
-              onInspect={onInspect}
-            />
-          )
-        )}
+            ) : (
+              <TrophySpotButton
+                entry={unit.entries[0]}
+                mountMode={resolveMount(unit.entries[0])}
+                jitter={jitter}
+                onInspect={onInspect}
+              />
+            )}
+          </div>
+        ))}
       </div>
       <div className={styles.woodPlank} aria-hidden="true" />
       <div className={styles.shelfBrackets} aria-hidden="true">
@@ -438,6 +580,7 @@ export default function ClubhouseWallView({
   dualLayout,
   curation,
   plaqueLayout,
+  jitter,
   onCurationChange,
   onInspect,
 }: ClubhouseWallViewProps) {
@@ -1108,6 +1251,7 @@ export default function ClubhouseWallView({
                 badgeText={band.badgeText}
                 badgeTone={band.badgeTone}
                 entries={band.entries}
+                jitter={jitter}
                 onInspect={onInspect}
               />
             ) : (
@@ -1120,6 +1264,7 @@ export default function ClubhouseWallView({
                 abovePlaques={band.shelf.abovePlaques}
                 isHero={band.shelf.isHero}
                 allowInlineWall={plaqueLayout === 'mixed'}
+                jitter={jitter}
                 onInspect={onInspect}
               />
             )

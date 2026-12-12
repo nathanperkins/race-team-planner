@@ -34,6 +34,7 @@ import {
   TROPHY_BORDER_STYLE_OPTIONS,
   TROPHY_CLUBHOUSE_CURATION_OPTIONS,
   TROPHY_CLUBHOUSE_DUAL_OPTIONS,
+  TROPHY_CLUBHOUSE_JITTER_OPTIONS,
   TROPHY_CLUBHOUSE_PLAQUE_OPTIONS,
   TROPHY_CLUBHOUSE_SIZE_OPTIONS,
   TROPHY_ICON_STYLE_OPTIONS,
@@ -49,6 +50,7 @@ import {
   type TrophyBorderStyle,
   type TrophyClubhouseCuration,
   type TrophyClubhouseDualLayout,
+  type TrophyClubhouseJitter,
   type TrophyClubhousePlaqueLayout,
   type TrophyClubhouseSizeMetric,
   type TrophyIconStyle,
@@ -132,6 +134,15 @@ const CLUBHOUSE_PLAQUE_TOOLTIPS: Record<TrophyClubhousePlaqueLayout, string> = {
     'Classic nailed wall-mount plaque row at the top plus freestanding easel and crystal plaques mixed onto every shelf below.',
   alternating:
     'Alternates dedicated cinderblock wall-mount plaque rows between heavy oak trophy shelves.',
+}
+
+const CLUBHOUSE_JITTER_TOOLTIPS: Record<TrophyClubhouseJitter, string> = {
+  none: 'Ruler-straight spacing, level nails, and uniform shelf alignment (zero jitter).',
+  subtle: 'Gentle hand-placed horizontal spacing, slight nail-height stagger, and soft tilt.',
+  'lived-in':
+    'Authentic clubhouse scatter — varied gaps between trophies, uneven nail heights, subtle plank depth, and casual crooked hangs.',
+  chaotic:
+    'Heavy packed-garage scatter with wider spacing swings, bolder nail-height steps, and livelier angles.',
 }
 
 const ICON_STYLE_TOOLTIPS: Record<TrophyIconStyle, string> = {
@@ -285,6 +296,9 @@ export default function TrophyRoomClient({
   const [clubhousePlaqueLayout, setClubhousePlaqueLayout] = useState<TrophyClubhousePlaqueLayout>(
     parsedRawFilters.clubhousePlaqueLayout
   )
+  const [clubhouseJitter, setClubhouseJitter] = useState<TrophyClubhouseJitter>(
+    parsedRawFilters.clubhouseJitter
+  )
   const [inspectedTrophyId, setInspectedTrophyId] = useState<string | null>(parsedRawFilters.trophy)
   const [searchInput, setSearchInput] = useState(parsedRawFilters.search)
   const [lastDispatchedSearch, setLastDispatchedSearch] = useState(parsedRawFilters.search)
@@ -315,6 +329,7 @@ export default function TrophyRoomClient({
     parsedRawFilters.clubhouseDualLayout,
     parsedRawFilters.clubhouseCuration,
     parsedRawFilters.clubhousePlaqueLayout,
+    parsedRawFilters.clubhouseJitter,
     parsedRawFilters.trophy ?? '',
   ].join('|')
   const [prevRawDiscreteKey, setPrevRawDiscreteKey] = useState(rawDiscreteKey)
@@ -335,6 +350,7 @@ export default function TrophyRoomClient({
     setClubhouseDualLayout(parsedRawFilters.clubhouseDualLayout)
     setClubhouseCuration(parsedRawFilters.clubhouseCuration)
     setClubhousePlaqueLayout(parsedRawFilters.clubhousePlaqueLayout)
+    setClubhouseJitter(parsedRawFilters.clubhouseJitter)
     setInspectedTrophyId(parsedRawFilters.trophy)
   }
 
@@ -410,6 +426,7 @@ export default function TrophyRoomClient({
       clubhouseDualLayout,
       clubhouseCuration,
       clubhousePlaqueLayout,
+      clubhouseJitter,
       trophy: inspectedTrophyId,
     }),
     [
@@ -427,6 +444,7 @@ export default function TrophyRoomClient({
       clubhouseDualLayout,
       clubhouseCuration,
       clubhousePlaqueLayout,
+      clubhouseJitter,
       inspectedTrophyId,
     ]
   )
@@ -686,6 +704,18 @@ export default function TrophyRoomClient({
     )
   }
 
+  const handleClubhouseJitterChange = (nextJitter: TrophyClubhouseJitter) => {
+    setClubhouseJitter(nextJitter)
+    syncFiltersToUrl(
+      {
+        ...activeFilters,
+        carClass: filterResult.resolvedCarClass,
+        clubhouseJitter: nextJitter,
+      },
+      { mode: 'replace' }
+    )
+  }
+
   const handleDataSourceChange = (nextSample: boolean) => {
     setUseSampleData(nextSample)
     setInspectedTrophyId(null)
@@ -776,6 +806,7 @@ export default function TrophyRoomClient({
       clubhouseDualLayout,
       clubhouseCuration,
       clubhousePlaqueLayout,
+      clubhouseJitter,
       trophy: inspectedTrophyId,
     })
   }
@@ -812,6 +843,7 @@ export default function TrophyRoomClient({
           dualLayout={clubhouseDualLayout}
           curation={clubhouseCuration}
           plaqueLayout={clubhousePlaqueLayout}
+          jitter={clubhouseJitter}
           onCurationChange={handleClubhouseCurationChange}
           onInspect={handleInspectItem}
         />
@@ -1047,6 +1079,42 @@ export default function TrophyRoomClient({
                               clubhousePlaqueLayout === option.value
                                 ? styles.previewButtonActive
                                 : ''
+                            }`}
+                          >
+                            <span className={styles.previewLabel}>{option.label}</span>
+                          </button>
+                        </Tooltip>
+                      ))}
+                    </div>
+                  </div>
+                  <div
+                    className={styles.previewGroup}
+                    role="group"
+                    aria-label="Clubhouse placement jitter"
+                  >
+                    <Tooltip
+                      multiline
+                      position="bottom"
+                      content="Controls how much random spacing, nail-height stagger, plank-depth shift, and hang tilt are applied so awards feel hand-placed instead of ruler-aligned."
+                    >
+                      <span className={styles.previewGroupLabel}>
+                        <span>Jitter</span>
+                      </span>
+                    </Tooltip>
+                    <div className={styles.previewButtonTrack}>
+                      {TROPHY_CLUBHOUSE_JITTER_OPTIONS.map((option) => (
+                        <Tooltip
+                          key={option.value}
+                          multiline
+                          position="bottom"
+                          content={CLUBHOUSE_JITTER_TOOLTIPS[option.value]}
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={clubhouseJitter === option.value}
+                            onClick={() => handleClubhouseJitterChange(option.value)}
+                            className={`${styles.previewButton} ${
+                              clubhouseJitter === option.value ? styles.previewButtonActive : ''
                             }`}
                           >
                             <span className={styles.previewLabel}>{option.label}</span>

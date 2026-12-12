@@ -50,6 +50,8 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     size: resolvedSearchParams.size,
     dual: resolvedSearchParams.dual,
     shelf: resolvedSearchParams.shelf,
+    plaques: resolvedSearchParams.plaques,
+    jitter: resolvedSearchParams.jitter,
     trophy: resolvedSearchParams.trophy,
     sample: resolvedSearchParams.sample,
   }
