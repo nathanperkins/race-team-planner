@@ -801,7 +801,7 @@ export default function ClubhouseWallView({
           </Tooltip>
           <Tooltip
             multiline
-            content="Breakdown of plaques (wall-nailed or freestanding) versus sculptural cups and trophies currently shown."
+            content="Special Events, Crown Jewels, and Gold finishes always earn physical trophies; Silver & Bronze regular-series finishes roll a weighted mix of plaques and smaller trophies."
           >
             <span className={styles.actionPill}>
               Plaques: {plaqueCount} · Trophies: {curated.shown.length - plaqueCount}

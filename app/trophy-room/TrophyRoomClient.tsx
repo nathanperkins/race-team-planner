@@ -1025,7 +1025,7 @@ export default function TrophyRoomClient({
                     <Tooltip
                       multiline
                       position="bottom"
-                      content="Controls where plaques hang on the cinderblock wall relative to the oak trophy shelves."
+                      content="Controls where Silver/Bronze series plaques hang relative to oak shelves (Special Events, Crown Jewels & Gold finishes are always physical trophies)."
                     >
                       <span className={styles.previewGroupLabel}>
                         <span>Plaques</span>
