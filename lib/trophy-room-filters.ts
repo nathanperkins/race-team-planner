@@ -20,7 +20,7 @@ export type TrophyPlaquesSpecialsLayout = 'hero-wide' | 'wide' | 'hero' | 'none'
 export type TrophyClubhouseSizeMetric = 'all-splits' | 'overall' | 'in-class'
 export type TrophyClubhouseDualLayout = 'paired-full' | 'own-shelf'
 export type TrophyClubhouseCuration = 'curated' | 'shuffle' | 'bays' | 'all'
-export type TrophyClubhousePlaqueLayout = 'mixed' | 'top-and-shelf' | 'alternating'
+export type TrophyClubhousePlaqueLayout = 'nailed-above' | 'mixed' | 'top-and-shelf' | 'alternating'
 
 export interface TrophyRoomViewOption {
   id: TrophyRoomViewMode
@@ -36,7 +36,7 @@ export const DEFAULT_TROPHY_PLAQUES_SPECIALS: TrophyPlaquesSpecialsLayout = 'her
 export const DEFAULT_CLUBHOUSE_SIZE_METRIC: TrophyClubhouseSizeMetric = 'all-splits'
 export const DEFAULT_CLUBHOUSE_DUAL_LAYOUT: TrophyClubhouseDualLayout = 'paired-full'
 export const DEFAULT_CLUBHOUSE_CURATION: TrophyClubhouseCuration = 'curated'
-export const DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT: TrophyClubhousePlaqueLayout = 'mixed'
+export const DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT: TrophyClubhousePlaqueLayout = 'nailed-above'
 
 export const TROPHY_ROOM_VIEW_OPTIONS: readonly TrophyRoomViewOption[] = [
   {
@@ -123,6 +123,7 @@ export const TROPHY_CLUBHOUSE_PLAQUE_OPTIONS: ReadonlyArray<{
   value: TrophyClubhousePlaqueLayout
   label: string
 }> = [
+  { value: 'nailed-above', label: 'Nailed Above' },
   { value: 'mixed', label: 'Mixed on Shelves' },
   { value: 'top-and-shelf', label: 'Top + Shelf' },
   { value: 'alternating', label: 'Alternating Rows' },
@@ -338,6 +339,9 @@ export function parseClubhousePlaqueLayoutParam(
 ): TrophyClubhousePlaqueLayout {
   if (!raw) return DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT
   const normalized = raw.trim().toLowerCase()
+  if (normalized === 'nailed-above' || normalized === 'above' || normalized === 'wall-only') {
+    return 'nailed-above'
+  }
   if (normalized === 'top-and-shelf' || normalized === 'top' || normalized === 'boosted') {
     return 'top-and-shelf'
   }

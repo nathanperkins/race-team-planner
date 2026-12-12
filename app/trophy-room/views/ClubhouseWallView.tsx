@@ -2,6 +2,7 @@
 
 import { Dices, Wrench } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
+import Tooltip from '@/components/Tooltip'
 import type {
   TrophyClubhouseCuration,
   TrophyClubhouseDualLayout,
@@ -46,6 +47,7 @@ interface ShelfRowSpec {
   badgeText: string
   badgeTone: 'default' | 'gold' | 'emerald'
   units: ShelfDisplayUnit[]
+  abovePlaques?: ClubhouseWallEntry[]
   isHero: boolean
   kindGroup: 'mixed' | 'podium' | 'dentistry'
 }
@@ -337,6 +339,7 @@ function WoodShelfRow({
   badgeText,
   badgeTone,
   units,
+  abovePlaques,
   isHero,
   allowInlineWall,
   onInspect,
@@ -345,6 +348,7 @@ function WoodShelfRow({
   badgeText: string
   badgeTone: 'default' | 'gold' | 'emerald'
   units: readonly ShelfDisplayUnit[]
+  abovePlaques?: readonly ClubhouseWallEntry[]
   isHero: boolean
   allowInlineWall: boolean
   onInspect: (item: TrophyDisplayItem) => void
@@ -359,13 +363,37 @@ function WoodShelfRow({
   const resolveMount = (entry: ClubhouseWallEntry): 'inline-wall' | 'shelf' =>
     allowInlineWall && entry.visual.placement === 'wall' ? 'inline-wall' : 'shelf'
 
+  const hasAbovePlaques = Boolean(abovePlaques && abovePlaques.length > 0)
+
   return (
-    <div className={styles.shelfRow}>
+    <div className={`${styles.shelfRow} ${hasAbovePlaques ? styles.shelfRowWithAboveWall : ''}`}>
       <div className={styles.shelfHeader}>
         <span className={styles.shelfStencil}>{stencil}</span>
         <span className={badgeClass}>{badgeText}</span>
       </div>
-      <div className={`${styles.trophiesLineup} ${isHero ? styles.trophiesLineupHero : ''}`}>
+
+      {hasAbovePlaques && abovePlaques && (
+        <div className={styles.aboveWallZone}>
+          {abovePlaques.map((entry, idx) => {
+            const staggerY = idx % 3 === 1 ? 8 : idx % 3 === 2 ? 3 : 0
+            return (
+              <div
+                key={entry.key}
+                className={styles.aboveWallItem}
+                style={staggerY > 0 ? { marginTop: `${staggerY}px` } : undefined}
+              >
+                <TrophySpotButton entry={entry} mountMode="wall-row" onInspect={onInspect} />
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <div
+        className={`${styles.trophiesLineup} ${isHero ? styles.trophiesLineupHero : ''} ${
+          hasAbovePlaques ? styles.trophiesLineupLowered : ''
+        }`}
+      >
         {units.map((unit) =>
           unit.isPair && unit.entries.length > 1 ? (
             <div key={unit.id} className={styles.dualPairGroup}>
@@ -545,6 +573,100 @@ export default function ClubhouseWallView({
 
     const shelves = buildShelvesFromPool(shelfPool)
 
+    // Mode 1: Nailed Above Shelves — 100% of plaques are nailed to the cinderblock directly above
+    // each oak trophy shelf, moving the shelves down cleanly beneath their nailed wall plaques.
+    if (plaqueLayout === 'nailed-above') {
+      if (shelves.length === 0) {
+        return wallOnlyEntries.length > 0
+          ? [
+              {
+                type: 'wall',
+                id: 'wall-only',
+                stencil: 'WALL MOUNT // NAILED PLAQUES, BRASS SHIELDS & ACRYLICS',
+                badgeText: `${wallOnlyEntries.length} nailed to cinderblock`,
+                badgeTone: 'default',
+                entries: wallOnlyEntries,
+              },
+            ]
+          : []
+      }
+
+      const distributePlaquesToShelves = (
+        targetShelves: ShelfRowSpec[],
+        plaques: ClubhouseWallEntry[]
+      ): ShelfRowSpec[] => {
+        if (targetShelves.length === 0 || plaques.length === 0) return targetShelves
+        const grouped: ClubhouseWallEntry[][] = targetShelves.map(() => [])
+        plaques.forEach((p, idx) => {
+          grouped[idx % targetShelves.length].push(p)
+        })
+        return targetShelves.map((shelf, i) => {
+          const attached = grouped[i]
+          if (attached.length === 0) return shelf
+          const shelfCount = shelf.units.reduce((sum, u) => sum + u.entries.length, 0)
+          const labelPrefix =
+            shelf.kindGroup === 'podium'
+              ? `PODIUM BAY ${padShelfNum(i + 1)}`
+              : shelf.kindGroup === 'dentistry'
+                ? targetShelves.length > 1
+                  ? `DENTISTRY BAY ${padShelfNum(i + 1)}`
+                  : 'DENTISTRY BAY'
+                : `BAY ${padShelfNum(i + 1)}`
+          return {
+            ...shelf,
+            stencil: `${labelPrefix} // ${attached.length} NAILED ${attached.length === 1 ? 'PLAQUE' : 'PLAQUES'} ABOVE OAK TROPHY SHELF`,
+            badgeText: `${attached.length} wall + ${shelfCount} on oak shelf`,
+            abovePlaques: attached,
+          }
+        })
+      }
+
+      if (dualLayout === 'own-shelf') {
+        const podiumShelves = distributePlaquesToShelves(
+          shelves.filter((s) => s.kindGroup === 'podium'),
+          wallOnlyEntries.filter((e) => e.focusKind === 'PODIUM')
+        )
+        const dentistryShelves = distributePlaquesToShelves(
+          shelves.filter((s) => s.kindGroup === 'dentistry'),
+          wallOnlyEntries.filter((e) => e.focusKind === 'DENTISTRY')
+        )
+        const bands: WallDisplayBand[] = []
+        if (podiumShelves.length === 0 && wallOnlyEntries.some((e) => e.focusKind === 'PODIUM')) {
+          const pWalls = wallOnlyEntries.filter((e) => e.focusKind === 'PODIUM')
+          bands.push({
+            type: 'wall',
+            id: 'wall-podium-only',
+            stencil: 'PODIUM WALL // NAILED PLAQUES',
+            badgeText: `${pWalls.length} nailed to cinderblock`,
+            badgeTone: 'gold',
+            entries: pWalls,
+          })
+        }
+        podiumShelves.forEach((shelf) => bands.push({ type: 'shelf', shelf }))
+        if (
+          dentistryShelves.length === 0 &&
+          wallOnlyEntries.some((e) => e.focusKind === 'DENTISTRY')
+        ) {
+          const dWalls = wallOnlyEntries.filter((e) => e.focusKind === 'DENTISTRY')
+          bands.push({
+            type: 'wall',
+            id: 'wall-dent-only',
+            stencil: 'DENTISTRY WALL // NAILED CLEAN DRIVE PLAQUES',
+            badgeText: `${dWalls.length} nailed to cinderblock`,
+            badgeTone: 'emerald',
+            entries: dWalls,
+          })
+        }
+        dentistryShelves.forEach((shelf) => bands.push({ type: 'shelf', shelf }))
+        return bands
+      }
+
+      return distributePlaquesToShelves(shelves, wallOnlyEntries).map((shelf) => ({
+        type: 'shelf',
+        shelf,
+      }))
+    }
+
     // Mode 1A: Mixed directly into the shelf rows (nailed plaques hang behind each shelf bay)
     if (plaqueLayout === 'mixed') {
       return shelves.map((shelf) => ({ type: 'shelf', shelf }))
@@ -669,15 +791,30 @@ export default function ClubhouseWallView({
       {/* Clubhouse Wall Status & Shuffle / Bay Action Strip */}
       <div className={styles.actionStrip}>
         <div className={styles.actionMeta}>
-          <span className={`${styles.actionPill} ${styles.actionPillAccent}`}>
-            On Wall: {curated.shown.length} / {allEntries.length}
-          </span>
-          <span className={styles.actionPill}>
-            Plaques: {plaqueCount} · Trophies: {curated.shown.length - plaqueCount}
-          </span>
-          <span className={styles.actionPill}>
-            Unique Styles: {uniqueStyleCount} / {curated.shown.length}
-          </span>
+          <Tooltip
+            multiline
+            content="Number of awards currently displayed on this wall versus all matching awards in the active filters."
+          >
+            <span className={`${styles.actionPill} ${styles.actionPillAccent}`}>
+              On Wall: {curated.shown.length} / {allEntries.length}
+            </span>
+          </Tooltip>
+          <Tooltip
+            multiline
+            content="Breakdown of plaques (wall-nailed or freestanding) versus sculptural cups and trophies currently shown."
+          >
+            <span className={styles.actionPill}>
+              Plaques: {plaqueCount} · Trophies: {curated.shown.length - plaqueCount}
+            </span>
+          </Tooltip>
+          <Tooltip
+            multiline
+            content="Distinct physical hardware designs on display — the wall maximizes variety so adjacent awards look earned from different organizers."
+          >
+            <span className={styles.actionPill}>
+              Unique Styles: {uniqueStyleCount} / {curated.shown.length}
+            </span>
+          </Tooltip>
           <span>{curated.modeNote}</span>
           {hasEstimatedSplits && (
             <span>· Split totals estimated on Live DB until split counts are synced</span>
@@ -687,22 +824,32 @@ export default function ClubhouseWallView({
         <div className={styles.actionControls}>
           {curation === 'shuffle' && canShuffle && (
             <>
-              <label className={styles.pinToggle}>
-                <input
-                  type="checkbox"
-                  checked={pinSpecials}
-                  onChange={(e) => setPinSpecials(e.target.checked)}
-                />
-                <span>Pin Crown Jewels</span>
-              </label>
-              <button
-                type="button"
-                className={styles.shuffleBtn}
-                onClick={() => setShuffleNonce((n) => n + 1)}
+              <Tooltip
+                multiline
+                content="Keep bespoke special-event Crown Jewels locked on display whenever you restock the shelves."
               >
-                <Dices size={14} aria-hidden="true" />
-                <span>Restock Shelf</span>
-              </button>
+                <label className={styles.pinToggle}>
+                  <input
+                    type="checkbox"
+                    checked={pinSpecials}
+                    onChange={(e) => setPinSpecials(e.target.checked)}
+                  />
+                  <span>Pin Crown Jewels</span>
+                </label>
+              </Tooltip>
+              <Tooltip
+                multiline
+                content="Randomly pull a fresh mix of awards from storage onto the clubhouse wall."
+              >
+                <button
+                  type="button"
+                  className={styles.shuffleBtn}
+                  onClick={() => setShuffleNonce((n) => n + 1)}
+                >
+                  <Dices size={14} aria-hidden="true" />
+                  <span>Restock Shelf</span>
+                </button>
+              </Tooltip>
             </>
           )}
 
@@ -734,17 +881,22 @@ export default function ClubhouseWallView({
             </div>
           )}
 
-          <button
-            type="button"
-            aria-expanded={showWorkshop}
-            onClick={() => setShowWorkshop((open) => !open)}
-            className={`${styles.workshopToggleBtn} ${
-              showWorkshop ? styles.workshopToggleBtnActive : ''
-            }`}
+          <Tooltip
+            multiline
+            content="Open the interactive Trophy Workshop to test event-size scaling, browse every bespoke trophy and plaque style, and preview dual-award pairs."
           >
-            <Wrench size={13} aria-hidden="true" />
-            <span>{showWorkshop ? 'Hide Workshop' : 'Trophy Workshop'}</span>
-          </button>
+            <button
+              type="button"
+              aria-expanded={showWorkshop}
+              onClick={() => setShowWorkshop((open) => !open)}
+              className={`${styles.workshopToggleBtn} ${
+                showWorkshop ? styles.workshopToggleBtnActive : ''
+              }`}
+            >
+              <Wrench size={13} aria-hidden="true" />
+              <span>{showWorkshop ? 'Hide Workshop' : 'Trophy Workshop'}</span>
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -965,6 +1117,7 @@ export default function ClubhouseWallView({
                 badgeText={band.shelf.badgeText}
                 badgeTone={band.shelf.badgeTone}
                 units={band.shelf.units}
+                abovePlaques={band.shelf.abovePlaques}
                 isHero={band.shelf.isHero}
                 allowInlineWall={plaqueLayout === 'mixed'}
                 onInspect={onInspect}

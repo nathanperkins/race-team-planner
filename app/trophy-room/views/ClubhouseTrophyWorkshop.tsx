@@ -2,6 +2,7 @@
 
 import { Dices, Wrench } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
+import Tooltip from '@/components/Tooltip'
 import type { TrophyClubhouseSizeMetric } from '@/lib/trophy-room-filters'
 import type { TrophyTier } from '@/lib/trophy-utils'
 import ClubhouseTrophyArtwork from './ClubhouseTrophyArtwork'
@@ -145,45 +146,62 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
         </div>
 
         <div className={styles.controlsRow}>
-          <select
-            id={styleSelectId}
-            aria-label="Workshop trophy style"
-            value={styleChoice}
-            onChange={(e) => setStyleChoice(e.target.value as ClubhouseWorkshopStyleChoice)}
-            className={styles.select}
+          <Tooltip
+            multiline
+            position="bottom"
+            content="Choose Auto to scale dynamically with the slider, or inspect any bespoke special-event trophy or plaque directly."
           >
-            {CLUBHOUSE_WORKSHOP_STYLE_GROUPS.map((group) => (
-              <optgroup key={group.groupLabel} label={group.groupLabel}>
-                {group.options.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            <select
+              id={styleSelectId}
+              aria-label="Workshop trophy style"
+              value={styleChoice}
+              onChange={(e) => setStyleChoice(e.target.value as ClubhouseWorkshopStyleChoice)}
+              className={styles.select}
+            >
+              {CLUBHOUSE_WORKSHOP_STYLE_GROUPS.map((group) => (
+                <optgroup key={group.groupLabel} label={group.groupLabel}>
+                  {group.options.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </Tooltip>
 
-          <select
-            id={tierSelectId}
-            aria-label="Workshop award tier"
-            value={tier}
-            onChange={(e) => setTier(e.target.value as TrophyTier)}
-            className={styles.select}
+          <Tooltip
+            multiline
+            position="bottom"
+            content="Preview Gold (P1 / ≤2x/hr), Silver (P2 / ≤3x/hr), or Bronze (P3 / ≤4x/hr) metallic finishes."
           >
-            <option value="GOLD">Gold (P1 / ≤2x/hr)</option>
-            <option value="SILVER">Silver (P2 / ≤3x/hr)</option>
-            <option value="BRONZE">Bronze (P3 / ≤4x/hr)</option>
-          </select>
+            <select
+              id={tierSelectId}
+              aria-label="Workshop award tier"
+              value={tier}
+              onChange={(e) => setTier(e.target.value as TrophyTier)}
+              className={styles.select}
+            >
+              <option value="GOLD">Gold (P1 / ≤2x/hr)</option>
+              <option value="SILVER">Silver (P2 / ≤3x/hr)</option>
+              <option value="BRONZE">Bronze (P3 / ≤4x/hr)</option>
+            </select>
+          </Tooltip>
 
-          <button
-            type="button"
-            className={styles.variantBtn}
-            onClick={() => setVariantSeed((s) => s + 1)}
-            title="Cycle procedural archetype, column color, and base material"
+          <Tooltip
+            multiline
+            position="bottom"
+            content="Roll a different procedural shop archetype, metallic column color, and marble/walnut base material for this event size."
           >
-            <Dices size={14} aria-hidden="true" />
-            <span>Next Variant</span>
-          </button>
+            <button
+              type="button"
+              className={styles.variantBtn}
+              onClick={() => setVariantSeed((s) => s + 1)}
+            >
+              <Dices size={14} aria-hidden="true" />
+              <span>Next Variant</span>
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -242,14 +260,19 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
           </div>
 
           {canToggleDualPair && (
-            <label className={styles.dualPairCheck}>
-              <input
-                type="checkbox"
-                checked={showDualPair}
-                onChange={(e) => setShowDualPair(e.target.checked)}
-              />
-              <span>Preview Dual Race Pair (Full-Size Dentistry Trophy Beside It)</span>
-            </label>
+            <Tooltip
+              multiline
+              content="Preview how a race that wins both a Podium finish and a Clean Driving Dentistry Award displays as two full-sized trophies side-by-side."
+            >
+              <label className={styles.dualPairCheck}>
+                <input
+                  type="checkbox"
+                  checked={showDualPair}
+                  onChange={(e) => setShowDualPair(e.target.checked)}
+                />
+                <span>Preview Dual Race Pair (Full-Size Dentistry Trophy Beside It)</span>
+              </label>
+            </Tooltip>
           )}
 
           <div className={styles.readoutCard}>

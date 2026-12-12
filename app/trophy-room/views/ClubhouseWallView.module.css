@@ -281,6 +281,24 @@
   flex-direction: column;
 }
 
+.shelfRowWithAboveWall {
+  padding-top: 2px;
+}
+
+.aboveWallZone {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-evenly;
+  gap: 20px;
+  padding: 12px 18px 4px;
+  flex-wrap: wrap;
+}
+
+.aboveWallItem {
+  display: flex;
+  flex: 0 0 auto;
+}
+
 .shelfHeader {
   display: flex;
   flex-wrap: wrap;
@@ -396,6 +414,11 @@
 
 .trophiesLineupHero {
   min-height: 274px;
+}
+
+.trophiesLineupLowered {
+  padding-top: 10px;
+  margin-top: 2px;
 }
 
 .trophySpot {

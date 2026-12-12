@@ -500,20 +500,18 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
             strokeWidth="2.2"
           />
         ) : (
-          <g>
+          <g fill="none" stroke="#e2e8f0" strokeLinecap="round" strokeLinejoin="round">
+            {/* Crisp laser-etched hairline laurel wreath & chalice silhouette on smoked glass */}
+            <path d="M40,42 H68 L63,65 C61,73 47,73 45,65 Z" strokeWidth="1.9" />
+            <path d="M40,46 C33,47 33,59 43,61 M68,46 C75,47 75,59 65,61" strokeWidth="1.6" />
+            <path d="M54,72 V81 M45,81 H63" strokeWidth="1.9" />
             <path
-              d="M38,44 H70 L65,68 C62,76 46,76 43,68 Z"
-              fill={`url(#${mId})`}
-              stroke={m.dark}
-              strokeWidth="1.2"
+              d="M35,76 C28,64 29,48 37,39 M73,76 C80,64 79,48 71,39"
+              stroke="#93c5fd"
+              strokeOpacity="0.7"
+              strokeWidth="1.3"
+              strokeDasharray="3 3"
             />
-            <path
-              d="M38,48 C30,48 30,62 41,64 M70,48 C78,48 78,62 67,64"
-              fill="none"
-              stroke={`url(#${mId})`}
-              strokeWidth="2.4"
-            />
-            <rect x="46" y="75" width="16" height="5" rx="1" fill={`url(#${mId})`} />
           </g>
         )}
         <text
@@ -523,7 +521,7 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
           fontSize="8.2"
           fontFamily="monospace"
           fontWeight="700"
-          fill={isDent ? '#6ee7b7' : '#93c5fd'}
+          fill={isDent ? '#6ee7b7' : '#bae6fd'}
         >
           {isDent ? 'CLEAN DRIVE' : placeWord}
         </text>
@@ -563,99 +561,107 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
   }
 
   // =========================================================================
-  // FREESTANDING SHELF PLAQUES (MIXED DIRECTLY ONTO THE OAK SHELVES!)
+  // FREESTANDING SHELF PLAQUES (V1 STUDIO-LIT WALNUT & OPTICAL CRYSTAL)
   // =========================================================================
 
-  // 5a) Leaning Small Oak Club Easel Plaque (Small Shelf Plaque!)
+  // 5a) Small Beveled Walnut & Aged-Brass Tabletop Easel Plaque (Small Shelf Plaque)
   if (arch === 'standing-mini-plaque') {
     return (
       <svg viewBox="0 0 116 112" width="106" height="102" aria-hidden="true">
         {sharedDefs}
-        {/* Tiny brass wire easel feet behind oak board */}
+        {/* Subtle dark bronze rear easel struts */}
         <path
-          d="M22,100 L30,78 M94,100 L86,78"
-          stroke={`url(#${plateId})`}
-          strokeWidth="3"
+          d="M24,102 L32,80 M92,102 L84,80"
+          stroke="#451a03"
+          strokeWidth="2.6"
           strokeLinecap="round"
         />
-        <rect
-          x="12"
-          y="10"
-          width="92"
-          height="84"
-          rx="4"
+        {/* Beveled walnut board */}
+        <path
+          d="M18,10 H98 L104,16 V88 L98,94 H18 L12,88 V16 Z"
           fill={`url(#${woodId})`}
           stroke="#1b0e06"
           strokeWidth="2"
         />
-        <rect
-          x="18"
-          y="16"
-          width="80"
-          height="72"
-          rx="2"
-          fill="#15171c"
-          stroke={`url(#${plateId})`}
-          strokeWidth="1.5"
+        <path
+          d="M21,14 H95 L100,19 V85 L95,90 H21 L16,85 V19 Z"
+          fill="none"
+          stroke="#855835"
+          strokeWidth="1"
+          opacity="0.7"
         />
-        {/* Vintage racing stripe across top of plate */}
-        <rect x="20" y="18" width="76" height="5" fill="#991b1b" />
-        <rect x="20" y="23" width="76" height="2" fill="#e7e5e4" opacity="0.8" />
-        <rect x="20" y="25" width="76" height="4" fill="#1d4ed8" />
+        {/* Recessed brushed antique brass plate with corner rivets */}
+        <rect
+          x="22"
+          y="20"
+          width="72"
+          height="64"
+          rx="2"
+          fill={`url(#${oldBrassId})`}
+          stroke="#3b2b10"
+          strokeWidth="1.2"
+        />
+        <rect
+          x="26"
+          y="24"
+          width="64"
+          height="56"
+          fill="none"
+          stroke="#3b2b10"
+          strokeWidth="0.8"
+          strokeDasharray="2.5 2"
+        />
+        <circle cx="28" cy="26" r="1.5" fill="#3a2a10" />
+        <circle cx="88" cy="26" r="1.5" fill="#3a2a10" />
+        <circle cx="28" cy="78" r="1.5" fill="#3a2a10" />
+        <circle cx="88" cy="78" r="1.5" fill="#3a2a10" />
         <text
           x="58"
-          y="44"
+          y="40"
           textAnchor="middle"
-          fontSize="8.5"
-          fontFamily="sans-serif"
-          fontWeight="900"
-          fill={m.hi}
+          fontSize="7.4"
+          fontFamily="serif"
+          fontWeight="800"
+          fill="#261706"
+          letterSpacing="0.8"
         >
           {placeWord}
         </text>
+        <line x1="34" y1="45" x2="82" y2="45" stroke="#2d1f0a" strokeWidth="0.9" />
         <text
           x="58"
           y="59"
           textAnchor="middle"
-          fontSize="7.6"
-          fontFamily="sans-serif"
-          fontWeight="800"
-          fill="#f1f5f9"
+          fontSize="7.8"
+          fontFamily="serif"
+          fontWeight="900"
+          fill="#1f1305"
         >
           {shortEvt.slice(0, 11)}
         </text>
         <text
           x="58"
-          y="74"
+          y="72"
           textAnchor="middle"
-          fontSize="6.6"
+          fontSize="6.4"
           fontFamily="monospace"
           fontWeight="700"
-          fill="#a8a29e"
+          fill="#3b280d"
         >
-          {`${year} · ${teamShort}`}
+          {`${year} · ${m.label}`}
         </text>
-        {/* Brass easel cradle lips resting on oak shelf */}
+        {/* Dark walnut easel ledge resting solidly on oak shelf */}
         <rect
-          x="20"
-          y="93"
-          width="16"
-          height="9"
-          rx="2"
-          fill={`url(#${plateId})`}
-          stroke="#451a03"
-          strokeWidth="1"
+          x="10"
+          y="94"
+          width="96"
+          height="12"
+          rx="2.5"
+          fill="#3b2212"
+          stroke="#140a04"
+          strokeWidth="1.5"
         />
-        <rect
-          x="80"
-          y="93"
-          width="16"
-          height="9"
-          rx="2"
-          fill={`url(#${plateId})`}
-          stroke="#451a03"
-          strokeWidth="1"
-        />
+        <line x1="14" y1="97" x2="102" y2="97" stroke="#8c5a34" strokeWidth="0.9" opacity="0.55" />
       </svg>
     )
   }
@@ -872,91 +878,76 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
     )
   }
 
-  // 6) Freestanding Thick Beveled Smoked-Acrylic / Optical-Crystal Award Block (Major Shelf Plaque!)
+  // 6) Freestanding Thick Beveled Smoked-Crystal Award Block (Major Shelf Plaque)
   if (arch === 'standing-acrylic-block' || arch === 'standing-acrylic-dent-block') {
     const isDent = arch === 'standing-acrylic-dent-block'
     return (
       <svg viewBox="0 0 144 198" width="132" height="182" aria-hidden="true">
         {sharedDefs}
+        {/* Subtle recessed shadow thickness behind optical crystal slab */}
+        <polygon points="28,18 124,18 131,27 131,156 20,156 20,27" fill="#070a10" opacity="0.52" />
         {/* Thick optical crystal beveled slab */}
         <polygon
           points="24,14 120,14 128,24 128,156 16,156 16,24"
           fill={`url(#${glassId})`}
-          stroke={isDent ? '#6ee7b7' : '#bae6fd'}
-          strokeOpacity="0.65"
-          strokeWidth="1.8"
+          stroke="#93c5fd"
+          strokeOpacity="0.52"
+          strokeWidth="1.6"
         />
         {/* Internal beveled glass facet sheen */}
-        <polygon points="26,18 118,18 102,48 20,38" fill="#ffffff" opacity="0.14" />
+        <polygon points="26,18 118,18 100,46 20,36" fill="#ffffff" opacity="0.14" />
         <line
           x1="24"
           y1="22"
           x2="24"
           y2="152"
           stroke="#ffffff"
-          strokeOpacity="0.28"
-          strokeWidth="1.5"
+          strokeOpacity="0.3"
+          strokeWidth="1.4"
         />
         <line
           x1="120"
           y1="22"
           x2="120"
           y2="152"
-          stroke="#38bdf8"
-          strokeOpacity="0.22"
-          strokeWidth="1.5"
+          stroke="#bae6fd"
+          strokeOpacity="0.2"
+          strokeWidth="1.2"
         />
-        {/* Floating laser-etched crest */}
+        {/* Crisp laser-etched inner hairline emblem (zero chunky badge fill) */}
         {isDent ? (
-          <>
-            <circle
-              cx="72"
-              cy="68"
-              r="26"
-              fill="rgba(6, 78, 59, 0.55)"
-              stroke="#6ee7b7"
-              strokeWidth="1.6"
-            />
-            <path
-              d="M59,64 C55,53 59,45 67,48 C70,49 74,49 77,48 C85,45 89,53 85,64 C82,73 80,82 76,82 C73,82 73,73 72,73 C71,73 71,82 68,82 C64,82 62,73 59,64 Z"
-              fill={`url(#${toothId})`}
-              stroke={m.deep}
-              strokeWidth="1.5"
-            />
-          </>
+          <path
+            d="M57,64 C52,51 58,41 67,44 C70,45 74,45 77,44 C86,41 92,51 87,64 C84,73 81,83 77,83 C74,83 73,74 72,74 C71,74 70,83 67,83 C63,83 60,73 57,64 Z"
+            fill="none"
+            stroke="#6ee7b7"
+            strokeWidth="2.1"
+          />
         ) : (
-          <>
-            <circle
-              cx="72"
-              cy="68"
-              r="26"
-              fill="rgba(15, 23, 42, 0.52)"
-              stroke={`url(#${mId})`}
-              strokeWidth="2"
-            />
-            <text
-              x="72"
-              y="74"
-              textAnchor="middle"
-              fontSize="18"
-              fontFamily="serif"
-              fontWeight="900"
-              fill={m.hi}
-            >
-              {finishLabel}
-            </text>
-          </>
+          <g fill="none" stroke="#f1f5f9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M56,46 H88 L83,70 C80,78 64,78 61,70 Z" strokeWidth="1.9" />
+            <path d="M56,50 C48,51 48,64 59,66 M88,50 C96,51 96,64 85,66" strokeWidth="1.6" />
+            <path d="M72,77 V86 M62,86 H82" strokeWidth="1.9" />
+          </g>
         )}
+        <line
+          x1="40"
+          y1="96"
+          x2="104"
+          y2="96"
+          stroke="#cbd5e1"
+          strokeOpacity="0.35"
+          strokeWidth="1"
+        />
         <text
           x="72"
           y="112"
           textAnchor="middle"
-          fontSize="8.5"
+          fontSize="8.2"
           fontFamily="monospace"
-          fontWeight="800"
+          fontWeight="700"
           fill={isDent ? '#6ee7b7' : '#bae6fd'}
         >
-          {isDent ? 'CLEAN DRIVE AWARD' : placeWord}
+          {isDent ? 'CLEAN DRIVE' : placeWord}
         </text>
         <text
           x="72"
@@ -973,13 +964,13 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
           x="72"
           y="142"
           textAnchor="middle"
-          fontSize="7.6"
+          fontSize="7.4"
           fontFamily="monospace"
           fill="#cbd5e1"
         >
           {isDent ? `${dentRateShort} · ${m.label}` : `${year} · ${m.label}`}
         </text>
-        {/* Brushed aluminum & piano-black pedestal bar */}
+        {/* Brushed pewter & piano-black pedestal bar */}
         <rect
           x="14"
           y="156"
@@ -997,7 +988,7 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
           height="24"
           rx="3"
           fill="#14161c"
-          stroke="#475569"
+          stroke="#3f3f46"
           strokeWidth="1.4"
         />
         <rect
@@ -1010,6 +1001,7 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
           stroke="#451a03"
           strokeWidth="0.8"
         />
+        <line x1="40" y1="178" x2="104" y2="178" stroke="#451a03" strokeWidth="1.2" opacity="0.7" />
       </svg>
     )
   }
@@ -1428,113 +1420,143 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
     )
   }
 
-  // 10) NÜRBURGRING 24H — BRUSHED IRON & GOLD "GREEN HELL" TOWER
+  // 10) NÜRBURGRING 24H — FORGED IRON & BRUSHED GOLD EIFEL ENDURANCE TOWER
   if (arch === 'nurburgring-24') {
     return (
-      <svg viewBox="0 0 176 284" width="150" height="242" aria-hidden="true">
+      <svg viewBox="0 0 176 286" width="152" height="248" aria-hidden="true">
         {sharedDefs}
-        {/* Architectural iron outer fins */}
+        {/* Forged gunmetal fluted outer pylons */}
         <polygon
-          points="48,214 62,36 114,36 128,214"
+          points="44,210 58,34 118,34 132,210"
           fill={`url(#${pewterId})`}
-          stroke="#111827"
+          stroke="#16191f"
           strokeWidth="2"
         />
-        {/* Sculpted inner gold spire */}
+        <line
+          x1="56"
+          y1="42"
+          x2="48"
+          y2="204"
+          stroke="#111318"
+          strokeOpacity="0.45"
+          strokeWidth="2"
+        />
+        <line
+          x1="120"
+          y1="42"
+          x2="128"
+          y2="204"
+          stroke="#111318"
+          strokeOpacity="0.45"
+          strokeWidth="2"
+        />
+        {/* Sculpted brushed-gold central monolith with chamfered peak */}
         <polygon
-          points="62,214 74,14 102,14 114,214"
+          points="62,210 72,18 88,10 104,18 114,210"
           fill={`url(#${mId})`}
           stroke={m.dark}
-          strokeWidth="1.5"
+          strokeWidth="1.6"
         />
         <path
-          d="M77,26 L70,204"
+          d="M75,24 L69,202"
           stroke="#ffffff"
-          strokeOpacity="0.42"
-          strokeWidth="3.5"
+          strokeOpacity="0.45"
+          strokeWidth="3.8"
           strokeLinecap="round"
         />
-        {/* Forest-emerald Nordschleife medallion */}
-        <circle cx="88" cy="108" r="28" fill="#06281c" stroke={m.hi} strokeWidth="2.4" />
+        {/* Cast dark-slate & antique-brass Nordschleife circuit relief medallion */}
         <circle
           cx="88"
-          cy="108"
-          r="22"
-          fill="none"
-          stroke="#34d399"
-          strokeWidth="1.4"
-          opacity="0.7"
+          cy="104"
+          r="29"
+          fill={`url(#${oldBrassId})`}
+          stroke="#261808"
+          strokeWidth="2"
         />
+        <circle cx="88" cy="104" r="24" fill="#171b18" stroke="#3a2a10" strokeWidth="1.2" />
         <path
-          d="M74,117 C69,102 79,88 91,91 C103,94 106,106 98,115 C92,123 79,125 74,117 Z"
+          d="M73,114 C68,99 78,86 90,89 C102,92 106,104 98,113 C92,120 79,122 73,114 Z"
           fill="none"
-          stroke="#6ee7b7"
+          stroke={`url(#${plateId})`}
           strokeWidth="2.8"
           strokeLinecap="round"
         />
+        {/* Recessed forged bronze 24H crest bar */}
         <rect
-          x="66"
-          y="152"
-          width="44"
-          height="19"
-          rx="2.5"
-          fill="#06281c"
-          stroke="#34d399"
-          strokeWidth="1.2"
+          x="64"
+          y="150"
+          width="48"
+          height="20"
+          rx="2"
+          fill="#1b1c1e"
+          stroke={`url(#${oldBrassId})`}
+          strokeWidth="1.4"
         />
         <text
           x="88"
-          y="165"
+          y="164"
           textAnchor="middle"
-          fontSize="9.5"
-          fontFamily="monospace"
+          fontSize="10"
+          fontFamily="serif"
           fontWeight="900"
-          fill="#6ee7b7"
+          fill={m.hi}
+          letterSpacing="1"
         >
           24H
         </text>
-        {/* Heavy dark slate & walnut base */}
-        <rect
-          x="34"
-          y="214"
-          width="108"
-          height="16"
-          rx="2"
-          fill="#181b19"
-          stroke="#34d399"
-          strokeOpacity="0.55"
-          strokeWidth="1.3"
+        {/* Stepped dark gunmetal & heavy aged oak plinth */}
+        <polygon
+          points="36,210 140,210 148,228 28,228"
+          fill="#1e2024"
+          stroke="#0f1115"
+          strokeWidth="1.5"
         />
+        <line x1="38" y1="213" x2="138" y2="213" stroke="#9ca3af" strokeOpacity="0.3" />
         <rect
-          x="20"
-          y="230"
-          width="136"
-          height="44"
+          x="18"
+          y="228"
+          width="140"
+          height="48"
           rx="3"
           fill={`url(#${woodId})`}
           stroke="#140a04"
           strokeWidth="1.8"
         />
         <rect
-          x="32"
-          y="241"
-          width="112"
-          height="22"
+          x="30"
+          y="239"
+          width="116"
+          height="26"
           rx="1.5"
-          fill={`url(#${plateId})`}
-          stroke="#451a03"
-          strokeWidth="1"
+          fill={`url(#${oldBrassId})`}
+          stroke="#3b260b"
+          strokeWidth="1.1"
         />
+        <circle cx="35" cy="244" r="1.4" fill="#3a2a10" />
+        <circle cx="141" cy="244" r="1.4" fill="#3a2a10" />
+        <circle cx="35" cy="260" r="1.4" fill="#3a2a10" />
+        <circle cx="141" cy="260" r="1.4" fill="#3a2a10" />
         <text
           x="88"
-          y="256"
+          y="251"
           textAnchor="middle"
-          fontSize="8.5"
+          fontSize="8.2"
           fontFamily="serif"
           fontWeight="900"
-          fill="#3b1605"
+          fill="#261505"
         >
-          {`NÜRBURGRING 24H`}
+          NÜRBURGRING 24H
+        </text>
+        <text
+          x="88"
+          y="261"
+          textAnchor="middle"
+          fontSize="6.6"
+          fontFamily="monospace"
+          fontWeight="700"
+          fill="#3b260b"
+        >
+          {`${finishLabel} · ${year}`}
         </text>
       </svg>
     )
@@ -2101,54 +2123,78 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
     )
   }
 
-  // 17) EMERALD-RINGED MOLAR CHALICE (MAJOR)
+  // 17) ORNATE ENAMEL-COLLAR MOLAR CHALICE (MAJOR)
   if (arch === 'ornate-molar-chalice') {
     return (
-      <svg viewBox="0 0 156 224" width="138" height="198" aria-hidden="true">
+      <svg viewBox="0 0 156 226" width="138" height="200" aria-hidden="true">
         {sharedDefs}
+        {/* Sculpted metallic laurel side arms cradling the porcelain molar */}
+        <path
+          d="M42,102 C22,86 22,52 44,38"
+          fill="none"
+          stroke={`url(#${mId})`}
+          strokeWidth="4.8"
+          strokeLinecap="round"
+        />
+        <path
+          d="M114,102 C134,86 134,52 112,38"
+          fill="none"
+          stroke={`url(#${mId})`}
+          strokeWidth="4.8"
+          strokeLinecap="round"
+        />
         <path
           d="M46,72 C36,44 48,24 68,30 C74,32 82,32 88,30 C108,24 120,44 110,72 C104,92 98,116 89,116 C83,116 82,96 78,96 C74,96 73,116 67,116 C58,116 52,92 46,72 Z"
           fill={`url(#${toothId})`}
           stroke={m.deep}
-          strokeWidth="2.4"
+          strokeWidth="2.3"
         />
         <path
           d="M52,44 Q62,34 71,40"
           stroke="#ffffff"
-          strokeWidth="4"
+          strokeWidth="4.2"
           strokeLinecap="round"
           fill="none"
           opacity="0.9"
         />
+        <path
+          d="M95,46 C100,62 96,86 90,104"
+          stroke={m.dark}
+          strokeOpacity="0.16"
+          strokeWidth="4"
+          strokeLinecap="round"
+          fill="none"
+        />
+        {/* Turned dark racing-green enamel & brass collar */}
         <ellipse
           cx="78"
           cy="118"
           rx="30"
           ry="7"
-          fill="#047857"
-          stroke="#6ee7b7"
-          strokeWidth="1.5"
+          fill="#10372b"
+          stroke={`url(#${plateId})`}
+          strokeWidth="1.6"
         />
         <path
           d="M64,124 H92 L86,156 H100 L106,168 H50 L56,156 H70 Z"
           fill={`url(#${mId})`}
           stroke={m.dark}
-          strokeWidth="1.4"
+          strokeWidth="1.5"
         />
         <rect
-          x="26"
+          x="24"
           y="168"
-          width="104"
-          height="46"
+          width="108"
+          height="48"
           rx="3"
           fill={`url(#${woodId})`}
           stroke="#140a04"
           strokeWidth="1.6"
         />
         <rect
-          x="38"
-          y="179"
-          width="80"
+          x="36"
+          y="180"
+          width="84"
           height="24"
           rx="1.5"
           fill={`url(#${plateId})`}
@@ -2157,14 +2203,14 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
         />
         <text
           x="78"
-          y="194"
+          y="195"
           textAnchor="middle"
           fontSize="8"
           fontFamily="monospace"
           fontWeight="800"
           fill="#3b1605"
         >
-          {dentRateShort}
+          {`CLEAN · ${dentRateShort}`}
         </text>
       </svg>
     )
@@ -2173,47 +2219,56 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
   // 18) GLAZED PORCELAIN MOLAR ON TURNED WALNUT (MEDIUM)
   if (arch === 'porcelain-molar') {
     return (
-      <svg viewBox="0 0 132 174" width="122" height="160" aria-hidden="true">
+      <svg viewBox="0 0 132 176" width="122" height="162" aria-hidden="true">
         {sharedDefs}
         <path
           d="M40,62 C32,38 42,22 58,27 C63,29 69,29 74,27 C90,22 100,38 92,62 C87,78 82,98 75,98 C70,98 69,82 66,82 C63,82 62,98 57,98 C50,98 45,78 40,62 Z"
           fill={`url(#${toothId})`}
           stroke={m.deep}
-          strokeWidth="2.2"
+          strokeWidth="2.1"
         />
         <path
           d="M46,38 Q54,30 62,36"
           stroke="#ffffff"
-          strokeWidth="3.5"
+          strokeWidth="3.6"
           strokeLinecap="round"
           fill="none"
-          opacity="0.9"
+          opacity="0.92"
         />
+        <path
+          d="M82,42 C85,56 82,74 77,90"
+          stroke={m.dark}
+          strokeOpacity="0.16"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          fill="none"
+        />
+        {/* Muted hunter-green felt cushion & brushed brass ferrule */}
         <rect
           x="44"
           y="98"
           width="44"
-          height="11"
-          rx="3"
-          fill="#065f46"
-          stroke="#34d399"
-          strokeWidth="1.2"
+          height="10"
+          rx="2.5"
+          fill="#11382c"
+          stroke="#2d6a54"
+          strokeWidth="1.1"
         />
         <rect
-          x="38"
-          y="109"
-          width="56"
-          height="7"
+          x="36"
+          y="108"
+          width="60"
+          height="8"
           rx="2"
           fill={`url(#${mId})`}
           stroke={m.dark}
-          strokeWidth="1"
+          strokeWidth="1.1"
         />
         <rect
           x="22"
           y="116"
           width="88"
-          height="48"
+          height="50"
           rx="3"
           fill={`url(#${woodId})`}
           stroke="#140a04"
@@ -2221,22 +2276,22 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
         />
         <rect
           x="34"
-          y="128"
+          y="129"
           width="64"
           height="24"
           rx="1.5"
-          fill={`url(#${plateId})`}
-          stroke="#451a03"
-          strokeWidth="0.9"
+          fill={`url(#${oldBrassId})`}
+          stroke="#3b260b"
+          strokeWidth="1"
         />
         <text
           x="66"
-          y="143"
+          y="144"
           textAnchor="middle"
-          fontSize="8"
+          fontSize="7.8"
           fontFamily="monospace"
           fontWeight="800"
-          fill="#3b1605"
+          fill="#261505"
         >
           {dentRateShort}
         </text>
@@ -2455,42 +2510,58 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
     )
   }
 
-  // 22) CAST METAL GT STEERING WHEEL SHOP RISER
+  // 22) VINTAGE DRILLED 3-SPOKE WOOD-RIM STEERING WHEEL TROPHY
   if (arch === 'steering-wheel') {
     return (
-      <svg viewBox="0 0 118 148" width="104" height="130" aria-hidden="true">
+      <svg viewBox="0 0 118 152" width="106" height="136" aria-hidden="true">
         {sharedDefs}
-        <circle cx="59" cy="52" r="28" fill="none" stroke={m.dark} strokeWidth="10" />
-        <circle cx="59" cy="52" r="28" fill="none" stroke={`url(#${mId})`} strokeWidth="7" />
+        {/* Brushed aluminum 3-spoke core with drilled lightening holes */}
         <path
-          d="M35,52 H83 M59,52 V78"
-          stroke={`url(#${pewterId})`}
-          strokeWidth="5.5"
+          d="M32,52 H86 L82,58 H36 Z M54,54 H64 L62,82 H56 Z"
+          fill={`url(#${pewterId})`}
+          stroke="#1f2937"
+          strokeWidth="1.2"
+        />
+        {/* Turned wood-veneer steering wheel rim with metallic rivet highlight */}
+        <circle cx="59" cy="52" r="29" fill="none" stroke="#1b0e06" strokeWidth="10.5" />
+        <circle cx="59" cy="52" r="29" fill="none" stroke={`url(#${woodId})`} strokeWidth="7.5" />
+        <path
+          d="M36,34 A29,29 0 0,1 82,34"
+          fill="none"
+          stroke="#b07d52"
+          strokeOpacity="0.45"
+          strokeWidth="1.8"
           strokeLinecap="round"
         />
-        <circle cx="59" cy="52" r="9" fill="#18181b" stroke={m.hi} strokeWidth="1.6" />
-        <circle cx="48" cy="52" r="2" fill="#090d16" />
-        <circle cx="70" cy="52" r="2" fill="#090d16" />
-        <circle cx="59" cy="65" r="2" fill="#090d16" />
+        {/* Drilled spoke lightening holes */}
+        <circle cx="43" cy="54" r="2.2" fill="#111318" />
+        <circle cx="75" cy="54" r="2.2" fill="#111318" />
+        <circle cx="59" cy="69" r="2.2" fill="#111318" />
+        {/* Center machined horn boss with metallic crest */}
+        <circle cx="59" cy="52" r="9.5" fill="#18181b" stroke={`url(#${mId})`} strokeWidth="2" />
+        <circle cx="59" cy="52" r="4" fill={`url(#${mId})`} />
+        {/* Turned metallic riser column */}
         <path
-          d="M52,80 H66 L69,106 H49 Z"
+          d="M52,82 H66 L69,108 H49 Z"
           fill={`url(#${mId})`}
           stroke={m.dark}
           strokeWidth="1.3"
         />
+        <rect x="44" y="105" width="30" height="5" rx="1.5" fill={`url(#${mId})`} />
+        {/* Heavy dark lacquered shop plinth */}
         <rect
           x="20"
-          y="106"
+          y="110"
           width="78"
           height="34"
           rx="2.5"
-          fill={`url(#${baseId})`}
-          stroke={base.stroke}
+          fill="#18181b"
+          stroke="#3f3f46"
           strokeWidth="1.4"
         />
         <rect
           x="30"
-          y="115"
+          y="119"
           width="58"
           height="16"
           rx="1.5"
@@ -2498,94 +2569,103 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
           stroke="#451a03"
           strokeWidth="0.9"
         />
-        <line x1="38" y1="121" x2="80" y2="121" stroke="#451a03" strokeWidth="1.4" opacity="0.8" />
-        <line x1="44" y1="126" x2="74" y2="126" stroke="#451a03" strokeWidth="1.1" opacity="0.65" />
+        <line x1="38" y1="125" x2="80" y2="125" stroke="#451a03" strokeWidth="1.4" opacity="0.8" />
+        <line x1="44" y1="130" x2="74" y2="130" stroke="#451a03" strokeWidth="1.1" opacity="0.65" />
       </svg>
     )
   }
 
-  // 23) TWIN-CHECKERED FLAG SHOP RISER
+  // 23) CLASSIC CAST-METAL MOTORSPORT CUP ON FLUTED MARBLE RISER
   if (arch === 'mini-flag-cup') {
     return (
-      <svg viewBox="0 0 116 146" width="102" height="128" aria-hidden="true">
+      <svg viewBox="0 0 112 148" width="98" height="130" aria-hidden="true">
         {sharedDefs}
-        <line
-          x1="28"
-          y1="74"
-          x2="88"
-          y2="20"
-          stroke={`url(#${pewterId})`}
-          strokeWidth="2.8"
+        {/* Sculpted metallic laurel wreath & miniature chalice topper */}
+        <path
+          d="M36,44 C24,34 26,18 40,14 M76,44 C88,34 86,18 72,14"
+          fill="none"
+          stroke={`url(#${mId})`}
+          strokeWidth="3.2"
           strokeLinecap="round"
         />
-        <line
-          x1="88"
-          y1="74"
-          x2="28"
-          y2="20"
-          stroke={`url(#${pewterId})`}
-          strokeWidth="2.8"
+        <path
+          d="M40,18 H72 L67,42 C65,50 47,50 45,42 Z"
+          fill={`url(#${mId})`}
+          stroke={m.dark}
+          strokeWidth="1.3"
+        />
+        <ellipse cx="56" cy="18" rx="16" ry="3.2" fill={m.hi} stroke={m.deep} strokeWidth="1" />
+        <path
+          d="M46,24 L49,40"
+          stroke="#ffffff"
+          strokeOpacity="0.48"
+          strokeWidth="2.4"
           strokeLinecap="round"
         />
-        <g transform="rotate(-24 38 30)">
-          <rect
-            x="24"
-            y="20"
-            width="26"
-            height="17"
-            rx="1.5"
-            fill="#f8fafc"
-            stroke="#18181b"
-            strokeWidth="1.2"
-          />
-          <path d="M24,20 H32 V28 H24 Z M32,28 H40 V37 H32 Z M40,20 H50 V28 H40 Z" fill="#18181b" />
-        </g>
-        <g transform="rotate(24 78 30)">
-          <rect
-            x="66"
-            y="20"
-            width="26"
-            height="17"
-            rx="1.5"
-            fill="#f8fafc"
-            stroke="#18181b"
-            strokeWidth="1.2"
-          />
-          <path d="M66,20 H74 V28 H66 Z M74,28 H82 V37 H74 Z M82,20 H92 V28 H82 Z" fill="#18181b" />
-        </g>
-        <circle cx="58" cy="48" r="14" fill={`url(#${mId})`} stroke={m.dark} strokeWidth="1.5" />
+        {/* Turned collar + fluted metallic foil column */}
+        <rect x="42" y="49" width="28" height="5" rx="1.2" fill={`url(#${mId})`} />
         <rect
-          x="51"
-          y="62"
-          width="14"
-          height="42"
+          x="48"
+          y="54"
+          width="16"
+          height="46"
+          rx="1"
           fill={`url(#${colId})`}
           stroke="#18181b"
           strokeWidth="1"
         />
-        <rect x="44" y="100" width="28" height="5" rx="1.5" fill={`url(#${mId})`} />
+        <line x1="52" y1="55" x2="52" y2="99" stroke="#ffffff" strokeWidth="1" opacity="0.38" />
+        <line x1="56" y1="55" x2="56" y2="99" stroke="#090d16" strokeWidth="1" opacity="0.38" />
+        <line x1="60" y1="55" x2="60" y2="99" stroke="#ffffff" strokeWidth="0.9" opacity="0.3" />
+        <rect x="40" y="99" width="32" height="5.5" rx="1.5" fill={`url(#${mId})`} />
+        {/* Veined white marble trophy-shop base with crooked brass sticker */}
         <rect
-          x="20"
-          y="105"
-          width="76"
-          height="33"
-          rx="2.5"
-          fill={`url(#${baseId})`}
-          stroke={base.stroke}
-          strokeWidth="1.3"
+          x="22"
+          y="104"
+          width="68"
+          height="36"
+          rx="2"
+          fill={`url(#${marbleId})`}
+          stroke="#57534e"
+          strokeWidth="1.2"
         />
-        <rect
-          x="30"
-          y="114"
-          width="56"
-          height="15"
-          rx="1.5"
-          fill={`url(#${plateId})`}
-          stroke="#451a03"
-          strokeWidth="0.8"
+        <path
+          d="M26,112 Q44,120 58,110 M62,130 Q74,124 86,134"
+          stroke="#a8a29e"
+          strokeWidth="1"
+          fill="none"
+          opacity="0.6"
         />
-        <line x1="38" y1="120" x2="78" y2="120" stroke="#451a03" strokeWidth="1.3" opacity="0.8" />
-        <line x1="44" y1="125" x2="72" y2="125" stroke="#451a03" strokeWidth="1.1" opacity="0.65" />
+        <g transform="rotate(1.1 56 122)">
+          <rect
+            x="31"
+            y="114"
+            width="50"
+            height="16"
+            rx="1"
+            fill={`url(#${plateId})`}
+            stroke="#451a03"
+            strokeWidth="0.8"
+          />
+          <line
+            x1="38"
+            y1="120"
+            x2="74"
+            y2="120"
+            stroke="#451a03"
+            strokeWidth="1.3"
+            opacity="0.8"
+          />
+          <line
+            x1="43"
+            y1="125"
+            x2="69"
+            y2="125"
+            stroke="#451a03"
+            strokeWidth="1.1"
+            opacity="0.65"
+          />
+        </g>
       </svg>
     )
   }
