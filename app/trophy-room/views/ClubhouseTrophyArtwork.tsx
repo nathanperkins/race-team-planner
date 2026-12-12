@@ -566,7 +566,212 @@ export default function ClubhouseTrophyArtwork({ entry }: { entry: ClubhouseWall
   // FREESTANDING SHELF PLAQUES (MIXED DIRECTLY ONTO THE OAK SHELVES!)
   // =========================================================================
 
-  // 5) Standing Desktop Walnut Plaque (Podium & Dentistry variants on wooden easel foot!)
+  // 5a) Leaning Small Oak Club Easel Plaque (Small Shelf Plaque!)
+  if (arch === 'standing-mini-plaque') {
+    return (
+      <svg viewBox="0 0 116 112" width="106" height="102" aria-hidden="true">
+        {sharedDefs}
+        {/* Tiny brass wire easel feet behind oak board */}
+        <path
+          d="M22,100 L30,78 M94,100 L86,78"
+          stroke={`url(#${plateId})`}
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+        <rect
+          x="12"
+          y="10"
+          width="92"
+          height="84"
+          rx="4"
+          fill={`url(#${woodId})`}
+          stroke="#1b0e06"
+          strokeWidth="2"
+        />
+        <rect
+          x="18"
+          y="16"
+          width="80"
+          height="72"
+          rx="2"
+          fill="#15171c"
+          stroke={`url(#${plateId})`}
+          strokeWidth="1.5"
+        />
+        {/* Vintage racing stripe across top of plate */}
+        <rect x="20" y="18" width="76" height="5" fill="#991b1b" />
+        <rect x="20" y="23" width="76" height="2" fill="#e7e5e4" opacity="0.8" />
+        <rect x="20" y="25" width="76" height="4" fill="#1d4ed8" />
+        <text
+          x="58"
+          y="44"
+          textAnchor="middle"
+          fontSize="8.5"
+          fontFamily="sans-serif"
+          fontWeight="900"
+          fill={m.hi}
+        >
+          {placeWord}
+        </text>
+        <text
+          x="58"
+          y="59"
+          textAnchor="middle"
+          fontSize="7.6"
+          fontFamily="sans-serif"
+          fontWeight="800"
+          fill="#f1f5f9"
+        >
+          {shortEvt.slice(0, 11)}
+        </text>
+        <text
+          x="58"
+          y="74"
+          textAnchor="middle"
+          fontSize="6.6"
+          fontFamily="monospace"
+          fontWeight="700"
+          fill="#a8a29e"
+        >
+          {`${year} · ${teamShort}`}
+        </text>
+        {/* Brass easel cradle lips resting on oak shelf */}
+        <rect
+          x="20"
+          y="93"
+          width="16"
+          height="9"
+          rx="2"
+          fill={`url(#${plateId})`}
+          stroke="#451a03"
+          strokeWidth="1"
+        />
+        <rect
+          x="80"
+          y="93"
+          width="16"
+          height="9"
+          rx="2"
+          fill={`url(#${plateId})`}
+          stroke="#451a03"
+          strokeWidth="1"
+        />
+      </svg>
+    )
+  }
+
+  // 5b) Monumental Framed Walnut & Velvet Shadow-Box Championship Plaque (Massive Shelf Plaque!)
+  if (arch === 'standing-monumental-plaque') {
+    return (
+      <svg viewBox="0 0 186 218" width="166" height="196" aria-hidden="true">
+        {sharedDefs}
+        {/* Deep walnut shadow-box outer frame */}
+        <rect
+          x="14"
+          y="10"
+          width="158"
+          height="176"
+          rx="6"
+          fill={`url(#${mahogId})`}
+          stroke="#180904"
+          strokeWidth="2.8"
+        />
+        <rect
+          x="22"
+          y="18"
+          width="142"
+          height="160"
+          rx="3"
+          fill="none"
+          stroke={`url(#${plateId})`}
+          strokeWidth="1.8"
+        />
+        {/* Recessed dark velvet mat */}
+        <rect
+          x="27"
+          y="23"
+          width="132"
+          height="150"
+          rx="2"
+          fill="#111318"
+          stroke="#050608"
+          strokeWidth="2"
+        />
+        {/* Brass corner brackets */}
+        <path
+          d="M27,37 V23 H41 M145,23 H159 V37 M27,159 V173 H41 M145,173 H159 V159"
+          fill="none"
+          stroke={`url(#${plateId})`}
+          strokeWidth="2.4"
+        />
+        {/* Cast metallic laurel wreath & checkered crest mounted inside shadow box */}
+        <circle cx="93" cy="76" r="34" fill="#181b22" stroke={`url(#${mId})`} strokeWidth="3.2" />
+        <circle cx="93" cy="76" r="26" fill={`url(#${mId})`} stroke={m.dark} strokeWidth="1.6" />
+        <circle cx="93" cy="76" r="20" fill="#18181b" />
+        <path d="M80,68 H89 V76 H80 Z M89,76 H98 V84 H89 Z M98,68 H106 V76 H98 Z" fill="#f8fafc" />
+        <path d="M89,68 H98 V76 H89 Z M80,76 H89 V84 H80 Z M98,76 H106 V84 H98 Z" fill="#52525b" />
+        {/* Engraved championship brass plate */}
+        <rect
+          x="36"
+          y="120"
+          width="114"
+          height="42"
+          rx="2"
+          fill={`url(#${plateId})`}
+          stroke="#451a03"
+          strokeWidth="1.2"
+        />
+        <circle cx="42" cy="126" r="1.6" fill="#451a03" />
+        <circle cx="144" cy="126" r="1.6" fill="#451a03" />
+        <circle cx="42" cy="156" r="1.6" fill="#451a03" />
+        <circle cx="144" cy="156" r="1.6" fill="#451a03" />
+        <text
+          x="93"
+          y="135"
+          textAnchor="middle"
+          fontSize="9.5"
+          fontFamily="serif"
+          fontWeight="900"
+          fill="#261103"
+        >
+          {shortEvt.slice(0, 14)}
+        </text>
+        <text
+          x="93"
+          y="150"
+          textAnchor="middle"
+          fontSize="7.6"
+          fontFamily="monospace"
+          fontWeight="800"
+          fill="#3f1d06"
+        >
+          {`${placeWord} · ${year} · ${teamShort}`}
+        </text>
+        {/* Heavy mahogany display pedestal base */}
+        <rect
+          x="6"
+          y="186"
+          width="174"
+          height="22"
+          rx="3"
+          fill={`url(#${woodId})`}
+          stroke="#180a04"
+          strokeWidth="2"
+        />
+        <line
+          x1="12"
+          y1="190"
+          x2="174"
+          y2="190"
+          stroke="#9a6b44"
+          strokeWidth="1.2"
+          opacity="0.65"
+        />
+      </svg>
+    )
+  }
+
+  // 5c) Standing Desktop Walnut Plaque (Podium & Dentistry variants on wooden easel foot!)
   if (arch === 'standing-walnut-plaque' || arch === 'standing-dent-plaque') {
     const isDent = arch === 'standing-dent-plaque'
     return (

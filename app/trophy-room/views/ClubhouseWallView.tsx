@@ -5,6 +5,7 @@ import { useId, useMemo, useState } from 'react'
 import type {
   TrophyClubhouseCuration,
   TrophyClubhouseDualLayout,
+  TrophyClubhousePlaqueLayout,
   TrophyClubhouseSizeMetric,
   TrophyRoomTypeFilter,
 } from '@/lib/trophy-room-filters'
@@ -27,6 +28,7 @@ interface ClubhouseWallViewProps {
   sizeMetric: TrophyClubhouseSizeMetric
   dualLayout: TrophyClubhouseDualLayout
   curation: TrophyClubhouseCuration
+  plaqueLayout: TrophyClubhousePlaqueLayout
   onCurationChange: (next: TrophyClubhouseCuration) => void
   onInspect: (item: TrophyDisplayItem) => void
 }
@@ -37,6 +39,30 @@ interface ShelfDisplayUnit {
   entries: ClubhouseWallEntry[]
   maxBucketRank: number
 }
+
+interface ShelfRowSpec {
+  id: string
+  stencil: string
+  badgeText: string
+  badgeTone: 'default' | 'gold' | 'emerald'
+  units: ShelfDisplayUnit[]
+  isHero: boolean
+  kindGroup: 'mixed' | 'podium' | 'dentistry'
+}
+
+type WallDisplayBand =
+  | {
+      type: 'wall'
+      id: string
+      stencil: string
+      badgeText: string
+      badgeTone: 'default' | 'gold' | 'emerald'
+      entries: ClubhouseWallEntry[]
+    }
+  | {
+      type: 'shelf'
+      shelf: ShelfRowSpec
+    }
 
 const BUCKET_ORDER: Record<ClubhouseSizeBucket, number> = {
   small: 0,
@@ -98,19 +124,72 @@ function groupShelfUnits(entries: readonly ClubhouseWallEntry[]): ShelfDisplayUn
   return units
 }
 
-function sortUnitsByScaleAscending(units: readonly ShelfDisplayUnit[]): ShelfDisplayUnit[] {
-  return [...units].sort((a, b) => a.maxBucketRank - b.maxBucketRank)
+function sortUnitsForShelf(units: readonly ShelfDisplayUnit[]): ShelfDisplayUnit[] {
+  // Ramp small → massive left-to-right, interleaving plaques with trophies inside the same bucket
+  return [...units].sort((a, b) => {
+    if (a.maxBucketRank !== b.maxBucketRank) return a.maxBucketRank - b.maxBucketRank
+    const aPlaque = a.entries.some((e) => e.visual.isPlaque) ? 1 : 0
+    const bPlaque = b.entries.some((e) => e.visual.isPlaque) ? 1 : 0
+    if (aPlaque !== bPlaque) return bPlaque - aPlaque
+    return a.id.localeCompare(b.id)
+  })
+}
+
+function distributeUnitsBalanced(
+  units: readonly ShelfDisplayUnit[],
+  perShelf: number
+): ShelfDisplayUnit[][] {
+  if (units.length === 0) return []
+  const totalItems = units.reduce((sum, u) => sum + u.entries.length, 0)
+  const shelvesCount = Math.max(1, Math.ceil(totalItems / perShelf))
+  const buckets: ShelfDisplayUnit[][] = Array.from({ length: shelvesCount }, () => [])
+  const bucketLoads = new Array<number>(shelvesCount).fill(0)
+  const bucketPlaques = new Array<number>(shelvesCount).fill(0)
+
+  const sorted = sortUnitsForShelf(units)
+  for (const unit of sorted) {
+    const plaqueCount = unit.entries.filter((e) => e.visual.isPlaque).length
+    let targetIdx = 0
+    let bestScore = Number.POSITIVE_INFINITY
+    for (let b = 0; b < shelvesCount; b++) {
+      // Balance item count first, while spreading plaques evenly across every oak shelf
+      const score = bucketLoads[b] * 10 + (plaqueCount > 0 ? bucketPlaques[b] * 4 : 0)
+      if (score < bestScore) {
+        bestScore = score
+        targetIdx = b
+      }
+    }
+    buckets[targetIdx].push(unit)
+    bucketLoads[targetIdx] += unit.entries.length
+    bucketPlaques[targetIdx] += plaqueCount
+  }
+
+  return buckets.filter((chunk) => chunk.length > 0).map((chunk) => sortUnitsForShelf(chunk))
+}
+
+function chunkWallPlaques(
+  plaques: readonly ClubhouseWallEntry[],
+  desiredBands: number
+): ClubhouseWallEntry[][] {
+  if (plaques.length === 0) return []
+  const bandCount = Math.min(plaques.length, Math.max(1, desiredBands))
+  const perBand = Math.min(4, Math.max(2, Math.ceil(plaques.length / bandCount)))
+  const bands: ClubhouseWallEntry[][] = []
+  for (let i = 0; i < plaques.length; i += perBand) {
+    bands.push(plaques.slice(i, i + perBand))
+  }
+  return bands
 }
 
 function TrophySpotButton({
   entry,
-  isWall,
+  mountMode,
   hideMineBadge = false,
   inDualPair = false,
   onInspect,
 }: {
   entry: ClubhouseWallEntry
-  isWall: boolean
+  mountMode: 'wall-row' | 'inline-wall' | 'shelf'
   hideMineBadge?: boolean
   inDualPair?: boolean
   onInspect: (item: TrophyDisplayItem) => void
@@ -127,7 +206,7 @@ function TrophySpotButton({
   const titleTooltip = `${item.eventName} · ${visual.variantDesc} (${visual.layer})`
   const isDentistry = entry.focusKind === 'DENTISTRY'
 
-  if (isWall) {
+  if (mountMode === 'wall-row') {
     return (
       <button
         type="button"
@@ -154,11 +233,15 @@ function TrophySpotButton({
     )
   }
 
+  const isInlineWall = mountMode === 'inline-wall'
+
   return (
     <button
       type="button"
       onClick={() => onInspect(item)}
-      className={`${styles.trophySpot} ${inDualPair ? styles.trophySpotPaired : ''} ${patinaClass}`}
+      className={`${styles.trophySpot} ${inDualPair ? styles.trophySpotPaired : ''} ${
+        isInlineWall ? styles.inlineWallSpot : ''
+      } ${patinaClass}`}
       title={titleTooltip}
     >
       {item.viewerDrove && !hideMineBadge && <span className={styles.spotMine}>YOU</span>}
@@ -181,8 +264,24 @@ function TrophySpotButton({
             ? `★ ${entry.shortTag}`
             : entry.shortTag}
       </span>
-      <div className={styles.svgWrap}>{artwork}</div>
-      <div className={styles.contactShadow} aria-hidden="true" />
+
+      {isInlineWall ? (
+        <div className={styles.inlineWallFrame}>
+          <span className={styles.wallNail} aria-hidden="true" />
+          <div
+            className={`${styles.svgWrap} ${styles.inlineWallSvg}`}
+            style={{ transform: `rotate(${visual.tiltDeg.toFixed(1)}deg)` }}
+          >
+            {artwork}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className={styles.svgWrap}>{artwork}</div>
+          <div className={styles.contactShadow} aria-hidden="true" />
+        </>
+      )}
+
       <div className={styles.spotLabel}>
         <div className={styles.spotTitle}>
           {inDualPair && isDentistry ? 'Clean Driving Award' : item.eventName}
@@ -193,19 +292,17 @@ function TrophySpotButton({
   )
 }
 
-function WoodShelfRow({
+function WallPlaquesBand({
   stencil,
   badgeText,
   badgeTone,
-  units,
-  isHero,
+  entries,
   onInspect,
 }: {
   stencil: string
   badgeText: string
   badgeTone: 'default' | 'gold' | 'emerald'
-  units: readonly ShelfDisplayUnit[]
-  isHero: boolean
+  entries: readonly ClubhouseWallEntry[]
   onInspect: (item: TrophyDisplayItem) => void
 }) {
   const badgeClass =
@@ -214,6 +311,53 @@ function WoodShelfRow({
       : badgeTone === 'emerald'
         ? `${styles.shelfBadge} ${styles.shelfBadgeEmerald}`
         : styles.shelfBadge
+
+  return (
+    <div className={styles.wallBandRow}>
+      <div className={styles.shelfHeader}>
+        <span className={styles.shelfStencil}>{stencil}</span>
+        <span className={badgeClass}>{badgeText}</span>
+      </div>
+      <div className={styles.wallPlaquesRow}>
+        {entries.map((entry) => (
+          <TrophySpotButton
+            key={entry.key}
+            entry={entry}
+            mountMode="wall-row"
+            onInspect={onInspect}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function WoodShelfRow({
+  stencil,
+  badgeText,
+  badgeTone,
+  units,
+  isHero,
+  allowInlineWall,
+  onInspect,
+}: {
+  stencil: string
+  badgeText: string
+  badgeTone: 'default' | 'gold' | 'emerald'
+  units: readonly ShelfDisplayUnit[]
+  isHero: boolean
+  allowInlineWall: boolean
+  onInspect: (item: TrophyDisplayItem) => void
+}) {
+  const badgeClass =
+    badgeTone === 'gold'
+      ? `${styles.shelfBadge} ${styles.shelfBadgeGold}`
+      : badgeTone === 'emerald'
+        ? `${styles.shelfBadge} ${styles.shelfBadgeEmerald}`
+        : styles.shelfBadge
+
+  const resolveMount = (entry: ClubhouseWallEntry): 'inline-wall' | 'shelf' =>
+    allowInlineWall && entry.visual.placement === 'wall' ? 'inline-wall' : 'shelf'
 
   return (
     <div className={styles.shelfRow}>
@@ -231,7 +375,7 @@ function WoodShelfRow({
                   <TrophySpotButton
                     key={entry.key}
                     entry={entry}
-                    isWall={false}
+                    mountMode={resolveMount(entry)}
                     hideMineBadge={idx > 0}
                     inDualPair
                     onInspect={onInspect}
@@ -243,7 +387,7 @@ function WoodShelfRow({
             <TrophySpotButton
               key={unit.entries[0].key}
               entry={unit.entries[0]}
-              isWall={false}
+              mountMode={resolveMount(unit.entries[0])}
               onInspect={onInspect}
             />
           )
@@ -265,6 +409,7 @@ export default function ClubhouseWallView({
   sizeMetric,
   dualLayout,
   curation,
+  plaqueLayout,
   onCurationChange,
   onInspect,
 }: ClubhouseWallViewProps) {
@@ -275,8 +420,8 @@ export default function ClubhouseWallView({
   const [showWorkshop, setShowWorkshop] = useState(false)
 
   const allEntries = useMemo(
-    () => buildClubhouseEntries(items, sizeMetric, dualLayout, typeFilter),
-    [items, sizeMetric, dualLayout, typeFilter]
+    () => buildClubhouseEntries(items, sizeMetric, dualLayout, typeFilter, plaqueLayout),
+    [items, sizeMetric, dualLayout, typeFilter, plaqueLayout]
   )
 
   const curated = useMemo(
@@ -286,8 +431,9 @@ export default function ClubhouseWallView({
         pinSpecials,
         bayIndex,
         capacity: CLUBHOUSE_SHELF_CAPACITY,
+        plaqueLayout,
       }),
-    [allEntries, curation, shuffleNonce, pinSpecials, bayIndex]
+    [allEntries, curation, shuffleNonce, pinSpecials, bayIndex, plaqueLayout]
   )
 
   const uniqueStyleCount = useMemo(
@@ -305,113 +451,194 @@ export default function ClubhouseWallView({
     [allEntries, sizeMetric]
   )
 
-  const wallPlaques = useMemo(
-    () => curated.shown.filter((e) => e.visual.placement === 'wall'),
-    [curated.shown]
-  )
-
-  const shelfEntries = useMemo(
-    () => curated.shown.filter((e) => e.visual.placement !== 'wall'),
-    [curated.shown]
-  )
-
-  const shelves = useMemo(() => {
+  const displayBands = useMemo<WallDisplayBand[]>(() => {
     const perShelf = 6
+    const isMixedOnShelves = plaqueLayout === 'mixed'
 
-    if (dualLayout === 'own-shelf') {
-      const podiumUnits = sortUnitsByScaleAscending(
-        groupShelfUnits(shelfEntries.filter((e) => e.focusKind === 'PODIUM'))
-      )
-      const dentistryUnits = sortUnitsByScaleAscending(
-        groupShelfUnits(shelfEntries.filter((e) => e.focusKind === 'DENTISTRY'))
-      )
-      const built: Array<{
-        id: string
-        stencil: string
-        badgeText: string
-        badgeTone: 'default' | 'gold' | 'emerald'
-        units: ShelfDisplayUnit[]
-        isHero: boolean
-      }> = []
+    const wallOnlyEntries = isMixedOnShelves
+      ? []
+      : curated.shown.filter((e) => e.visual.placement === 'wall')
+    const shelfPool = isMixedOnShelves
+      ? curated.shown
+      : curated.shown.filter((e) => e.visual.placement !== 'wall')
 
-      for (let i = 0; i < podiumUnits.length; i += perShelf) {
-        const chunk = podiumUnits.slice(i, i + perShelf)
-        const idx = Math.floor(i / perShelf) + 1
-        const itemCount = chunk.reduce((sum, u) => sum + u.entries.length, 0)
-        built.push({
-          id: `podium-${idx}`,
-          stencil: `PODIUM SHELF ${padShelfNum(idx)} // SHOP CUPS, STANDING PLAQUES & CROWN JEWELS`,
-          badgeText: `${itemCount} podium ${itemCount === 1 ? 'award' : 'awards'}`,
-          badgeTone: 'gold',
-          units: chunk,
-          isHero: chunk.some((u) => u.entries.some((x) => x.visual.bucket === 'monumental')),
+    const buildShelvesFromPool = (pool: readonly ClubhouseWallEntry[]): ShelfRowSpec[] => {
+      if (dualLayout === 'own-shelf') {
+        const podiumUnits = groupShelfUnits(pool.filter((e) => e.focusKind === 'PODIUM'))
+        const dentistryUnits = groupShelfUnits(pool.filter((e) => e.focusKind === 'DENTISTRY'))
+        const built: ShelfRowSpec[] = []
+
+        const podiumChunks = distributeUnitsBalanced(podiumUnits, perShelf)
+        podiumChunks.forEach((chunk, i) => {
+          const itemCount = chunk.reduce((sum, u) => sum + u.entries.length, 0)
+          const hasInlineWall =
+            isMixedOnShelves &&
+            chunk.some((u) => u.entries.some((e) => e.visual.placement === 'wall'))
+          built.push({
+            id: `podium-${i + 1}`,
+            stencil: `PODIUM SHELF ${padShelfNum(i + 1)} // ${
+              hasInlineWall
+                ? 'CUPS, NAILED WALL PLAQUES & CROWN JEWELS'
+                : 'SHOP CUPS, STANDING PLAQUES & CROWN JEWELS'
+            }`,
+            badgeText: `${itemCount} podium ${itemCount === 1 ? 'award' : 'awards'}`,
+            badgeTone: 'gold',
+            units: chunk,
+            isHero: chunk.some((u) => u.entries.some((x) => x.visual.bucket === 'monumental')),
+            kindGroup: 'podium',
+          })
         })
-      }
 
-      for (let i = 0; i < dentistryUnits.length; i += perShelf) {
-        const chunk = dentistryUnits.slice(i, i + perShelf)
-        const idx = Math.floor(i / perShelf) + 1
-        const itemCount = chunk.reduce((sum, u) => sum + u.entries.length, 0)
-        built.push({
-          id: `dent-${idx}`,
-          stencil:
-            dentistryUnits.length > perShelf
-              ? `DENTISTRY SHELF ${padShelfNum(idx)} // CLEAN DRIVING TROPHIES & PLAQUES`
-              : 'DENTISTRY SHELF // CLEAN DRIVING TROPHIES & PLAQUES (≤2x · ≤3x · ≤4x/HR)',
-          badgeText: `${itemCount} clean-drive ${itemCount === 1 ? 'award' : 'awards'}`,
-          badgeTone: 'emerald',
-          units: chunk,
-          isHero: chunk.some((u) => u.entries.some((x) => x.visual.bucket === 'monumental')),
+        const dentistryChunks = distributeUnitsBalanced(dentistryUnits, perShelf)
+        dentistryChunks.forEach((chunk, i) => {
+          const itemCount = chunk.reduce((sum, u) => sum + u.entries.length, 0)
+          built.push({
+            id: `dent-${i + 1}`,
+            stencil:
+              dentistryChunks.length > 1
+                ? `DENTISTRY SHELF ${padShelfNum(i + 1)} // CLEAN DRIVING TROPHIES & PLAQUES`
+                : 'DENTISTRY SHELF // CLEAN DRIVING TROPHIES & PLAQUES (≤2x · ≤3x · ≤4x/HR)',
+            badgeText: `${itemCount} clean-drive ${itemCount === 1 ? 'award' : 'awards'}`,
+            badgeTone: 'emerald',
+            units: chunk,
+            isHero: chunk.some((u) => u.entries.some((x) => x.visual.bucket === 'monumental')),
+            kindGroup: 'dentistry',
+          })
         })
+
+        return built
       }
 
-      return built
-    }
+      const atomicUnits = groupShelfUnits(pool)
+      const chunks = distributeUnitsBalanced(atomicUnits, perShelf)
+      return chunks.map((chunk, i) => {
+        const itemCount = chunk.reduce((sum, u) => sum + u.entries.length, 0)
+        const hasPairs = chunk.some((u) => u.isPair)
+        const hasInlineWall =
+          isMixedOnShelves &&
+          chunk.some((u) => u.entries.some((e) => e.visual.placement === 'wall'))
+        const hasPlaques = chunk.some((u) => u.entries.some((e) => e.visual.isPlaque))
+        const isHero = chunk.some((u) => u.entries.some((x) => x.visual.bucket === 'monumental'))
+        const descriptor = hasInlineWall
+          ? isHero
+            ? 'CROWN JEWELS, NAILED PLAQUES & MIXED TROPHIES'
+            : 'NAILED PLAQUES, STANDING PLAQUES & CLUB CUPS'
+          : isHero
+            ? hasPairs
+              ? 'CROWN JEWELS, FULL-SIZE PAIRS & STANDING PLAQUES'
+              : 'CROWN JEWELS & MIXED GRID TROPHIES'
+            : hasPlaques
+              ? 'CLUB CUPS, STANDING PLAQUES & CLEAN DRIVE AWARDS'
+              : 'CLUB & SERIES TROPHIES'
 
-    if (shelfEntries.length === 0) return []
-    const atomicUnits = sortUnitsByScaleAscending(groupShelfUnits(shelfEntries))
-    const shelvesCount = Math.max(1, Math.ceil(shelfEntries.length / perShelf))
-    const buckets: ShelfDisplayUnit[][] = Array.from({ length: shelvesCount }, () => [])
-    const bucketLoads = new Array<number>(shelvesCount).fill(0)
-
-    // Distribute atomic units across shelves so dual pairs are never split across shelves
-    // and every shelf gets a natural mix of small → monumental awards
-    for (const unit of atomicUnits) {
-      let targetIdx = 0
-      for (let b = 1; b < shelvesCount; b++) {
-        if (bucketLoads[b] < bucketLoads[targetIdx]) {
-          targetIdx = b
-        }
-      }
-      buckets[targetIdx].push(unit)
-      bucketLoads[targetIdx] += unit.entries.length
-    }
-
-    return buckets
-      .filter((chunk) => chunk.length > 0)
-      .map((chunk, i) => {
-        const ordered = sortUnitsByScaleAscending(chunk)
-        const itemCount = ordered.reduce((sum, u) => sum + u.entries.length, 0)
-        const hasPairs = ordered.some((u) => u.isPair)
-        const hasPlaques = ordered.some((u) => u.entries.some((e) => e.visual.isPlaque))
-        const isHero = ordered.some((u) => u.entries.some((x) => x.visual.bucket === 'monumental'))
-        const descriptor = isHero
-          ? hasPairs
-            ? 'CROWN JEWELS, FULL-SIZE PAIRS & STANDING PLAQUES'
-            : 'CROWN JEWELS & MIXED GRID TROPHIES'
-          : hasPlaques
-            ? 'CLUB CUPS, STANDING PLAQUES & CLEAN DRIVE AWARDS'
-            : 'CLUB & SERIES TROPHIES'
         return {
           id: `shelf-${i + 1}`,
           stencil: `SHELF ${padShelfNum(i + 1)} // ${descriptor}`,
           badgeText: `${itemCount} ${itemCount === 1 ? 'item' : 'items'} · small → massive`,
-          badgeTone: isHero ? ('gold' as const) : ('default' as const),
-          units: ordered,
+          badgeTone: isHero ? 'gold' : 'default',
+          units: chunk,
           isHero,
+          kindGroup: 'mixed',
         }
       })
-  }, [dualLayout, shelfEntries])
+    }
+
+    const shelves = buildShelvesFromPool(shelfPool)
+
+    // Mode 1A: Mixed directly into the shelf rows (nailed plaques hang behind each shelf bay)
+    if (plaqueLayout === 'mixed') {
+      return shelves.map((shelf) => ({ type: 'shelf', shelf }))
+    }
+
+    // Mode 1B: Classic top wall-mount row + boosted standing plaques across every oak shelf below
+    if (plaqueLayout === 'top-and-shelf') {
+      const bands: WallDisplayBand[] = []
+      if (wallOnlyEntries.length > 0) {
+        bands.push({
+          type: 'wall',
+          id: 'wall-top',
+          stencil: 'WALL MOUNT // NAILED PLAQUES, BRASS SHIELDS & ACRYLICS',
+          badgeText: `${wallOnlyEntries.length} mounted · + standing plaques on shelves below`,
+          badgeTone: 'default',
+          entries: wallOnlyEntries,
+        })
+      }
+      for (const shelf of shelves) {
+        bands.push({ type: 'shelf', shelf })
+      }
+      return bands
+    }
+
+    // Mode 1C: Alternating wall-mount plaque rows & heavy oak trophy shelves
+    const bands: WallDisplayBand[] = []
+    if (dualLayout === 'own-shelf') {
+      const podiumShelves = shelves.filter((s) => s.kindGroup === 'podium')
+      const dentistryShelves = shelves.filter((s) => s.kindGroup === 'dentistry')
+      const podiumWallBands = chunkWallPlaques(
+        wallOnlyEntries.filter((e) => e.focusKind === 'PODIUM'),
+        Math.max(1, podiumShelves.length)
+      )
+      const dentWallBands = chunkWallPlaques(
+        wallOnlyEntries.filter((e) => e.focusKind === 'DENTISTRY'),
+        Math.max(1, dentistryShelves.length)
+      )
+
+      const maxP = Math.max(podiumWallBands.length, podiumShelves.length)
+      for (let i = 0; i < maxP; i++) {
+        if (podiumWallBands[i]) {
+          bands.push({
+            type: 'wall',
+            id: `wall-podium-${i + 1}`,
+            stencil: `WALL MOUNT ${padShelfNum(i + 1)} // PODIUM PLAQUES & BRASS SHIELDS`,
+            badgeText: `${podiumWallBands[i].length} nailed to cinderblock`,
+            badgeTone: 'gold',
+            entries: podiumWallBands[i],
+          })
+        }
+        if (podiumShelves[i]) {
+          bands.push({ type: 'shelf', shelf: podiumShelves[i] })
+        }
+      }
+
+      const maxD = Math.max(dentWallBands.length, dentistryShelves.length)
+      for (let i = 0; i < maxD; i++) {
+        if (dentWallBands[i]) {
+          bands.push({
+            type: 'wall',
+            id: `wall-dent-${i + 1}`,
+            stencil: `CLEAN DRIVE WALL ${padShelfNum(i + 1)} // NAILED DENTISTRY PLAQUES`,
+            badgeText: `${dentWallBands[i].length} nailed to cinderblock`,
+            badgeTone: 'emerald',
+            entries: dentWallBands[i],
+          })
+        }
+        if (dentistryShelves[i]) {
+          bands.push({ type: 'shelf', shelf: dentistryShelves[i] })
+        }
+      }
+
+      return bands
+    }
+
+    const wallBands = chunkWallPlaques(wallOnlyEntries, Math.max(2, shelves.length))
+    const maxRows = Math.max(wallBands.length, shelves.length)
+    for (let i = 0; i < maxRows; i++) {
+      if (wallBands[i]) {
+        bands.push({
+          type: 'wall',
+          id: `wall-alt-${i + 1}`,
+          stencil: `WALL MOUNT ${padShelfNum(i + 1)} // NAILED PLAQUES, BRASS SHIELDS & ACRYLICS`,
+          badgeText: `${wallBands[i].length} mounted on cinderblock`,
+          badgeTone: 'default',
+          entries: wallBands[i],
+        })
+      }
+      if (shelves[i]) {
+        bands.push({ type: 'shelf', shelf: shelves[i] })
+      }
+    }
+    return bands
+  }, [curated.shown, dualLayout, plaqueLayout])
 
   const legendBuckets = CLUBHOUSE_BUCKET_LEGENDS[sizeMetric]
   const canShuffle = allEntries.length > CLUBHOUSE_SHELF_CAPACITY
@@ -720,37 +947,30 @@ export default function ClubhouseWallView({
         </svg>
 
         <div className={styles.stage}>
-          {/* Wall-Mounted Plaques Row */}
-          {wallPlaques.length > 0 && (
-            <div>
-              <div className={styles.shelfHeader}>
-                <span className={styles.shelfStencil}>
-                  WALL MOUNT // NAILED PLAQUES, BRASS SHIELDS &amp; ACRYLICS
-                </span>
-                <span className={styles.shelfBadge}>
-                  {wallPlaques.length} mounted · Click any plaque or trophy to inspect
-                </span>
-              </div>
-              <div className={styles.wallPlaquesRow}>
-                {wallPlaques.map((entry) => (
-                  <TrophySpotButton key={entry.key} entry={entry} isWall onInspect={onInspect} />
-                ))}
-              </div>
-            </div>
+          {/* Wall-Mounted Plaque Bands & Heavy Oak Trophy Shelves */}
+          {displayBands.map((band) =>
+            band.type === 'wall' ? (
+              <WallPlaquesBand
+                key={band.id}
+                stencil={band.stencil}
+                badgeText={band.badgeText}
+                badgeTone={band.badgeTone}
+                entries={band.entries}
+                onInspect={onInspect}
+              />
+            ) : (
+              <WoodShelfRow
+                key={band.shelf.id}
+                stencil={band.shelf.stencil}
+                badgeText={band.shelf.badgeText}
+                badgeTone={band.shelf.badgeTone}
+                units={band.shelf.units}
+                isHero={band.shelf.isHero}
+                allowInlineWall={plaqueLayout === 'mixed'}
+                onInspect={onInspect}
+              />
+            )
           )}
-
-          {/* Heavy Oak Trophy Shelves */}
-          {shelves.map((shelf) => (
-            <WoodShelfRow
-              key={shelf.id}
-              stencil={shelf.stencil}
-              badgeText={shelf.badgeText}
-              badgeTone={shelf.badgeTone}
-              units={shelf.units}
-              isHero={shelf.isHero}
-              onInspect={onInspect}
-            />
-          ))}
 
           {/* Storage Footer Strip when curated/shuffled */}
           {allEntries.length > curated.shown.length && (

@@ -20,6 +20,7 @@ export type TrophyPlaquesSpecialsLayout = 'hero-wide' | 'wide' | 'hero' | 'none'
 export type TrophyClubhouseSizeMetric = 'all-splits' | 'overall' | 'in-class'
 export type TrophyClubhouseDualLayout = 'paired-full' | 'own-shelf'
 export type TrophyClubhouseCuration = 'curated' | 'shuffle' | 'bays' | 'all'
+export type TrophyClubhousePlaqueLayout = 'mixed' | 'top-and-shelf' | 'alternating'
 
 export interface TrophyRoomViewOption {
   id: TrophyRoomViewMode
@@ -35,6 +36,7 @@ export const DEFAULT_TROPHY_PLAQUES_SPECIALS: TrophyPlaquesSpecialsLayout = 'her
 export const DEFAULT_CLUBHOUSE_SIZE_METRIC: TrophyClubhouseSizeMetric = 'all-splits'
 export const DEFAULT_CLUBHOUSE_DUAL_LAYOUT: TrophyClubhouseDualLayout = 'paired-full'
 export const DEFAULT_CLUBHOUSE_CURATION: TrophyClubhouseCuration = 'curated'
+export const DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT: TrophyClubhousePlaqueLayout = 'mixed'
 
 export const TROPHY_ROOM_VIEW_OPTIONS: readonly TrophyRoomViewOption[] = [
   {
@@ -117,6 +119,15 @@ export const TROPHY_CLUBHOUSE_CURATION_OPTIONS: ReadonlyArray<{
   { value: 'all', label: 'Show All' },
 ]
 
+export const TROPHY_CLUBHOUSE_PLAQUE_OPTIONS: ReadonlyArray<{
+  value: TrophyClubhousePlaqueLayout
+  label: string
+}> = [
+  { value: 'mixed', label: 'Mixed on Shelves' },
+  { value: 'top-and-shelf', label: 'Top + Shelf' },
+  { value: 'alternating', label: 'Alternating Rows' },
+]
+
 export interface TrophyRoomFilterState {
   mine: boolean
   type: TrophyRoomTypeFilter
@@ -131,6 +142,7 @@ export interface TrophyRoomFilterState {
   clubhouseSizeMetric: TrophyClubhouseSizeMetric
   clubhouseDualLayout: TrophyClubhouseDualLayout
   clubhouseCuration: TrophyClubhouseCuration
+  clubhousePlaqueLayout: TrophyClubhousePlaqueLayout
   trophy: string | null
 }
 
@@ -149,6 +161,7 @@ export type TrophyRoomFilterInput = Pick<
       | 'clubhouseSizeMetric'
       | 'clubhouseDualLayout'
       | 'clubhouseCuration'
+      | 'clubhousePlaqueLayout'
       | 'trophy'
     >
   >
@@ -167,6 +180,7 @@ export interface TrophyRoomRawSearchParams extends ResultsTimeframeRawSearchPara
   size?: string | string[]
   dual?: string | string[]
   shelf?: string | string[]
+  plaques?: string | string[]
   trophy?: string | string[]
   sample?: string | string[]
 }
@@ -191,6 +205,7 @@ export const DEFAULT_TROPHY_ROOM_FILTERS: TrophyRoomFilterState = Object.freeze(
   clubhouseSizeMetric: DEFAULT_CLUBHOUSE_SIZE_METRIC,
   clubhouseDualLayout: DEFAULT_CLUBHOUSE_DUAL_LAYOUT,
   clubhouseCuration: DEFAULT_CLUBHOUSE_CURATION,
+  clubhousePlaqueLayout: DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT,
   trophy: null,
 })
 
@@ -318,6 +333,23 @@ export function parseClubhouseCurationParam(raw: string | undefined): TrophyClub
   return DEFAULT_CLUBHOUSE_CURATION
 }
 
+export function parseClubhousePlaqueLayoutParam(
+  raw: string | undefined
+): TrophyClubhousePlaqueLayout {
+  if (!raw) return DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === 'top-and-shelf' || normalized === 'top' || normalized === 'boosted') {
+    return 'top-and-shelf'
+  }
+  if (normalized === 'alternating' || normalized === 'rows' || normalized === 'interleaved') {
+    return 'alternating'
+  }
+  if (normalized === 'mixed' || normalized === 'inline' || normalized === 'authentic') {
+    return 'mixed'
+  }
+  return DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT
+}
+
 export function parseTrophyIconStyleParam(raw: string | undefined): TrophyIconStyle {
   if (!raw) return DEFAULT_TROPHY_ICON_STYLE
   const normalized = raw.trim().toLowerCase()
@@ -387,6 +419,7 @@ export function parseTrophyRoomFilters(
     clubhouseSizeMetric: parseClubhouseSizeMetricParam(firstParam(rawParams.size)),
     clubhouseDualLayout: parseClubhouseDualLayoutParam(firstParam(rawParams.dual)),
     clubhouseCuration: parseClubhouseCurationParam(firstParam(rawParams.shelf)),
+    clubhousePlaqueLayout: parseClubhousePlaqueLayoutParam(firstParam(rawParams.plaques)),
     trophy: parseTrophyDeepLinkParam(firstParam(rawParams.trophy)),
   }
 }
@@ -665,6 +698,12 @@ export function toTrophyRoomQueryParams(filters: TrophyRoomFilterInput): Record<
   }
   if (filters.clubhouseCuration && filters.clubhouseCuration !== DEFAULT_CLUBHOUSE_CURATION) {
     params.shelf = filters.clubhouseCuration
+  }
+  if (
+    filters.clubhousePlaqueLayout &&
+    filters.clubhousePlaqueLayout !== DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT
+  ) {
+    params.plaques = filters.clubhousePlaqueLayout
   }
   const safeTrophy = sanitizeEventId(filters.trophy)
   if (safeTrophy) {

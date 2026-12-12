@@ -34,6 +34,7 @@ import {
   TROPHY_BORDER_STYLE_OPTIONS,
   TROPHY_CLUBHOUSE_CURATION_OPTIONS,
   TROPHY_CLUBHOUSE_DUAL_OPTIONS,
+  TROPHY_CLUBHOUSE_PLAQUE_OPTIONS,
   TROPHY_CLUBHOUSE_SIZE_OPTIONS,
   TROPHY_ICON_STYLE_OPTIONS,
   TROPHY_PLAQUES_SPECIALS_OPTIONS,
@@ -48,6 +49,7 @@ import {
   type TrophyBorderStyle,
   type TrophyClubhouseCuration,
   type TrophyClubhouseDualLayout,
+  type TrophyClubhousePlaqueLayout,
   type TrophyClubhouseSizeMetric,
   type TrophyIconStyle,
   type TrophyPlaquesSpecialsLayout,
@@ -215,6 +217,9 @@ export default function TrophyRoomClient({
   const [clubhouseCuration, setClubhouseCuration] = useState<TrophyClubhouseCuration>(
     parsedRawFilters.clubhouseCuration
   )
+  const [clubhousePlaqueLayout, setClubhousePlaqueLayout] = useState<TrophyClubhousePlaqueLayout>(
+    parsedRawFilters.clubhousePlaqueLayout
+  )
   const [inspectedTrophyId, setInspectedTrophyId] = useState<string | null>(parsedRawFilters.trophy)
   const [searchInput, setSearchInput] = useState(parsedRawFilters.search)
   const [lastDispatchedSearch, setLastDispatchedSearch] = useState(parsedRawFilters.search)
@@ -244,6 +249,7 @@ export default function TrophyRoomClient({
     parsedRawFilters.clubhouseSizeMetric,
     parsedRawFilters.clubhouseDualLayout,
     parsedRawFilters.clubhouseCuration,
+    parsedRawFilters.clubhousePlaqueLayout,
     parsedRawFilters.trophy ?? '',
   ].join('|')
   const [prevRawDiscreteKey, setPrevRawDiscreteKey] = useState(rawDiscreteKey)
@@ -263,6 +269,7 @@ export default function TrophyRoomClient({
     setClubhouseSizeMetric(parsedRawFilters.clubhouseSizeMetric)
     setClubhouseDualLayout(parsedRawFilters.clubhouseDualLayout)
     setClubhouseCuration(parsedRawFilters.clubhouseCuration)
+    setClubhousePlaqueLayout(parsedRawFilters.clubhousePlaqueLayout)
     setInspectedTrophyId(parsedRawFilters.trophy)
   }
 
@@ -337,6 +344,7 @@ export default function TrophyRoomClient({
       clubhouseSizeMetric,
       clubhouseDualLayout,
       clubhouseCuration,
+      clubhousePlaqueLayout,
       trophy: inspectedTrophyId,
     }),
     [
@@ -353,6 +361,7 @@ export default function TrophyRoomClient({
       clubhouseSizeMetric,
       clubhouseDualLayout,
       clubhouseCuration,
+      clubhousePlaqueLayout,
       inspectedTrophyId,
     ]
   )
@@ -600,6 +609,18 @@ export default function TrophyRoomClient({
     )
   }
 
+  const handleClubhousePlaqueLayoutChange = (nextPlaqueLayout: TrophyClubhousePlaqueLayout) => {
+    setClubhousePlaqueLayout(nextPlaqueLayout)
+    syncFiltersToUrl(
+      {
+        ...activeFilters,
+        carClass: filterResult.resolvedCarClass,
+        clubhousePlaqueLayout: nextPlaqueLayout,
+      },
+      { mode: 'replace' }
+    )
+  }
+
   const handleDataSourceChange = (nextSample: boolean) => {
     setUseSampleData(nextSample)
     setInspectedTrophyId(null)
@@ -689,6 +710,7 @@ export default function TrophyRoomClient({
       clubhouseSizeMetric,
       clubhouseDualLayout,
       clubhouseCuration,
+      clubhousePlaqueLayout,
       trophy: inspectedTrophyId,
     })
   }
@@ -724,6 +746,7 @@ export default function TrophyRoomClient({
           sizeMetric={clubhouseSizeMetric}
           dualLayout={clubhouseDualLayout}
           curation={clubhouseCuration}
+          plaqueLayout={clubhousePlaqueLayout}
           onCurationChange={handleClubhouseCurationChange}
           onInspect={handleInspectItem}
         />
@@ -874,6 +897,31 @@ export default function TrophyRoomClient({
                           onClick={() => handleClubhouseCurationChange(option.value)}
                           className={`${styles.previewButton} ${
                             clubhouseCuration === option.value ? styles.previewButtonActive : ''
+                          }`}
+                        >
+                          <span className={styles.previewLabel}>{option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div
+                    className={styles.previewGroup}
+                    role="group"
+                    aria-label="Clubhouse plaque placement layout"
+                  >
+                    <span className={styles.previewGroupLabel}>
+                      <span>Plaques</span>
+                    </span>
+                    <div className={styles.previewButtonTrack}>
+                      {TROPHY_CLUBHOUSE_PLAQUE_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={clubhousePlaqueLayout === option.value}
+                          onClick={() => handleClubhousePlaqueLayoutChange(option.value)}
+                          className={`${styles.previewButton} ${
+                            clubhousePlaqueLayout === option.value ? styles.previewButtonActive : ''
                           }`}
                         >
                           <span className={styles.previewLabel}>{option.label}</span>

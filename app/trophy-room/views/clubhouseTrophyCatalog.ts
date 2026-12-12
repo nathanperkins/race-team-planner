@@ -1,6 +1,7 @@
 import type {
   TrophyClubhouseCuration,
   TrophyClubhouseDualLayout,
+  TrophyClubhousePlaqueLayout,
   TrophyClubhouseSizeMetric,
   TrophyRoomTypeFilter,
 } from '@/lib/trophy-room-filters'
@@ -35,9 +36,11 @@ export type ClubhouseArchetype =
   | 'standing-dent-plaque'
   | 'mini-tooth'
   // Layer 2: Freestanding Shelf Plaques (mixed right onto the oak shelves!)
+  | 'standing-mini-plaque'
   | 'standing-walnut-plaque'
   | 'standing-acrylic-block'
   | 'standing-acrylic-dent-block'
+  | 'standing-monumental-plaque'
   // Layer 2: Wall-Mounted Plaques (nailed directly to the cinderblock wall)
   | 'vintage-brass-wall'
   | 'walnut-wall-plaque'
@@ -367,10 +370,12 @@ const WALL_ARCHETYPES = new Set<ClubhouseArchetype>([
 
 const PLAQUE_ARCHETYPES = new Set<ClubhouseArchetype>([
   ...WALL_ARCHETYPES,
+  'standing-mini-plaque',
   'standing-walnut-plaque',
   'standing-dent-plaque',
   'standing-acrylic-block',
   'standing-acrylic-dent-block',
+  'standing-monumental-plaque',
 ])
 
 const DENTISTRY_ARCHETYPES = new Set<ClubhouseArchetype>([
@@ -401,9 +406,10 @@ export function resolveClubhouseAwardVisual(
   focusKind: TrophyKind,
   tier: TrophyTier,
   bucket: ClubhouseSizeBucket,
-  options?: { forceShelf?: boolean }
+  options?: { forceShelf?: boolean; boostShelfPlaques?: boolean }
 ): ClubhouseAwardVisual {
   const forceShelf = options?.forceShelf ?? false
+  const boostShelfPlaques = options?.boostShelfPlaques ?? false
   const seed = hashClubhouseSeed(item.subsessionId + (focusKind === 'DENTISTRY' ? 9973 : 0))
   const colVar = COLUMN_COLORS[seed % COLUMN_COLORS.length]
   const baseVar = BASE_MATERIALS[(seed >>> 4) % BASE_MATERIALS.length]
@@ -416,12 +422,12 @@ export function resolveClubhouseAwardVisual(
       // Give monumental/major bespoke Dentistry awards full-sized distinct heirlooms (never small!)
       const arch: ClubhouseArchetype =
         bucket === 'monumental'
-          ? seed % 3 === 0
+          ? seed % (boostShelfPlaques ? 2 : 3) === 0
             ? 'standing-acrylic-dent-block'
             : 'crowned-molar'
           : seed % 2 === 0
-            ? 'ornate-molar-chalice'
-            : 'standing-acrylic-dent-block'
+            ? 'standing-acrylic-dent-block'
+            : 'ornate-molar-chalice'
       return {
         layer: 'Layer 1 · Bespoke Crown Jewel',
         isBespoke: true,
@@ -465,8 +471,12 @@ export function resolveClubhouseAwardVisual(
   if (focusKind === 'DENTISTRY') {
     if (bucket === 'small') {
       const opts: ClubhouseArchetype[] = forceShelf
-        ? ['mini-tooth', 'standing-dent-plaque']
-        : ['mini-tooth', 'mini-dent-plaque', 'standing-dent-plaque']
+        ? boostShelfPlaques
+          ? ['standing-dent-plaque', 'mini-tooth', 'standing-dent-plaque']
+          : ['mini-tooth', 'standing-dent-plaque']
+        : boostShelfPlaques
+          ? ['standing-dent-plaque', 'mini-tooth', 'mini-dent-plaque', 'standing-dent-plaque']
+          : ['mini-tooth', 'mini-dent-plaque', 'standing-dent-plaque']
       const arch = opts[seed % opts.length]
       return {
         layer: 'Layer 2 · Small Shop Pool',
@@ -491,8 +501,12 @@ export function resolveClubhouseAwardVisual(
     }
     if (bucket === 'medium') {
       const opts: ClubhouseArchetype[] = forceShelf
-        ? ['standing-dent-plaque', 'porcelain-molar']
-        : ['standing-dent-plaque', 'porcelain-molar', 'walnut-dent-wall']
+        ? boostShelfPlaques
+          ? ['standing-dent-plaque', 'porcelain-molar', 'standing-dent-plaque']
+          : ['standing-dent-plaque', 'porcelain-molar']
+        : boostShelfPlaques
+          ? ['standing-dent-plaque', 'porcelain-molar', 'walnut-dent-wall', 'standing-dent-plaque']
+          : ['standing-dent-plaque', 'porcelain-molar', 'walnut-dent-wall']
       const arch = opts[seed % opts.length]
       return {
         layer: 'Layer 2 · Regional Club Pool',
@@ -517,8 +531,17 @@ export function resolveClubhouseAwardVisual(
     }
     if (bucket === 'major') {
       const opts: ClubhouseArchetype[] = forceShelf
-        ? ['ornate-molar-chalice', 'standing-acrylic-dent-block']
-        : ['acrylic-dent-wall', 'ornate-molar-chalice', 'standing-acrylic-dent-block']
+        ? boostShelfPlaques
+          ? ['standing-acrylic-dent-block', 'ornate-molar-chalice', 'standing-acrylic-dent-block']
+          : ['ornate-molar-chalice', 'standing-acrylic-dent-block']
+        : boostShelfPlaques
+          ? [
+              'standing-acrylic-dent-block',
+              'acrylic-dent-wall',
+              'ornate-molar-chalice',
+              'standing-acrylic-dent-block',
+            ]
+          : ['acrylic-dent-wall', 'ornate-molar-chalice', 'standing-acrylic-dent-block']
       const arch = opts[seed % opts.length]
       return {
         layer: 'Layer 2 · Major Motorsport Pool',
@@ -541,14 +564,19 @@ export function resolveClubhouseAwardVisual(
         ribbonVariant: 0,
       }
     }
+    const monumentalDentArch: ClubhouseArchetype =
+      boostShelfPlaques && seed % 2 === 0 ? 'standing-acrylic-dent-block' : 'crowned-molar'
     return {
       layer: 'Layer 2 · Monumental Fallback',
       isBespoke: false,
-      isPlaque: false,
+      isPlaque: PLAQUE_ARCHETYPES.has(monumentalDentArch),
       bucket,
       placement: 'shelf',
-      archetype: 'crowned-molar',
-      variantDesc: 'Monumental Crowned Molar Heirloom',
+      archetype: monumentalDentArch,
+      variantDesc:
+        monumentalDentArch === 'standing-acrylic-dent-block'
+          ? 'Optical-Crystal Clean-Drive Monolith'
+          : 'Monumental Crowned Molar Heirloom',
       tier,
       colVar,
       baseVar,
@@ -561,12 +589,43 @@ export function resolveClubhouseAwardVisual(
   // Layer 2: Podium procedural pools (rich mix of cups, sculptures, wall plaques & shelf plaques!)
   if (bucket === 'small') {
     const opts: ClubhouseArchetype[] = forceShelf
-      ? ['little-league', 'resin-piston', 'steering-wheel', 'mini-flag-cup']
-      : ['little-league', 'resin-piston', 'steering-wheel', 'mini-flag-cup', 'mini-shop-plaque']
+      ? boostShelfPlaques
+        ? [
+            'standing-mini-plaque',
+            'little-league',
+            'resin-piston',
+            'standing-mini-plaque',
+            'steering-wheel',
+          ]
+        : [
+            'little-league',
+            'resin-piston',
+            'standing-mini-plaque',
+            'steering-wheel',
+            'mini-flag-cup',
+          ]
+      : boostShelfPlaques
+        ? [
+            'standing-mini-plaque',
+            'little-league',
+            'mini-shop-plaque',
+            'resin-piston',
+            'standing-mini-plaque',
+            'mini-shop-plaque',
+          ]
+        : [
+            'little-league',
+            'resin-piston',
+            'standing-mini-plaque',
+            'steering-wheel',
+            'mini-flag-cup',
+            'mini-shop-plaque',
+          ]
     const arch = opts[seed % opts.length]
     const names: Record<string, string> = {
       'little-league': `Little League Fluted Column · ${colVar.name} on ${baseVar.name}`,
       'resin-piston': `Cast-Resin Engine Piston · ${baseVar.name}`,
+      'standing-mini-plaque': 'Leaning Oak Club Easel Plaque',
       'steering-wheel': `GT Steering Wheel Riser · ${baseVar.name}`,
       'mini-flag-cup': `Twin-Checkered Shop Riser · ${colVar.name}`,
       'mini-shop-plaque': 'Small Local Club Wall Plaque',
@@ -590,16 +649,34 @@ export function resolveClubhouseAwardVisual(
 
   if (bucket === 'medium') {
     const opts: ClubhouseArchetype[] = forceShelf
-      ? ['pewter-loving-cup', 'wood-column-chalice', 'standing-walnut-plaque', 'club-decanter']
-      : [
-          'pewter-loving-cup',
-          'wood-column-chalice',
-          'standing-walnut-plaque',
-          'walnut-wall-plaque',
-          'brass-shield-wall',
-          'vintage-brass-wall',
-          'club-decanter',
-        ]
+      ? boostShelfPlaques
+        ? [
+            'standing-walnut-plaque',
+            'pewter-loving-cup',
+            'standing-walnut-plaque',
+            'wood-column-chalice',
+            'club-decanter',
+          ]
+        : ['pewter-loving-cup', 'wood-column-chalice', 'standing-walnut-plaque', 'club-decanter']
+      : boostShelfPlaques
+        ? [
+            'standing-walnut-plaque',
+            'walnut-wall-plaque',
+            'pewter-loving-cup',
+            'vintage-brass-wall',
+            'standing-walnut-plaque',
+            'brass-shield-wall',
+            'wood-column-chalice',
+          ]
+        : [
+            'pewter-loving-cup',
+            'wood-column-chalice',
+            'standing-walnut-plaque',
+            'walnut-wall-plaque',
+            'brass-shield-wall',
+            'vintage-brass-wall',
+            'club-decanter',
+          ]
     const arch = opts[seed % opts.length]
     const patina: ClubhousePatina = seed % 2 === 0 ? 'patina-antique' : 'patina-warm'
     const names: Record<string, string> = {
@@ -630,14 +707,31 @@ export function resolveClubhouseAwardVisual(
 
   if (bucket === 'major') {
     const opts: ClubhouseArchetype[] = forceShelf
-      ? ['track-ribbon', 'rac-fluted-cup', 'standing-acrylic-block', 'crystal-obelisk']
-      : [
-          'track-ribbon',
-          'rac-fluted-cup',
-          'standing-acrylic-block',
-          'crystal-obelisk',
-          'acrylic-podium-wall',
-        ]
+      ? boostShelfPlaques
+        ? [
+            'standing-acrylic-block',
+            'track-ribbon',
+            'standing-acrylic-block',
+            'rac-fluted-cup',
+            'crystal-obelisk',
+          ]
+        : ['track-ribbon', 'rac-fluted-cup', 'standing-acrylic-block', 'crystal-obelisk']
+      : boostShelfPlaques
+        ? [
+            'standing-acrylic-block',
+            'acrylic-podium-wall',
+            'track-ribbon',
+            'standing-acrylic-block',
+            'acrylic-podium-wall',
+            'rac-fluted-cup',
+          ]
+        : [
+            'track-ribbon',
+            'rac-fluted-cup',
+            'standing-acrylic-block',
+            'crystal-obelisk',
+            'acrylic-podium-wall',
+          ]
     const arch = opts[seed % opts.length]
     const ribbonVariant = seed % 3
     const names: Record<string, string> = {
@@ -664,18 +758,23 @@ export function resolveClubhouseAwardVisual(
     }
   }
 
-  const fallbackArch: ClubhouseArchetype = seed % 2 === 0 ? 'monumental-urn' : 'lemans-24'
+  const monumentalOpts: ClubhouseArchetype[] = boostShelfPlaques
+    ? ['standing-monumental-plaque', 'monumental-urn', 'standing-monumental-plaque', 'lemans-24']
+    : ['monumental-urn', 'lemans-24', 'standing-monumental-plaque']
+  const fallbackArch = monumentalOpts[seed % monumentalOpts.length]
   return {
     layer: 'Layer 2 · Monumental Fallback',
     isBespoke: false,
-    isPlaque: false,
+    isPlaque: PLAQUE_ARCHETYPES.has(fallbackArch),
     bucket,
     placement: 'shelf',
     archetype: fallbackArch,
     variantDesc:
-      fallbackArch === 'monumental-urn'
-        ? 'Monumental 3-Tier Championship Urn'
-        : 'Architectural Gold Endurance Spire',
+      fallbackArch === 'standing-monumental-plaque'
+        ? 'Framed Walnut & Velvet Shadow-Box Championship Plaque'
+        : fallbackArch === 'monumental-urn'
+          ? 'Monumental 3-Tier Championship Urn'
+          : 'Architectural Gold Endurance Spire',
     tier,
     colVar,
     baseVar,
@@ -689,9 +788,11 @@ export function buildClubhouseEntries(
   items: readonly TrophyDisplayItem[],
   sizeMetric: TrophyClubhouseSizeMetric,
   dualLayout: TrophyClubhouseDualLayout,
-  typeFilter: TrophyRoomTypeFilter = 'all'
+  typeFilter: TrophyRoomTypeFilter = 'all',
+  plaqueLayout: TrophyClubhousePlaqueLayout = 'mixed'
 ): ClubhouseWallEntry[] {
   const entries: ClubhouseWallEntry[] = []
+  const boostShelfPlaques = plaqueLayout === 'top-and-shelf'
 
   const pushEntry = (
     item: TrophyDisplayItem,
@@ -702,7 +803,10 @@ export function buildClubhouseEntries(
   ) => {
     const { splitCount, isEstimated } = resolveEstimatedSplits(item)
     const { bucket, metricValue, shortTag } = classifyClubhouseBucket(item, sizeMetric, splitCount)
-    const visual = resolveClubhouseAwardVisual(item, focusKind, tier, bucket, { forceShelf })
+    const visual = resolveClubhouseAwardVisual(item, focusKind, tier, bucket, {
+      forceShelf,
+      boostShelfPlaques,
+    })
     entries.push({
       key: `${item.raceResultId}:${focusKind}`,
       item,
@@ -721,6 +825,10 @@ export function buildClubhouseEntries(
     const hasP = Boolean(item.podium) && typeFilter !== 'dentistry'
     const hasD = Boolean(item.dentistry) && typeFilter !== 'podium'
     const isPairedFull = dualLayout === 'paired-full' && hasP && hasD
+    // In 'mixed' mode, nailed wall plaques live right inside shelf bays, so even a dual pair
+    // can authentically pair a standing cup with a nailed wall plaque side-by-side!
+    // In 'top-and-shelf' and 'alternating', keep both halves on the oak shelf together.
+    const forceShelfForPair = isPairedFull && plaqueLayout !== 'mixed'
 
     if (hasP && item.podium) {
       pushEntry(
@@ -728,7 +836,7 @@ export function buildClubhouseEntries(
         'PODIUM',
         item.podium.tier,
         isPairedFull ? item.raceResultId : null,
-        isPairedFull
+        forceShelfForPair
       )
     }
     if (hasD && item.dentistry) {
@@ -737,7 +845,7 @@ export function buildClubhouseEntries(
         'DENTISTRY',
         item.dentistry.tier,
         isPairedFull ? item.raceResultId : null,
-        isPairedFull
+        forceShelfForPair
       )
     }
   }
@@ -805,9 +913,11 @@ export function curateClubhouseEntries(
     pinSpecials: boolean
     bayIndex: number
     capacity?: number
+    plaqueLayout?: TrophyClubhousePlaqueLayout
   }
 ): CuratedClubhouseResult {
   const cap = options.capacity ?? CLUBHOUSE_SHELF_CAPACITY
+  const plaqueLayout = options.plaqueLayout ?? 'mixed'
 
   if (curation === 'all' || allEntries.length <= cap) {
     return {
@@ -886,7 +996,7 @@ export function curateClubhouseEntries(
   const unitScore = (u: ClubhouseWallEntry[]) => Math.max(...u.map(prestigeScore))
   const sortedUnits = [...units].sort((a, b) => unitScore(b) - unitScore(a))
 
-  const wallUnits = sortedUnits.filter((u) => u.every((e) => e.visual.placement === 'wall'))
+  const wallUnits = sortedUnits.filter((u) => u.some((e) => e.visual.placement === 'wall'))
   const shelfPlaqueUnits = sortedUnits.filter((u) =>
     u.some((e) => e.visual.placement === 'shelf' && e.visual.isPlaque)
   )
@@ -909,16 +1019,43 @@ export function curateClubhouseEntries(
     }
   }
 
-  // 1) Guarantee up to 4 wall-mounted plaques
+  const wallTarget = plaqueLayout === 'alternating' ? 6 : plaqueLayout === 'top-and-shelf' ? 3 : 4
+  const shelfPlaqueTarget = plaqueLayout === 'top-and-shelf' ? 4 : 2
+
+  // 1) Guarantee nailed wall plaques (more in alternating mode so multiple wall bands populate)
   for (const u of wallUnits) {
-    if (picked.filter((p) => p.visual.placement === 'wall').length >= 4) break
+    if (picked.filter((p) => p.visual.placement === 'wall').length >= wallTarget) break
     addUnit(u, true)
   }
-  // 2) Guarantee up to 2 freestanding shelf plaques mixed onto the oak shelves
+  if (plaqueLayout === 'alternating') {
+    for (const u of wallUnits) {
+      if (picked.filter((p) => p.visual.placement === 'wall').length >= wallTarget) break
+      addUnit(u, false)
+    }
+  }
+
+  // 2) Guarantee freestanding shelf plaques mixed onto the oak shelves
   for (const u of shelfPlaqueUnits) {
-    if (picked.filter((p) => p.visual.placement === 'shelf' && p.visual.isPlaque).length >= 2) break
+    if (
+      picked.filter((p) => p.visual.placement === 'shelf' && p.visual.isPlaque).length >=
+      shelfPlaqueTarget
+    ) {
+      break
+    }
     addUnit(u, true)
   }
+  if (plaqueLayout === 'top-and-shelf') {
+    for (const u of shelfPlaqueUnits) {
+      if (
+        picked.filter((p) => p.visual.placement === 'shelf' && p.visual.isPlaque).length >=
+        shelfPlaqueTarget
+      ) {
+        break
+      }
+      addUnit(u, false)
+    }
+  }
+
   // 3) Guarantee up to 2 charming small-grid shop trophies on the shelves for scale contrast
   for (const u of smallUnits) {
     if (
@@ -994,12 +1131,17 @@ export const CLUBHOUSE_WORKSHOP_STYLE_GROUPS: readonly ClubhouseWorkshopStyleGro
   {
     groupLabel: 'Layer 2 · Freestanding Shelf Plaques',
     options: [
+      { value: 'standing-mini-plaque', label: 'Leaning Oak Club Easel Plaque (Small)' },
       { value: 'standing-walnut-plaque', label: 'Standing Desktop Walnut Podium Plaque (Medium)' },
       { value: 'standing-dent-plaque', label: 'Standing Desktop Walnut Dentistry Plaque (Medium)' },
       { value: 'standing-acrylic-block', label: 'Freestanding Beveled Acrylic Block (Major)' },
       {
         value: 'standing-acrylic-dent-block',
         label: 'Freestanding Acrylic Clean-Drive Block (Major)',
+      },
+      {
+        value: 'standing-monumental-plaque',
+        label: 'Framed Walnut & Velvet Shadow-Box Plaque (Massive)',
       },
     ],
   },
