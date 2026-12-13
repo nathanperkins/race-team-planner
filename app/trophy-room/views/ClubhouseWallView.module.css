@@ -160,35 +160,6 @@
   transform: translateY(-1px);
 }
 
-.workshopToggleBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.36rem;
-  padding: 0.34rem 0.7rem;
-  border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(15, 17, 22, 0.9);
-  color: #e2e8f0;
-  font-size: 0.75rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    color 140ms ease;
-}
-
-.workshopToggleBtn:hover {
-  border-color: rgba(245, 158, 11, 0.5);
-  color: #fde68a;
-}
-
-.workshopToggleBtnActive {
-  border-color: rgba(245, 158, 11, 0.65);
-  background: rgba(245, 158, 11, 0.2);
-  color: #fcd34d;
-}
-
 .bayNav {
   display: inline-flex;
   align-items: center;
@@ -736,10 +707,6 @@
   background: transparent;
 }
 
-.actionStripCompact {
-  justify-content: flex-end;
-}
-
 /* Admin-only Trophy Workshop Drawer (wraps wall diagnostics + size legend + interactive workshop) */
 .adminWorkshopDrawer {
   display: flex;
@@ -775,6 +742,29 @@
   background: rgba(245, 158, 11, 0.16);
   border: 1px solid rgba(245, 158, 11, 0.45);
   color: #fde68a;
+}
+
+.adminWorkshopCloseBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.75);
+  color: #cbd5e1;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.adminWorkshopCloseBtn:hover {
+  background: rgba(51, 65, 85, 0.9);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #f8fafc;
 }
 
 /* Floating Quick-Info Hover Card inside Clubhouse Wall */
@@ -999,7 +989,7 @@
 }
 
 .shuffleBtn:focus-visible,
-.workshopToggleBtn:focus-visible,
+.adminWorkshopCloseBtn:focus-visible,
 .bayBtn:focus-visible,
 .storageLinkBtn:focus-visible {
   outline: 2px solid #60a5fa;
@@ -1016,7 +1006,7 @@
   .aboveWallItem,
   .shelfUnitWrap,
   .shuffleBtn,
-  .workshopToggleBtn,
+  .adminWorkshopCloseBtn,
   .bayBtn,
   .storageLinkBtn {
     transition: none;
@@ -1026,8 +1016,7 @@
   .plaqueSpot:focus-visible,
   .trophySpot:hover,
   .trophySpot:focus-visible,
-  .shuffleBtn:hover,
-  .workshopToggleBtn:hover {
+  .shuffleBtn:hover {
     transform: none;
   }
 }

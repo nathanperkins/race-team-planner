@@ -1,6 +1,6 @@
 'use client'
 
-import { Dices, ShieldCheck, Wrench } from 'lucide-react'
+import { Dices, ShieldCheck, X } from 'lucide-react'
 import {
   type CSSProperties,
   memo,
@@ -50,6 +50,9 @@ interface ClubhouseWallViewProps {
   jitter: TrophyClubhouseJitter
   labels: TrophyClubhouseLabels
   isAdmin?: boolean
+  showWorkshop?: boolean
+  workshopDrawerId?: string
+  onCloseWorkshop?: () => void
   onCurationChange: (next: TrophyClubhouseCuration) => void
   onInspect: (item: TrophyDisplayItem) => void
 }
@@ -767,16 +770,17 @@ export default function ClubhouseWallView({
   jitter,
   labels,
   isAdmin = false,
+  showWorkshop = false,
+  workshopDrawerId,
+  onCloseWorkshop,
   onCurationChange,
   onInspect,
 }: ClubhouseWallViewProps) {
   const peelFilterId = `clubhousePeel-${useId().replace(/:/g, '')}`
-  const workshopDrawerId = useId()
   const wallRef = useRef<HTMLDivElement | null>(null)
   const [shuffleNonce, setShuffleNonce] = useState(1)
   const [pinSpecials, setPinSpecials] = useState(true)
   const [bayIndex, setBayIndex] = useState(0)
-  const [showWorkshop, setShowWorkshop] = useState(false)
   const [hoveredPreview, setHoveredPreview] = useState<HoveredAwardPreview | null>(null)
 
   useEffect(() => {
@@ -1133,17 +1137,13 @@ export default function ClubhouseWallView({
   const canShuffle = allEntries.length > CLUBHOUSE_SHELF_CAPACITY
   const showShuffleControls = curation === 'shuffle' && canShuffle
   const showBayControls = curation === 'bays' && curated.totalBays > 1
-  const hasActionControls = showShuffleControls || showBayControls || isAdmin
+  const hasActionControls = showShuffleControls || showBayControls
 
   return (
     <div className={styles.wrapper} data-testid="clubhouse-wall-view">
-      {/* Compact Shuffle / Bay / Admin Workshop Strip (hidden entirely when no controls apply) */}
+      {/* Compact Shuffle / Bay Strip (hidden entirely when no controls apply) */}
       {hasActionControls && (
-        <div
-          className={`${styles.actionStrip} ${
-            !showShuffleControls && !showBayControls ? styles.actionStripCompact : ''
-          }`}
-        >
+        <div className={styles.actionStrip}>
           <div className={styles.actionControls}>
             {showShuffleControls && (
               <>
@@ -1203,26 +1203,6 @@ export default function ClubhouseWallView({
                 </button>
               </div>
             )}
-
-            {isAdmin && (
-              <Tooltip
-                multiline
-                content="Admin-only Trophy Workshop: inspect wall stats, event-size buckets, bespoke hardware styles, and dual-award pairs."
-              >
-                <button
-                  type="button"
-                  aria-expanded={showWorkshop}
-                  aria-controls={workshopDrawerId}
-                  onClick={() => setShowWorkshop((open) => !open)}
-                  className={`${styles.workshopToggleBtn} ${
-                    showWorkshop ? styles.workshopToggleBtnActive : ''
-                  }`}
-                >
-                  <Wrench size={13} aria-hidden="true" />
-                  <span>{showWorkshop ? 'Hide Workshop' : 'Trophy Workshop'}</span>
-                </button>
-              </Tooltip>
-            )}
           </div>
         </div>
       )}
@@ -1268,6 +1248,16 @@ export default function ClubhouseWallView({
               <span>{curated.modeNote}</span>
               {hasEstimatedSplits && (
                 <span>· Split totals estimated on Live DB until split counts are synced</span>
+              )}
+              {onCloseWorkshop && (
+                <button
+                  type="button"
+                  className={styles.adminWorkshopCloseBtn}
+                  onClick={onCloseWorkshop}
+                  aria-label="Close Admin Trophy Workshop"
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
               )}
             </div>
           </div>

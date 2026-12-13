@@ -1069,7 +1069,8 @@
   .viewOptionsChevron,
   .viewOptionsResetBtn,
   .missingTrophyDismiss,
-  .tourReplayButton {
+  .tourReplayButton,
+  .workshopToggleBtn {
     transition: none;
   }
 
@@ -1221,7 +1222,7 @@
   outline-offset: 2px;
 }
 
-/* Admin-only Sample Data preview controls tucked inside View Options */
+/* Admin-only preview data & Clubhouse Workshop controls tucked inside View Options */
 .viewOptionsAdminRow {
   display: flex;
   flex-wrap: wrap;
@@ -1241,8 +1242,59 @@
   color: #fbbf24;
 }
 
-/* Guided tour spotlight highlight (scoped under .container for CSS Modules purity) */
-.container :global([data-tour-active='true']) {
+.viewOptionsAdminControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.workshopToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  height: 2.15rem;
+  padding: 0 0.75rem;
+  border-radius: 0.55rem;
+  border: 1px solid #334155;
+  background-color: #0f172a;
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.workshopToggleBtn:hover {
+  border-color: rgba(245, 158, 11, 0.55);
+  background-color: #172033;
+  color: #fde68a;
+}
+
+.workshopToggleBtn:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.workshopToggleBtnActive {
+  border-color: rgba(245, 158, 11, 0.65);
+  background-color: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+
+.workshopToggleBtnActive:hover {
+  border-color: rgba(251, 191, 36, 0.8);
+  background-color: rgba(245, 158, 11, 0.26);
+  color: #fef3c7;
+}
+
+/* Guided tour spotlight highlight fallback when overlay cannot anchor (scoped under .container for CSS Modules purity) */
+.container :global([data-tour-active='true']:not([data-tour-spotlight='true'])) {
   outline: 2px solid rgba(129, 140, 248, 0.9);
   outline-offset: 4px;
   border-radius: 0.75rem;

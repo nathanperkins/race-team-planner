@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import TrophyRoomPage from './page'
 
@@ -1083,30 +1083,35 @@ describe('TrophyRoomPage', () => {
       })
     ).toHaveAttribute('aria-pressed', 'true')
 
-    // Heritage Wall's saved Hero: Off preference was NOT cleared by resetting Metallic Plaques
+    // Heritage Wall's saved Hero: Off preference was NOT cleared by resetting Metallic Plaques,
+    // and Clubhouse-only Trophy Workshop is not shown in Heritage Wall View Options
     await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
     expect(
       within(screen.getByRole('group', { name: 'Heritage Wall hero banner' })).getByRole('button', {
         name: 'Off',
       })
     ).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: /Trophy Workshop/i })).not.toBeInTheDocument()
 
-    // Switch to Clubhouse Wall as Admin -> diagnostics/legend are hidden on wall, Trophy Workshop button is visible
+    // Switch to Clubhouse Wall as Admin -> diagnostics/legend are hidden on wall, Trophy Workshop button appears inside View Options Admin Tools
     await user.click(screen.getByRole('button', { name: /Clubhouse Wall/i }))
     expect(screen.queryByLabelText('Clubhouse trophy size buckets')).not.toBeInTheDocument()
     const workshopBtn = screen.getByRole('button', { name: /Trophy Workshop/i })
     await user.click(workshopBtn)
     expect(screen.getByRole('region', { name: 'Admin Trophy Workshop' })).toBeInTheDocument()
     expect(screen.getByLabelText('Clubhouse trophy size buckets')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close Admin Trophy Workshop' }))
+    expect(screen.queryByRole('region', { name: 'Admin Trophy Workshop' })).not.toBeInTheDocument()
     unmount()
 
-    // Non-admin member on Clubhouse Wall does NOT see Trophy Workshop or admin diagnostics
+    // Non-admin member on Clubhouse Wall does NOT see Trophy Workshop or admin diagnostics even with View Options expanded
     vi.mocked(auth as any).mockResolvedValue(memberSession)
     const memberJsx = await TrophyRoomPage({
       searchParams: Promise.resolve({ view: 'clubhouse' }),
     })
     render(memberJsx)
     expect(screen.getByTestId('clubhouse-wall-view')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /View Options/i }))
     expect(screen.queryByRole('button', { name: /Trophy Workshop/i })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Clubhouse trophy size buckets')).not.toBeInTheDocument()
   })
@@ -1610,6 +1615,9 @@ describe('TrophyRoomPage', () => {
       })
     )
 
+    // Trophy Workshop is tucked inside View Options (not orphaned above the wall)
+    expect(screen.queryByRole('button', { name: /Trophy Workshop/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /View Options/i }))
     await user.click(screen.getByRole('button', { name: /Trophy Workshop/i }))
     expect(screen.getByRole('region', { name: 'Admin Trophy Workshop' })).toBeInTheDocument()
     // Real splitCount present on every race -> no "estimated" disclaimer shown
@@ -1681,5 +1689,105 @@ describe('TrophyRoomPage', () => {
     expect(
       screen.queryByText(/That award wasn't found in the Trophy Room/i)
     ).not.toBeInTheDocument()
+  })
+
+  it('renders a spotlight cutout overlay, anchors below/above with viewport clamping, resolves showcase article, and clears stale layout on close', async () => {
+    const user = userEvent.setup()
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+    const { TROPHY_ROOM_TOUR_STORAGE_KEY } = await import('./views/TrophyRoomTour')
+
+    window.localStorage.removeItem(TROPHY_ROOM_TOUR_STORAGE_KEY)
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    const origInnerWidth = window.innerWidth
+    const origInnerHeight = window.innerHeight
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+
+    const makeRect = (top: number, left: number, width: number, height: number): DOMRect =>
+      ({
+        top,
+        left,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect
+
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        // Near right edge -> tests horizontal clamping
+        if (this.getAttribute('data-tour-target') === 'timeframe') {
+          return makeRect(80, 1200, 220, 44)
+        }
+        // Near bottom of viewport -> tests placement="above"
+        if (this.getAttribute('data-tour-target') === 'filters') {
+          return makeRect(780, 200, 900, 48)
+        }
+        if (this.getAttribute('data-tour-target') === 'views') {
+          return makeRect(220, 200, 900, 44)
+        }
+        // Step 4 resolves first <article> inside showcase
+        if (this.tagName === 'ARTICLE') {
+          return makeRect(320, 220, 960, 220)
+        }
+        return makeRect(0, 0, 0, 0)
+      })
+
+    try {
+      render(await TrophyRoomPage({}))
+
+      // Step 1: placed below timeframe, clamped within 1440px right edge (1440 - 390 - 12 = 1038)
+      const overlay = await screen.findByTestId('tour-spotlight-overlay')
+      expect(overlay).toBeInTheDocument()
+      const tour = screen.getByRole('region', { name: 'Trophy Room walkthrough' })
+      expect(tour).toHaveAttribute('data-tour-placement', 'below')
+      expect(tour.style.left).toBe('1038px')
+
+      // Step 2: target near bottom -> flips to placement="above"
+      await user.click(screen.getByRole('button', { name: 'Next' }))
+      await waitFor(() => expect(tour).toHaveAttribute('data-tour-placement', 'above'))
+
+      // Step 3 -> Step 4: resolves first <article> inside showcase
+      await user.click(screen.getByRole('button', { name: 'Next' }))
+      await user.click(screen.getByRole('button', { name: 'Next' }))
+      const firstArticle = screen.getAllByRole('article')[0]
+      await waitFor(() => expect(firstArticle).toHaveAttribute('data-tour-active', 'true'))
+      expect(firstArticle).toHaveAttribute('data-tour-spotlight', 'true')
+
+      // Closing tour removes overlay and clears active attributes
+      await user.click(screen.getByRole('button', { name: 'Done' }))
+      expect(screen.queryByTestId('tour-spotlight-overlay')).not.toBeInTheDocument()
+      expect(firstArticle).not.toHaveAttribute('data-tour-active')
+    } finally {
+      rectSpy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { value: origInnerWidth, configurable: true })
+      Object.defineProperty(window, 'innerHeight', { value: origInnerHeight, configurable: true })
+    }
+  })
+
+  it('hides Admin Trophy Workshop toggle in View Options when Clubhouse Wall has no matching awards', async () => {
+    const user = userEvent.setup()
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as any)
+
+    render(
+      await TrophyRoomPage({
+        searchParams: Promise.resolve({ view: 'clubhouse' }),
+      })
+    )
+
+    await user.click(screen.getByRole('button', { name: /View Options/i }))
+    expect(screen.getByRole('group', { name: 'Trophy Room data source' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Trophy Workshop/i })).not.toBeInTheDocument()
   })
 })

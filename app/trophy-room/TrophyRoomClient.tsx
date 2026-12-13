@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   User,
+  Wrench,
   X,
 } from 'lucide-react'
 import {
@@ -557,8 +558,11 @@ export default function TrophyRoomClient({
   const searchInputId = useId()
   const emptyEmblemIdPrefix = useId()
   const viewOptionsPanelId = useId()
+  const clubhouseWorkshopDrawerId = useId()
+  const [showClubhouseWorkshop, setShowClubhouseWorkshop] = useState(false)
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const tourButtonRef = useRef<HTMLButtonElement | null>(null)
+  const workshopButtonRef = useRef<HTMLButtonElement | null>(null)
   const lastCleanedTrophyParamRef = useRef<string | null>(null)
 
   const now = useMemo(() => new Date(serverNowIso), [serverNowIso])
@@ -1283,6 +1287,11 @@ export default function TrophyRoomClient({
     filterResult.hasActiveFilters,
   ])
 
+  const handleCloseWorkshop = useCallback(() => {
+    setShowClubhouseWorkshop(false)
+    workshopButtonRef.current?.focus()
+  }, [])
+
   const renderActiveView = () => {
     if (viewMode === 'clubhouse') {
       return (
@@ -1297,6 +1306,9 @@ export default function TrophyRoomClient({
           jitter={clubhouseJitter}
           labels={clubhouseLabels}
           isAdmin={isAdmin}
+          showWorkshop={isAdmin && showClubhouseWorkshop}
+          workshopDrawerId={clubhouseWorkshopDrawerId}
+          onCloseWorkshop={handleCloseWorkshop}
           onCurationChange={handleClubhouseCurationChange}
           onInspect={handleInspectItem}
         />
@@ -2069,46 +2081,72 @@ export default function TrophyRoomClient({
 
               {isAdmin && (
                 <div className={styles.viewOptionsAdminRow}>
-                  <span className={styles.viewOptionsAdminLabel}>Admin Preview Data</span>
-                  <div
-                    className={styles.dataSourceGroup}
-                    role="group"
-                    aria-label="Trophy Room data source"
-                  >
-                    <Tooltip
-                      multiline
-                      position="bottom"
-                      content="Render your real synced iRacing race results from the database."
+                  <span className={styles.viewOptionsAdminLabel}>Admin Tools</span>
+                  <div className={styles.viewOptionsAdminControls}>
+                    <div
+                      className={styles.dataSourceGroup}
+                      role="group"
+                      aria-label="Trophy Room data source"
                     >
-                      <button
-                        type="button"
-                        aria-pressed={!effectiveUseSampleData}
-                        onClick={() => handleDataSourceChange(false)}
-                        className={`${styles.dataSourceButton} ${
-                          !effectiveUseSampleData ? styles.dataSourceButtonLiveActive : ''
-                        }`}
+                      <Tooltip
+                        multiline
+                        position="bottom"
+                        content="Render your real synced iRacing race results from the database."
                       >
-                        <Database size={13} aria-hidden="true" />
-                        <span>Live DB ({results.length})</span>
-                      </button>
-                    </Tooltip>
-                    <Tooltip
-                      multiline
-                      position="bottom"
-                      content="Preview layouts using 20 diverse sample races across all grid sizes and seasons — does not modify the database."
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={effectiveUseSampleData}
-                        onClick={() => handleDataSourceChange(true)}
-                        className={`${styles.dataSourceButton} ${
-                          effectiveUseSampleData ? styles.dataSourceButtonSampleActive : ''
-                        }`}
+                        <button
+                          type="button"
+                          aria-pressed={!effectiveUseSampleData}
+                          onClick={() => handleDataSourceChange(false)}
+                          className={`${styles.dataSourceButton} ${
+                            !effectiveUseSampleData ? styles.dataSourceButtonLiveActive : ''
+                          }`}
+                        >
+                          <Database size={13} aria-hidden="true" />
+                          <span>Live DB ({results.length})</span>
+                        </button>
+                      </Tooltip>
+                      <Tooltip
+                        multiline
+                        position="bottom"
+                        content="Preview layouts using 20 diverse sample races across all grid sizes and seasons — does not modify the database."
                       >
-                        <Sparkles size={13} aria-hidden="true" />
-                        <span>Sample Data ({PREVIEW_MOCK_RACE_COUNT})</span>
-                      </button>
-                    </Tooltip>
+                        <button
+                          type="button"
+                          aria-pressed={effectiveUseSampleData}
+                          onClick={() => handleDataSourceChange(true)}
+                          className={`${styles.dataSourceButton} ${
+                            effectiveUseSampleData ? styles.dataSourceButtonSampleActive : ''
+                          }`}
+                        >
+                          <Sparkles size={13} aria-hidden="true" />
+                          <span>Sample Data ({PREVIEW_MOCK_RACE_COUNT})</span>
+                        </button>
+                      </Tooltip>
+                    </div>
+
+                    {viewMode === 'clubhouse' && displayItems.length > 0 && (
+                      <Tooltip
+                        multiline
+                        position="bottom"
+                        content="Admin-only Trophy Workshop: inspect wall stats, event-size buckets, bespoke hardware styles, and dual-award pairs."
+                      >
+                        <button
+                          ref={workshopButtonRef}
+                          type="button"
+                          aria-expanded={showClubhouseWorkshop}
+                          aria-controls={
+                            showClubhouseWorkshop ? clubhouseWorkshopDrawerId : undefined
+                          }
+                          onClick={() => setShowClubhouseWorkshop((open) => !open)}
+                          className={`${styles.workshopToggleBtn} ${
+                            showClubhouseWorkshop ? styles.workshopToggleBtnActive : ''
+                          }`}
+                        >
+                          <Wrench size={13} aria-hidden="true" />
+                          <span>{showClubhouseWorkshop ? 'Hide Workshop' : 'Trophy Workshop'}</span>
+                        </button>
+                      </Tooltip>
+                    )}
                   </div>
                 </div>
               )}
