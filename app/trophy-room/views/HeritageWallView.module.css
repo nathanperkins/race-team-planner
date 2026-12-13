@@ -481,7 +481,7 @@
   outline-offset: 2px;
 }
 
-/* Sits above the stretched Inspect button overlay so hover/focus triggers Tooltip */
+/* Sits above the full-card trigger overlay so hover/focus triggers Tooltip */
 .dentistryTooltipWrap {
   position: relative;
   z-index: 3;
@@ -718,8 +718,10 @@
   box-shadow: 0 12px 28px -12px rgba(245, 158, 11, 0.22);
 }
 
-.plaque:has(.plaqueInspectButton:focus-visible) {
+.plaque:has(.plaqueCardTrigger:focus-visible) {
   border-color: rgba(96, 165, 250, 0.85);
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
 }
 
 .classBar {
@@ -819,7 +821,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  justify-content: space-between;
+  justify-content: center;
   gap: 10px;
   padding-left: 16px;
   border-left: 1px solid rgba(148, 163, 184, 0.14);
@@ -859,63 +861,16 @@
   color: #34d399;
 }
 
-.plaqueActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px 10px;
-  margin-top: auto;
-}
-
-.plaqueInspectButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: #cbd5e1;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 2px 6px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    color 0.15s ease,
-    border-color 0.15s ease,
-    background-color 0.15s ease;
-}
-
-.plaqueInspectButton::after {
-  content: '';
+.plaqueCardTrigger {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   border-radius: 12px;
-}
-
-.plaque:hover .plaqueInspectButton,
-.plaqueInspectButton:hover {
-  color: #f8fafc;
-}
-
-.inspectArrow {
-  display: inline-flex;
-  align-items: center;
-  transition: transform 0.15s ease;
-}
-
-.plaque:hover .inspectArrow,
-.plaqueInspectButton:hover .inspectArrow {
-  transform: translateX(2px);
-}
-
-.plaqueInspectButton:focus-visible {
-  outline: 2px solid #60a5fa;
-  outline-offset: 2px;
-  color: #f8fafc;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
 }
 
 /* =====================================================================
@@ -1088,15 +1043,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px 12px;
   }
-
-  .plaqueActions {
-    justify-content: space-between;
-  }
-
-  .plaqueInspectButton {
-    padding: 6px 11px;
-    min-height: 34px;
-  }
 }
 
 /* =====================================================================
@@ -1165,17 +1111,13 @@
   .hero,
   .heroSvg,
   .heroSpotlight,
-  .plaque,
-  .plaqueInspectButton,
-  .inspectArrow {
+  .plaque {
     transition: none;
   }
 
   .hero:hover,
   .hero:hover .heroSvg,
-  .plaque:hover,
-  .plaque:hover .inspectArrow,
-  .plaqueInspectButton:hover .inspectArrow {
+  .plaque:hover {
     transform: none;
   }
 }

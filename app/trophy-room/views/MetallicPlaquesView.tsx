@@ -1,6 +1,5 @@
 'use client'
 
-import { Maximize2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, type CSSProperties, type PointerEvent } from 'react'
 import Tooltip from '@/components/Tooltip'
 import {
@@ -13,6 +12,7 @@ import {
   formatDentistryBadge,
   formatPodiumAccessibleLabel,
   formatTrophyDuration,
+  formatTrophyFinishStat,
   groupTrophyDisplayItemsBySeason,
   type TrophyDisplayItem,
   type TrophyTier,
@@ -493,11 +493,11 @@ function MetallicHeroPlaque({
     ? item.startTime.toISOString()
     : undefined
 
-  const finishVal = item.podium
-    ? `P${Math.trunc(item.podium.finishPositionInClass)}${
-        item.podium.carsInClass > 0 ? `/${Math.trunc(item.podium.carsInClass)}` : ''
-      }`
-    : 'FIN'
+  const finishVal = formatTrophyFinishStat(
+    item.podium?.finishPositionInClass ?? item.finishPositionInClass,
+    item.podium?.carsInClass ?? item.carsInClass,
+    '/'
+  )
   const cleanVal = item.dentistry ? `${item.dentistry.award.incidentsPerHour.toFixed(2)}x/hr` : '—'
 
   return (
@@ -683,7 +683,7 @@ function MetallicHeroPlaque({
 
               <button
                 type="button"
-                className={styles.heroCardTrigger}
+                className={styles.plaqueCardTrigger}
                 onClick={() => {
                   resetTilt()
                   onInspect(item)
@@ -950,28 +950,24 @@ function MetallicPlaqueCard({
                 />
               </div>
 
-              <footer className={styles.plaqueFooter}>
-                {formattedDate && (
+              {formattedDate && (
+                <footer className={styles.plaqueFooter}>
                   <time dateTime={isoDate} className={styles.footerDate}>
                     {formattedDate}
                   </time>
-                )}
-                <div className={styles.plaqueFooterActions}>
-                  <button
-                    type="button"
-                    className={styles.inspectButton}
-                    onClick={() => {
-                      resetTilt()
-                      onInspect(item)
-                    }}
-                    aria-label={`Inspect trophy details for ${item.eventName}`}
-                  >
-                    <Maximize2 size={12} aria-hidden="true" />
-                    <span>Inspect</span>
-                  </button>
-                </div>
-              </footer>
+                </footer>
+              )}
             </div>
+
+            <button
+              type="button"
+              className={styles.plaqueCardTrigger}
+              onClick={() => {
+                resetTilt()
+                onInspect(item)
+              }}
+              aria-label={`Inspect trophy details for ${item.eventName}`}
+            />
           </div>
         </div>
       </article>

@@ -12,6 +12,7 @@ import {
   formatPodiumAccessibleLabel,
   formatPodiumBadge,
   formatTrophyDuration,
+  formatTrophyFinishStat,
   formatTrophyTierLabel,
   getDentistryAward,
   getIracingResultUrl,
@@ -712,6 +713,7 @@ describe('buildTrophyDisplayItems', () => {
       itemId: 'dual-race',
       raceResultId: 'dual-race',
       eventId: 'evt-dual',
+      finishPositionInClass: 2,
       lapsComplete: 182,
       isDual: true,
       primaryTier: 'SILVER', // podium tier takes precedence
@@ -723,6 +725,7 @@ describe('buildTrophyDisplayItems', () => {
 
     expect(pairedItems[1]).toMatchObject({
       itemId: 'dentistry-only',
+      finishPositionInClass: 6,
       isDual: false,
       primaryTier: 'GOLD',
       primaryKind: 'DENTISTRY',
@@ -738,7 +741,74 @@ describe('buildTrophyDisplayItems', () => {
       'dual-race:dentistry',
       'dentistry-only:dentistry',
     ])
+    expect(unpairedItems.map((i) => i.finishPositionInClass)).toEqual([2, 2, 6])
     expect(unpairedItems.every((i) => !i.isDual)).toBe(true)
+  })
+
+  it('normalizes invalid finishPositionInClass values to null and preserves finish across DENTISTRY-before-PODIUM merges', () => {
+    const invalidCards = expandTrophyCards([
+      makeResult({
+        id: 'zero-pos',
+        finishPositionInClass: 0,
+        carsInClass: 0,
+        incidents: 4,
+        raceDurationMins: 360,
+      }),
+      makeResult({
+        id: 'neg-pos',
+        subsessionId: 81490001,
+        finishPositionInClass: -2,
+        incidents: 4,
+        raceDurationMins: 360,
+      }),
+      makeResult({
+        id: 'frac-pos',
+        subsessionId: 81490002,
+        finishPositionInClass: 0.5,
+        incidents: 4,
+        raceDurationMins: 360,
+      }),
+      makeResult({
+        id: 'nan-pos',
+        subsessionId: 81490003,
+        finishPositionInClass: Number.NaN,
+        incidents: 4,
+        raceDurationMins: 360,
+      }),
+    ])
+    const invalidItems = buildTrophyDisplayItems(invalidCards, { paired: true })
+    expect(invalidItems.map((i) => i.finishPositionInClass)).toEqual([null, null, null, null])
+
+    // Reversed card order: DENTISTRY before PODIUM for same raceResultId
+    const dualCards = expandTrophyCards([
+      makeResult({
+        id: 'rev-dual',
+        finishPositionInClass: 3,
+        carsInClass: 20,
+        incidents: 4,
+        raceDurationMins: 360,
+      }),
+    ])
+    const [merged] = buildTrophyDisplayItems([...dualCards].reverse(), { paired: true })
+    expect(merged.isDual).toBe(true)
+    expect(merged.finishPositionInClass).toBe(3)
+  })
+})
+
+describe('formatTrophyFinishStat', () => {
+  it('formats valid finish positions, omits invalid/smaller field sizes (avoiding P7/1), and falls back to FIN', () => {
+    expect(formatTrophyFinishStat(7, 22)).toBe('P7/22')
+    expect(formatTrophyFinishStat(7, 22, ' / ')).toBe('P7 / 22')
+    expect(formatTrophyFinishStat(1, 1)).toBe('P1/1')
+    expect(formatTrophyFinishStat(7, 1)).toBe('P7')
+    expect(formatTrophyFinishStat(7, 0)).toBe('P7')
+    expect(formatTrophyFinishStat(7, null)).toBe('P7')
+    expect(formatTrophyFinishStat(0, 22)).toBe('FIN')
+    expect(formatTrophyFinishStat(-1, 22)).toBe('FIN')
+    expect(formatTrophyFinishStat(0.5, 22)).toBe('FIN')
+    expect(formatTrophyFinishStat(Number.NaN, 22)).toBe('FIN')
+    expect(formatTrophyFinishStat(Number.POSITIVE_INFINITY, 22)).toBe('FIN')
+    expect(formatTrophyFinishStat(null, 22)).toBe('FIN')
   })
 })
 

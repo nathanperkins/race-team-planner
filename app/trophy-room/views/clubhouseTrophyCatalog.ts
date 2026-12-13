@@ -1,9 +1,10 @@
-import type {
-  TrophyClubhouseCuration,
-  TrophyClubhouseDualLayout,
-  TrophyClubhousePlaqueLayout,
-  TrophyClubhouseSizeMetric,
-  TrophyRoomTypeFilter,
+import {
+  DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT,
+  type TrophyClubhouseCuration,
+  type TrophyClubhouseDualLayout,
+  type TrophyClubhousePlaqueLayout,
+  type TrophyClubhouseSizeMetric,
+  type TrophyRoomTypeFilter,
 } from '@/lib/trophy-room-filters'
 import {
   formatTrophyTierLabel,
@@ -834,7 +835,7 @@ export function buildClubhouseEntries(
   sizeMetric: TrophyClubhouseSizeMetric,
   dualLayout: TrophyClubhouseDualLayout,
   typeFilter: TrophyRoomTypeFilter = 'all',
-  plaqueLayout: TrophyClubhousePlaqueLayout = 'top-and-shelf'
+  plaqueLayout: TrophyClubhousePlaqueLayout = DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT
 ): ClubhouseWallEntry[] {
   const entries: ClubhouseWallEntry[] = []
   const boostShelfPlaques = plaqueLayout === 'top-and-shelf'
@@ -966,7 +967,7 @@ export function curateClubhouseEntries(
   }
 ): CuratedClubhouseResult {
   const cap = options.capacity ?? CLUBHOUSE_SHELF_CAPACITY
-  const plaqueLayout = options.plaqueLayout ?? 'top-and-shelf'
+  const plaqueLayout = options.plaqueLayout ?? DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT
 
   if (curation === 'all' || allEntries.length <= cap) {
     return {
@@ -1341,6 +1342,7 @@ export function buildClubhouseWorkshopPreview(
     startTime,
     seasonLabel: '2026 S3',
     strengthOfField: 2650,
+    finishPositionInClass: finishPosition,
     carsInClass,
     carsOverall,
     splitCount,

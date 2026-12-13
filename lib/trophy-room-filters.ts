@@ -38,7 +38,7 @@ export const DEFAULT_TROPHY_PLAQUES_SPECIALS: TrophyPlaquesSpecialsLayout = 'her
 export const DEFAULT_CLUBHOUSE_SIZE_METRIC: TrophyClubhouseSizeMetric = 'all-splits'
 export const DEFAULT_CLUBHOUSE_DUAL_LAYOUT: TrophyClubhouseDualLayout = 'paired-full'
 export const DEFAULT_CLUBHOUSE_CURATION: TrophyClubhouseCuration = 'curated'
-export const DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT: TrophyClubhousePlaqueLayout = 'top-and-shelf'
+export const DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT: TrophyClubhousePlaqueLayout = 'nailed-above'
 export const DEFAULT_CLUBHOUSE_JITTER: TrophyClubhouseJitter = 'lived-in'
 export const DEFAULT_CLUBHOUSE_LABELS: TrophyClubhouseLabels = 'hover'
 
@@ -127,8 +127,8 @@ export const TROPHY_CLUBHOUSE_PLAQUE_OPTIONS: ReadonlyArray<{
   value: TrophyClubhousePlaqueLayout
   label: string
 }> = [
-  { value: 'top-and-shelf', label: 'Top + Shelf' },
   { value: 'nailed-above', label: 'Nailed Above' },
+  { value: 'top-and-shelf', label: 'Top + Shelf' },
   { value: 'mixed', label: 'Mixed on Shelves' },
   { value: 'alternating', label: 'Alternating Rows' },
 ]

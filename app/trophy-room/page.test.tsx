@@ -1936,4 +1936,113 @@ describe('TrophyRoomPage', () => {
     await user.click(within(labelsGroup).getByRole('button', { name: 'Minimal' }))
     expect(wall.querySelector('[data-shelf-labeled="true"]')).toBeInTheDocument()
   })
+
+  it('shows actual class finish position (not FIN) on Dentistry-only marquee heroes, omits visible Inspect labels on regular plaques, and defaults Clubhouse plaques to Nailed Above', async () => {
+    const user = userEvent.setup()
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        ...sampleResults[0],
+        id: 'race-spa-24-dentistry-only',
+        subsessionId: 88990022,
+        eventName: 'Spa 24hr Special',
+        seriesName: 'iRacing Special Events',
+        raceDurationMins: 1440,
+        finishPositionInClass: 7,
+        carsInClass: 22,
+        incidents: 40, // 1.67x/hr -> Gold Dentistry, non-podium P7/22
+      },
+      sampleResults[1],
+    ] as any)
+
+    render(await TrophyRoomPage({}))
+
+    // Metallic Plaques: Dentistry-only marquee hero shows P7/22 instead of FIN, and no visible "Inspect" labels anywhere
+    const plaquesHero = screen.getByRole('region', { name: 'Marquee Special Event' })
+    expect(within(plaquesHero).getByText('P7/22')).toBeInTheDocument()
+    expect(within(plaquesHero).queryByText('FIN')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Inspect$/i)).not.toBeInTheDocument()
+
+    // Regular plaque card in Metallic Plaques is still clickable via its full-card accessible button
+    await user.click(
+      screen.getByRole('button', {
+        name: `Inspect trophy details for ${sampleResults[1].eventName}`,
+      })
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    // Heritage Wall: Dentistry-only marquee hero shows P7 / 22 instead of FIN, and regular rows omit visible "Inspect"
+    await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
+    const heritageHero = screen.getByRole('region', { name: 'Marquee Special Event' })
+    expect(within(heritageHero).getByText('P7 / 22')).toBeInTheDocument()
+    expect(within(heritageHero).queryByText('FIN')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Inspect$/i)).not.toBeInTheDocument()
+
+    // Regular timeline row in Heritage Wall is still clickable via its full-card accessible button
+    await user.click(
+      screen.getByRole('button', {
+        name: `Inspect trophy details for ${sampleResults[1].eventName}`,
+      })
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    // Clubhouse Wall: Plaques placement defaults to "Nailed Above"
+    await user.click(screen.getByRole('button', { name: /Clubhouse Wall/i }))
+    await user.click(screen.getByRole('button', { name: /View Options/i }))
+    const plaquesGroup = screen.getByRole('group', { name: 'Clubhouse plaque placement layout' })
+    expect(within(plaquesGroup).getByRole('button', { name: 'Nailed Above' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
+  it('omits /1 denominator when carsInClass is missing on Dentistry-only marquee hero and falls back to FIN when finishPositionInClass is invalid', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        ...sampleResults[0],
+        id: 'race-spa-no-class-size',
+        subsessionId: 88990023,
+        eventName: 'Spa 24hr Missing Class Size',
+        seriesName: 'iRacing Special Events',
+        raceDurationMins: 1440,
+        finishPositionInClass: 7,
+        carsInClass: 0,
+        incidents: 40,
+      },
+    ] as any)
+
+    const { unmount } = render(await TrophyRoomPage({}))
+    const plaquesHero = screen.getByRole('region', { name: 'Marquee Special Event' })
+    expect(within(plaquesHero).getByText('P7')).toBeInTheDocument()
+    expect(within(plaquesHero).queryByText('P7/1')).not.toBeInTheDocument()
+    unmount()
+
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        ...sampleResults[0],
+        id: 'race-spa-unknown-finish',
+        subsessionId: 88990024,
+        eventName: 'Spa 24hr Unknown Finish',
+        seriesName: 'iRacing Special Events',
+        raceDurationMins: 1440,
+        finishPositionInClass: 0,
+        carsInClass: 22,
+        incidents: 40,
+      },
+    ] as any)
+
+    render(await TrophyRoomPage({}))
+    const fallbackHero = screen.getByRole('region', { name: 'Marquee Special Event' })
+    expect(within(fallbackHero).getByText('FIN')).toBeInTheDocument()
+  })
 })
