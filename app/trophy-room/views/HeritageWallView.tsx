@@ -340,7 +340,10 @@ function MarqueeHeroBanner({
   }
 
   return (
-    <section className={styles.heroSection} aria-label="Featured Marquee Endurance Triumph">
+    <section
+      className={styles.heroSection}
+      aria-label={item.isMarquee ? 'Marquee Special Event' : 'Featured Endurance Honor'}
+    >
       <article
         ref={heroRef}
         className={heroClass}
@@ -391,17 +394,15 @@ function MarqueeHeroBanner({
                 {item.carClassName}
               </span>
             )}
-            <button
-              type="button"
-              className={styles.heroInspectButton}
-              onClick={() => onInspect(item)}
-              aria-label={`Inspect trophy details for ${item.eventName}`}
-            >
-              <span>Inspect</span>
-              <span aria-hidden="true">→</span>
-            </button>
           </div>
         </header>
+
+        <button
+          type="button"
+          className={styles.heroCardTrigger}
+          onClick={() => onInspect(item)}
+          aria-label={`Inspect trophy details for ${item.eventName}`}
+        />
 
         <div className={styles.heroGrid}>
           <div className={styles.heroPedestal}>

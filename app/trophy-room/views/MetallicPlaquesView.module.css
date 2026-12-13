@@ -121,7 +121,8 @@
   transition: transform 65ms linear;
 }
 
-.plaque:has(.inspectButton:focus-visible) {
+.plaque:has(.inspectButton:focus-visible),
+.plaque:has(.heroCardTrigger:focus-visible) {
   outline: 2px solid #38bdf8;
   outline-offset: 4px;
   border-radius: 6px;
@@ -921,9 +922,9 @@
   color: #fde68a;
 }
 
+/* No stacking context (z-index) so .awardRow (z-index: 9) tooltips stay above .heroCardTrigger (z-index: 6) */
 .heroGrid {
   position: relative;
-  z-index: 4;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr) 244px;
   gap: 24px;
@@ -984,9 +985,15 @@
   color: #fcd34d;
 }
 
-.heroInspectRow {
-  display: flex;
-  justify-content: flex-end;
+.heroCardTrigger {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  outline: none;
 }
 
 .medallionHeroSingle {
@@ -1077,10 +1084,6 @@
 
   .heroCenterCol .awardRowLeft,
   .heroCenterCol .trackLineLeft {
-    justify-content: center;
-  }
-
-  .heroInspectRow {
     justify-content: center;
   }
 }

@@ -1877,4 +1877,63 @@ describe('TrophyRoomPage', () => {
     expect(screen.getByRole('group', { name: 'Trophy Room data source' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Trophy Workshop/i })).not.toBeInTheDocument()
   })
+
+  it('uses "Marquee Special Event" on Metallic Plaques hero and omits visible Inspect pills on both Metallic Plaques and Heritage Wall heroes while keeping full-card click to inspect', async () => {
+    const user = userEvent.setup()
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        ...sampleResults[0],
+        id: 'race-daytona-24',
+        subsessionId: 88990011,
+        eventName: 'Daytona 24hr Special',
+        seriesName: 'iRacing Special Events',
+        raceDurationMins: 1440,
+      },
+      sampleResults[1],
+    ] as any)
+
+    render(await TrophyRoomPage({}))
+
+    // Metallic Plaques hero heading is "Marquee Special Event" with no visible "Inspect Plaque" text
+    const heroSection = screen.getByRole('region', { name: 'Marquee Special Event' })
+    expect(
+      within(heroSection).getByRole('heading', { level: 2, name: 'Marquee Special Event' })
+    ).toBeInTheDocument()
+    expect(within(heroSection).queryByText(/Inspect Plaque/i)).not.toBeInTheDocument()
+
+    // Full-card button trigger still opens TrophySpotlightModal
+    await user.click(
+      within(heroSection).getByRole('button', {
+        name: 'Inspect trophy details for Daytona 24hr Special',
+      })
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    // Switch to Heritage Wall -> marquee hero has no visible "Inspect" pill text, yet clicking opens modal
+    await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
+    const heritageHero = screen.getByRole('region', { name: 'Marquee Special Event' })
+    expect(within(heritageHero).queryByText(/^Inspect$/i)).not.toBeInTheDocument()
+    await user.click(
+      within(heritageHero).getByRole('button', {
+        name: 'Inspect trophy details for Daytona 24hr Special',
+      })
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    // Switch to Clubhouse Wall -> shelf plank stage marks labeled=false in Hover Only and labeled=true in Minimal
+    await user.click(screen.getByRole('button', { name: /Clubhouse Wall/i }))
+    const wall = screen.getByTestId('clubhouse-wall-view')
+    expect(wall.querySelector('[data-shelf-labeled="false"]')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /View Options/i }))
+    const labelsGroup = screen.getByRole('group', { name: 'Clubhouse wall labels' })
+    await user.click(within(labelsGroup).getByRole('button', { name: 'Minimal' }))
+    expect(wall.querySelector('[data-shelf-labeled="true"]')).toBeInTheDocument()
+  })
 })
