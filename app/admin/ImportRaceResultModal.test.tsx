@@ -229,14 +229,14 @@ describe('ImportRaceResultModal & Button', () => {
       const tooltip = document.getElementById(id)
       expect(tooltip).toHaveAttribute('role', 'tooltip')
       expect(tooltip).toHaveTextContent(
-        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.'
+        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (duration rounded up to the nearest 5 min).'
       )
     }
 
     // Single criteria footnote rendered under the team list
     expect(
       screen.getAllByText(
-        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold < 2x/hr · Silver < 3x/hr · Bronze < 4x/hr.',
+        'Dentistry Awards celebrate clean driving in finished, non-disqualified team races: Gold ≤ 2x/hr · Silver ≤ 3x/hr · Bronze ≤ 4x/hr (duration rounded up to the nearest 5 min).',
         { selector: 'p' }
       )
     ).toHaveLength(1)

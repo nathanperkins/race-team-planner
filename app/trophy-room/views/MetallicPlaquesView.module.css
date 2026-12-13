@@ -1,0 +1,1361 @@
+.galleryRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.emptyState {
+  padding: 40px 24px;
+  text-align: center;
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(30, 41, 59, 0.55) 0%, rgba(15, 23, 42, 0.85) 100%);
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Season Exhibition Header */
+.seasonSection {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.seasonBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.seasonDiamond {
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #fef08a 0%, #f59e0b 55%, #b45309 100%);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.55);
+  flex-shrink: 0;
+}
+
+.seasonTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.seasonRule {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.38) 0%, rgba(148, 163, 184, 0.08) 100%);
+}
+
+.seasonMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+/* Responsive Collector Wall Grid */
+.plaqueGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: 18px;
+  align-items: stretch;
+}
+
+/* 3D Perspective Stage */
+.plaqueStage {
+  position: relative;
+  perspective: 1050px;
+  display: flex;
+  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.52));
+  transition: filter 220ms ease;
+}
+
+.plaqueStage:hover,
+.plaqueStage:focus-within {
+  z-index: 20;
+  filter: drop-shadow(0 20px 30px rgba(0, 0, 0, 0.65))
+    drop-shadow(0 0 18px var(--cc-glow, rgba(245, 158, 11, 0.28)));
+}
+
+.isMarquee {
+  filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.58))
+    drop-shadow(0 0 14px rgba(245, 158, 11, 0.22));
+}
+
+/* Chamfered Metallic Plaque Body */
+.plaque {
+  --cc-rx: 0deg;
+  --cc-ry: 0deg;
+  --cc-mx: 50%;
+  --cc-my: 24%;
+  --cc-foil-angle: 118deg;
+  --cc-glint: 0;
+  position: relative;
+  width: 100%;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--cc-rx)) rotateY(var(--cc-ry)) translateZ(0);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.plaque:hover,
+.tilting {
+  will-change: transform;
+}
+
+.tilting {
+  transition: transform 65ms linear;
+}
+
+.plaque:has(.inspectButton:focus-visible) {
+  outline: 2px solid #38bdf8;
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+/* Outer Beveled Metallic Rim Wrapper (overflow visible so tooltips never clip) */
+.plaqueFrame {
+  position: relative;
+  height: 100%;
+  padding: 2px;
+  overflow: visible;
+}
+
+.isMarquee .plaqueFrame {
+  padding: 2.5px;
+}
+
+/* Dedicated Clipped Metallic Rim Backdrop (Chamfered Corners) */
+.plaqueFrameBg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    145deg,
+    var(--cc-rim-start) 0%,
+    var(--cc-rim-mid) 36%,
+    var(--cc-rim-end) 72%,
+    var(--cc-rim-start) 100%
+  );
+  clip-path: polygon(
+    15px 0,
+    calc(100% - 15px) 0,
+    100% 15px,
+    100% calc(100% - 15px),
+    calc(100% - 15px) 100%,
+    15px 100%,
+    0 calc(100% - 15px),
+    0 15px
+  );
+}
+
+.isMarquee .plaqueFrameBg {
+  background: linear-gradient(
+    135deg,
+    #fef9c3 0%,
+    #f59e0b 28%,
+    #fde047 52%,
+    #b45309 76%,
+    #fef08a 100%
+  );
+}
+
+/* Inner Recessed Metal Plate Container (overflow visible for unclipped tooltips) */
+.plaqueInner {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 16px 14px;
+  overflow: visible;
+}
+
+/* Dedicated Clipped Inner Metal Plate Backdrop */
+.plaqueClipBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(95% 52% at 50% 0%, var(--cc-plate-top) 0%, transparent 72%),
+    linear-gradient(170deg, var(--cc-plate-mid) 0%, var(--cc-plate-bot) 100%);
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+}
+
+/* Dedicated Clipped Foreground Overlay Layer (Foil Sheen & Marquee Sash) */
+.plaqueOverlayClip {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  overflow: hidden;
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+}
+
+/* Micro-Brushed Metallic Striations */
+.brushedGrain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.42;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+/* Double Engraved Inner Hairline Frame */
+.engravedBorder {
+  position: absolute;
+  inset: 7px;
+  pointer-events: none;
+  z-index: 2;
+  border: 1px solid var(--cc-hairline);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Machined Corner Hex-Rivets */
+.rivet {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(circle at 35% 35%, #f8fafc 0%, #94a3b8 45%, #1e293b 100%);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.85),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.75);
+}
+
+.rivetTl {
+  top: 11px;
+  left: 11px;
+}
+
+.rivetTr {
+  top: 11px;
+  right: 11px;
+}
+
+.rivetBl {
+  bottom: 11px;
+  left: 11px;
+}
+
+.rivetBr {
+  bottom: 11px;
+  right: 11px;
+}
+
+/* Marquee Special Event Diagonal Corner Sash */
+.marqueeRibbon {
+  position: absolute;
+  top: 22px;
+  right: -36px;
+  width: 156px;
+  padding: 4px 0;
+  transform: rotate(38deg);
+  z-index: 7;
+  pointer-events: none;
+  text-align: center;
+  background: linear-gradient(
+    90deg,
+    #b45309 0%,
+    #fbbf24 32%,
+    #fef08a 52%,
+    #f59e0b 75%,
+    #92400e 100%
+  );
+  border-top: 1px solid rgba(255, 255, 255, 0.75);
+  border-bottom: 1px solid rgba(69, 26, 3, 0.85);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
+}
+
+.marqueeRibbonText {
+  display: block;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  line-height: 1.15;
+  color: #291002;
+  text-shadow: 0 1px 0 rgba(254, 249, 195, 0.55);
+}
+
+/* Pointer-Tracked Specular + Holographic Prismatic Foil Sheen */
+.foilSheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  opacity: var(--cc-glint, 0);
+  transition: opacity 240ms ease;
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+  background:
+    radial-gradient(
+      260px circle at var(--cc-mx) var(--cc-my),
+      rgba(255, 255, 255, 0.24) 0%,
+      var(--cc-foil-hue) 34%,
+      transparent 68%
+    ),
+    linear-gradient(
+      var(--cc-foil-angle),
+      transparent 18%,
+      rgba(255, 255, 255, 0.08) 38%,
+      rgba(56, 189, 248, 0.09) 48%,
+      rgba(253, 224, 71, 0.11) 56%,
+      rgba(52, 211, 153, 0.08) 64%,
+      transparent 82%
+    );
+  mix-blend-mode: screen;
+}
+
+.plaque:hover .foilSheen {
+  opacity: 0.92;
+}
+
+/* Top Team & Duration Header */
+.plaqueHeader {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 0;
+  min-width: 0;
+}
+
+.teamTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 4px;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #e2e8f0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.durationTag {
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  padding-right: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.marqueeSpacer {
+  width: 76px;
+  height: 1px;
+  flex-shrink: 0;
+}
+
+/* Medallion Showcase Stage */
+.medallionZone {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 132px;
+  padding: 12px 4px 8px;
+}
+
+.medallionSvg {
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.62));
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.medallionSingle {
+  width: 114px;
+  height: 114px;
+}
+
+.medallionDualPodium,
+.medallionDualDentistry {
+  width: 90px;
+  height: 90px;
+}
+
+.plaque:hover .medallionSvg {
+  transform: scale(1.035);
+}
+
+.singleStage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.singleHalo {
+  position: absolute;
+  width: 118px;
+  height: 118px;
+  border-radius: 999px;
+  background: radial-gradient(circle, var(--cc-halo) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.singleHaloEmerald {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.34) 0%, transparent 72%);
+}
+
+/* Equal-Billing Dual-Crest Medallion Stage */
+.dualStage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.dualHalo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 210px;
+  height: 102px;
+  transform: translate(-50%, -62%);
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 28% 50%, var(--cc-halo) 0%, transparent 62%),
+    radial-gradient(circle at 72% 50%, rgba(16, 185, 129, 0.3) 0%, transparent 62%);
+  pointer-events: none;
+}
+
+.dualCrests {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.dualLeft,
+.dualRight {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+}
+
+.dualClasp {
+  position: relative;
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  transform: rotate(45deg);
+  border-radius: 3px;
+  background: linear-gradient(135deg, #fef08a 0%, #f59e0b 45%, #10b981 100%);
+  border: 1.5px solid #090e1a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dualClaspGem {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: #ffffff;
+}
+
+.cleanPodiumTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.16) 0%, rgba(16, 185, 129, 0.18) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #e2e8f0;
+}
+
+.cleanPodiumStar {
+  color: #fde047;
+}
+
+/* Identity Block (no stacking context so .awardRow tooltip sits above stretched inspect overlay) */
+.identityBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 4px 6px 12px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.awardRow {
+  position: relative;
+  z-index: 9;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+/* Keep relative positioning so <Tooltip> anchors accurately to the Dentistry pill on dual-award plaques */
+.awardRow .dentistryTooltipWrap {
+  position: relative;
+  pointer-events: auto;
+}
+
+.awardPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--cc-pill-bg, rgba(245, 158, 11, 0.16));
+  border: 1px solid var(--cc-pill-border, rgba(251, 191, 36, 0.45));
+  color: var(--cc-pill-text, #fef08a);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.awardPillDentistry {
+  --cc-pill-bg: rgba(16, 185, 129, 0.16);
+  --cc-pill-border: rgba(52, 211, 153, 0.46);
+  --cc-pill-text: #a7f3d0;
+  cursor: help;
+}
+
+.awardPillDentistry:focus-visible {
+  outline: 2px solid #34d399;
+  outline-offset: 2px;
+}
+
+.awardDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.awardDotEmerald {
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.8);
+}
+
+.eventTitle {
+  position: relative;
+  z-index: 4;
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.28;
+  letter-spacing: -0.01em;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+
+.trackLine {
+  position: relative;
+  z-index: 4;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.classDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.trackText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 3-Column Engraved Telemetry Strip */
+.telemetryStrip {
+  position: relative;
+  z-index: 4;
+  margin: 0 4px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.88) 0%, rgba(15, 23, 42, 0.78) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.telemetryCell {
+  padding: 8px 6px;
+  text-align: center;
+  min-width: 0;
+}
+
+.telemetryCell + .telemetryCell {
+  border-left: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.telemetryLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  line-height: 1.2;
+  margin-bottom: 3px;
+}
+
+.telemetryVal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 800;
+  color: #f1f5f9;
+  line-height: 1.25;
+}
+
+.telemetryValText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.telemetryDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.valEmerald {
+  color: #6ee7b7;
+}
+
+/* Crew Chips & Engraved Footer (no stacking context so .inspectButton::after covers full plaque) */
+.plaqueBottom {
+  padding: 12px 6px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.crewWrap {
+  position: relative;
+  z-index: 4;
+}
+
+.plaqueFooter {
+  padding-top: 9px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  row-gap: 6px;
+  column-gap: 8px;
+  font-size: 12px;
+}
+
+.footerDate {
+  position: relative;
+  z-index: 4;
+  color: #94a3b8;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.plaqueFooterActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.inspectButton {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+/* Stretched hit area makes the entire plaque face inspectable without nesting interactive elements */
+.inspectButton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+}
+
+.inspectButton:hover {
+  color: #f8fafc;
+  border-color: rgba(226, 232, 240, 0.45);
+  background: rgba(30, 41, 59, 0.85);
+}
+
+.inspectButton:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1024px) {
+  .plaqueGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* =====================================================================
+   ORNATE TIER BORDER ESCALATION (Bronze -> Silver -> Gold)
+   ===================================================================== */
+.ornateBorder.tierGold .plaqueFrame {
+  padding: 2.5px;
+}
+
+.ornateBorder.tierGold .plaqueFrameBg {
+  background: linear-gradient(
+    135deg,
+    #fef9c3 0%,
+    #f59e0b 26%,
+    #fde047 50%,
+    #b45309 74%,
+    #fef08a 100%
+  );
+}
+
+.ornateBorder.tierBronze .engravedBorder {
+  border-color: rgba(234, 140, 56, 0.24);
+}
+
+.ornateBorder.tierSilver .engravedBorder {
+  border-color: rgba(226, 232, 240, 0.36);
+  box-shadow:
+    inset 0 0 0 2px rgba(15, 23, 42, 0.72),
+    inset 0 0 0 3px rgba(203, 213, 225, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.ornateBorder.tierGold .engravedBorder {
+  border: 1.25px solid rgba(253, 224, 71, 0.52);
+  box-shadow:
+    inset 0 0 0 2.5px rgba(15, 23, 42, 0.8),
+    inset 0 0 0 3.5px rgba(251, 191, 36, 0.28),
+    inset 0 1px 10px rgba(254, 240, 138, 0.14);
+}
+
+.ornateBorder.tierBronze .rivet {
+  width: 5.5px;
+  height: 5.5px;
+  background: radial-gradient(circle at 35% 35%, #fed7aa 0%, #9a3412 55%, #2d0c04 100%);
+  opacity: 0.72;
+}
+
+.ornateBorder.tierGold .rivet {
+  background: radial-gradient(circle at 35% 35%, #fef9c3 0%, #f59e0b 50%, #78350f 100%);
+  box-shadow:
+    0 0 5px rgba(253, 224, 71, 0.55),
+    0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.filigree {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+.filigree svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.filigreeTl {
+  top: 8px;
+  left: 8px;
+}
+
+.filigreeTr {
+  top: 8px;
+  right: 8px;
+  transform: rotate(90deg);
+}
+
+.filigreeBr {
+  bottom: 8px;
+  right: 8px;
+  transform: rotate(180deg);
+}
+
+.filigreeBl {
+  bottom: 8px;
+  left: 8px;
+  transform: rotate(-90deg);
+}
+
+/* =====================================================================
+   PREMIER HERO PLAQUE & WIDE 2-COLUMN SPECIAL EVENT PLAQUES
+   ===================================================================== */
+.heroSection {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.heroSectionTitle {
+  color: #fcd34d;
+}
+
+.heroHeaderLeft {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.heroDateTag {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fde68a;
+}
+
+.heroGrid {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr) 244px;
+  gap: 24px;
+  align-items: center;
+  padding: 16px 12px 10px;
+}
+
+.heroMedallionCol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.heroCenterCol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.heroEventTitle {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+
+.heroTelemetryCol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.heroTeleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.heroTeleBox {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.heroTeleVal {
+  font-size: 17px;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+.heroTeleAccent {
+  color: #fcd34d;
+}
+
+.heroInspectRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.medallionHeroSingle {
+  width: 132px;
+  height: 132px;
+}
+
+.medallionHeroDualPodium,
+.medallionHeroDualDentistry {
+  width: 102px;
+  height: 102px;
+}
+
+.isWide {
+  grid-column: span 2;
+}
+
+.isFullRow {
+  grid-column: 1 / -1;
+}
+
+.wideBody {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+  padding: 10px 6px 6px;
+}
+
+.wideMedallionCol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wideDetailsCol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.identityBlockLeft {
+  align-items: flex-start;
+  text-align: left;
+  padding: 0;
+}
+
+.awardRowLeft {
+  justify-content: flex-start;
+}
+
+.trackLineLeft {
+  justify-content: flex-start;
+}
+
+.eventTitleWide {
+  font-size: 18px;
+}
+
+.telemetryStripWide {
+  margin: 0;
+}
+
+.medallionWideSingle {
+  width: 122px;
+  height: 122px;
+}
+
+.medallionWideDualPodium,
+.medallionWideDualDentistry {
+  width: 94px;
+  height: 94px;
+}
+
+@media (max-width: 960px) {
+  .heroGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .heroCenterCol {
+    align-items: center;
+    text-align: center;
+  }
+
+  .heroCenterCol .awardRowLeft,
+  .heroCenterCol .trackLineLeft {
+    justify-content: center;
+  }
+
+  .heroInspectRow {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 780px) {
+  .wideBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .identityBlockLeft {
+    align-items: center;
+    text-align: center;
+  }
+
+  .wideDetailsCol .awardRowLeft,
+  .wideDetailsCol .trackLineLeft {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .plaqueGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .isWide,
+  .isFullRow {
+    grid-column: span 1;
+  }
+
+  .plaqueInner {
+    padding: 14px 12px 12px;
+  }
+
+  .teamTag {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .marqueeRibbon {
+    top: 20px;
+    right: -38px;
+  }
+
+  .heroEventTitle {
+    font-size: 20px;
+  }
+
+  .heroTeleBox {
+    padding: 8px;
+  }
+
+  .heroTeleVal {
+    font-size: 15px;
+  }
+
+  .telemetryCell {
+    padding: 7px 4px;
+  }
+
+  .telemetryLabel {
+    font-size: 11px;
+  }
+
+  .telemetryVal {
+    font-size: 12px;
+  }
+
+  .inspectButton {
+    padding: 6px 11px;
+    min-height: 34px;
+  }
+
+  .dualCrests {
+    gap: 4px;
+  }
+
+  .dualHalo {
+    width: 184px;
+  }
+
+  .medallionSingle,
+  .medallionWideSingle,
+  .medallionHeroSingle {
+    width: 102px;
+    height: 102px;
+  }
+
+  .medallionDualPodium,
+  .medallionWideDualPodium,
+  .medallionHeroDualPodium,
+  .medallionDualDentistry,
+  .medallionWideDualDentistry,
+  .medallionHeroDualDentistry {
+    width: 80px;
+    height: 80px;
+  }
+}
+
+/* Disable 3D hover tilt & foil sheen on coarse touch devices */
+@media (hover: none), (pointer: coarse) {
+  .plaque {
+    transform: none;
+    will-change: auto;
+  }
+
+  .plaque:hover .medallionSvg {
+    transform: none;
+  }
+
+  .foilSheen {
+    display: none;
+  }
+}
+
+/* Accessibility: Strictly Respect Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  .plaque,
+  .plaqueStage,
+  .medallionSvg,
+  .foilSheen,
+  .inspectButton {
+    transition: none;
+    animation: none;
+    transform: none;
+  }
+
+  .plaque {
+    will-change: auto;
+  }
+
+  .foilSheen {
+    display: none;
+  }
+}
+
+/* =====================================================================
+   SURFACE / GRADIENT PREVIEW MODES (Gradient [default] | Subtle | Solid Dark | Carbon)
+   ===================================================================== */
+
+/* Subtle: muted slate plate, restrained glow, flat telemetry */
+.surfaceSubtle .plaqueStage,
+.surfaceSubtle .isMarquee {
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45));
+}
+
+.surfaceSubtle .plaqueStage:hover,
+.surfaceSubtle .plaqueStage:focus-within {
+  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.56));
+}
+
+.surfaceSubtle .plaqueClipBackdrop {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, transparent 28%), #11192b;
+}
+
+.surfaceSubtle .singleHalo,
+.surfaceSubtle .dualHalo {
+  opacity: 0.22;
+}
+
+.surfaceSubtle .foilSheen {
+  opacity: calc(var(--cc-glint, 0) * 0.35);
+}
+
+.surfaceSubtle .telemetryStrip,
+.surfaceSubtle .heroTeleBox {
+  background: #0b1120;
+  box-shadow: none;
+}
+
+.surfaceSubtle .cleanPodiumTag {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+/* Solid Dark: zero gradients, zero neon glow halos, crisp solid metallic borders */
+.surfaceSolid .plaqueStage,
+.surfaceSolid .isMarquee {
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.38));
+}
+
+.surfaceSolid .plaqueStage:hover,
+.surfaceSolid .plaqueStage:focus-within {
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.5));
+}
+
+.surfaceSolid .plaqueFrameBg,
+.surfaceSolid .isMarquee .plaqueFrameBg,
+.surfaceSolid .ornateBorder.tierGold .plaqueFrameBg {
+  background: var(--cc-rim-mid);
+}
+
+.surfaceSolid .plaqueClipBackdrop {
+  background: #141e30;
+}
+
+.surfaceSolid .singleHalo,
+.surfaceSolid .dualHalo,
+.surfaceSolid .foilSheen,
+.surfaceSolid .brushedGrain {
+  display: none;
+}
+
+.surfaceSolid .telemetryStrip,
+.surfaceSolid .heroTeleBox {
+  background: #0f172a;
+  box-shadow: none;
+}
+
+.surfaceSolid .cleanPodiumTag {
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.surfaceSolid .dualClasp {
+  background: #334155;
+  box-shadow: none;
+}
+
+/* Brushed Carbon: tactile matte motorsport weave, zero colored glow gradients */
+.surfaceCarbon .plaqueStage,
+.surfaceCarbon .isMarquee {
+  filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.5));
+}
+
+.surfaceCarbon .plaqueStage:hover,
+.surfaceCarbon .plaqueStage:focus-within {
+  filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.62));
+}
+
+.surfaceCarbon .plaqueFrameBg,
+.surfaceCarbon .isMarquee .plaqueFrameBg,
+.surfaceCarbon .ornateBorder.tierGold .plaqueFrameBg {
+  background: var(--cc-rim-mid);
+}
+
+.surfaceCarbon .plaqueClipBackdrop {
+  background:
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.024) 0px,
+      rgba(255, 255, 255, 0.024) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    #0e1523;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.surfaceCarbon .singleHalo,
+.surfaceCarbon .dualHalo,
+.surfaceCarbon .foilSheen {
+  display: none;
+}
+
+.surfaceCarbon .telemetryStrip,
+.surfaceCarbon .heroTeleBox {
+  background: #090e1a;
+  border-color: rgba(148, 163, 184, 0.2);
+  box-shadow: none;
+}
+
+.surfaceCarbon .cleanPodiumTag {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.surfaceCarbon .dualClasp {
+  background: #1e293b;
+  border-color: rgba(203, 213, 225, 0.45);
+  box-shadow: none;
+}
