@@ -555,6 +555,7 @@ export default function TrophyRoomClient({
   const classSelectId = useId()
   const classTooltipId = useId()
   const dentistryFilterTooltipId = useId()
+  const doubleAwardsFilterTooltipId = useId()
   const searchInputId = useId()
   const emptyEmblemIdPrefix = useId()
   const viewOptionsPanelId = useId()
@@ -1390,14 +1391,23 @@ export default function TrophyRoomClient({
 
             <div className={styles.typeGroup} role="group" aria-label="Trophy type filter">
               {TROPHY_TYPE_OPTIONS.map((option) => {
+                const tooltipConfig =
+                  option.value === 'dentistry'
+                    ? { id: dentistryFilterTooltipId, content: DENTISTRY_AWARD_EXPLANATION }
+                    : option.value === 'double'
+                      ? {
+                          id: doubleAwardsFilterTooltipId,
+                          content:
+                            'Races where the team earned both a Podium Trophy and a Dentistry Award in the same event.',
+                        }
+                      : null
+
                 const button = (
                   <button
                     key={option.value}
                     type="button"
                     aria-pressed={typeFilter === option.value}
-                    aria-describedby={
-                      option.value === 'dentistry' ? dentistryFilterTooltipId : undefined
-                    }
+                    aria-describedby={tooltipConfig?.id}
                     onClick={() => handleTypeSelect(option.value)}
                     className={`${styles.typeButton} ${
                       typeFilter === option.value ? styles.typeButtonActive : ''
@@ -1407,12 +1417,12 @@ export default function TrophyRoomClient({
                   </button>
                 )
 
-                if (option.value === 'dentistry') {
+                if (tooltipConfig) {
                   return (
                     <Tooltip
                       key={option.value}
-                      id={dentistryFilterTooltipId}
-                      content={DENTISTRY_AWARD_EXPLANATION}
+                      id={tooltipConfig.id}
+                      content={tooltipConfig.content}
                       position="bottom"
                       multiline
                       className={styles.typeTooltipWrap}

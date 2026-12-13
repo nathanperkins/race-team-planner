@@ -541,31 +541,46 @@
   }
 
   .typeGroup {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
   }
 
   .typeButton {
-    flex: 1 1 auto;
+    width: 100%;
     text-align: center;
     padding: 0.45rem 0.55rem;
   }
 
   .typeTooltipWrap {
-    flex: 1 1 auto;
+    width: 100%;
   }
 
   .typeTooltipWrap > .typeButton {
     width: 100%;
   }
 
-  .typeTooltipWrap > [role='tooltip'] {
+  .typeTooltipWrap:nth-child(odd) > [role='tooltip'] {
+    left: 0;
+    right: auto;
+    transform: none;
+  }
+
+  .typeTooltipWrap:nth-child(odd) > [role='tooltip']::before,
+  .typeTooltipWrap:nth-child(odd) > [role='tooltip']::after {
+    left: 2.5rem;
+    right: auto;
+    transform: none;
+  }
+
+  .typeTooltipWrap:nth-child(even) > [role='tooltip'] {
     left: auto;
     right: 0;
     transform: none;
   }
 
-  .typeTooltipWrap > [role='tooltip']::before,
-  .typeTooltipWrap > [role='tooltip']::after {
+  .typeTooltipWrap:nth-child(even) > [role='tooltip']::before,
+  .typeTooltipWrap:nth-child(even) > [role='tooltip']::after {
     left: auto;
     right: 2.5rem;
     transform: none;

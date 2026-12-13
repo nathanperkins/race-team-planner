@@ -367,6 +367,185 @@ describe('applyTrophyDisplayItemFilters', () => {
       'No car classes available in the active trophies.'
     )
   })
+
+  it('filters to Double Awards (both podium and dentistry in one race) and composes with tier, mine, and search', () => {
+    const mixedInputs: TrophyRaceResultInput[] = [
+      {
+        id: 'dual-gold-silver',
+        subsessionId: 82000001,
+        eventName: 'Daytona 24 Hours',
+        trackName: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        carClassName: 'GTP',
+        startTime: new Date('2026-11-22T18:00:00Z'),
+        raceDurationMins: 1440,
+        finishPositionInClass: 1, // Gold Podium
+        carsInClass: 20,
+        strengthOfField: 3100,
+        incidents: 60, // 2.50x/hr -> Silver Dentistry
+        isFinished: true,
+        isDisqualified: false,
+        viewerDrove: true,
+        drivers: [
+          { custId: 100001, displayName: 'Alice Anderson', user: { id: 'u1', name: 'Alice' } },
+        ],
+      },
+      {
+        id: 'podium-only-gold',
+        subsessionId: 82000002,
+        eventName: 'Nürburgring 24 Hours',
+        trackName: 'Nürburgring Combined',
+        trackConfig: '24h',
+        carClassName: 'GT3',
+        startTime: new Date('2026-11-15T18:00:00Z'),
+        raceDurationMins: 1440,
+        finishPositionInClass: 1, // Gold Podium only
+        carsInClass: 22,
+        strengthOfField: 2800,
+        incidents: 140, // 5.83x/hr -> No Dentistry
+        isFinished: true,
+        isDisqualified: false,
+        viewerDrove: true,
+        drivers: [
+          { custId: 100001, displayName: 'Alice Anderson', user: { id: 'u1', name: 'Alice' } },
+        ],
+      },
+      {
+        id: 'dentistry-only-gold',
+        subsessionId: 82000003,
+        eventName: 'Sebring 12 Hours',
+        trackName: 'Sebring International Raceway',
+        trackConfig: 'International',
+        carClassName: 'GT3',
+        startTime: new Date('2026-11-08T18:00:00Z'),
+        raceDurationMins: 720,
+        finishPositionInClass: 7, // No Podium
+        carsInClass: 18,
+        strengthOfField: 2500,
+        incidents: 12, // 1.00x/hr -> Gold Dentistry only
+        isFinished: true,
+        isDisqualified: false,
+        viewerDrove: false,
+        drivers: [{ custId: 100002, displayName: 'Bob Builder', user: { id: 'u2', name: 'Bob' } }],
+      },
+      {
+        id: 'dual-bronze-bronze',
+        subsessionId: 82000004,
+        eventName: 'Spa 6 Hours',
+        trackName: 'Circuit de Spa-Francorchamps',
+        trackConfig: 'Grand Prix',
+        carClassName: 'LMP2',
+        startTime: new Date('2026-11-01T18:00:00Z'),
+        raceDurationMins: 360,
+        finishPositionInClass: 3, // Bronze Podium
+        carsInClass: 14,
+        strengthOfField: 2300,
+        incidents: 22, // 3.67x/hr -> Bronze Dentistry
+        isFinished: true,
+        isDisqualified: false,
+        viewerDrove: false,
+        drivers: [{ custId: 100002, displayName: 'Bob Builder', user: { id: 'u2', name: 'Bob' } }],
+      },
+    ]
+
+    const items = buildTrophyDisplayItems(expandTrophyCards(mixedInputs), { paired: true })
+    expect(items).toHaveLength(4)
+
+    // Double Awards + All Tiers -> excludes podium-only and dentistry-only races
+    const allDoubles = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'double',
+    })
+    expect(allDoubles.filteredItems.map((i) => i.raceResultId)).toEqual([
+      'dual-gold-silver',
+      'dual-bronze-bronze',
+    ])
+    expect(allDoubles.filteredItems.every((i) => i.isDual)).toBe(true)
+    expect(allDoubles.filteredCards).toHaveLength(4)
+    expect(allDoubles.activeFilterCount).toBe(1)
+    expect(allDoubles.hasActiveFilters).toBe(true)
+
+    // Double Awards + Silver only -> keeps dual-gold-silver (Silver Dentistry) with BOTH awards intact
+    const silverDoubles = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'double',
+      tier: 'silver',
+    })
+    expect(silverDoubles.filteredItems.map((i) => i.raceResultId)).toEqual(['dual-gold-silver'])
+    expect(silverDoubles.filteredItems[0].podium?.tier).toBe('GOLD')
+    expect(silverDoubles.filteredItems[0].dentistry?.tier).toBe('SILVER')
+
+    // Double Awards + Gold only -> keeps dual-gold-silver, excludes single-award Gold races
+    const goldDoubles = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'double',
+      tier: 'gold',
+    })
+    expect(goldDoubles.filteredItems.map((i) => i.raceResultId)).toEqual(['dual-gold-silver'])
+
+    // Double Awards + Bronze only -> keeps dual-bronze-bronze
+    const bronzeDoubles = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'double',
+      tier: 'bronze',
+    })
+    expect(bronzeDoubles.filteredItems.map((i) => i.raceResultId)).toEqual(['dual-bronze-bronze'])
+
+    // Double Awards + My Trophies -> only dual races driven by viewer
+    const myDoubles = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'double',
+      mine: true,
+    })
+    expect(myDoubles.filteredItems.map((i) => i.raceResultId)).toEqual(['dual-gold-silver'])
+
+    // Double Awards narrows availableCarClasses to dual-only classes (excludes GT3 single-award races)
+    expect(allDoubles.availableCarClasses).toEqual(['GTP', 'LMP2'])
+
+    // Double Awards + Car Class -> narrows to matching class
+    const lmp2Doubles = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'double',
+      carClass: 'LMP2',
+    })
+    expect(lmp2Doubles.filteredItems.map((i) => i.raceResultId)).toEqual(['dual-bronze-bronze'])
+
+    // Double Awards + Search -> matches event/track only among dual races
+    const searchDoubles = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'double',
+      search: 'daytona',
+    })
+    expect(searchDoubles.filteredItems.map((i) => i.raceResultId)).toEqual(['dual-gold-silver'])
+    const searchExcludedSingle = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'double',
+      search: 'sebring',
+    })
+    expect(searchExcludedSingle.filteredItems).toEqual([])
+
+    // Legacy card-level helper matches the exact same double-award cards
+    const flatCards = expandTrophyCards(mixedInputs)
+    const flatSilverDoubles = applyTrophyRoomFilters(flatCards, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'double',
+      tier: 'silver',
+    })
+    expect(flatSilverDoubles.filteredCards.map((c) => c.cardId)).toEqual([
+      'dual-gold-silver:podium',
+      'dual-gold-silver:dentistry',
+    ])
+
+    // URL param parsing aliases + serialization round-trip
+    for (const alias of ['double', 'doubles', 'DUAL', 'double-awards', 'double-honors']) {
+      expect(parseTrophyRoomFilters({ type: alias }).type).toBe('double')
+    }
+    const doubleHref = buildTrophyRoomHref(
+      { timeframe: 'all' },
+      { ...DEFAULT_TROPHY_ROOM_FILTERS, type: 'double', tier: 'gold' }
+    )
+    expect(doubleHref).toBe('/trophy-room?timeframe=all&type=double&tier=gold')
+  })
 })
 
 describe('applyTrophyRoomFilters (legacy card-level)', () => {

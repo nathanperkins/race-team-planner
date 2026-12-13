@@ -2112,4 +2112,153 @@ describe('TrophyRoomPage', () => {
     expect(within(fallbackPlaquesHero).getAllByText('—')).toHaveLength(2)
     expect(within(fallbackPlaquesHero).queryByText(/x\/hr/i)).not.toBeInTheDocument()
   })
+
+  it('filters to Double Awards (Podium + Dentistry in one event), syncs ?type=double, and works across views and tiers', async () => {
+    const user = userEvent.setup()
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        ...sampleResults[0],
+        id: 'race-double-gold-silver',
+        subsessionId: 88990031,
+        eventName: 'Watkins Glen 6 Hours',
+        seriesName: 'IMSA Endurance Series',
+        raceDurationMins: 360,
+        finishPositionInClass: 1, // Gold Podium
+        carsInClass: 20,
+        incidents: 15, // 2.50x/hr -> Silver Dentistry (Double Award)
+      },
+      {
+        ...sampleResults[0],
+        id: 'race-podium-only',
+        subsessionId: 88990032,
+        eventName: 'Monza 3 Hours',
+        seriesName: 'GT Endurance Series',
+        raceDurationMins: 180,
+        finishPositionInClass: 1, // Gold Podium only
+        carsInClass: 18,
+        incidents: 18, // 6.00x/hr -> No Dentistry
+      },
+      {
+        ...sampleResults[0],
+        id: 'race-dentistry-only',
+        subsessionId: 88990033,
+        eventName: 'Road Atlanta 6 Hours',
+        seriesName: 'IMSA Endurance Series',
+        raceDurationMins: 360,
+        finishPositionInClass: 6, // No Podium
+        carsInClass: 18,
+        incidents: 6, // 1.00x/hr -> Gold Dentistry only
+      },
+    ] as any)
+
+    render(await TrophyRoomPage({}))
+
+    // All three races are initially visible
+    expect(screen.getByText('Watkins Glen 6 Hours')).toBeInTheDocument()
+    expect(screen.getByText('Monza 3 Hours')).toBeInTheDocument()
+    expect(screen.getByText('Road Atlanta 6 Hours')).toBeInTheDocument()
+
+    // Click Double Awards in the Award Type control
+    const typeGroup = screen.getByRole('group', { name: 'Trophy type filter' })
+    const doubleBtn = within(typeGroup).getByRole('button', { name: 'Double Awards' })
+    expect(doubleBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(doubleBtn).toHaveAccessibleDescription(
+      'Races where the team earned both a Podium Trophy and a Dentistry Award in the same event.'
+    )
+
+    await user.click(doubleBtn)
+
+    expect(doubleBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Watkins Glen 6 Hours')).toBeInTheDocument()
+    expect(screen.queryByText('Monza 3 Hours')).not.toBeInTheDocument()
+    expect(screen.queryByText('Road Atlanta 6 Hours')).not.toBeInTheDocument()
+    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining('type=double'), {
+      scroll: false,
+    })
+
+    // Exclusive tier filter (Silver only) keeps the Double Award race because its Dentistry Award is Silver
+    const tierSelect = screen.getByLabelText('Award Tier')
+    await user.selectOptions(tierSelect, 'silver')
+    expect(screen.getByText('Watkins Glen 6 Hours')).toBeInTheDocument()
+
+    // Exclusive tier filter (Bronze only) yields empty state cleanly
+    await user.selectOptions(tierSelect, 'bronze')
+    expect(screen.getByText('No trophies match your filters')).toBeInTheDocument()
+
+    // Reset tier back to All Tiers and verify Heritage Wall & Clubhouse Wall also show only the Double Award
+    await user.selectOptions(tierSelect, 'all')
+    await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
+    expect(screen.getByText('Watkins Glen 6 Hours')).toBeInTheDocument()
+    expect(screen.queryByText('Monza 3 Hours')).not.toBeInTheDocument()
+    expect(screen.queryByText('Road Atlanta 6 Hours')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Clubhouse Wall/i }))
+    const clubhouseWall = screen.getByTestId('clubhouse-wall-view')
+    expect(clubhouseWall).toBeInTheDocument()
+    expect(
+      within(clubhouseWall).getAllByRole('button', { name: /Watkins Glen 6 Hours/i })
+    ).toHaveLength(2)
+    expect(
+      within(clubhouseWall).queryByRole('button', { name: /Monza 3 Hours/i })
+    ).not.toBeInTheDocument()
+    expect(
+      within(clubhouseWall).queryByRole('button', { name: /Road Atlanta 6 Hours/i })
+    ).not.toBeInTheDocument()
+
+    // Reset filters clears Double Awards and restores all races
+    await user.click(screen.getByRole('button', { name: /Metallic Plaques/i }))
+    await user.click(screen.getByRole('button', { name: /Reset filters/i }))
+    expect(doubleBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('Monza 3 Hours')).toBeInTheDocument()
+    expect(screen.getByText('Road Atlanta 6 Hours')).toBeInTheDocument()
+  })
+
+  it('hydrates ?type=double from initial URL search params', async () => {
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        ...sampleResults[0],
+        id: 'race-double-url',
+        subsessionId: 88990041,
+        eventName: 'Spa 6 Hours Double',
+        seriesName: 'GT Endurance Series',
+        raceDurationMins: 360,
+        finishPositionInClass: 2,
+        carsInClass: 20,
+        incidents: 10, // 1.67x/hr -> Gold Dentistry + Silver Podium
+      },
+      {
+        ...sampleResults[0],
+        id: 'race-podium-only-url',
+        subsessionId: 88990042,
+        eventName: 'Imola 3 Hours Solo Award',
+        seriesName: 'GT Endurance Series',
+        raceDurationMins: 180,
+        finishPositionInClass: 1,
+        carsInClass: 18,
+        incidents: 24, // 8.00x/hr -> No Dentistry
+      },
+    ] as any)
+
+    render(
+      await TrophyRoomPage({
+        searchParams: Promise.resolve({ type: 'double' }),
+      })
+    )
+
+    const typeGroup = screen.getByRole('group', { name: 'Trophy type filter' })
+    expect(within(typeGroup).getByRole('button', { name: 'Double Awards' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByText('Spa 6 Hours Double')).toBeInTheDocument()
+    expect(screen.queryByText('Imola 3 Hours Solo Award')).not.toBeInTheDocument()
+  })
 })

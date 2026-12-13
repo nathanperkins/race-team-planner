@@ -10,7 +10,7 @@ import {
   type TrophyTier,
 } from '@/lib/trophy-utils'
 
-export type TrophyRoomTypeFilter = 'all' | 'podium' | 'dentistry'
+export type TrophyRoomTypeFilter = 'all' | 'podium' | 'dentistry' | 'double'
 export type TrophyRoomTierFilter = 'all' | 'gold' | 'silver' | 'bronze'
 export type TrophyRoomViewMode = 'plaques' | 'wall' | 'clubhouse'
 export type TrophyIconStyle = 'ornate' | 'standard'
@@ -248,6 +248,7 @@ export const TROPHY_TYPE_OPTIONS: ReadonlyArray<{
   { value: 'all', label: 'All' },
   { value: 'podium', label: 'Podiums' },
   { value: 'dentistry', label: 'Dentistry Awards' },
+  { value: 'double', label: 'Double Awards' },
 ]
 
 export const TROPHY_TIER_OPTIONS: ReadonlyArray<{
@@ -278,6 +279,15 @@ export function parseTrophyTypeParam(raw: string | undefined): TrophyRoomTypeFil
   const normalized = raw.trim().toLowerCase()
   if (normalized === 'podium' || normalized === 'podiums') return 'podium'
   if (normalized === 'dentistry' || normalized === 'dentistry-awards') return 'dentistry'
+  if (
+    normalized === 'double' ||
+    normalized === 'doubles' ||
+    normalized === 'dual' ||
+    normalized === 'double-awards' ||
+    normalized === 'double-honors'
+  ) {
+    return 'double'
+  }
   return 'all'
 }
 
@@ -571,6 +581,13 @@ export function matchesDisplayItemTypeAndTier(
   if (typeFilter === 'dentistry') {
     return Boolean(item.dentistry && matchesTrophyTier(item.dentistry.tier, tierFilter))
   }
+  if (typeFilter === 'double') {
+    if (!item.podium || !item.dentistry) return false
+    return (
+      matchesTrophyTier(item.podium.tier, tierFilter) ||
+      matchesTrophyTier(item.dentistry.tier, tierFilter)
+    )
+  }
 
   const podiumMatches = Boolean(item.podium && matchesTrophyTier(item.podium.tier, tierFilter))
   const dentistryMatches = Boolean(
@@ -702,11 +719,43 @@ export function applyTrophyRoomFilters<T extends TrophyCard>(
 ): AppliedTrophyRoomFiltersResult<T> {
   const viewerCustomerId = options?.viewerCustomerId ?? null
 
+  const dualRaceResultIds =
+    filters.type === 'double'
+      ? (() => {
+          const byRace = new Map<
+            string,
+            { hasPodium: boolean; hasDentistry: boolean; tierMatches: boolean }
+          >()
+          for (const card of cards) {
+            const entry = byRace.get(card.raceResultId) ?? {
+              hasPodium: false,
+              hasDentistry: false,
+              tierMatches: false,
+            }
+            if (card.kind === 'PODIUM') entry.hasPodium = true
+            if (card.kind === 'DENTISTRY') entry.hasDentistry = true
+            if (matchesTrophyTier(card.tier, filters.tier)) entry.tierMatches = true
+            byRace.set(card.raceResultId, entry)
+          }
+          const ids = new Set<string>()
+          for (const [raceResultId, entry] of byRace) {
+            if (entry.hasPodium && entry.hasDentistry && entry.tierMatches) {
+              ids.add(raceResultId)
+            }
+          }
+          return ids
+        })()
+      : null
+
   const cardsBeforeClass = cards.filter((card) => {
     if (filters.mine && !matchesMyTrophies(card, viewerCustomerId)) return false
-    if (filters.type === 'podium' && card.kind !== 'PODIUM') return false
-    if (filters.type === 'dentistry' && card.kind !== 'DENTISTRY') return false
-    if (!matchesTrophyTier(card.tier, filters.tier)) return false
+    if (filters.type === 'double') {
+      if (!dualRaceResultIds?.has(card.raceResultId)) return false
+    } else {
+      if (filters.type === 'podium' && card.kind !== 'PODIUM') return false
+      if (filters.type === 'dentistry' && card.kind !== 'DENTISTRY') return false
+      if (!matchesTrophyTier(card.tier, filters.tier)) return false
+    }
     if (!matchesTrophySearch(card, filters.search)) return false
     return true
   })
