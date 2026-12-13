@@ -3,6 +3,7 @@ import {
   DENTISTRY_AWARD_EXPLANATION,
   DENTISTRY_THRESHOLDS,
   buildTrophyDisplayItems,
+  computeIncidentsPerHour,
   computeTeamTrophyTotals,
   expandTrophyCards,
   formatDentistryBadge,
@@ -940,5 +941,90 @@ describe('sanitizeAvatarUrl & sanitizeEventId', () => {
     expect(sanitizeEventId('a'.repeat(129))).toBeNull()
     expect(sanitizeEventId('')).toBeNull()
     expect(sanitizeEventId(null)).toBeNull()
+  })
+})
+
+describe('computeIncidentsPerHour & Podium-only incident propagation', () => {
+  it('computes incidents per hour using 5-minute ceiling duration rounding even above Dentistry thresholds', () => {
+    expect(computeIncidentsPerHour(124, 1440)).toBeCloseTo(124 / 24, 5)
+    // 359m rounds up to 360m (6h) -> 30 / 6 = 5.00x/hr
+    expect(computeIncidentsPerHour(30, 359)).toBeCloseTo(5, 5)
+    expect(computeIncidentsPerHour(0, 360)).toBe(0)
+  })
+
+  it('returns null when incidents or duration telemetry is missing or invalid', () => {
+    expect(computeIncidentsPerHour(null, 360)).toBeNull()
+    expect(computeIncidentsPerHour(undefined, 360)).toBeNull()
+    expect(computeIncidentsPerHour(-1, 360)).toBeNull()
+    expect(computeIncidentsPerHour(Number.NaN, 360)).toBeNull()
+    expect(computeIncidentsPerHour(12, null)).toBeNull()
+    expect(computeIncidentsPerHour(12, 0)).toBeNull()
+    expect(computeIncidentsPerHour(12, -60)).toBeNull()
+  })
+
+  it('propagates incidents onto Podium-only TrophyDisplayItem for Clean Rate display', () => {
+    const cards = expandTrophyCards([
+      makeResult({
+        id: 'n24-podium-only',
+        eventName: 'Nürburgring 24 Hours',
+        finishPositionInClass: 3,
+        carsInClass: 22,
+        raceDurationMins: 1440,
+        incidents: 124,
+      }),
+    ])
+    expect(cards).toHaveLength(1)
+    expect(cards[0].kind).toBe('PODIUM')
+    expect(cards[0].incidents).toBe(124)
+
+    const items = buildTrophyDisplayItems(cards, { paired: true })
+    expect(items[0].dentistry).toBeNull()
+    expect(items[0].incidents).toBe(124)
+    expect(computeIncidentsPerHour(items[0].incidents, items[0].raceDurationMins)).toBeCloseTo(
+      5.1667,
+      3
+    )
+
+    const unpaired = buildTrophyDisplayItems(cards, { paired: false })
+    expect(unpaired[0].incidents).toBe(124)
+  })
+
+  it('backfills incidents across paired merges in either card order when one card omits incidents', () => {
+    const dualCards = expandTrophyCards([
+      makeResult({
+        id: 'dual-incidents-merge',
+        eventName: 'Daytona 24 Hours',
+        finishPositionInClass: 1,
+        carsInClass: 20,
+        raceDurationMins: 1440,
+        incidents: 24,
+      }),
+    ])
+    const [podiumCard, dentistryCard] = dualCards
+    expect(podiumCard.kind).toBe('PODIUM')
+    expect(dentistryCard.kind).toBe('DENTISTRY')
+
+    // PODIUM card missing incidents -> backfilled from DENTISTRY card
+    const [podiumFirst] = buildTrophyDisplayItems(
+      [{ ...podiumCard, incidents: null }, dentistryCard],
+      { paired: true }
+    )
+    expect(podiumFirst.incidents).toBe(24)
+
+    // DENTISTRY-before-PODIUM with invalid dentistry award incidents -> backfilled from PODIUM card
+    if (dentistryCard.kind === 'DENTISTRY') {
+      const [dentistryFirst] = buildTrophyDisplayItems(
+        [
+          {
+            ...dentistryCard,
+            incidents: null,
+            award: { ...dentistryCard.award, incidents: -1 },
+          },
+          podiumCard,
+        ],
+        { paired: true }
+      )
+      expect(dentistryFirst.incidents).toBe(24)
+    }
   })
 })

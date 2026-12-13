@@ -6,11 +6,15 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-13">December 13, 2026</time>**
 
-[1 issue completed][Milestone 22] by **[Nathan]**.
+[2 issues completed][Milestone 22] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.10.1 includes series-specific `⛽ Pit Rules` summaries in Discord event discussion threads alongside team threads so drivers can see pit-stop and fuel regulations right in the main event post.
+Version 1.10.1 includes series-specific `⛽ Pit Rules` summaries in Discord event discussion threads alongside team threads and displays the team's **Clean Rate** on Trophy Room Marquee Special Event hero cards even for podium finishes without a Dentistry Award.
+
+### Trophy Room & Dentistry Awards
+
+- **Show Clean Rate on Marquee Special Event hero without a Dentistry Award** - Propagated race incident counts onto `TrophyDisplayItem` and added `computeIncidentsPerHour` (using the same 5-minute ceiling duration rounding as Dentistry Awards) so both **Metallic Plaques** and **Heritage Wall** Marquee Special Event hero cards display the team's `x/hr` Clean Rate (and total incidents on Heritage Wall) even when the race earned a Podium without a Dentistry Award ([#475](https://github.com/nathanperkins/race-team-planner/issues/475) by [Nathan])
 
 ### Discord & Notifications
 

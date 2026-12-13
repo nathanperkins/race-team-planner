@@ -107,6 +107,7 @@ export interface TrophyCardBase {
   splitCount?: number | null
   raceDurationMins?: number | null
   lapsComplete?: number | null
+  incidents?: number | null
   drivers: TrophyDriverDisplay[]
   viewerDrove: boolean
   iracingResultUrl: string
@@ -152,6 +153,7 @@ export interface TrophyDisplayItem {
   splitCount: number | null
   raceDurationMins: number | null
   lapsComplete: number | null
+  incidents: number | null
   drivers: TrophyDriverDisplay[]
   viewerDrove: boolean
   iracingResultUrl: string
@@ -220,6 +222,30 @@ export function getPodiumTier(result: PodiumEligibilityInput): TrophyTier | null
  */
 export function roundUpDurationToFiveMins(durationMins: number): number {
   return Math.ceil(durationMins / 5) * 5
+}
+
+/**
+ * Computes the team's clean-driving incident rate (`incidents / hr`) using the
+ * same 5-minute ceiling duration rounding as Dentistry Awards, regardless of
+ * whether the race earned a Dentistry tier. Returns `null` when incidents or
+ * race duration telemetry is missing or invalid.
+ */
+export function computeIncidentsPerHour(
+  incidents: number | null | undefined,
+  raceDurationMins: number | null | undefined
+): number | null {
+  if (
+    typeof raceDurationMins !== 'number' ||
+    !Number.isFinite(raceDurationMins) ||
+    raceDurationMins <= 0
+  ) {
+    return null
+  }
+  if (typeof incidents !== 'number' || !Number.isFinite(incidents) || incidents < 0) {
+    return null
+  }
+  const effectiveDurationMins = roundUpDurationToFiveMins(raceDurationMins)
+  return (incidents * 60) / effectiveDurationMins
 }
 
 /**
@@ -651,6 +677,7 @@ export function expandTrophyCards(
       result.lapsComplete > 0
         ? Math.trunc(result.lapsComplete)
         : null
+    const incidents = normalizeNonNegativeInt(result.incidents)
 
     const finishPositionInClass = normalizePositiveInt(result.finishPositionInClass)
     const carsInClass =
@@ -691,6 +718,7 @@ export function expandTrophyCards(
       splitCount,
       raceDurationMins,
       lapsComplete,
+      incidents,
       drivers: resolveDrivers(result.drivers),
       viewerDrove,
       iracingResultUrl: getIracingResultUrl(result.subsessionId),
@@ -722,12 +750,22 @@ export function expandTrophyCards(
   return cards
 }
 
+function normalizeNonNegativeInt(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.trunc(value)
+    : null
+}
+
 function createDisplayItemFromCard(card: TrophyCard, itemId: string): TrophyDisplayItem {
   const podium = card.kind === 'PODIUM' ? card : null
   const dentistry = card.kind === 'DENTISTRY' ? card : null
   const raceDurationMins =
     card.kind === 'DENTISTRY' ? card.raceDurationMins : (card.raceDurationMins ?? null)
   const finishPositionInClass = normalizePositiveInt(card.finishPositionInClass)
+  const incidents =
+    card.kind === 'DENTISTRY'
+      ? normalizeNonNegativeInt(card.award.incidents)
+      : normalizeNonNegativeInt(card.incidents)
   const carsInClass =
     card.kind === 'PODIUM'
       ? card.carsInClass
@@ -757,6 +795,7 @@ function createDisplayItemFromCard(card: TrophyCard, itemId: string): TrophyDisp
     splitCount: card.splitCount ?? null,
     raceDurationMins,
     lapsComplete: card.lapsComplete ?? null,
+    incidents,
     drivers: card.drivers,
     viewerDrove: card.viewerDrove,
     iracingResultUrl: card.iracingResultUrl,
@@ -806,6 +845,9 @@ export function buildTrophyDisplayItems(
       if (normalizedFinish !== null) {
         existing.finishPositionInClass = normalizedFinish
       }
+      if (existing.incidents === null) {
+        existing.incidents = normalizeNonNegativeInt(card.incidents)
+      }
     } else {
       existing.dentistry = card
       if (existing.raceDurationMins === null) {
@@ -813,6 +855,9 @@ export function buildTrophyDisplayItems(
       }
       if (existing.finishPositionInClass === null) {
         existing.finishPositionInClass = normalizePositiveInt(card.finishPositionInClass)
+      }
+      if (existing.incidents === null) {
+        existing.incidents = normalizeNonNegativeInt(card.award.incidents)
       }
     }
 
