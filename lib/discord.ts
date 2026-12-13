@@ -1316,6 +1316,7 @@ export async function createOrUpdateEventThread(data: {
   trackConfig?: string
   tempValue?: number | null
   precipChance?: number | null
+  sportingRuleset?: string | null
   carClasses: string[]
   timeslots: import('./discord-utils').RaceTimeslotData[]
   threadId?: string | null

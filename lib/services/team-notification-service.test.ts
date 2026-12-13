@@ -175,6 +175,7 @@ describe('refreshMergedEventDiscordThreads', () => {
         mainMessageId: 'event-msg-1',
         track: 'Daytona International Speedway',
         trackConfig: 'Road Course',
+        sportingRuleset: 'IMSA',
       })
     )
     expect(mockDiscord.renameDiscordThread).toHaveBeenCalledWith(
@@ -810,6 +811,52 @@ describe('discordMainMessageId persistence (#435)', () => {
     })
   })
 
+  it('fetches sportingRuleset from Prisma when refreshEventDiscussionThread runs without preloaded and honors explicit override', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue({
+      id: 'evt-nec',
+      name: 'Nürburgring Endurance Championship',
+      track: 'Nürburgring Combined',
+      trackConfig: null,
+      tempValue: 68,
+      precipChance: 10,
+      sportingRuleset: 'NEC',
+      discordTeamsThreadId: 'evt-thread-nec',
+      discordMainMessageId: 'evt-msg-nec',
+      discordTeamThreads: null,
+      carClasses: [{ name: 'GT3' }],
+      customCarClasses: [],
+    })
+    mockPrisma.race.findMany.mockResolvedValue([])
+    mockDiscord.createOrUpdateEventThread.mockResolvedValue({
+      ok: true,
+      threadId: 'evt-thread-nec',
+      mainMessageId: 'evt-msg-nec',
+    })
+
+    await refreshEventDiscussionThread({ eventId: 'evt-nec' })
+
+    expect(mockPrisma.event.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'evt-nec' },
+        select: expect.objectContaining({ sportingRuleset: true }),
+      })
+    )
+    expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: 'Nürburgring Endurance Championship',
+        sportingRuleset: 'NEC',
+      })
+    )
+
+    mockDiscord.createOrUpdateEventThread.mockClear()
+    await refreshEventDiscussionThread({ eventId: 'evt-nec', sportingRuleset: 'NONE' })
+    expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sportingRuleset: 'NONE',
+      })
+    )
+  })
+
   it('passes stored RaceTeam and Event discordMainMessageId and persists updated message IDs on sendTeamsAssignmentNotificationWithData', async () => {
     mockPrisma.event.findUnique.mockResolvedValue({ discordTeamThreads: {} })
     mockDiscord.createOrUpdateTeamThread.mockResolvedValueOnce({
@@ -848,6 +895,7 @@ describe('discordMainMessageId persistence (#435)', () => {
             trackConfig: null,
             tempValue: null,
             precipChance: null,
+            sportingRuleset: 'IMSA',
             discordTeamsThreadId: 'evt-thread-1',
             discordMainMessageId: 'evt-msg-1',
             discordTeamThreads: null,
@@ -881,12 +929,14 @@ describe('discordMainMessageId persistence (#435)', () => {
       expect.objectContaining({
         existingThreadId: 'team-thread-1',
         existingMainMessageId: 'stale-team-msg-1',
+        sportingRuleset: 'IMSA',
       })
     )
     expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledWith(
       expect.objectContaining({
         threadId: 'evt-thread-1',
         mainMessageId: 'evt-msg-1',
+        sportingRuleset: 'IMSA',
       })
     )
     expect(mockPrisma.raceTeam.updateMany).toHaveBeenCalledWith({
@@ -1380,6 +1430,7 @@ describe('refreshAllEventDiscordThreads', () => {
   it('deduplicates thread IDs across races/canonical+legacy, ignores whitespace-only IDs, trims padded IDs, and skips team threads matching the event thread', async () => {
     mockPrisma.event.findUnique.mockResolvedValue({
       ...makeRichEvent(),
+      sportingRuleset: 'IMSA',
       discordTeamsThreadId: '  evt-thread-1  ',
       discordTeamThreads: {
         'race-1': { 'team-1': 'team-thread-1', 'team-ws': '   ' },
@@ -1428,13 +1479,18 @@ describe('refreshAllEventDiscordThreads', () => {
     })
     expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledTimes(1)
     expect(mockDiscord.createOrUpdateEventThread).toHaveBeenCalledWith(
-      expect.objectContaining({ threadId: 'evt-thread-1', mainMessageId: 'evt-msg-1' })
+      expect.objectContaining({
+        threadId: 'evt-thread-1',
+        mainMessageId: 'evt-msg-1',
+        sportingRuleset: 'IMSA',
+      })
     )
     expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledTimes(1)
     expect(mockDiscord.createOrUpdateTeamThread).toHaveBeenCalledWith(
       expect.objectContaining({
         existingThreadId: 'team-thread-1',
         existingMainMessageId: 'team-msg-1',
+        sportingRuleset: 'IMSA',
       })
     )
   })

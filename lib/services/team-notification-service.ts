@@ -339,6 +339,7 @@ export async function refreshEventDiscussionThread(options: {
   trackConfig?: string | null
   tempValue?: number | null
   precipChance?: number | null
+  sportingRuleset?: string | null
   existingThreadId?: string | null
   existingMainMessageId?: string | null
   updateOnly?: boolean
@@ -350,6 +351,7 @@ export async function refreshEventDiscussionThread(options: {
       trackConfig: string | null
       tempValue: number | null
       precipChance: number | null
+      sportingRuleset?: string | null
       discordTeamsThreadId?: string | null
       discordMainMessageId?: string | null
       discordTeamThreads?: Prisma.JsonValue | null
@@ -377,6 +379,7 @@ export async function refreshEventDiscussionThread(options: {
           trackConfig: true,
           tempValue: true,
           precipChance: true,
+          sportingRuleset: true,
           discordTeamsThreadId: true,
           discordMainMessageId: true,
           discordTeamThreads: true,
@@ -463,6 +466,8 @@ export async function refreshEventDiscussionThread(options: {
     ...(eventData?.customCarClasses ?? []),
   ]
   const timeslots = buildEventTimeslots(allRaces, eventData?.discordTeamThreads, guildId)
+  const resolvedSportingRuleset =
+    options.sportingRuleset !== undefined ? options.sportingRuleset : eventData?.sportingRuleset
 
   const result = await createOrUpdateEventThread({
     eventName: options.eventName ?? eventData?.name ?? '',
@@ -472,6 +477,7 @@ export async function refreshEventDiscussionThread(options: {
     tempValue: options.tempValue !== undefined ? options.tempValue : eventData?.tempValue,
     precipChance:
       options.precipChance !== undefined ? options.precipChance : eventData?.precipChance,
+    ...(resolvedSportingRuleset !== undefined ? { sportingRuleset: resolvedSportingRuleset } : {}),
     carClasses,
     timeslots,
     threadId: previousThreadId ?? undefined,
@@ -1032,6 +1038,7 @@ export async function sendTeamsAssignmentNotificationWithData(
       trackConfig: event.trackConfig ?? undefined,
       tempValue: event.tempValue,
       precipChance: event.precipChance,
+      ...(event.sportingRuleset !== undefined ? { sportingRuleset: event.sportingRuleset } : {}),
       carClasses,
       timeslots,
       threadId: existingEventThreadId,
