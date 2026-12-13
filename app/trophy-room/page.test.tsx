@@ -651,7 +651,7 @@ describe('TrophyRoomPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('filters by Trophy Type and cumulative Award Tier (Bronze+, Silver+, Gold only) and syncs URL params', async () => {
+  it('filters by Trophy Type and exclusive Award Tier (Gold only, Silver only, Bronze only) and syncs URL params', async () => {
     const user = userEvent.setup()
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
@@ -669,18 +669,27 @@ describe('TrophyRoomPage', () => {
     const tierSelect = screen.getByLabelText('Award Tier')
     expect(tierSelect).toHaveValue('all')
     expect(Array.from(tierSelect.querySelectorAll('option')).map((o) => o.textContent)).toEqual([
-      'All Tiers (Bronze+)',
-      'Silver & above',
+      'All Tiers',
       'Gold only',
+      'Silver only',
+      'Bronze only',
     ])
 
-    // Silver & above -> keeps Gold + Silver (3 trophies paired into 2 items), drops Bronze Dentistry
+    // Silver only -> exclusively races with a Silver award (race-glen with Silver Dentistry), keeping its companion Gold Podium, dropping Gold-only & Bronze-only
     await user.selectOptions(tierSelect, 'silver')
     expect(mockPush).toHaveBeenCalledWith('/trophy-room?tier=silver', { scroll: false })
-    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Silver Dentistry · 2.33x/hr')).toBeInTheDocument()
     expect(screen.queryByText('Bronze Dentistry · 3.17x/hr')).not.toBeInTheDocument()
+    expect(screen.getByText('Showing 2 of 4 trophies · 1 Podium · 1 Dentistry')).toBeInTheDocument()
+
+    // Bronze only -> exclusively races with a Bronze award (race-glen-gtp)
+    await user.selectOptions(tierSelect, 'bronze')
+    expect(mockPush).toHaveBeenCalledWith('/trophy-room?tier=bronze', { scroll: false })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Bronze Dentistry · 3.17x/hr')).toBeInTheDocument()
     expect(
-      screen.getByText('Showing 3 of 4 trophies · 2 Podiums · 1 Dentistry')
+      screen.getByText('Showing 1 of 4 trophies · 0 Podiums · 1 Dentistry')
     ).toBeInTheDocument()
 
     // Gold only -> keeps BOTH races with a Gold award AND preserves companion Silver Dentistry on race-glen
@@ -1012,7 +1021,11 @@ describe('TrophyRoomPage', () => {
     // Team Cabinet Summary quick filters strip renders directly below the filter box
     const cabinetSummary = screen.getByLabelText('Team cabinet summary')
     expect(within(cabinetSummary).getByText('Gold Podiums')).toBeInTheDocument()
-    expect(within(cabinetSummary).getByText('Dentistry')).toBeInTheDocument()
+    expect(within(cabinetSummary).getByText('Silver Podiums')).toBeInTheDocument()
+    expect(within(cabinetSummary).getByText('Bronze Podiums')).toBeInTheDocument()
+    expect(within(cabinetSummary).getByText('Gold Dentistry')).toBeInTheDocument()
+    expect(within(cabinetSummary).getByText('Silver Dentistry')).toBeInTheDocument()
+    expect(within(cabinetSummary).getByText('Bronze Dentistry')).toBeInTheDocument()
 
     // Expand View Options -> defaults are Ornate icons, Standard background, Carbon surface, Hero Only
     await user.click(viewOptionsToggle)
@@ -1560,43 +1573,117 @@ describe('TrophyRoomPage', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('filters cumulatively and syncs URL when clicking Team Cabinet Summary quick filter stats', async () => {
+  it('filters exclusively and syncs URL, counts, and dropdown when clicking all 6 Team Cabinet Summary quick filter stats', async () => {
     const user = userEvent.setup()
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
     vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    // Fixture covering every Podium & Dentistry tier (Gold/Silver/Bronze) so every quick filter proves non-empty exclusive matching
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      ...sampleResults,
+      {
+        ...sampleResults[0],
+        id: 'race-silver-podium-gold-dentistry',
+        subsessionId: 88880011,
+        eventName: 'Daytona 24hr Special',
+        finishPositionInClass: 2, // Silver Podium
+        raceDurationMins: 360,
+        incidents: 6, // 1.00x/hr -> Gold Dentistry
+      },
+      {
+        ...sampleResults[0],
+        id: 'race-bronze-podium',
+        subsessionId: 88880012,
+        eventName: 'Spa 6hr Endurance',
+        finishPositionInClass: 3, // Bronze Podium
+        raceDurationMins: 360,
+        incidents: 30, // 5.00x/hr -> no Dentistry
+      },
+    ] as any)
 
     render(await TrophyRoomPage({}))
 
     const cabinet = screen.getByLabelText('Team cabinet summary')
-    const goldPodiumBtn = within(cabinet).getByRole('button', { name: /^\d+ Gold Podiums/i })
-    const silverPodiumBtn = within(cabinet).getByRole('button', { name: /^\d+ Silver Podiums/i })
-    const dentistryBtn = within(cabinet).getByRole('button', { name: /^\d+ Dentistry/i })
+    const tierSelect = screen.getByLabelText('Award Tier')
+    const goldPodiumBtn = within(cabinet).getByRole('button', { name: /^2 Gold Podiums/i })
+    const silverPodiumBtn = within(cabinet).getByRole('button', { name: /^1 Silver Podiums/i })
+    const bronzePodiumBtn = within(cabinet).getByRole('button', { name: /^1 Bronze Podiums/i })
+    const goldDentistryBtn = within(cabinet).getByRole('button', { name: /^1 Gold Dentistry/i })
+    const silverDentistryBtn = within(cabinet).getByRole('button', {
+      name: /^1 Silver Dentistry/i,
+    })
+    const bronzeDentistryBtn = within(cabinet).getByRole('button', {
+      name: /^1 Bronze Dentistry/i,
+    })
 
+    // Gold Podiums -> race-glen + race-hosted-solo (2 races)
     await user.click(goldPodiumBtn)
     expect(goldPodiumBtn).toHaveAttribute('aria-pressed', 'true')
-    expect(mockPush).toHaveBeenCalledWith('/trophy-room?type=podium&tier=gold', { scroll: false })
-    // race-glen (Gold Podium) + race-hosted-solo (Gold Podium)
+    expect(tierSelect).toHaveValue('gold')
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=podium&tier=gold', {
+      scroll: false,
+    })
     expect(screen.getAllByRole('article')).toHaveLength(2)
 
-    // Clicking active quick filter again clears back to all 3 races
+    // Clicking active quick filter again clears back to all 5 races and pushes clean '/trophy-room'
     await user.click(goldPodiumBtn)
     expect(goldPodiumBtn).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getAllByRole('article')).toHaveLength(3)
+    expect(tierSelect).toHaveValue('all')
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room', { scroll: false })
+    expect(screen.getAllByRole('article')).toHaveLength(5)
 
-    // Silver Podiums shortcut filters cumulatively to Silver+ Podiums (Gold & Silver)
+    // Silver Podiums -> exclusively Daytona 24hr Special (1 race)
     await user.click(silverPodiumBtn)
     expect(silverPodiumBtn).toHaveAttribute('aria-pressed', 'true')
-    expect(mockPush).toHaveBeenCalledWith('/trophy-room?type=podium&tier=silver', { scroll: false })
-    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(tierSelect).toHaveValue('silver')
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=podium&tier=silver', {
+      scroll: false,
+    })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Daytona 24hr Special')).toBeInTheDocument()
 
-    // Clicking Dentistry filters to races with Dentistry awards (race-glen + race-glen-gtp)
-    await user.click(dentistryBtn)
-    expect(dentistryBtn).toHaveAttribute('aria-pressed', 'true')
-    expect(mockPush).toHaveBeenCalledWith('/trophy-room?type=dentistry', { scroll: false })
-    expect(screen.getAllByRole('article')).toHaveLength(2)
+    // Switching directly to Bronze Podiums clears aria-pressed on Silver Podiums -> Spa 6hr Endurance
+    await user.click(bronzePodiumBtn)
+    expect(silverPodiumBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(bronzePodiumBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(tierSelect).toHaveValue('bronze')
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=podium&tier=bronze', {
+      scroll: false,
+    })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Spa 6hr Endurance')).toBeInTheDocument()
+
+    // Gold Dentistry -> exclusively Daytona 24hr Special (1 race)
+    await user.click(goldDentistryBtn)
+    expect(bronzePodiumBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(goldDentistryBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(tierSelect).toHaveValue('gold')
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=dentistry&tier=gold', {
+      scroll: false,
+    })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('Daytona 24hr Special')).toBeInTheDocument()
+
+    // Silver Dentistry -> exclusively race-glen (1 race)
+    await user.click(silverDentistryBtn)
+    expect(goldDentistryBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(silverDentistryBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(tierSelect).toHaveValue('silver')
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=dentistry&tier=silver', {
+      scroll: false,
+    })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+
+    // Bronze Dentistry -> exclusively race-glen-gtp (1 race)
+    await user.click(bronzeDentistryBtn)
+    expect(silverDentistryBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(bronzeDentistryBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(tierSelect).toHaveValue('bronze')
+    expect(mockPush).toHaveBeenLastCalledWith('/trophy-room?type=dentistry&tier=bronze', {
+      scroll: false,
+    })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
   })
 
   it('propagates real RaceResult.splitCount from PostgreSQL into ClubhouseWallView without estimated-split fallback notice', async () => {

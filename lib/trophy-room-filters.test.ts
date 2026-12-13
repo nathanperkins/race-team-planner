@@ -240,18 +240,26 @@ describe('parseTrophyRoomFilters', () => {
 })
 
 describe('individual filter predicates', () => {
-  it('enforces cumulative Award Tier filtering (Bronze+, Silver+, Gold only)', () => {
+  it('enforces exclusive Award Tier filtering (All Tiers, Gold only, Silver only, Bronze only)', () => {
     expect(matchesTrophyTier('GOLD', 'all')).toBe(true)
     expect(matchesTrophyTier('SILVER', 'all')).toBe(true)
     expect(matchesTrophyTier('BRONZE', 'all')).toBe(true)
 
-    expect(matchesTrophyTier('GOLD', 'silver')).toBe(true)
-    expect(matchesTrophyTier('SILVER', 'silver')).toBe(true)
-    expect(matchesTrophyTier('BRONZE', 'silver')).toBe(false)
-
     expect(matchesTrophyTier('GOLD', 'gold')).toBe(true)
     expect(matchesTrophyTier('SILVER', 'gold')).toBe(false)
     expect(matchesTrophyTier('BRONZE', 'gold')).toBe(false)
+
+    expect(matchesTrophyTier('GOLD', 'silver')).toBe(false)
+    expect(matchesTrophyTier('SILVER', 'silver')).toBe(true)
+    expect(matchesTrophyTier('BRONZE', 'silver')).toBe(false)
+
+    expect(matchesTrophyTier('GOLD', 'bronze')).toBe(false)
+    expect(matchesTrophyTier('SILVER', 'bronze')).toBe(false)
+    expect(matchesTrophyTier('BRONZE', 'bronze')).toBe(true)
+
+    expect(parseTrophyRoomFilters({ tier: 'bronze' }).tier).toBe('bronze')
+    expect(parseTrophyRoomFilters({ tier: 'bronze-only' }).tier).toBe('bronze')
+    expect(parseTrophyRoomFilters({ tier: 'silver-only' }).tier).toBe('silver')
   })
 
   it('matches My Trophies via viewerDrove flag or viewerCustomerId fallback', () => {
@@ -279,7 +287,7 @@ describe('individual filter predicates', () => {
 })
 
 describe('applyTrophyDisplayItemFilters', () => {
-  it('keeps BOTH podium and dentistry awards on a race when EITHER award meets the selected tier', () => {
+  it('keeps BOTH podium and dentistry awards on a race when EITHER award matches the selected exclusive tier', () => {
     const items = buildTrophyDisplayItems(makeSampleCards(), { paired: true })
     expect(items).toHaveLength(3)
 
@@ -299,6 +307,14 @@ describe('applyTrophyDisplayItemFilters', () => {
     expect(goldResult.filteredItems[1].dentistry?.tier).toBe('GOLD')
     expect(goldResult.filteredCards).toHaveLength(4)
 
+    // Type = Podium + Tier = Silver -> exclusively Silver Podium (daytona-gtp), NOT Gold Podium (glen-gt3)
+    const silverPodium = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'podium',
+      tier: 'silver',
+    })
+    expect(silverPodium.filteredItems.map((i) => i.raceResultId)).toEqual(['daytona-gtp'])
+
     // Type = Dentistry + Tier = Gold -> only daytona-gtp (which earned Gold Dentistry), keeping both honors
     const goldDentistry = applyTrophyDisplayItemFilters(items, {
       ...DEFAULT_TROPHY_ROOM_FILTERS,
@@ -308,6 +324,30 @@ describe('applyTrophyDisplayItemFilters', () => {
     expect(goldDentistry.filteredItems.map((i) => i.raceResultId)).toEqual(['daytona-gtp'])
     expect(goldDentistry.filteredItems[0].podium?.tier).toBe('SILVER')
     expect(goldDentistry.filteredItems[0].dentistry?.tier).toBe('GOLD')
+
+    // Type = All + Tier = Silver -> races with either Silver Podium or Silver Dentistry (both glen-gt3 & daytona-gtp)
+    const allSilver = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'all',
+      tier: 'silver',
+    })
+    expect(allSilver.filteredItems.map((i) => i.raceResultId)).toEqual(['glen-gt3', 'daytona-gtp'])
+
+    // Type = Podium + Tier = Bronze -> exclusively Bronze Podium (spa-lmp2)
+    const bronzePodium = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'podium',
+      tier: 'bronze',
+    })
+    expect(bronzePodium.filteredItems.map((i) => i.raceResultId)).toEqual(['spa-lmp2'])
+
+    // Type = Dentistry + Tier = Bronze -> exclusively Bronze Dentistry (spa-lmp2)
+    const bronzeDentistry = applyTrophyDisplayItemFilters(items, {
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'dentistry',
+      tier: 'bronze',
+    })
+    expect(bronzeDentistry.filteredItems.map((i) => i.raceResultId)).toEqual(['spa-lmp2'])
   })
 
   it('canonicalizes case-insensitive Car Class filter and disables dropdown cleanly when 0-1 classes exist', () => {
@@ -370,6 +410,25 @@ describe('URL serialization round-trip', () => {
       Object.fromEntries(new URLSearchParams(href.split('?')[1]).entries())
     )
     expect(parsedBack).toEqual(custom)
+
+    const bronzeHref = buildTrophyRoomHref(
+      { timeframe: 'rolling', rollingWindow: '1y' },
+      {
+        ...DEFAULT_TROPHY_ROOM_FILTERS,
+        type: 'dentistry',
+        tier: 'bronze',
+      }
+    )
+    expect(bronzeHref).toBe('/trophy-room?type=dentistry&tier=bronze')
+    expect(
+      parseTrophyRoomFilters(
+        Object.fromEntries(new URLSearchParams(bronzeHref.split('?')[1]).entries())
+      )
+    ).toEqual({
+      ...DEFAULT_TROPHY_ROOM_FILTERS,
+      type: 'dentistry',
+      tier: 'bronze',
+    })
 
     const viewHref = buildTrophyRoomHref(
       { timeframe: 'rolling', rollingWindow: '1y' },

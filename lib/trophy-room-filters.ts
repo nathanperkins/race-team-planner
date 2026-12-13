@@ -11,7 +11,7 @@ import {
 } from '@/lib/trophy-utils'
 
 export type TrophyRoomTypeFilter = 'all' | 'podium' | 'dentistry'
-export type TrophyRoomTierFilter = 'all' | 'silver' | 'gold'
+export type TrophyRoomTierFilter = 'all' | 'gold' | 'silver' | 'bronze'
 export type TrophyRoomViewMode = 'plaques' | 'wall' | 'clubhouse'
 export type TrophyIconStyle = 'ornate' | 'standard'
 export type TrophyBorderStyle = 'ornate' | 'standard'
@@ -254,9 +254,10 @@ export const TROPHY_TIER_OPTIONS: ReadonlyArray<{
   value: TrophyRoomTierFilter
   label: string
 }> = [
-  { value: 'all', label: 'All Tiers (Bronze+)' },
-  { value: 'silver', label: 'Silver & above' },
+  { value: 'all', label: 'All Tiers' },
   { value: 'gold', label: 'Gold only' },
+  { value: 'silver', label: 'Silver only' },
+  { value: 'bronze', label: 'Bronze only' },
 ]
 
 const MAX_FILTER_PARAM_LENGTH = 200
@@ -286,12 +287,14 @@ export function parseTrophyTierParam(raw: string | undefined): TrophyRoomTierFil
   if (normalized === 'gold' || normalized === 'gold-only') return 'gold'
   if (
     normalized === 'silver' ||
+    normalized === 'silver-only' ||
     normalized === 'silver-above' ||
     normalized === 'silver+' ||
     normalized === 'silver_plus'
   ) {
     return 'silver'
   }
+  if (normalized === 'bronze' || normalized === 'bronze-only') return 'bronze'
   return 'all'
 }
 
@@ -506,7 +509,8 @@ export function parseTrophyRoomFilters(
 
 export function matchesTrophyTier(cardTier: TrophyTier, filterTier: TrophyRoomTierFilter): boolean {
   if (filterTier === 'gold') return cardTier === 'GOLD'
-  if (filterTier === 'silver') return cardTier === 'GOLD' || cardTier === 'SILVER'
+  if (filterTier === 'silver') return cardTier === 'SILVER'
+  if (filterTier === 'bronze') return cardTier === 'BRONZE'
   return true
 }
 
