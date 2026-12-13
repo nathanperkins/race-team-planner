@@ -1845,13 +1845,16 @@ describe('TrophyRoomPage', () => {
       await user.click(screen.getByRole('button', { name: 'Next' }))
       await user.click(screen.getByRole('button', { name: 'Next' }))
       const firstArticle = screen.getAllByRole('article')[0]
-      await waitFor(() => expect(firstArticle).toHaveAttribute('data-tour-active', 'true'))
-      expect(firstArticle).toHaveAttribute('data-tour-spotlight', 'true')
+      await waitFor(() => {
+        expect(firstArticle).toHaveAttribute('data-tour-active', 'true')
+        expect(firstArticle).toHaveAttribute('data-tour-spotlight', 'true')
+      })
 
       // Closing tour removes overlay and clears active attributes
       await user.click(screen.getByRole('button', { name: 'Done' }))
       expect(screen.queryByTestId('tour-spotlight-overlay')).not.toBeInTheDocument()
       expect(firstArticle).not.toHaveAttribute('data-tour-active')
+      expect(firstArticle).not.toHaveAttribute('data-tour-spotlight')
     } finally {
       rectSpy.mockRestore()
       Object.defineProperty(window, 'innerWidth', { value: origInnerWidth, configurable: true })

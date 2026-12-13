@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.10.2 {#version-1.10.2}
+
+**Released on <time datetime="2026-12-13">December 13, 2026</time>**
+
+[1 issue completed][Milestone 23] by **[Nathan]**.
+
+### Highlights
+
+Version 1.10.2 stabilizes the Trophy Room walkthrough spotlight test in CI by awaiting its `requestAnimationFrame`-scheduled spotlight measurement.
+
+### Testing & CI
+
+- **Fix flaky `TrophyRoomTour` spotlight test assertion in CI** - Awaited the `requestAnimationFrame`-driven `data-tour-spotlight` attribute inside `waitFor` alongside `data-tour-active` (and asserted its cleanup on tour close) in `app/trophy-room/page.test.tsx` so CI no longer races ahead of the spotlight measurement frame ([#481](https://github.com/nathanperkins/race-team-planner/issues/481) by [Nathan])
+
 ## Version 1.10.1 {#version-1.10.1}
 
 **Released on <time datetime="2026-12-13">December 13, 2026</time>**
@@ -686,5 +700,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 19]: https://github.com/nathanperkins/race-team-planner/milestone/19
 [Milestone 20]: https://github.com/nathanperkins/race-team-planner/milestone/20
 [Milestone 22]: https://github.com/nathanperkins/race-team-planner/milestone/22
+[Milestone 23]: https://github.com/nathanperkins/race-team-planner/milestone/23
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
