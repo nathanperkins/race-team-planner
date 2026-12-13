@@ -180,6 +180,8 @@ export interface IRacingSubsessionResult {
   /** Derived race-only duration in minutes when available from lap stats or session_minutes. */
   raceDurationMins: number | null
   carsOverall: number
+  /** Total number of splits in this timeslot (from iRacing `associated_subsession_ids.length`). */
+  splitCount: number | null
   /** Class field size keyed by iRacing car_class_id. */
   carsByClass: Record<number, number>
   teamEntries: IRacingTeamResultEntry[]
@@ -1488,6 +1490,7 @@ function getMockSubsessionResult(subsessionId: number): IRacingSubsessionResult 
     eventLapsComplete: 312,
     raceDurationMins: 720,
     carsOverall: 42,
+    splitCount: 12,
     carsByClass: {
       2708: 22,
       4029: 20,
@@ -1817,12 +1820,29 @@ function parseDriverResults(rawDrivers: unknown): IRacingResultDriver[] {
 }
 
 /**
+ * Extracts the total number of splits for a timeslot from iRacing's
+ * `associated_subsession_ids` array on `/data/results/get`.
+ * Deduplicates positive safe integers and returns `null` when missing or empty.
+ */
+function extractSplitCount(raw: Record<string, unknown>): number | null {
+  if (!Array.isArray(raw.associated_subsession_ids)) return null
+  const uniqueIds = new Set<number>()
+  for (const item of raw.associated_subsession_ids) {
+    const id = asPositiveSafeInteger(item)
+    if (id !== null) {
+      uniqueIds.add(id)
+    }
+  }
+  return uniqueIds.size > 0 ? uniqueIds.size : null
+}
+
+/**
  * Parses a raw iRacing `/data/results/get` payload into a normalized
  * `IRacingSubsessionResult`, locating the Race simsession (`simsession_type === 6`),
  * normalizing 0-based finish positions to 1-based, computing class & overall field
- * counts, deriving race-only duration, extracting all team entries and drivers
- * (including 0-lap registered drivers and negative `team_id` values), and also
- * extracting solo race entries into `soloEntries`.
+ * counts, deriving race-only duration, extracting total timeslot split counts,
+ * extracting all team entries and drivers (including 0-lap registered drivers and
+ * negative `team_id` values), and also extracting solo race entries into `soloEntries`.
  *
  * Returns `null` when the payload is invalid or contains no Race simsession.
  */
@@ -2012,6 +2032,7 @@ export function parseSubsessionResult(raw: unknown): IRacingSubsessionResult | n
     eventLapsComplete,
     raceDurationMins: deriveRaceDurationMins(raw, raceSummary),
     carsOverall,
+    splitCount: extractSplitCount(raw),
     carsByClass,
     teamEntries,
     soloEntries,

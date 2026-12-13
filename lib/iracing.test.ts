@@ -1415,6 +1415,55 @@ describe('parseSubsessionResult', () => {
     expect(parseSubsessionResult({ subsession_id: -5 })).toBeNull()
     expect(parseSubsessionResult(makeRawSubsessionPayload({ start_time: 'not-a-date' }))).toBeNull()
   })
+
+  it('extracts deduplicated splitCount from associated_subsession_ids and returns null when missing or empty', () => {
+    const multiSplit = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        associated_subsession_ids: [
+          80123456,
+          80123457,
+          80123458,
+          80123457,
+          80123459.5,
+          -1,
+          0,
+          'bad',
+        ],
+      })
+    )
+    expect(multiSplit?.splitCount).toBe(3)
+
+    const singleSplit = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        associated_subsession_ids: [80123456],
+      })
+    )
+    expect(singleSplit?.splitCount).toBe(1)
+
+    const emptySplits = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        associated_subsession_ids: [],
+      })
+    )
+    expect(emptySplits?.splitCount).toBeNull()
+
+    const allInvalidSplits = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        associated_subsession_ids: [0, -1, 1.5, 'bad'],
+      })
+    )
+    expect(allInvalidSplits?.splitCount).toBeNull()
+
+    const nonArraySplits = parseSubsessionResult(
+      makeRawSubsessionPayload({
+        associated_subsession_ids: 'not-an-array',
+      })
+    )
+    expect(nonArraySplits?.splitCount).toBeNull()
+
+    const missingSplits = parseSubsessionResult(makeRawSubsessionPayload())
+    expect(missingSplits?.splitCount).toBeNull()
+  })
 })
 
 describe('searchSeriesResults and fetchSubsessionResult (network, auth, and dev mock mode)', () => {
