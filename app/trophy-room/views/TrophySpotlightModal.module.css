@@ -13,8 +13,9 @@
 .dialog {
   position: relative;
   width: 100%;
-  max-width: 40rem;
-  max-height: min(90vh, 52rem);
+  max-width: 42rem;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
   overflow-y: auto;
   border-radius: 1.125rem;
   background-color: #0f172a;
@@ -39,6 +40,7 @@
 
 .hero {
   position: relative;
+  flex-shrink: 0;
   padding: 1.5rem 1.5rem 1.25rem;
   border-bottom: 1px solid rgba(51, 65, 85, 0.85);
 }
@@ -176,8 +178,8 @@
   align-items: center;
   text-align: center;
   gap: 0.75rem;
-  padding-right: 6.75rem;
-  padding-left: 6.75rem;
+  padding-right: 0.5rem;
+  padding-left: 0.5rem;
 }
 
 .emblemStage {
@@ -275,6 +277,7 @@
 }
 
 .body {
+  flex-shrink: 0;
   padding: 1.25rem 1.5rem;
   display: flex;
   flex-direction: column;
@@ -386,6 +389,7 @@
 }
 
 .footer {
+  flex-shrink: 0;
   padding: 1rem 1.5rem 1.25rem;
   border-top: 1px solid rgba(51, 65, 85, 0.85);
   background-color: rgba(15, 23, 42, 0.92);
@@ -471,24 +475,27 @@
   border: 0;
 }
 
+@media (max-width: 36.25em) {
+  .heroTop {
+    padding-top: 2.45rem;
+    padding-right: 0.25rem;
+    padding-left: 0.25rem;
+  }
+}
+
 @media (max-width: 520px) {
   .backdrop {
     padding: 0.5rem;
   }
 
   .dialog {
-    max-height: 92dvh;
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
     border-radius: 0.9rem;
   }
 
   .hero {
     padding: 1.15rem 1rem 1rem;
-  }
-
-  .heroTop {
-    padding-top: 2.45rem;
-    padding-right: 0.25rem;
-    padding-left: 0.25rem;
   }
 
   .emblem {

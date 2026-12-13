@@ -121,8 +121,7 @@
   transition: transform 65ms linear;
 }
 
-.plaque:has(.inspectButton:focus-visible),
-.plaque:has(.heroCardTrigger:focus-visible) {
+.plaque:has(.plaqueCardTrigger:focus-visible) {
   outline: 2px solid #38bdf8;
   outline-offset: 4px;
   border-radius: 6px;
@@ -719,7 +718,7 @@
   color: #6ee7b7;
 }
 
-/* Crew Chips & Engraved Footer (no stacking context so .inspectButton::after covers full plaque) */
+/* Crew Chips & Engraved Footer (no stacking context so .plaqueCardTrigger covers full plaque) */
 .plaqueBottom {
   padding: 12px 6px 2px;
   display: flex;
@@ -750,53 +749,6 @@
   color: #94a3b8;
   font-weight: 500;
   white-space: nowrap;
-}
-
-.plaqueFooterActions {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.inspectButton {
-  position: static;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  color: #cbd5e1;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.2;
-  cursor: pointer;
-  transition:
-    color 150ms ease,
-    border-color 150ms ease,
-    background-color 150ms ease;
-}
-
-/* Stretched hit area makes the entire plaque face inspectable without nesting interactive elements */
-.inspectButton::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-}
-
-.inspectButton:hover {
-  color: #f8fafc;
-  border-color: rgba(226, 232, 240, 0.45);
-  background: rgba(30, 41, 59, 0.85);
-}
-
-.inspectButton:focus-visible {
-  outline: 2px solid #38bdf8;
-  outline-offset: 2px;
 }
 
 /* Responsive Breakpoints */
@@ -922,7 +874,7 @@
   color: #fde68a;
 }
 
-/* No stacking context (z-index) so .awardRow (z-index: 9) tooltips stay above .heroCardTrigger (z-index: 6) */
+/* No stacking context (z-index) so .awardRow (z-index: 9) tooltips stay above .plaqueCardTrigger (z-index: 6) */
 .heroGrid {
   position: relative;
   display: grid;
@@ -985,7 +937,7 @@
   color: #fcd34d;
 }
 
-.heroCardTrigger {
+.plaqueCardTrigger {
   position: absolute;
   inset: 0;
   z-index: 6;
@@ -1015,9 +967,9 @@
   grid-column: 1 / -1;
 }
 
+/* No stacking context (z-index) so .awardRow (z-index: 9) tooltips stay above .plaqueCardTrigger (z-index: 6) */
 .wideBody {
   position: relative;
-  z-index: 4;
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
   gap: 18px;
@@ -1154,11 +1106,6 @@
     font-size: 12px;
   }
 
-  .inspectButton {
-    padding: 6px 11px;
-    min-height: 34px;
-  }
-
   .dualCrests {
     gap: 4px;
   }
@@ -1206,8 +1153,7 @@
   .plaque,
   .plaqueStage,
   .medallionSvg,
-  .foilSheen,
-  .inspectButton {
+  .foilSheen {
     transition: none;
     animation: none;
     transform: none;

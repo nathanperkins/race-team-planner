@@ -200,7 +200,7 @@ describe('parseTrophyRoomFilters', () => {
     expect(DEFAULT_TROPHY_BORDER_STYLE).toBe('standard')
     expect(DEFAULT_TROPHY_SURFACE_STYLE).toBe('carbon')
     expect(DEFAULT_TROPHY_PLAQUES_SPECIALS).toBe('hero')
-    expect(DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT).toBe('top-and-shelf')
+    expect(DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT).toBe('nailed-above')
     expect(parseClubhousePlaqueLayoutParam('nailed-above')).toBe('nailed-above')
     expect(parseClubhousePlaqueLayoutParam('mixed')).toBe('mixed')
     expect(parseClubhousePlaqueLayoutParam('top-and-shelf')).toBe('top-and-shelf')
@@ -469,14 +469,14 @@ describe('URL serialization round-trip', () => {
         clubhouseSizeMetric: 'overall',
         clubhouseDualLayout: 'own-shelf',
         clubhouseCuration: 'bays',
-        clubhousePlaqueLayout: 'nailed-above',
+        clubhousePlaqueLayout: 'top-and-shelf',
         clubhouseJitter: 'chaotic',
         clubhouseLabels: 'minimal',
         trophy: 'res_42',
       }
     )
     expect(clubhouseHref).toBe(
-      '/trophy-room?view=clubhouse&size=overall&dual=own-shelf&shelf=bays&plaques=nailed-above&jitter=chaotic&labels=minimal&trophy=res_42'
+      '/trophy-room?view=clubhouse&size=overall&dual=own-shelf&shelf=bays&plaques=top-and-shelf&jitter=chaotic&labels=minimal&trophy=res_42'
     )
     expect(
       parseTrophyRoomFilters(
@@ -488,7 +488,7 @@ describe('URL serialization round-trip', () => {
       clubhouseSizeMetric: 'overall',
       clubhouseDualLayout: 'own-shelf',
       clubhouseCuration: 'bays',
-      clubhousePlaqueLayout: 'nailed-above',
+      clubhousePlaqueLayout: 'top-and-shelf',
       clubhouseJitter: 'chaotic',
       clubhouseLabels: 'minimal',
       trophy: 'res_42',

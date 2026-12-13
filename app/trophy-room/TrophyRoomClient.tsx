@@ -192,7 +192,7 @@ const DEFAULT_VIEW_OPTIONS_BY_VIEW: StoredViewOptionsByView = Object.freeze({
 
 const SEARCH_DEBOUNCE_MS = 250
 const VIEW_PREFERENCE_STORAGE_KEY = 'srg:trophy-room:view'
-const VIEW_OPTIONS_STORAGE_KEY = 'srg:trophy-room:view-options:v1'
+const VIEW_OPTIONS_STORAGE_KEY = 'srg:trophy-room:view-options:v2'
 
 const VIEW_OPTION_TOOLTIPS: Record<TrophyRoomViewMode, string> = {
   plaques: 'Engraved metallic award plaques grouped by season.',

@@ -101,6 +101,7 @@ export interface TrophyCardBase {
   startTime: Date
   seasonLabel: string
   strengthOfField: number
+  finishPositionInClass?: number | null
   carsInClass?: number
   carsOverall?: number | null
   splitCount?: number | null
@@ -145,6 +146,7 @@ export interface TrophyDisplayItem {
   startTime: Date
   seasonLabel: string
   strengthOfField: number
+  finishPositionInClass: number | null
   carsInClass: number
   carsOverall: number
   splitCount: number | null
@@ -369,6 +371,36 @@ export function formatDentistryBadge(award: DentistryAward): string {
 export function formatDentistrySummary(incidents: number, durationMins: number): string {
   const durationLabel = formatTrophyDuration(durationMins)
   return durationLabel ? `${incidents}x in ${durationLabel}` : `${incidents}x`
+}
+
+function normalizePositiveInt(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null
+  }
+  const truncated = Math.trunc(value)
+  return truncated > 0 ? truncated : null
+}
+
+/**
+ * Formats a compact race finish stat (e.g. `P7/22` or `P7 / 22`) for marquee hero boxes.
+ * Omits the denominator when `carsInClass` is missing or smaller than `finishPositionInClass`
+ * (preventing fallback `carsInClass: 1` values from rendering `P7/1`), and falls back to `'FIN'`
+ * only when no valid positive finish position is available.
+ */
+export function formatTrophyFinishStat(
+  finishPositionInClass: number | null | undefined,
+  carsInClass: number | null | undefined,
+  separator = '/'
+): string {
+  const finishPos = normalizePositiveInt(finishPositionInClass)
+  if (finishPos === null) {
+    return 'FIN'
+  }
+  const fieldSize = normalizePositiveInt(carsInClass)
+  if (fieldSize !== null && fieldSize >= finishPos) {
+    return `P${finishPos}${separator}${fieldSize}`
+  }
+  return `P${finishPos}`
 }
 
 /**
@@ -620,6 +652,7 @@ export function expandTrophyCards(
         ? Math.trunc(result.lapsComplete)
         : null
 
+    const finishPositionInClass = normalizePositiveInt(result.finishPositionInClass)
     const carsInClass =
       typeof result.carsInClass === 'number' &&
       Number.isFinite(result.carsInClass) &&
@@ -652,6 +685,7 @@ export function expandTrophyCards(
       startTime,
       seasonLabel: getIracingSeasonLabel(startTime),
       strengthOfField: result.strengthOfField,
+      finishPositionInClass,
       carsInClass,
       carsOverall,
       splitCount,
@@ -693,6 +727,7 @@ function createDisplayItemFromCard(card: TrophyCard, itemId: string): TrophyDisp
   const dentistry = card.kind === 'DENTISTRY' ? card : null
   const raceDurationMins =
     card.kind === 'DENTISTRY' ? card.raceDurationMins : (card.raceDurationMins ?? null)
+  const finishPositionInClass = normalizePositiveInt(card.finishPositionInClass)
   const carsInClass =
     card.kind === 'PODIUM'
       ? card.carsInClass
@@ -716,6 +751,7 @@ function createDisplayItemFromCard(card: TrophyCard, itemId: string): TrophyDisp
     startTime: card.startTime,
     seasonLabel: card.seasonLabel,
     strengthOfField: card.strengthOfField,
+    finishPositionInClass,
     carsInClass,
     carsOverall,
     splitCount: card.splitCount ?? null,
@@ -766,10 +802,17 @@ export function buildTrophyDisplayItems(
       existing.podium = card
       existing.primaryTier = card.tier
       existing.primaryKind = 'PODIUM'
+      const normalizedFinish = normalizePositiveInt(card.finishPositionInClass)
+      if (normalizedFinish !== null) {
+        existing.finishPositionInClass = normalizedFinish
+      }
     } else {
       existing.dentistry = card
       if (existing.raceDurationMins === null) {
         existing.raceDurationMins = card.raceDurationMins
+      }
+      if (existing.finishPositionInClass === null) {
+        existing.finishPositionInClass = normalizePositiveInt(card.finishPositionInClass)
       }
     }
 

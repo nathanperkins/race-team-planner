@@ -17,6 +17,7 @@ import {
   formatPodiumAccessibleLabel,
   formatPodiumBadge,
   formatTrophyDuration,
+  formatTrophyFinishStat,
   groupTrophyDisplayItemsBySeason,
   type TrophyDisplayItem,
   type TrophyTier,
@@ -263,11 +264,11 @@ function MarqueeHeroBanner({
   const isoDate = toIsoDate(item.startTime)
   const durationLabel = item.raceDurationMins ? formatTrophyDuration(item.raceDurationMins) : ''
 
-  const finishVal = item.podium
-    ? `P${Math.trunc(item.podium.finishPositionInClass)}${
-        item.podium.carsInClass > 0 ? ` / ${Math.trunc(item.podium.carsInClass)}` : ''
-      }`
-    : 'FIN'
+  const finishVal = formatTrophyFinishStat(
+    item.podium?.finishPositionInClass ?? item.finishPositionInClass,
+    item.podium?.carsInClass ?? item.carsInClass,
+    ' / '
+  )
 
   const cleanVal = item.dentistry ? `${item.dentistry.award.incidentsPerHour.toFixed(2)}x/hr` : '—'
   const cleanSub = item.dentistry ? `${item.dentistry.award.incidents}x total` : 'Podium Honor'
@@ -523,6 +524,13 @@ function TimelinePlaque({
       >
         <div className={styles.classBar} aria-hidden="true" />
 
+        <button
+          type="button"
+          className={styles.plaqueCardTrigger}
+          onClick={() => onInspect(item)}
+          aria-label={`Inspect trophy details for ${item.eventName}`}
+        />
+
         <div className={styles.plaqueInner}>
           <EmblemBay item={item} iconStyle={iconStyle} />
 
@@ -604,20 +612,6 @@ function TimelinePlaque({
                   <span className={`${styles.plaqueStatV} ${styles.mono}`}>{durationLabel}</span>
                 </div>
               ) : null}
-            </div>
-
-            <div className={styles.plaqueActions}>
-              <button
-                type="button"
-                className={styles.plaqueInspectButton}
-                onClick={() => onInspect(item)}
-                aria-label={`Inspect trophy details for ${item.eventName}`}
-              >
-                <span>Inspect</span>
-                <span className={styles.inspectArrow} aria-hidden="true">
-                  →
-                </span>
-              </button>
             </div>
           </div>
         </div>
