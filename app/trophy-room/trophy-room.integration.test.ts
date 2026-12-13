@@ -80,6 +80,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   vi.clearAllMocks()
   window.localStorage.clear()
+  window.localStorage.setItem('srg:trophy-room:tour-seen:v1', '1')
   mockCookieGet.mockReturnValue(undefined)
   mockAuth.mockResolvedValue({
     user: {
@@ -102,7 +103,7 @@ afterAll(async () => {
   await testPrisma.$disconnect()
 })
 
-describe('Trophy Room real PostgreSQL integration (#414, #413, #385)', () => {
+describe('Trophy Room real PostgreSQL integration (#414, #413, #385, #448)', () => {
   it('allows regular non-admin members to view graduated Podiums + Dentistry Awards without preview banner and honors My Trophies', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'))
@@ -125,14 +126,15 @@ describe('Trophy Room real PostgreSQL integration (#414, #413, #385)', () => {
 
     expect(mockRedirect).not.toHaveBeenCalled()
     expect(screen.queryByTestId('admin-preview-banner')).not.toBeInTheDocument()
-    expect(screen.getAllByRole('article')).toHaveLength(21)
+    // 21 trophies across 12 paired races in Rolling 1y window
+    expect(screen.getAllByRole('article')).toHaveLength(12)
     expect(screen.getByText('21 trophies · 11 Podiums · 10 Dentistry')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /my trophies/i }))
     const bobCards = screen.getAllByRole('article')
-    expect(bobCards).toHaveLength(11)
+    expect(bobCards).toHaveLength(6)
+    expect(bobCards.some((c) => c.getAttribute('data-trophy-kind') === 'dual')).toBe(true)
     expect(bobCards.some((c) => c.getAttribute('data-trophy-kind') === 'podium')).toBe(true)
-    expect(bobCards.some((c) => c.getAttribute('data-trophy-kind') === 'dentistry')).toBe(true)
     expect(screen.queryByText('[MOCK] Imola 4hr Endurance')).not.toBeInTheDocument()
   })
 
@@ -146,8 +148,8 @@ describe('Trophy Room real PostgreSQL integration (#414, #413, #385)', () => {
     const jsx = await TrophyRoomPage({})
     const { container, unmount } = render(jsx)
 
-    // Default Rolling 1y view: 21 cards across GT3/GTP/LMP2 and GOLD/SILVER/BRONZE
-    expect(screen.getAllByRole('article')).toHaveLength(21)
+    // Default Rolling 1y view: 12 paired race plaques (21 trophies) across GT3/GTP/LMP2 and GOLD/SILVER/BRONZE
+    expect(screen.getAllByRole('article')).toHaveLength(12)
     expect(screen.getByText('21 trophies · 11 Podiums · 10 Dentistry')).toBeInTheDocument()
 
     // Non-qualifying & DQ results must never appear in Trophy Room
@@ -155,14 +157,14 @@ describe('Trophy Room real PostgreSQL integration (#414, #413, #385)', () => {
     expect(screen.queryByText('[MOCK] Zolder 4hr Cup')).not.toBeInTheDocument()
     expect(screen.queryByText('[MOCK] Sebring 12hr (2025)')).not.toBeInTheDocument()
 
-    // Non-viewer internal user IDs must never leak into serialized HTML
+    // Non-viewer internal user IDs must never leak into rendered plaque HTML (only linked inside modal)
     expect(container.innerHTML).not.toContain(SEED_IDS.users.bob)
     expect(container.innerHTML).not.toContain(SEED_IDS.users.emma)
 
-    // Toggle My Trophies -> narrows 21 -> 11 cards (keeps Alice's 2026 trophies; drops non-Alice races)
+    // Toggle My Trophies -> narrows 12 -> 6 paired race plaques (11 trophies for Alice in 2026)
     await user.click(screen.getByRole('button', { name: /my trophies/i }))
     expect(mockPush).toHaveBeenCalledWith('/trophy-room?mine=1', { scroll: false })
-    expect(screen.getAllByRole('article')).toHaveLength(11)
+    expect(screen.getAllByRole('article')).toHaveLength(6)
     expect(screen.queryByText('[MOCK] Watkins Glen 6hr Classic')).not.toBeInTheDocument()
     expect(screen.queryByText('[MOCK] Imola 4hr Endurance')).not.toBeInTheDocument()
     expect(screen.queryByText('[MOCK] Laguna Seca 3hr Sprint')).not.toBeInTheDocument()
@@ -187,26 +189,26 @@ describe('Trophy Room real PostgreSQL integration (#414, #413, #385)', () => {
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(screen.getByText('[MOCK] Daytona 24hr')).toBeInTheDocument()
 
-    // Search while toggling back to All Trophies
+    // Search while toggling back to All Trophies -> dual-award Imola renders as 1 paired plaque
     await user.selectOptions(classSelect, '')
     await user.selectOptions(screen.getByLabelText('Award Tier'), 'all')
     await user.click(screen.getByRole('button', { name: 'All' }))
     await user.click(screen.getByRole('button', { name: /my trophies/i }))
     await user.type(screen.getByRole('searchbox', { name: /search by event or track/i }), 'imola')
-    expect(screen.getAllByRole('article')).toHaveLength(2)
-    expect(screen.getAllByText('[MOCK] Imola 4hr Endurance')).toHaveLength(2)
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('[MOCK] Imola 4hr Endurance')).toBeInTheDocument()
     unmount()
 
-    // All-Time unfiltered render confirms 2025 trophies appear while 2025 DQ ([MOCK] Sebring 12hr (2025)) stays excluded
+    // All-Time unfiltered render confirms 2025 trophies appear (16 paired race plaques = 26 trophies) while 2025 DQ stays excluded
     const allTimeUnfilteredJsx = await TrophyRoomPage({
       searchParams: Promise.resolve({ timeframe: 'all' }),
     })
     const { unmount: unmountAllTime } = render(allTimeUnfilteredJsx)
-    expect(screen.getAllByRole('article')).toHaveLength(26)
+    expect(screen.getAllByRole('article')).toHaveLength(16)
     expect(screen.getByText('[MOCK] Fuji 4hr Hosted Invitational')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Suzuka 10hr Special')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Spa 24hr Special')).toBeInTheDocument()
-    expect(screen.getAllByText('[MOCK] Interlagos 6hr Endurance')).toHaveLength(2)
+    expect(screen.getByText('[MOCK] Interlagos 6hr Endurance')).toBeInTheDocument()
     expect(screen.queryByText('[MOCK] Sebring 12hr (2025)')).not.toBeInTheDocument()
     unmountAllTime()
 

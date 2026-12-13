@@ -2,10 +2,16 @@ import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import prisma from '@/lib/prisma'
 import type { TrophyRoomRawSearchParams } from '@/lib/trophy-room-filters'
 import { DEFAULT_TIMEZONE, TIMEZONE_COOKIE_NAME, parseTimeZoneCookie } from '@/lib/timezone-utils'
-import { getDentistryAward, getPodiumTier } from '@/lib/trophy-utils'
+import {
+  getDentistryAward,
+  getPodiumTier,
+  sanitizeAvatarUrl,
+  sanitizeEventId,
+} from '@/lib/trophy-utils'
 import TrophyRoomClient, { type SerializedTrophyRaceResult } from './TrophyRoomClient'
 
 export const metadata: Metadata = {
@@ -25,6 +31,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
   }
 
   const userId = session.user.id
+  const isAdmin = session.user.role === UserRole.ADMIN
 
   const resolvedSearchParams = (await searchParams) || {}
   const filterParams: TrophyRoomRawSearchParams = {
@@ -37,6 +44,19 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     tier: resolvedSearchParams.tier,
     class: resolvedSearchParams.class,
     q: resolvedSearchParams.q,
+    view: resolvedSearchParams.view,
+    icon: resolvedSearchParams.icon,
+    border: resolvedSearchParams.border,
+    surface: resolvedSearchParams.surface,
+    specials: resolvedSearchParams.specials,
+    size: resolvedSearchParams.size,
+    dual: resolvedSearchParams.dual,
+    shelf: resolvedSearchParams.shelf,
+    plaques: resolvedSearchParams.plaques,
+    jitter: resolvedSearchParams.jitter,
+    labels: resolvedSearchParams.labels,
+    trophy: resolvedSearchParams.trophy,
+    sample: isAdmin ? resolvedSearchParams.sample : undefined,
   }
   const serverNowIso = new Date().toISOString()
 
@@ -61,14 +81,20 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       select: {
         id: true,
         subsessionId: true,
+        eventId: true,
         eventName: true,
+        seriesName: true,
+        teamName: true,
         trackName: true,
         trackConfig: true,
         carClassName: true,
         startTime: true,
         raceDurationMins: true,
+        lapsComplete: true,
         finishPositionInClass: true,
         carsInClass: true,
+        carsOverall: true,
+        splitCount: true,
         strengthOfField: true,
         incidents: true,
         isFinished: true,
@@ -81,6 +107,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
             user: {
               select: {
                 name: true,
+                image: true,
               },
             },
           },
@@ -95,22 +122,34 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       ? currentUser.iracingCustomerId
       : (session.user.iracingCustomerId ?? null)
 
-  // Exclude non-trophy races and strip driver.userId on the server so only eligible
-  // trophy data (and zero other users' internal account IDs) enters Client Component props.
+  // Exclude non-trophy races and pass sanitized driver userId so authenticated teammates
+  // can link to registered drivers' completed races pages from the Inspect modal
+  // (matching Hall of Fame and Team Roster).
   const serializedResults: SerializedTrophyRaceResult[] = results
     .filter((result) => Boolean(getPodiumTier(result) || getDentistryAward(result)))
     .map((result) => ({
       ...result,
+      eventId: sanitizeEventId(result.eventId),
       viewerDrove: result.drivers.some(
         (driver) =>
           driver.userId === userId ||
           (viewerCustomerId !== null && driver.custId === viewerCustomerId)
       ),
-      drivers: result.drivers.map((driver) => ({
-        custId: driver.custId,
-        displayName: driver.displayName,
-        user: driver.user ? { name: driver.user.name } : null,
-      })),
+      drivers: result.drivers.map((driver) => {
+        const safeDriverUserId = sanitizeEventId(driver.userId)
+        return {
+          custId: driver.custId,
+          displayName: driver.displayName,
+          user:
+            driver.user || safeDriverUserId
+              ? {
+                  id: safeDriverUserId ?? undefined,
+                  name: driver.user?.name ?? null,
+                  image: sanitizeAvatarUrl(driver.user?.image),
+                }
+              : null,
+        }
+      }),
       startTime: result.startTime.toISOString(),
     }))
 
@@ -119,6 +158,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       results={serializedResults}
       viewerTimeZone={viewerTimeZone}
       viewerCustomerId={viewerCustomerId}
+      isAdmin={isAdmin}
       rawSearchParams={filterParams}
       serverNowIso={serverNowIso}
     />
