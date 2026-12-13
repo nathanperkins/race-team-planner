@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.10.1 {#version-1.10.1}
+
+**Released on <time datetime="2026-12-13">December 13, 2026</time>**
+
+[1 issue completed][Milestone 22] by **[Nathan]**.
+
+### Highlights
+
+Version 1.10.1 includes series-specific `⛽ Pit Rules` summaries in Discord event discussion threads alongside team threads so drivers can see pit-stop and fuel regulations right in the main event post.
+
+### Discord & Notifications
+
+- **Include series-specific Pit Rules in Discord event discussion threads** - Added the `⛽ Pit Rules` summary line to event discussion thread embeds (`buildTeamsAssignedEmbeds` / `createOrUpdateEventThread`) and forwarded `Event.sportingRuleset` through `refreshEventDiscussionThread` and `sendTeamsAssignmentNotificationWithData` so both main event threads and team threads stay in sync when created or refreshed ([#473](https://github.com/nathanperkins/race-team-planner/issues/473) by [Nathan])
+
 ## Version 1.10 {#version-1.10}
 
 **Released on <time datetime="2026-12-13">December 13, 2026</time>**
@@ -663,5 +677,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 18]: https://github.com/nathanperkins/race-team-planner/milestone/18
 [Milestone 19]: https://github.com/nathanperkins/race-team-planner/milestone/19
 [Milestone 20]: https://github.com/nathanperkins/race-team-planner/milestone/20
+[Milestone 22]: https://github.com/nathanperkins/race-team-planner/milestone/22
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

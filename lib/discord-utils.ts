@@ -1,3 +1,4 @@
+import { formatDiscordPitRules } from './sporting-ruleset'
 import {
   formatDentistryBadge,
   formatDentistrySummary,
@@ -71,6 +72,7 @@ export interface TeamsAssignedNotificationData {
   trackConfig?: string
   tempValue?: number | null
   precipChance?: number | null
+  sportingRuleset?: string | null
   carClasses: string[]
   timeslots: RaceTimeslotData[]
   threadId?: string | null
@@ -473,6 +475,12 @@ export function buildTeamsAssignedEmbeds(data: TeamsAssignedNotificationData, ap
       weather += `, ${data.precipChance}% Rain`
     }
     eventInfoLines.push(`**🌤️ Weather:** ${weather}`)
+    eventInfoLines.push('')
+  }
+
+  const pitRulesSummary = formatDiscordPitRules(data.sportingRuleset)
+  if (pitRulesSummary) {
+    eventInfoLines.push(`**⛽ Pit Rules:** ${pitRulesSummary}`)
     eventInfoLines.push('')
   }
 

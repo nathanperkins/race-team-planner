@@ -1180,6 +1180,68 @@ describe('Discord Utils', () => {
       expect(embeds[0].description).toContain('• LMP2')
       expect(embeds[0].description).toContain('• LMP3')
     })
+
+    it('includes Pit Rules in the event thread embed when sportingRuleset is known and omits it when null', () => {
+      const baseData = {
+        eventName: 'Nürburgring Endurance Championship',
+        raceUrl: 'http://example.com/events/1',
+        track: 'Nürburgring Combined',
+        tempValue: 68,
+        precipChance: 10,
+        carClasses: ['GT3'],
+        timeslots: [
+          {
+            raceStartTime: new Date('2026-06-14T12:00:00Z'),
+            teams: [],
+          },
+        ],
+      }
+
+      const necEmbeds = buildTeamsAssignedEmbeds(
+        { ...baseData, sportingRuleset: 'NEC' },
+        'Test App'
+      )
+      expect(necEmbeds[0].description).toContain(
+        '**🌤️ Weather:** 68°F, 10% Rain\n\n**⛽ Pit Rules:** **NEC** — Simultaneous fuel & tires • Slow Nürburgring fuel pumps'
+      )
+
+      const imsaEmbeds = buildTeamsAssignedEmbeds(
+        { ...baseData, sportingRuleset: 'IMSA' },
+        'Test App'
+      )
+      expect(imsaEmbeds[0].description).toContain(
+        '**⛽ Pit Rules:** **IMSA** — Simultaneous fuel & tires • Standard fuel rate'
+      )
+
+      const defaultEmbeds = buildTeamsAssignedEmbeds(
+        { ...baseData, sportingRuleset: 'NONE' },
+        'Test App'
+      )
+      expect(defaultEmbeds[0].description).toContain(
+        '**⛽ Pit Rules:** **Global / Default** — Fuel before tires • Standard fuel rate'
+      )
+
+      const unknownEmbeds = buildTeamsAssignedEmbeds(
+        { ...baseData, sportingRuleset: null },
+        'Test App'
+      )
+      expect(unknownEmbeds[0].description).not.toContain('Pit Rules')
+
+      const undefinedEmbeds = buildTeamsAssignedEmbeds(
+        { ...baseData, sportingRuleset: undefined },
+        'Test App'
+      )
+      expect(undefinedEmbeds[0].description).not.toContain('Pit Rules')
+
+      const futureCodeWithoutWeather = buildTeamsAssignedEmbeds(
+        { ...baseData, tempValue: null, precipChance: null, sportingRuleset: 'WEC_2027' },
+        'Test App'
+      )
+      expect(futureCodeWithoutWeather[0].description).not.toContain('Weather')
+      expect(futureCodeWithoutWeather[0].description).toContain(
+        '**🏟️ Track:** Nürburgring Combined\n\n**⛽ Pit Rules:** **WEC\\_2027**'
+      )
+    })
   })
 
   describe('buildRosterChangesEmbed', () => {
