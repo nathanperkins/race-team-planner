@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-13">December 13, 2026</time>**
 
-[2 issues completed][Milestone 22] by **[Nathan]**.
+[3 issues completed][Milestone 22] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.10.1 includes series-specific `⛽ Pit Rules` summaries in Discord event discussion threads alongside team threads and displays the team's **Clean Rate** on Trophy Room Marquee Special Event hero cards even for podium finishes without a Dentistry Award.
+Version 1.10.1 includes series-specific `⛽ Pit Rules` summaries in Discord event discussion threads alongside team threads, displays the team's **Clean Rate** on Trophy Room Marquee Special Event hero cards even for podium finishes without a Dentistry Award, and adds a CLI backfill script (`scripts/backfill-event-rulesets.ts`) to authoritatively populate `Event.sportingRuleset` on past synced iRacing events from historical `/data/series/seasons` quarters.
 
 ### Trophy Room & Dentistry Awards
 
@@ -19,6 +19,10 @@ Version 1.10.1 includes series-specific `⛽ Pit Rules` summaries in Discord eve
 ### Discord & Notifications
 
 - **Include series-specific Pit Rules in Discord event discussion threads** - Added the `⛽ Pit Rules` summary line to event discussion thread embeds (`buildTeamsAssignedEmbeds` / `createOrUpdateEventThread`) and forwarded `Event.sportingRuleset` through `refreshEventDiscussionThread` and `sendTeamsAssignmentNotificationWithData` so both main event threads and team threads stay in sync when created or refreshed ([#473](https://github.com/nathanperkins/race-team-planner/issues/473) by [Nathan])
+
+### Registrations & Sync
+
+- **Backfill `Event.sportingRuleset` on past synced iRacing events** - Added `fetchSeasonsSportingRulesets` (querying `/data/series/seasons` for active seasons and historical `?season_year=YYYY&season_quarter=Q` quarters) and a targeted CLI script (`scripts/backfill-event-rulesets.ts` supporting `--dry-run`, `--overwrite`, and `--pace-ms`) to authoritatively populate `IMSA`, `NEC`, `NONE`, and other iRacing rulesets on historical synced events with strict `seasonId` matching, same-year fallback for annual series, and zero Discord notifications ([#474](https://github.com/nathanperkins/race-team-planner/issues/474) by [Nathan])
 
 ## Version 1.10 {#version-1.10}
 

@@ -2080,3 +2080,91 @@ export async function fetchSubsessionResult(
   }
   return parsed
 }
+
+export interface FetchSeasonsSportingRulesetsOptions {
+  seasonYear?: number
+  seasonQuarter?: number
+}
+
+/**
+ * Extracts a `seasonId -> sportingRuleset` map from a raw `/data/series/seasons`
+ * array payload.
+ *
+ * - Confirmed series with no `car_ruleset` (omitted, `null`, or blank) map to `'NONE'`
+ *   (`Global / Default`).
+ * - Confirmed series with a valid `car_ruleset` map to the normalized uppercase code
+ *   (e.g. `'IMSA'`, `'NEC'`, `'ROOKIE'`).
+ * - Seasons with an unparseable or non-string `car_ruleset` fail closed to `null`
+ *   rather than falsely asserting `'NONE'`.
+ */
+export function extractSeasonRulesetMap(seasons: unknown): Map<number, string | null> {
+  const result = new Map<number, string | null>()
+  if (!Array.isArray(seasons)) {
+    return result
+  }
+
+  for (const item of seasons) {
+    if (!isRecord(item)) continue
+    const seasonId = asPositiveSafeInteger(item.season_id)
+    if (seasonId === null) continue
+
+    const rawRuleset = item.car_ruleset
+    if (rawRuleset !== undefined && rawRuleset !== null && typeof rawRuleset !== 'string') {
+      result.set(seasonId, null)
+      continue
+    }
+
+    result.set(seasonId, extractSportingRulesetFromSeason({ car_ruleset: rawRuleset }))
+  }
+
+  return result
+}
+
+/**
+ * Fetches authoritative sporting rulesets from `/data/series/seasons`, either for
+ * currently active seasons (no options) or a specific historical `(seasonYear, seasonQuarter)`.
+ *
+ * Unlike `/data/series/past_seasons` and `/data/series/season_list` (which omit
+ * `car_ruleset`), `/data/series/seasons?season_year=YYYY&season_quarter=Q` returns
+ * `car_ruleset` authoritatively for historical quarters.
+ */
+export async function fetchSeasonsSportingRulesets(
+  options?: FetchSeasonsSportingRulesetsOptions
+): Promise<Map<number, string | null>> {
+  const hasYear = options?.seasonYear !== undefined
+  const hasQuarter = options?.seasonQuarter !== undefined
+  if (hasYear !== hasQuarter) {
+    throw new Error(
+      'fetchSeasonsSportingRulesets requires both seasonYear and seasonQuarter when querying a historical quarter'
+    )
+  }
+
+  let endpoint = '/data/series/seasons'
+  if (hasYear && hasQuarter) {
+    const seasonYear = options.seasonYear as number
+    const seasonQuarter = options.seasonQuarter as number
+    if (!Number.isSafeInteger(seasonYear) || seasonYear < 2008 || seasonYear > 2100) {
+      throw new Error(`Invalid seasonYear "${String(seasonYear)}": expected integer 2008..2100`)
+    }
+    if (!Number.isSafeInteger(seasonQuarter) || seasonQuarter < 1 || seasonQuarter > 4) {
+      throw new Error(`Invalid seasonQuarter "${String(seasonQuarter)}": expected integer 1..4`)
+    }
+    endpoint = `/data/series/seasons?season_year=${encodeURIComponent(String(seasonYear))}&season_quarter=${encodeURIComponent(String(seasonQuarter))}`
+  }
+
+  if (!hasIRacingCredentials()) {
+    throw new Error('Missing iRacing credentials.')
+  }
+
+  const token = await getAccessToken()
+  if (!token) {
+    throw new Error('Authentication failed. Please check your iRacing credentials.')
+  }
+
+  const raw = await fetchFromIRacing(endpoint, token)
+  if (!Array.isArray(raw)) {
+    throw new Error(`Unexpected response from ${endpoint}: expected an array of seasons`)
+  }
+
+  return extractSeasonRulesetMap(raw)
+}
