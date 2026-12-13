@@ -1348,6 +1348,7 @@ export function buildClubhouseWorkshopPreview(
     splitCount,
     raceDurationMins: 360,
     lapsComplete: 210,
+    incidents: focusKind === 'DENTISTRY' || showDualPair ? Math.round(dentRate * 6) : null,
     drivers: [],
     viewerDrove: false,
     iracingResultUrl: 'https://members-ng.iracing.com',

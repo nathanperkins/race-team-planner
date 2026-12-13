@@ -8,8 +8,10 @@ import {
   type TrophyIconStyle,
 } from '@/lib/trophy-room-filters'
 import {
+  computeIncidentsPerHour,
   DENTISTRY_AWARD_EXPLANATION,
   formatDentistryBadge,
+  formatIncidentsPerHour,
   formatPodiumAccessibleLabel,
   formatTrophyDuration,
   formatTrophyFinishStat,
@@ -498,7 +500,10 @@ function MetallicHeroPlaque({
     item.podium?.carsInClass ?? item.carsInClass,
     '/'
   )
-  const cleanVal = item.dentistry ? `${item.dentistry.award.incidentsPerHour.toFixed(2)}x/hr` : '—'
+  const incidentsPerHour =
+    item.dentistry?.award.incidentsPerHour ??
+    computeIncidentsPerHour(item.incidents, item.raceDurationMins)
+  const cleanVal = incidentsPerHour !== null ? formatIncidentsPerHour(incidentsPerHour) : '—'
 
   return (
     <section

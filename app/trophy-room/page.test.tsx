@@ -2045,4 +2045,68 @@ describe('TrophyRoomPage', () => {
     const fallbackHero = screen.getByRole('region', { name: 'Marquee Special Event' })
     expect(within(fallbackHero).getByText('FIN')).toBeInTheDocument()
   })
+
+  it('displays Clean Rate on Podium-only Marquee Special Event hero in both Metallic Plaques and Heritage Wall even without a Dentistry Award', async () => {
+    const user = userEvent.setup()
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        ...sampleResults[0],
+        id: 'race-n24-podium-only',
+        subsessionId: 88990025,
+        eventName: 'Nürburgring 24 Hours',
+        seriesName: 'iRacing Special Events',
+        raceDurationMins: 1440,
+        finishPositionInClass: 3,
+        carsInClass: 22,
+        incidents: 124, // 5.17x/hr -> Podium only (no Dentistry Award)
+      },
+    ] as any)
+
+    const { unmount } = render(await TrophyRoomPage({}))
+
+    const plaquesHero = screen.getByRole('region', { name: 'Marquee Special Event' })
+    const plaquesCleanRate = within(plaquesHero).getByText('5.17x/hr')
+    expect(plaquesCleanRate).toBeInTheDocument()
+    expect(plaquesCleanRate.className).not.toMatch(/valEmerald/)
+    expect(within(plaquesHero).queryByText('—')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
+    const heritageHero = screen.getByRole('region', { name: 'Marquee Special Event' })
+    const heritageCleanRate = within(heritageHero).getByText('5.17x/hr')
+    expect(heritageCleanRate).toBeInTheDocument()
+    expect(heritageCleanRate.className).not.toMatch(/teleClean/)
+    expect(within(heritageHero).getByText('124x total')).toBeInTheDocument()
+    expect(within(heritageHero).queryByText('Podium Honor')).not.toBeInTheDocument()
+    unmount()
+
+    // Falls back to "—" (and "Podium Honor" on Heritage Wall) when raceDurationMins is missing
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+      {
+        ...sampleResults[0],
+        id: 'race-daytona-missing-duration',
+        subsessionId: 88990026,
+        eventName: 'Daytona 24 Hours',
+        seriesName: 'iRacing Special Events',
+        raceDurationMins: null,
+        finishPositionInClass: 1,
+        carsInClass: 18,
+        incidents: 80,
+      },
+    ] as any)
+
+    render(await TrophyRoomPage({}))
+    const fallbackHeritageHero = screen.getByRole('region', { name: 'Marquee Special Event' })
+    expect(within(fallbackHeritageHero).getByText('Podium Honor')).toBeInTheDocument()
+    expect(within(fallbackHeritageHero).getAllByText('—')).toHaveLength(2)
+    expect(within(fallbackHeritageHero).queryByText(/x\/hr/i)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Metallic Plaques/i }))
+    const fallbackPlaquesHero = screen.getByRole('region', { name: 'Marquee Special Event' })
+    expect(within(fallbackPlaquesHero).getAllByText('—')).toHaveLength(2)
+    expect(within(fallbackPlaquesHero).queryByText(/x\/hr/i)).not.toBeInTheDocument()
+  })
 })

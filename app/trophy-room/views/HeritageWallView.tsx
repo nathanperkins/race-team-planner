@@ -12,8 +12,10 @@ import {
 import Tooltip from '@/components/Tooltip'
 import type { TrophyBorderStyle, TrophyIconStyle } from '@/lib/trophy-room-filters'
 import {
+  computeIncidentsPerHour,
   DENTISTRY_AWARD_EXPLANATION,
   formatDentistryBadge,
+  formatIncidentsPerHour,
   formatPodiumAccessibleLabel,
   formatPodiumBadge,
   formatTrophyDuration,
@@ -270,8 +272,15 @@ function MarqueeHeroBanner({
     ' / '
   )
 
-  const cleanVal = item.dentistry ? `${item.dentistry.award.incidentsPerHour.toFixed(2)}x/hr` : '—'
-  const cleanSub = item.dentistry ? `${item.dentistry.award.incidents}x total` : 'Podium Honor'
+  const resolvedIncidents = item.dentistry?.award.incidents ?? item.incidents
+  const incidentsPerHour =
+    item.dentistry?.award.incidentsPerHour ??
+    computeIncidentsPerHour(resolvedIncidents, item.raceDurationMins)
+  const cleanVal = incidentsPerHour !== null ? formatIncidentsPerHour(incidentsPerHour) : '—'
+  const cleanSub =
+    resolvedIncidents !== null && incidentsPerHour !== null
+      ? `${resolvedIncidents}x total`
+      : 'Podium Honor'
   const durationSub = item.lapsComplete
     ? `${item.lapsComplete.toLocaleString('en-US')} laps`
     : 'Endurance'
