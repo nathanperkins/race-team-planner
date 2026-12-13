@@ -2548,6 +2548,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
     finishPositionInClass: number
     carsInClass: number
     carsOverall: number
+    splitCount?: number | null
     strengthOfField: number
     lapsComplete: number
     incidents: number
@@ -2588,6 +2589,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 1,
       carsInClass: 18,
       carsOverall: 48,
+      splitCount: 8,
       strengthOfField: 3120,
       lapsComplete: 415,
       incidents: 4,
@@ -2642,6 +2644,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 2,
       carsInClass: 14,
       carsOverall: 52,
+      splitCount: 42,
       strengthOfField: 2890,
       lapsComplete: 157,
       incidents: 6,
@@ -2697,6 +2700,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 3,
       carsInClass: 10,
       carsOverall: 40,
+      splitCount: 4,
       strengthOfField: 2450,
       lapsComplete: 125,
       incidents: 11,
@@ -2759,6 +2763,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 7,
       carsInClass: 22,
       carsOverall: 44,
+      splitCount: 1,
       strengthOfField: 2710,
       lapsComplete: 205,
       incidents: 3,
@@ -2813,6 +2818,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 12,
       carsInClass: 18,
       carsOverall: 42,
+      splitCount: 28,
       strengthOfField: 2300,
       lapsComplete: 230,
       incidents: 4,
@@ -2867,6 +2873,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 4,
       carsInClass: 18,
       carsOverall: 50,
+      splitCount: 26,
       strengthOfField: 2780,
       lapsComplete: 312,
       incidents: 72, // 6.00x/hr -> no Dentistry card, non-podium -> no Podium card
@@ -2914,6 +2921,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 1,
       carsInClass: 16,
       carsOverall: 46,
+      splitCount: 16,
       strengthOfField: 2950,
       lapsComplete: 198,
       incidents: 14, // 2.33x/hr -> Silver Dentistry
@@ -2961,6 +2969,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 2,
       carsInClass: 12,
       carsOverall: 38,
+      splitCount: 2,
       strengthOfField: 2620,
       lapsComplete: 138,
       incidents: 3, // 0.75x/hr -> Gold Dentistry
@@ -3008,6 +3017,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 3,
       carsInClass: 20,
       carsOverall: 40,
+      splitCount: 1,
       strengthOfField: 2410,
       lapsComplete: 124,
       incidents: 11, // 3.67x/hr -> Bronze Dentistry
@@ -3056,6 +3066,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 1, // Deliberate P1 + 0.5x/hr to prove countsForParticipation: false isolation
       carsInClass: 16,
       carsOverall: 38,
+      splitCount: 5,
       strengthOfField: 2420,
       lapsComplete: 29,
       incidents: 2,
@@ -3097,6 +3108,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 2, // Deliberate P2 + 1.0x/hr to prove countsForParticipation: false isolation
       carsInClass: 12,
       carsOverall: 32,
+      splitCount: 1,
       strengthOfField: 2350,
       lapsComplete: 148,
       incidents: 4,
@@ -3144,6 +3156,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 1,
       carsInClass: 24,
       carsOverall: 56,
+      splitCount: 18,
       strengthOfField: 3280,
       lapsComplete: 30,
       incidents: 20, // 5.00x/hr >= 4x/hr -> Gold Podium ONLY
@@ -3198,6 +3211,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 2,
       carsInClass: 15,
       carsOverall: 46,
+      splitCount: 6,
       strengthOfField: 2740,
       lapsComplete: 124,
       incidents: 5, // 1.25x/hr < 2x/hr -> Silver Podium + Gold Dentistry
@@ -3245,6 +3259,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 3,
       carsInClass: 26,
       carsOverall: 44,
+      splitCount: 3,
       strengthOfField: 2590,
       lapsComplete: 104,
       incidents: 15, // 5.00x/hr >= 4x/hr -> Bronze Podium ONLY
@@ -3300,6 +3315,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 1,
       carsInClass: 18,
       carsOverall: 54,
+      splitCount: 9,
       strengthOfField: 3410,
       lapsComplete: 106,
       incidents: 21, // 3.50x/hr -> Gold Podium + Bronze Dentistry
@@ -3362,6 +3378,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 3,
       carsInClass: 20,
       carsOverall: 60,
+      splitCount: 32,
       strengthOfField: 3190,
       lapsComplete: 368,
       incidents: 18, // 1.50x/hr < 2x/hr -> Bronze Podium + Gold Dentistry
@@ -3423,6 +3440,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 5,
       carsInClass: 16,
       carsOverall: 48,
+      splitCount: 4,
       strengthOfField: 2680,
       lapsComplete: 132,
       incidents: 10, // 2.50x/hr -> Silver Dentistry ONLY
@@ -3478,6 +3496,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 2,
       carsInClass: 28,
       carsOverall: 56,
+      splitCount: 22,
       strengthOfField: 3050,
       lapsComplete: 298,
       incidents: 44, // 4.40x/hr >= 4x/hr -> Silver Podium ONLY
@@ -3540,6 +3559,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 7,
       carsInClass: 34,
       carsOverall: 60,
+      splitCount: 38,
       strengthOfField: 3340,
       lapsComplete: 562,
       incidents: 84, // 3.50x/hr -> Bronze Dentistry ONLY
@@ -3609,6 +3629,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
       finishPositionInClass: 3,
       carsInClass: 18,
       carsOverall: 48,
+      splitCount: null,
       strengthOfField: 2820,
       lapsComplete: 249,
       incidents: 15, // 2.50x/hr -> Bronze Podium + Silver Dentistry

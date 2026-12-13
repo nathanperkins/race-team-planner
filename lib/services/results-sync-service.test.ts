@@ -70,6 +70,7 @@ vi.mock('@/lib/prisma', () => ({
     raceResult: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
+      groupBy: vi.fn(),
       upsert: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
@@ -96,10 +97,12 @@ import { sendRaceResultNotification } from '@/lib/discord'
 import {
   BACKFILL_SPLIT_PROGRESS_INTERVAL,
   BACKFILL_SPLIT_PROGRESS_TIME_MS,
+  backfillMissingSplitCounts,
   computeRegistrationOutcome,
   doesTrackMatch,
   evaluateParticipationQualification,
   isDurationCompatible,
+  isTrophySplitBackfillCandidate,
   matchesManualEventGuards,
   normalizeTrackName,
   REAL_TEAM_WHERE,
@@ -158,6 +161,7 @@ function makeSubsession(overrides: Partial<IRacingSubsessionResult> = {}): IRaci
     eventLapsComplete: 215,
     raceDurationMins: 362,
     carsOverall: 45,
+    splitCount: 12,
     carsByClass: { 2708: 20 },
     teamEntries: [makeTeamEntry()],
     soloEntries: [],
@@ -2931,6 +2935,274 @@ describe('results-sync-service', () => {
           resultsLastCheckedAt: now,
         },
       })
+    })
+  })
+
+  describe('isTrophySplitBackfillCandidate & backfillMissingSplitCounts', () => {
+    it('identifies podium and inclusive 5-minute-ceiled dentistry trophy candidates accurately', () => {
+      // Podiums (even with high incidents or null duration)
+      expect(
+        isTrophySplitBackfillCandidate({
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 3,
+          incidents: 80,
+          raceDurationMins: null,
+        })
+      ).toBe(true)
+
+      // Boundary Dentistry: 24x in 356m (ceils to 360m = 4.00x/hr <= 4.00)
+      expect(
+        isTrophySplitBackfillCandidate({
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 8,
+          incidents: 24,
+          raceDurationMins: 356,
+        })
+      ).toBe(true)
+
+      // Just over Bronze Dentistry: 25x in 360m = 4.17x/hr > 4.00
+      expect(
+        isTrophySplitBackfillCandidate({
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 8,
+          incidents: 25,
+          raceDurationMins: 360,
+        })
+      ).toBe(false)
+
+      // DNF or DQ never qualifies
+      expect(
+        isTrophySplitBackfillCandidate({
+          isFinished: false,
+          isDisqualified: false,
+          finishPositionInClass: 1,
+          incidents: 0,
+          raceDurationMins: 360,
+        })
+      ).toBe(false)
+      expect(
+        isTrophySplitBackfillCandidate({
+          isFinished: true,
+          isDisqualified: true,
+          finishPositionInClass: 1,
+          incidents: 0,
+          raceDurationMins: 360,
+        })
+      ).toBe(false)
+    })
+
+    it('deduplicates subsessions, tracks unavailable subsessions, and isolates fetch errors', async () => {
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([
+        {
+          id: 'rr-1',
+          subsessionId: 700001,
+          eventName: 'Daytona 24h',
+          startTime: new Date('2026-01-18T13:00:00Z'),
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 1,
+          incidents: 20,
+          raceDurationMins: 1440,
+        },
+        {
+          id: 'rr-2',
+          subsessionId: 700001,
+          eventName: 'Daytona 24h',
+          startTime: new Date('2026-01-18T13:00:00Z'),
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 3,
+          incidents: 40,
+          raceDurationMins: 1440,
+        },
+        {
+          id: 'rr-3',
+          subsessionId: 700002,
+          eventName: 'Old Purged Race',
+          startTime: new Date('2024-05-01T12:00:00Z'),
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 2,
+          incidents: 10,
+          raceDurationMins: 360,
+        },
+        {
+          id: 'rr-4',
+          subsessionId: 700003,
+          eventName: 'Transient Error Race',
+          startTime: new Date('2026-02-01T12:00:00Z'),
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 2,
+          incidents: 8,
+          raceDurationMins: 360,
+        },
+        {
+          id: 'rr-5',
+          subsessionId: 700004,
+          eventName: 'Non-Trophy High Incidents',
+          startTime: new Date('2026-02-10T12:00:00Z'),
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 9,
+          incidents: 50,
+          raceDurationMins: 180,
+        },
+      ] as never)
+
+      vi.mocked(prisma.raceResult.updateMany).mockResolvedValueOnce({ count: 2 } as never)
+
+      const fetchSubsessionFn = vi.fn(async (subId: number) => {
+        if (subId === 700001) return makeSubsession({ subsessionId: subId, splitCount: 40 })
+        if (subId === 700002) return null
+        if (subId === 700003) throw new Error('503 Service Unavailable')
+        return null
+      })
+
+      const res = await backfillMissingSplitCounts({
+        dryRun: false,
+        fetchSubsessionFn,
+        skipRevalidate: true,
+      })
+
+      expect(res).toMatchObject({
+        success: true,
+        dryRun: false,
+        candidatesChecked: 4,
+        subsessionsQueued: 3,
+        subsessionsFetched: 2,
+        subsessionsUpdated: 1,
+        subsessionsUnavailable: 1,
+        rowsUpdated: 2,
+        errorsCount: 1,
+      })
+      expect(fetchSubsessionFn).toHaveBeenCalledTimes(3)
+      expect(fetchSubsessionFn).not.toHaveBeenCalledWith(700004)
+      expect(prisma.raceResult.updateMany).toHaveBeenCalledTimes(1)
+      expect(prisma.raceResult.updateMany).toHaveBeenCalledWith({
+        where: { subsessionId: 700001, splitCount: null },
+        data: { splitCount: 40 },
+      })
+    })
+
+    it('rejects inverted or invalid since/until bounds and respects features.iracingSync guard', async () => {
+      const fetchSubsessionFn = vi.fn()
+      const inverted = await backfillMissingSplitCounts({
+        since: new Date('2026-05-01T00:00:00Z'),
+        until: new Date('2026-04-01T00:00:00Z'),
+        fetchSubsessionFn,
+      })
+      expect(inverted.success).toBe(false)
+      expect(inverted.error).toMatch(/since.*must be on or before until/i)
+
+      const invalidSince = await backfillMissingSplitCounts({
+        since: new Date('invalid'),
+        fetchSubsessionFn,
+      })
+      expect(invalidSince.success).toBe(false)
+      expect(invalidSince.error).toMatch(/Invalid since date/i)
+
+      const invalidUntil = await backfillMissingSplitCounts({
+        until: new Date('invalid'),
+        fetchSubsessionFn,
+      })
+      expect(invalidUntil.success).toBe(false)
+      expect(invalidUntil.error).toMatch(/Invalid until date/i)
+
+      mockFeatures.iracingSync = false
+      try {
+        const disabled = await backfillMissingSplitCounts()
+        expect(disabled.success).toBe(false)
+        expect(disabled.error).toBe('iRacing integration is not enabled')
+      } finally {
+        mockFeatures.iracingSync = true
+      }
+
+      expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
+      expect(fetchSubsessionFn).not.toHaveBeenCalled()
+    })
+
+    it('forwards since/until bounds, uses groupBy in dryRun, and treats null/non-positive splitCount payloads as unavailable', async () => {
+      const since = new Date('2026-01-01T00:00:00Z')
+      const until = new Date('2026-06-30T23:59:59.999Z')
+
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([
+        {
+          subsessionId: 710001,
+          eventName: 'Valid Split Race',
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 1,
+          incidents: 4,
+          raceDurationMins: 360,
+        },
+        {
+          subsessionId: 710002,
+          eventName: 'Missing Split Metadata Race',
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 2,
+          incidents: 8,
+          raceDurationMins: 360,
+        },
+        {
+          subsessionId: 710003,
+          eventName: 'Zero Split Payload Race',
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 3,
+          incidents: 10,
+          raceDurationMins: 360,
+        },
+      ] as never)
+
+      vi.mocked(prisma.raceResult.groupBy).mockResolvedValueOnce([
+        { subsessionId: 710001, _count: { _all: 3 } },
+        { subsessionId: 710002, _count: { _all: 1 } },
+        { subsessionId: 710003, _count: { _all: 1 } },
+      ] as never)
+
+      const fetchSubsessionFn = vi.fn(async (subId: number) => {
+        if (subId === 710001) return makeSubsession({ subsessionId: subId, splitCount: 18 })
+        if (subId === 710002) return makeSubsession({ subsessionId: subId, splitCount: null })
+        if (subId === 710003) return makeSubsession({ subsessionId: subId, splitCount: 0 })
+        return null
+      })
+
+      const res = await backfillMissingSplitCounts({
+        dryRun: true,
+        since,
+        until,
+        fetchSubsessionFn,
+        skipRevalidate: true,
+      })
+
+      expect(prisma.raceResult.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            splitCount: null,
+            countsForParticipation: true,
+            isFinished: true,
+            isDisqualified: false,
+            startTime: { gte: since, lte: until },
+          }),
+        })
+      )
+      expect(res).toMatchObject({
+        success: true,
+        dryRun: true,
+        candidatesChecked: 3,
+        subsessionsQueued: 3,
+        subsessionsFetched: 3,
+        subsessionsUpdated: 1,
+        subsessionsUnavailable: 2,
+        rowsUpdated: 3,
+        errorsCount: 0,
+      })
+      expect(prisma.raceResult.updateMany).not.toHaveBeenCalled()
     })
   })
 })

@@ -279,6 +279,8 @@ model RaceResult {
   finishPositionInClass  Int
   carsInClass            Int
   carsOverall            Int
+  /// Total number of iRacing splits in this timeslot (from associated_subsession_ids.length)
+  splitCount             Int?
   strengthOfField        Int
   lapsComplete           Int
   incidents              Int

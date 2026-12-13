@@ -47,6 +47,7 @@ describe('backfill-race-results CLI', () => {
         includeExhausted: false,
         includeComplete: false,
         reconcileExisting: false,
+        backfillSplits: false,
         paceMs: DEFAULT_BACKFILL_PACE_MS,
         help: false,
       })
@@ -69,6 +70,7 @@ describe('backfill-race-results CLI', () => {
         includeExhausted: true,
         includeComplete: true,
         reconcileExisting: false,
+        backfillSplits: false,
         paceMs: 250,
         help: false,
       })
@@ -84,6 +86,7 @@ describe('backfill-race-results CLI', () => {
         includeExhausted: false,
         includeComplete: false,
         reconcileExisting: false,
+        backfillSplits: false,
         paceMs: 0,
         help: false,
       })
@@ -95,7 +98,7 @@ describe('backfill-race-results CLI', () => {
       )
     })
 
-    it('parses --reconcile-existing with --dry-run, --since, and --until and rejects combining with --include-exhausted or --include-complete', () => {
+    it('parses --reconcile-existing with --dry-run, --since, and --until and rejects combining with --backfill-splits, --include-exhausted, or --include-complete', () => {
       expect(
         parseBackfillArgs([
           '--reconcile-existing',
@@ -110,6 +113,7 @@ describe('backfill-race-results CLI', () => {
         includeExhausted: false,
         includeComplete: false,
         reconcileExisting: true,
+        backfillSplits: false,
         paceMs: DEFAULT_BACKFILL_PACE_MS,
         help: false,
       })
@@ -118,6 +122,38 @@ describe('backfill-race-results CLI', () => {
         /cannot be combined/i
       )
       expect(() => parseBackfillArgs(['--reconcile-existing', '--include-complete'])).toThrow(
+        /cannot be combined/i
+      )
+      expect(() => parseBackfillArgs(['--reconcile-existing', '--backfill-splits'])).toThrow(
+        /cannot be combined/i
+      )
+    })
+
+    it('parses --backfill-splits with --dry-run, --since, --until, and --pace-ms and rejects combining with --include-exhausted or --include-complete', () => {
+      expect(
+        parseBackfillArgs([
+          '--backfill-splits',
+          '--dry-run',
+          '--since=2025-01-01',
+          '--until=2025-12-31',
+          '--pace-ms=200',
+        ])
+      ).toEqual({
+        dryRun: true,
+        since: new Date('2025-01-01T00:00:00.000Z'),
+        until: new Date('2025-12-31T23:59:59.999Z'),
+        includeExhausted: false,
+        includeComplete: false,
+        reconcileExisting: false,
+        backfillSplits: true,
+        paceMs: 200,
+        help: false,
+      })
+
+      expect(() => parseBackfillArgs(['--backfill-splits', '--include-exhausted'])).toThrow(
+        /cannot be combined/i
+      )
+      expect(() => parseBackfillArgs(['--backfill-splits', '--include-complete'])).toThrow(
         /cannot be combined/i
       )
     })
@@ -335,12 +371,82 @@ describe('backfill-race-results CLI', () => {
       )
     })
 
-    it('prints usage and returns 0 on --help without calling syncFn or reconcileFn', async () => {
+    it('invokes backfillSplitsFn without calling syncFn or reconcileFn when --backfill-splits is passed', async () => {
       const syncFn = vi.fn()
       const reconcileFn = vi.fn()
-      expect(await runBackfill(['--help'], { syncFn, reconcileFn })).toBe(0)
+      const backfillSplitsFn = vi.fn().mockResolvedValue({
+        success: true,
+        dryRun: true,
+        candidatesChecked: 5,
+        subsessionsQueued: 4,
+        subsessionsFetched: 4,
+        subsessionsUpdated: 3,
+        subsessionsUnavailable: 1,
+        rowsUpdated: 4,
+        errorsCount: 0,
+        durationMs: 310,
+      })
+
+      const exitCode = await runBackfill(
+        [
+          '--backfill-splits',
+          '--dry-run',
+          '--since=2025-01-01',
+          '--until=2025-12-31',
+          '--pace-ms=150',
+        ],
+        { syncFn, reconcileFn, backfillSplitsFn }
+      )
+
+      expect(exitCode).toBe(0)
       expect(syncFn).not.toHaveBeenCalled()
       expect(reconcileFn).not.toHaveBeenCalled()
+      expect(backfillSplitsFn).toHaveBeenCalledWith({
+        dryRun: true,
+        since: new Date('2025-01-01T00:00:00.000Z'),
+        until: new Date('2025-12-31T23:59:59.999Z'),
+        paceDelayMs: 150,
+        skipRevalidate: true,
+      })
+
+      const partialErrorFn = vi.fn().mockResolvedValue({
+        success: true,
+        dryRun: false,
+        candidatesChecked: 2,
+        subsessionsQueued: 2,
+        subsessionsFetched: 1,
+        subsessionsUpdated: 1,
+        subsessionsUnavailable: 0,
+        rowsUpdated: 1,
+        errorsCount: 1,
+        durationMs: 120,
+      })
+      expect(await runBackfill(['--backfill-splits'], { backfillSplitsFn: partialErrorFn })).toBe(1)
+
+      const failedFn = vi.fn().mockResolvedValue({
+        success: false,
+        dryRun: false,
+        candidatesChecked: 0,
+        subsessionsQueued: 0,
+        subsessionsFetched: 0,
+        subsessionsUpdated: 0,
+        subsessionsUnavailable: 0,
+        rowsUpdated: 0,
+        errorsCount: 0,
+        durationMs: 10,
+        error: 'iRacing integration is not enabled',
+      })
+      expect(await runBackfill(['--backfill-splits'], { backfillSplitsFn: failedFn })).toBe(1)
+    })
+
+    it('prints usage and returns 0 on --help without calling syncFn, reconcileFn, or backfillSplitsFn', async () => {
+      const syncFn = vi.fn()
+      const reconcileFn = vi.fn()
+      const backfillSplitsFn = vi.fn()
+      expect(await runBackfill(['--help'], { syncFn, reconcileFn, backfillSplitsFn })).toBe(0)
+      expect(syncFn).not.toHaveBeenCalled()
+      expect(reconcileFn).not.toHaveBeenCalled()
+      expect(backfillSplitsFn).not.toHaveBeenCalled()
     })
   })
 })

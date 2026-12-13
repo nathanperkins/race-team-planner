@@ -20,6 +20,7 @@ import {
 import { sendRaceResultNotification } from '@/lib/discord'
 import { createLogger } from '@/lib/logger'
 import prisma from '@/lib/prisma'
+import { DENTISTRY_THRESHOLDS, getPodiumTier } from '@/lib/trophy-utils'
 
 const logger = createLogger('results-sync-service')
 
@@ -348,6 +349,30 @@ export interface ReconcileExistingResult {
   racesChecked: number
   outcomesUpdated: number
   outcomesByTarget: Partial<Record<RegistrationOutcome, number>>
+  durationMs: number
+  error?: string
+}
+
+export interface BackfillSplitCountsOptions {
+  dryRun?: boolean
+  since?: Date
+  until?: Date
+  paceDelayMs?: number
+  skipRevalidate?: boolean
+  fetchSubsessionFn?: (subsessionId: number) => Promise<IRacingSubsessionResult | null>
+  db?: PrismaClient
+}
+
+export interface BackfillSplitCountsResult {
+  success: boolean
+  dryRun: boolean
+  candidatesChecked: number
+  subsessionsQueued: number
+  subsessionsFetched: number
+  subsessionsUpdated: number
+  subsessionsUnavailable: number
+  rowsUpdated: number
+  errorsCount: number
   durationMs: number
   error?: string
 }
@@ -700,6 +725,7 @@ export async function upsertRaceResultFromSubsession(
         teamId: true,
         carClassId: true,
         eventName: true,
+        splitCount: true,
         source: true,
       },
     })
@@ -737,6 +763,8 @@ export async function upsertRaceResultFromSubsession(
 
     const resolvedRaceId = race !== undefined ? (race?.id ?? null) : (existing?.raceId ?? null)
     const resolvedEventId = event !== undefined ? (event?.id ?? null) : (existing?.eventId ?? null)
+    const resolvedSplitCount =
+      normalizeSplitCount(subsession.splitCount) ?? existing?.splitCount ?? null
 
     // Preserve a previously linked custom/event name on re-upsert if no explicit override or event was provided
     const updateEventName =
@@ -762,6 +790,7 @@ export async function upsertRaceResultFromSubsession(
       finishPositionInClass: teamEntry.finishPositionInClass,
       carsInClass: teamEntry.carsInClass,
       carsOverall: teamEntry.carsOverall,
+      splitCount: resolvedSplitCount,
       strengthOfField: subsession.eventStrengthOfField,
       lapsComplete: teamEntry.lapsComplete,
       incidents: teamEntry.incidents,
@@ -1698,6 +1727,263 @@ export async function reconcileExistingRaceResultsAndOutcomes(
       durationMs: Math.round(performance.now() - startedAt),
       error: message,
     }
+  }
+}
+
+const DENTISTRY_DURATION_ROUND_MINS = 5
+const MAX_PG_INT4 = 2_147_483_647
+
+function normalizeSplitCount(value: number | null | undefined): number | null {
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= MAX_PG_INT4
+    ? value
+    : null
+}
+
+/**
+ * Checks whether a finished, non-disqualified, qualifying `RaceResult` is eligible
+ * for a Podium or Dentistry trophy. Uses the inclusive 5-minute-ceiled duration
+ * rule so boundary Dentistry finishes are backfilled consistently.
+ */
+export function isTrophySplitBackfillCandidate(row: {
+  isFinished: boolean
+  isDisqualified: boolean
+  finishPositionInClass: number
+  incidents: number
+  raceDurationMins: number | null
+}): boolean {
+  if (!row.isFinished || row.isDisqualified) return false
+  if (getPodiumTier(row) !== null) return true
+  if (
+    row.raceDurationMins == null ||
+    !Number.isFinite(row.raceDurationMins) ||
+    row.raceDurationMins <= 0 ||
+    !Number.isFinite(row.incidents) ||
+    row.incidents < 0
+  ) {
+    return false
+  }
+  const effectiveDurationMins =
+    Math.ceil(row.raceDurationMins / DENTISTRY_DURATION_ROUND_MINS) * DENTISTRY_DURATION_ROUND_MINS
+  return row.incidents * 60 <= DENTISTRY_THRESHOLDS.BRONZE * effectiveDurationMins
+}
+
+/**
+ * Targeted historical backfill for `RaceResult.splitCount`:
+ * 1. Finds qualifying, finished, non-disqualified trophy-eligible `RaceResult` rows
+ *    where `splitCount IS NULL` (optionally bounded by `since` / `until`).
+ * 2. Deduplicates by `subsessionId` so each unique timeslot split is fetched once
+ *    from iRacing `/data/results/get`.
+ * 3. Updates `splitCount` across all `splitCount IS NULL` rows sharing that
+ *    `subsessionId` (skipped when `dryRun: true`).
+ *
+ * Completely idempotent: re-running skips rows that already have `splitCount`.
+ */
+export async function backfillMissingSplitCounts(
+  options?: BackfillSplitCountsOptions
+): Promise<BackfillSplitCountsResult> {
+  const startedAt = performance.now()
+  const dryRun = options?.dryRun ?? false
+  const since = options?.since
+  const until = options?.until
+  const paceDelayMs = Math.max(0, Math.floor(options?.paceDelayMs ?? 0))
+  const db = options?.db ?? prisma
+  const fetchSubsession = options?.fetchSubsessionFn ?? fetchSubsessionResult
+
+  const buildErrorResult = (error: string): BackfillSplitCountsResult => ({
+    success: false,
+    dryRun,
+    candidatesChecked: 0,
+    subsessionsQueued: 0,
+    subsessionsFetched: 0,
+    subsessionsUpdated: 0,
+    subsessionsUnavailable: 0,
+    rowsUpdated: 0,
+    errorsCount: 0,
+    durationMs: Math.round(performance.now() - startedAt),
+    error,
+  })
+
+  if (!options?.fetchSubsessionFn && !features.iracingSync) {
+    return buildErrorResult('iRacing integration is not enabled')
+  }
+  if (since !== undefined && Number.isNaN(since.getTime())) {
+    return buildErrorResult('Invalid since date.')
+  }
+  if (until !== undefined && Number.isNaN(until.getTime())) {
+    return buildErrorResult('Invalid until date.')
+  }
+  if (since && until && since.getTime() > until.getTime()) {
+    return buildErrorResult(
+      `Invalid date range: since (${since.toISOString()}) must be on or before until (${until.toISOString()}).`
+    )
+  }
+
+  const startTimeFilter =
+    since || until
+      ? { ...(since ? { gte: since } : {}), ...(until ? { lte: until } : {}) }
+      : undefined
+
+  try {
+    const rawCandidates = await db.raceResult.findMany({
+      where: {
+        splitCount: null,
+        countsForParticipation: true,
+        isFinished: true,
+        isDisqualified: false,
+        ...(startTimeFilter ? { startTime: startTimeFilter } : {}),
+        OR: [{ finishPositionInClass: { in: [1, 2, 3] } }, { raceDurationMins: { gt: 0 } }],
+      },
+      select: {
+        subsessionId: true,
+        eventName: true,
+        isFinished: true,
+        isDisqualified: true,
+        finishPositionInClass: true,
+        incidents: true,
+        raceDurationMins: true,
+      },
+      orderBy: { startTime: 'desc' },
+    })
+
+    const trophyCandidates = rawCandidates.filter(isTrophySplitBackfillCandidate)
+    const subsessionsById = new Map<number, { rowCount: number; eventName: string }>()
+    for (const row of trophyCandidates) {
+      const existing = subsessionsById.get(row.subsessionId)
+      if (existing) {
+        existing.rowCount += 1
+      } else {
+        subsessionsById.set(row.subsessionId, {
+          rowCount: 1,
+          eventName: row.eventName,
+        })
+      }
+    }
+
+    const queue = Array.from(subsessionsById.entries())
+    const dryRunRowCountBySubsession = new Map<number, number>()
+    if (dryRun && queue.length > 0 && typeof db.raceResult.groupBy === 'function') {
+      const grouped = await db.raceResult.groupBy({
+        by: ['subsessionId'],
+        where: {
+          subsessionId: { in: queue.map(([subsessionId]) => subsessionId) },
+          splitCount: null,
+        },
+        _count: { _all: true },
+      })
+      if (Array.isArray(grouped)) {
+        for (const entry of grouped) {
+          dryRunRowCountBySubsession.set(entry.subsessionId, entry._count._all)
+        }
+      }
+    }
+
+    let subsessionsFetched = 0
+    let subsessionsUpdated = 0
+    let subsessionsUnavailable = 0
+    let rowsUpdated = 0
+    let errorsCount = 0
+
+    for (let idx = 0; idx < queue.length; idx += 1) {
+      const [subsessionId, meta] = queue[idx]
+      if (paceDelayMs > 0 && idx > 0) {
+        await sleep(paceDelayMs)
+      }
+
+      try {
+        const subsession = await fetchSubsession(subsessionId)
+        subsessionsFetched += 1
+
+        const validSplitCount = normalizeSplitCount(subsession?.splitCount)
+
+        if (validSplitCount === null) {
+          subsessionsUnavailable += 1
+          logger.info(
+            {
+              progress: `${idx + 1}/${queue.length}`,
+              subsessionId,
+              eventName: meta.eventName,
+              dryRun,
+            },
+            `[${idx + 1}/${queue.length}] No splitCount available from iRacing for subsession ${subsessionId} (${meta.eventName})`
+          )
+          continue
+        }
+
+        if (dryRun) {
+          const targetRowCount = dryRunRowCountBySubsession.get(subsessionId) ?? meta.rowCount
+          if (targetRowCount > 0) {
+            subsessionsUpdated += 1
+          }
+          rowsUpdated += targetRowCount
+          logger.info(
+            {
+              progress: `${idx + 1}/${queue.length}`,
+              subsessionId,
+              eventName: meta.eventName,
+              splitCount: validSplitCount,
+              rowCount: targetRowCount,
+              dryRun: true,
+            },
+            `[DRY RUN] [${idx + 1}/${queue.length}] Would set splitCount=${validSplitCount} on ${targetRowCount} row(s) for subsession ${subsessionId} (${meta.eventName})`
+          )
+        } else {
+          const updateRes = await db.raceResult.updateMany({
+            where: { subsessionId, splitCount: null },
+            data: { splitCount: validSplitCount },
+          })
+          if (updateRes.count > 0) {
+            subsessionsUpdated += 1
+          }
+          rowsUpdated += updateRes.count
+          logger.info(
+            {
+              progress: `${idx + 1}/${queue.length}`,
+              subsessionId,
+              eventName: meta.eventName,
+              splitCount: validSplitCount,
+              rowsUpdated: updateRes.count,
+            },
+            `[${idx + 1}/${queue.length}] Set splitCount=${validSplitCount} on ${updateRes.count} row(s) for subsession ${subsessionId} (${meta.eventName})`
+          )
+        }
+      } catch (err) {
+        errorsCount += 1
+        logger.error(
+          {
+            err,
+            progress: `${idx + 1}/${queue.length}`,
+            subsessionId,
+            eventName: meta.eventName,
+            dryRun,
+          },
+          `[${idx + 1}/${queue.length}] Failed to backfill splitCount for subsession ${subsessionId} (${meta.eventName})`
+        )
+      }
+    }
+
+    if (!dryRun && !options?.skipRevalidate && rowsUpdated > 0) {
+      safeRevalidateResultsPages()
+    }
+
+    return {
+      success: true,
+      dryRun,
+      candidatesChecked: trophyCandidates.length,
+      subsessionsQueued: queue.length,
+      subsessionsFetched,
+      subsessionsUpdated,
+      subsessionsUnavailable,
+      rowsUpdated,
+      errorsCount,
+      durationMs: Math.round(performance.now() - startedAt),
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    logger.error({ err: error, dryRun }, 'Targeted trophy splitCount backfill failed')
+    return buildErrorResult(message)
   }
 }
 

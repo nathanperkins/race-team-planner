@@ -77,6 +77,7 @@ const SAMPLE_SUBSESSION: IRacingSubsessionResult = {
   eventLapsComplete: 312,
   raceDurationMins: 720,
   carsOverall: 42,
+  splitCount: 14,
   carsByClass: { 2708: 22, 4029: 20 },
   teamEntries: [
     {

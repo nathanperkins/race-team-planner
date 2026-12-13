@@ -25,6 +25,7 @@ import {
 } from '@/lib/iracing'
 import { sendRaceResultNotification } from '@/lib/discord'
 import {
+  backfillMissingSplitCounts,
   reconcileDriverLinksForUser,
   reconcileExistingRaceResultsAndOutcomes,
   reconcileInsufficientQualificationResults,
@@ -87,6 +88,7 @@ function makeSubsession(overrides: Partial<IRacingSubsessionResult> = {}): IRaci
     eventLapsComplete: 214,
     raceDurationMins: 365,
     carsOverall: 50,
+    splitCount: 10,
     carsByClass: { 2708: 22 },
     teamEntries: [],
     soloEntries: [],
@@ -1464,5 +1466,243 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       where: { id: beforeFixture.regId },
     })
     expect(regBeforeAfterInvalid.resultOutcome).toBeNull()
+  })
+
+  it('persists splitCount on upsert, preserves non-null splitCount on re-upsert, and backfills only trophy subsessions idempotently', async () => {
+    const teamA = await testPrisma.team.create({
+      data: { name: 'SRG Split Alpha', iracingTeamId: -880001 },
+    })
+    const teamB = await testPrisma.team.create({
+      data: { name: 'SRG Split Beta', iracingTeamId: -880002 },
+    })
+
+    // 1. Upsert persists splitCount and preserves existing non-null value when re-upserted with splitCount: null
+    const initialSub = makeSubsession({ subsessionId: 99100001, splitCount: 28 })
+    const entryA = {
+      iracingTeamId: -880001,
+      teamName: 'SRG Split Alpha',
+      carClassId: 2708,
+      carClassName: 'GT3 Class',
+      carClassShortName: 'GT3',
+      carId: 169,
+      carName: 'Porsche 911 GT3 R',
+      finishPosition: 2,
+      finishPositionInClass: 1,
+      carsInClass: 22,
+      carsOverall: 50,
+      lapsComplete: 214,
+      incidents: 6,
+      reasonOut: 'Running',
+      reasonOutId: 0,
+      isDisqualified: false,
+      isFinished: true,
+      driverResults: [
+        { custId: 200101, displayName: 'Driver 1', lapsComplete: 107, incidents: 3 },
+        { custId: 200102, displayName: 'Driver 2', lapsComplete: 107, incidents: 3 },
+      ],
+    }
+
+    const firstUpsert = await upsertRaceResultFromSubsession({
+      subsession: initialSub,
+      teamEntry: entryA,
+      team: { id: teamA.id },
+      source: RaceResultSource.AUTO_SYNC,
+      db: testPrisma,
+    })
+    expect(firstUpsert.raceResult.splitCount).toBe(28)
+
+    const reUpsertWithoutSplits = await upsertRaceResultFromSubsession({
+      subsession: makeSubsession({ subsessionId: 99100001, splitCount: null }),
+      teamEntry: entryA,
+      team: { id: teamA.id },
+      source: RaceResultSource.AUTO_SYNC,
+      db: testPrisma,
+    })
+    expect(reUpsertWithoutSplits.raceResult.splitCount).toBe(28)
+
+    // 2. Seed historical rows with splitCount: null:
+    // - Two SRG teams in same subsession (99100002): one P2 podium, one P8 non-trophy -> 1 API call updates BOTH!
+    // - One boundary Dentistry row (99100003): 12x in 358m (ceils to 360m = 2.00x/hr)
+    // - One non-trophy row (99100004): P10 with 40x in 180m -> skipped (0 API calls)
+    const sharedPodium = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 99100002,
+        iracingTeamId: -880001,
+        teamId: teamA.id,
+        eventName: 'Daytona 24h Historical',
+        seriesName: 'iRacing Special Events',
+        trackName: 'Daytona',
+        carClassName: 'GT3',
+        teamName: 'SRG Split Alpha',
+        startTime: new Date('2026-01-18T13:00:00.000Z'),
+        raceDurationMins: 1440,
+        finishPosition: 4,
+        finishPositionInClass: 2,
+        carsInClass: 24,
+        carsOverall: 55,
+        splitCount: null,
+        strengthOfField: 2800,
+        lapsComplete: 750,
+        incidents: 60,
+        isFinished: true,
+        isDisqualified: false,
+        countsForParticipation: true,
+      },
+    })
+    const sharedNonTrophySibling = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 99100002,
+        iracingTeamId: -880002,
+        teamId: teamB.id,
+        eventName: 'Daytona 24h Historical',
+        seriesName: 'iRacing Special Events',
+        trackName: 'Daytona',
+        carClassName: 'GT3',
+        teamName: 'SRG Split Beta',
+        startTime: new Date('2026-01-18T13:00:00.000Z'),
+        raceDurationMins: 1440,
+        finishPosition: 18,
+        finishPositionInClass: 9,
+        carsInClass: 24,
+        carsOverall: 55,
+        splitCount: null,
+        strengthOfField: 2800,
+        lapsComplete: 720,
+        incidents: 140,
+        isFinished: true,
+        isDisqualified: false,
+        countsForParticipation: true,
+      },
+    })
+    const boundaryDentistry = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 99100003,
+        iracingTeamId: -880001,
+        teamId: teamA.id,
+        eventName: 'GET 6h Boundary Clean',
+        seriesName: 'Global Endurance Tour',
+        trackName: 'Spa',
+        carClassName: 'GT3',
+        teamName: 'SRG Split Alpha',
+        startTime: new Date('2026-02-15T12:00:00.000Z'),
+        raceDurationMins: 358,
+        finishPosition: 12,
+        finishPositionInClass: 6,
+        carsInClass: 20,
+        carsOverall: 50,
+        splitCount: null,
+        strengthOfField: 2500,
+        lapsComplete: 155,
+        incidents: 12,
+        isFinished: true,
+        isDisqualified: false,
+        countsForParticipation: true,
+      },
+    })
+    const nonTrophy = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 99100004,
+        iracingTeamId: -880001,
+        teamId: teamA.id,
+        eventName: 'Messy Non-Trophy Sprint',
+        seriesName: 'GT Endurance',
+        trackName: 'Monza',
+        carClassName: 'GT3',
+        teamName: 'SRG Split Alpha',
+        startTime: new Date('2026-03-01T12:00:00.000Z'),
+        raceDurationMins: 180,
+        finishPosition: 25,
+        finishPositionInClass: 10,
+        carsInClass: 22,
+        carsOverall: 48,
+        splitCount: null,
+        strengthOfField: 2100,
+        lapsComplete: 95,
+        incidents: 40,
+        isFinished: true,
+        isDisqualified: false,
+        countsForParticipation: true,
+      },
+    })
+
+    const fetchSubsessionFn = vi.fn(async (subId: number) => {
+      if (subId === 99100002) return makeSubsession({ subsessionId: subId, splitCount: 44 })
+      if (subId === 99100003) return makeSubsession({ subsessionId: subId, splitCount: 9 })
+      return null
+    })
+
+    // Dry-run fetches and reports counts without writing to PostgreSQL
+    const dryRes = await backfillMissingSplitCounts({
+      dryRun: true,
+      fetchSubsessionFn,
+      skipRevalidate: true,
+      db: testPrisma,
+    })
+    expect(dryRes).toMatchObject({
+      success: true,
+      dryRun: true,
+      candidatesChecked: 2,
+      subsessionsQueued: 2,
+      subsessionsFetched: 2,
+      subsessionsUpdated: 2,
+      rowsUpdated: 3, // sharedPodium + sharedNonTrophySibling + boundaryDentistry
+      errorsCount: 0,
+    })
+    expect(
+      (await testPrisma.raceResult.findUniqueOrThrow({ where: { id: sharedPodium.id } })).splitCount
+    ).toBeNull()
+
+    // Live run writes splitCount and updates sibling row in shared subsession for free
+    fetchSubsessionFn.mockClear()
+    const liveRes = await backfillMissingSplitCounts({
+      dryRun: false,
+      fetchSubsessionFn,
+      skipRevalidate: true,
+      db: testPrisma,
+    })
+    expect(liveRes).toMatchObject({
+      success: true,
+      dryRun: false,
+      candidatesChecked: 2,
+      subsessionsQueued: 2,
+      subsessionsFetched: 2,
+      subsessionsUpdated: 2,
+      rowsUpdated: 3, // sharedPodium + sharedNonTrophySibling + boundaryDentistry
+      errorsCount: 0,
+    })
+    expect(fetchSubsessionFn).toHaveBeenCalledTimes(2)
+    expect(fetchSubsessionFn).not.toHaveBeenCalledWith(99100004)
+
+    expect(
+      (await testPrisma.raceResult.findUniqueOrThrow({ where: { id: sharedPodium.id } })).splitCount
+    ).toBe(44)
+    expect(
+      (await testPrisma.raceResult.findUniqueOrThrow({ where: { id: sharedNonTrophySibling.id } }))
+        .splitCount
+    ).toBe(44)
+    expect(
+      (await testPrisma.raceResult.findUniqueOrThrow({ where: { id: boundaryDentistry.id } }))
+        .splitCount
+    ).toBe(9)
+    expect(
+      (await testPrisma.raceResult.findUniqueOrThrow({ where: { id: nonTrophy.id } })).splitCount
+    ).toBeNull()
+
+    // Re-run is a 0-API-call no-op
+    fetchSubsessionFn.mockClear()
+    const rerunRes = await backfillMissingSplitCounts({
+      dryRun: false,
+      fetchSubsessionFn,
+      skipRevalidate: true,
+      db: testPrisma,
+    })
+    expect(rerunRes).toMatchObject({
+      success: true,
+      candidatesChecked: 0,
+      subsessionsQueued: 0,
+      subsessionsFetched: 0,
+      rowsUpdated: 0,
+    })
+    expect(fetchSubsessionFn).not.toHaveBeenCalled()
   })
 })

@@ -4,6 +4,8 @@ import { config as loadDotenv } from 'dotenv'
 import { RaceResultSource, ResultsSyncStatus } from '../lib/generated/prisma/enums'
 import { createLogger } from '../lib/logger'
 import type {
+  BackfillSplitCountsOptions,
+  BackfillSplitCountsResult,
   RaceResultsSyncResult,
   ReconcileExistingOptions,
   ReconcileExistingResult,
@@ -22,6 +24,7 @@ export interface BackfillCliOptions {
   includeExhausted: boolean
   includeComplete: boolean
   reconcileExisting: boolean
+  backfillSplits: boolean
   paceMs: number
   help: boolean
 }
@@ -58,6 +61,7 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
     includeExhausted: false,
     includeComplete: false,
     reconcileExisting: false,
+    backfillSplits: false,
     paceMs: DEFAULT_BACKFILL_PACE_MS,
     help: false,
   }
@@ -72,6 +76,8 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
       options.includeComplete = true
     } else if (arg === '--reconcile-existing') {
       options.reconcileExisting = true
+    } else if (arg === '--backfill-splits') {
+      options.backfillSplits = true
     } else if (arg === '--help' || arg === '-h') {
       options.help = true
     } else if (arg.startsWith('--since=')) {
@@ -116,9 +122,18 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
     )
   }
 
-  if (options.reconcileExisting && (options.includeExhausted || options.includeComplete)) {
+  if (
+    options.reconcileExisting &&
+    (options.includeExhausted || options.includeComplete || options.backfillSplits)
+  ) {
     throw new Error(
-      '--reconcile-existing performs zero-API local database reconciliation only and cannot be combined with --include-exhausted or --include-complete'
+      '--reconcile-existing performs zero-API local database reconciliation only and cannot be combined with --backfill-splits, --include-exhausted, or --include-complete'
+    )
+  }
+
+  if (options.backfillSplits && (options.includeExhausted || options.includeComplete)) {
+    throw new Error(
+      '--backfill-splits backfills missing split counts on existing trophy RaceResult rows only and cannot be combined with --include-exhausted or --include-complete'
     )
   }
 
@@ -128,6 +143,7 @@ export function parseBackfillArgs(argv: readonly string[]): BackfillCliOptions {
 export interface RunBackfillDependencies {
   syncFn?: (options?: RunRaceResultsSyncOptions) => Promise<RaceResultsSyncResult>
   reconcileFn?: (options?: ReconcileExistingOptions) => Promise<ReconcileExistingResult>
+  backfillSplitsFn?: (options?: BackfillSplitCountsOptions) => Promise<BackfillSplitCountsResult>
 }
 
 export async function runBackfill(
@@ -138,7 +154,7 @@ export async function runBackfill(
 
   if (parsed.help) {
     logger.info(
-      'Usage: npx tsx scripts/backfill-race-results.ts [--dry-run] [--since=YYYY-MM-DD] [--until=YYYY-MM-DD] [--include-exhausted] [--include-complete] [--reconcile-existing] [--pace-ms=500]'
+      'Usage: npx tsx scripts/backfill-race-results.ts [--dry-run] [--since=YYYY-MM-DD] [--until=YYYY-MM-DD] [--include-exhausted] [--include-complete] [--reconcile-existing] [--backfill-splits] [--pace-ms=500]'
     )
     return 0
   }
@@ -190,6 +206,54 @@ export async function runBackfill(
     )
 
     return 0
+  }
+
+  if (parsed.backfillSplits) {
+    const backfillSplitsFn =
+      deps?.backfillSplitsFn ??
+      (await import('../lib/services/results-sync-service')).backfillMissingSplitCounts
+
+    logger.info(
+      {
+        dryRun: parsed.dryRun,
+        since: parsed.since?.toISOString() ?? null,
+        until: parsed.until?.toISOString() ?? null,
+        paceMs: parsed.paceMs,
+      },
+      parsed.dryRun
+        ? '[DRY RUN] Starting targeted trophy splitCount backfill'
+        : 'Starting targeted trophy splitCount backfill'
+    )
+
+    const result = await backfillSplitsFn({
+      dryRun: parsed.dryRun,
+      since: parsed.since,
+      until: parsed.until,
+      paceDelayMs: parsed.paceMs,
+      skipRevalidate: true,
+    })
+
+    if (!result.success) {
+      logger.error({ error: result.error }, 'Targeted trophy splitCount backfill failed')
+      return 1
+    }
+
+    logger.info(
+      {
+        dryRun: result.dryRun,
+        candidatesChecked: result.candidatesChecked,
+        subsessionsQueued: result.subsessionsQueued,
+        subsessionsFetched: result.subsessionsFetched,
+        subsessionsUpdated: result.subsessionsUpdated,
+        subsessionsUnavailable: result.subsessionsUnavailable,
+        rowsUpdated: result.rowsUpdated,
+        errorsCount: result.errorsCount,
+        durationMs: result.durationMs,
+      },
+      `${result.dryRun ? '[DRY RUN] ' : ''}Targeted trophy splitCount backfill complete`
+    )
+
+    return result.errorsCount > 0 ? 1 : 0
   }
 
   const syncFn =
