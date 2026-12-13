@@ -701,59 +701,66 @@ const WoodShelfRow = memo(function WoodShelfRow({
       )}
 
       <div
-        className={`${styles.trophiesLineup} ${isHero ? styles.trophiesLineupHero : ''} ${
-          hasAbovePlaques ? styles.trophiesLineupLowered : ''
+        className={`${styles.shelfPlankStage} ${
+          labels !== 'hover' ? styles.shelfPlankStageLabeled : ''
         }`}
+        data-shelf-labeled={labels !== 'hover' ? 'true' : 'false'}
       >
-        {units.map((unit) => (
-          <div
-            key={unit.id}
-            className={styles.shelfUnitWrap}
-            style={getShelfUnitJitterStyle(unit, jitter)}
-          >
-            {unit.isPair && unit.entries.length > 1 ? (
-              <div
-                className={showDetailedChrome ? styles.dualPairGroup : styles.dualPairGroupClean}
-              >
-                {showDetailedChrome && (
-                  <span className={styles.dualPairRibbon}>DUAL AWARD · SAME RACE</span>
-                )}
-                <div className={styles.dualPairRow}>
-                  {unit.entries.map((entry, idx) => (
-                    <TrophySpotButton
-                      key={entry.key}
-                      entry={entry}
-                      mountMode={resolveMount(entry)}
-                      jitter={jitter}
-                      labels={labels}
-                      hideMineBadge={idx > 0}
-                      inDualPair
-                      onHoverStart={onHoverStart}
-                      onHoverEnd={onHoverEnd}
-                      onInspect={onInspect}
-                    />
-                  ))}
+        <div
+          className={`${styles.trophiesLineup} ${isHero ? styles.trophiesLineupHero : ''} ${
+            hasAbovePlaques ? styles.trophiesLineupLowered : ''
+          }`}
+        >
+          {units.map((unit) => (
+            <div
+              key={unit.id}
+              className={styles.shelfUnitWrap}
+              style={getShelfUnitJitterStyle(unit, jitter)}
+            >
+              {unit.isPair && unit.entries.length > 1 ? (
+                <div
+                  className={showDetailedChrome ? styles.dualPairGroup : styles.dualPairGroupClean}
+                >
+                  {showDetailedChrome && (
+                    <span className={styles.dualPairRibbon}>DUAL AWARD · SAME RACE</span>
+                  )}
+                  <div className={styles.dualPairRow}>
+                    {unit.entries.map((entry, idx) => (
+                      <TrophySpotButton
+                        key={entry.key}
+                        entry={entry}
+                        mountMode={resolveMount(entry)}
+                        jitter={jitter}
+                        labels={labels}
+                        hideMineBadge={idx > 0}
+                        inDualPair
+                        onHoverStart={onHoverStart}
+                        onHoverEnd={onHoverEnd}
+                        onInspect={onInspect}
+                      />
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <TrophySpotButton
-                entry={unit.entries[0]}
-                mountMode={resolveMount(unit.entries[0])}
-                jitter={jitter}
-                labels={labels}
-                onHoverStart={onHoverStart}
-                onHoverEnd={onHoverEnd}
-                onInspect={onInspect}
-              />
-            )}
-          </div>
-        ))}
-      </div>
-      <div className={styles.woodPlank} aria-hidden="true" />
-      <div className={styles.shelfBrackets} aria-hidden="true">
-        <span className={styles.ironBracket} />
-        <span className={styles.ironBracket} />
-        <span className={styles.ironBracket} />
+              ) : (
+                <TrophySpotButton
+                  entry={unit.entries[0]}
+                  mountMode={resolveMount(unit.entries[0])}
+                  jitter={jitter}
+                  labels={labels}
+                  onHoverStart={onHoverStart}
+                  onHoverEnd={onHoverEnd}
+                  onInspect={onInspect}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        <div className={styles.woodPlank} aria-hidden="true" />
+        <div className={styles.shelfBrackets} aria-hidden="true">
+          <span className={styles.ironBracket} />
+          <span className={styles.ironBracket} />
+          <span className={styles.ironBracket} />
+        </div>
       </div>
     </div>
   )

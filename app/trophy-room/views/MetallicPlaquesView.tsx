@@ -501,11 +501,14 @@ function MetallicHeroPlaque({
   const cleanVal = item.dentistry ? `${item.dentistry.award.incidentsPerHour.toFixed(2)}x/hr` : '—'
 
   return (
-    <section className={styles.heroSection} aria-label="Premier Championship Plaque">
+    <section
+      className={styles.heroSection}
+      aria-label={item.isMarquee ? 'Marquee Special Event' : 'Featured Championship'}
+    >
       <header className={styles.seasonBar}>
         <span className={styles.seasonDiamond} aria-hidden="true" />
         <h2 className={`${styles.seasonTitle} ${styles.heroSectionTitle}`}>
-          {item.isMarquee ? 'Premier Special Event Plaque' : 'Featured Championship Plaque'}
+          {item.isMarquee ? 'Marquee Special Event' : 'Featured Championship'}
         </h2>
         <span className={styles.seasonRule} aria-hidden="true" />
         {item.seasonLabel && <span className={styles.seasonMeta}>{item.seasonLabel}</span>}
@@ -675,22 +678,18 @@ function MetallicHeroPlaque({
                       </div>
                     </div>
                   </div>
-                  <div className={styles.heroInspectRow}>
-                    <button
-                      type="button"
-                      className={styles.inspectButton}
-                      onClick={() => {
-                        resetTilt()
-                        onInspect(item)
-                      }}
-                      aria-label={`Inspect trophy details for ${item.eventName}`}
-                    >
-                      <Maximize2 size={12} aria-hidden="true" />
-                      <span>Inspect Plaque</span>
-                    </button>
-                  </div>
                 </div>
               </div>
+
+              <button
+                type="button"
+                className={styles.heroCardTrigger}
+                onClick={() => {
+                  resetTilt()
+                  onInspect(item)
+                }}
+                aria-label={`Inspect trophy details for ${item.eventName}`}
+              />
             </div>
           </div>
         </article>

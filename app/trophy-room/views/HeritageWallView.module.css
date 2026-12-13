@@ -134,8 +134,10 @@
     0 14px 28px -14px rgba(0, 0, 0, 0.75);
 }
 
-.hero:has(.heroInspectButton:focus-visible) {
+.hero:has(.heroCardTrigger:focus-visible) {
   border-color: rgba(96, 165, 250, 0.85);
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
 }
 
 /* Clipped decorative backdrop so tooltips inside .hero are never clipped */
@@ -230,43 +232,16 @@
   letter-spacing: 0.04em;
 }
 
-.heroInspectButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: #93c5fd;
-  padding: 3px 10px;
-  border-radius: 9999px;
-  border: 1px solid rgba(96, 165, 250, 0.35);
-  background: rgba(30, 58, 138, 0.28);
-  cursor: pointer;
-  transition:
-    background-color 0.18s ease,
-    color 0.18s ease,
-    border-color 0.18s ease;
-}
-
-.heroInspectButton::after {
-  content: '';
+.heroCardTrigger {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   border-radius: 16px;
-}
-
-.hero:hover .heroInspectButton,
-.heroInspectButton:hover {
-  background: rgba(59, 130, 246, 0.35);
-  border-color: rgba(147, 197, 253, 0.6);
-  color: #ffffff;
-}
-
-.heroInspectButton:focus-visible {
-  outline: 2px solid #60a5fa;
-  outline-offset: 2px;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
 }
 
 .heroGrid {
@@ -1118,8 +1093,7 @@
     justify-content: space-between;
   }
 
-  .plaqueInspectButton,
-  .heroInspectButton {
+  .plaqueInspectButton {
     padding: 6px 11px;
     min-height: 34px;
   }
@@ -1191,7 +1165,6 @@
   .hero,
   .heroSvg,
   .heroSpotlight,
-  .heroInspectButton,
   .plaque,
   .plaqueInspectButton,
   .inspectArrow {
