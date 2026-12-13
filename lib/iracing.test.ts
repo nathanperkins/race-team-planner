@@ -7,6 +7,7 @@ vi.mock('@/lib/logger', () => ({
 }))
 
 import {
+  extractSeasonRulesetMap,
   fetchIRacingChunks,
   type IRacingRawScheduleWeek,
   type IRacingRawSeason,
@@ -2467,5 +2468,122 @@ describe('transient iRacing API retry behavior', () => {
     } finally {
       randomSpy.mockRestore()
     }
+  })
+})
+
+describe('extractSeasonRulesetMap & fetchSeasonsSportingRulesets', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    resetMockLogger()
+    vi.stubEnv('IRACING_CLIENT_ID', 'cid')
+    vi.stubEnv('IRACING_CLIENT_SECRET', 'csecret')
+    vi.stubEnv('IRACING_USERNAME', 'driver@example.com')
+    vi.stubEnv('IRACING_PASSWORD', 'pw')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('extracts seasonId -> ruleset maps, defaulting omitted/blank car_ruleset to NONE and failing closed on invalid values', () => {
+    const map = extractSeasonRulesetMap([
+      { season_id: 6289, car_ruleset: 'IMSA' },
+      { season_id: 6236, car_ruleset: 'nec' },
+      { season_id: 6400 },
+      { season_id: 6401, car_ruleset: null },
+      { season_id: 6402, car_ruleset: '   ' },
+      { season_id: 6403, car_ruleset: 'Bad Ruleset!' },
+      { season_id: 6404, car_ruleset: 12345 },
+      { season_id: 0, car_ruleset: 'IMSA' },
+      { season_id: -5, car_ruleset: 'IMSA' },
+      null,
+      'invalid-entry',
+    ])
+
+    expect(Array.from(map.entries())).toEqual([
+      [6289, 'IMSA'],
+      [6236, 'NEC'],
+      [6400, 'NONE'],
+      [6401, 'NONE'],
+      [6402, 'NONE'],
+      [6403, null],
+      [6404, null],
+    ])
+    expect(extractSeasonRulesetMap(null).size).toBe(0)
+  })
+
+  it('fetches active and historical /data/series/seasons payloads via signed links', async () => {
+    const activeLink = 'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/seasons-active.json'
+    const q3Link = 'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/seasons-2026-q3.json'
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-seasons', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/series/seasons') {
+        return jsonResponse({ link: activeLink })
+      }
+      if (url === activeLink) {
+        return jsonResponse([{ season_id: 6236, car_ruleset: 'NEC' }, { season_id: 6500 }])
+      }
+      if (
+        url ===
+        'https://members-ng.iracing.com/data/series/seasons?season_year=2026&season_quarter=3'
+      ) {
+        return jsonResponse({ link: q3Link })
+      }
+      if (url === q3Link) {
+        return jsonResponse([
+          { season_id: 6436, car_ruleset: 'IMSA' },
+          { season_id: 6442, car_ruleset: 'IMSA' },
+        ])
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { fetchSeasonsSportingRulesets } = await import('./iracing')
+
+    const active = await fetchSeasonsSportingRulesets()
+    expect(active.get(6236)).toBe('NEC')
+    expect(active.get(6500)).toBe('NONE')
+
+    const q3 = await fetchSeasonsSportingRulesets({ seasonYear: 2026, seasonQuarter: 3 })
+    expect(q3.get(6436)).toBe('IMSA')
+    expect(q3.get(6442)).toBe('IMSA')
+  })
+
+  it('validates year/quarter options, requires credentials, and rejects non-array responses', async () => {
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-bad-payload', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/series/seasons') {
+        return jsonResponse({ unexpected: true })
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { fetchSeasonsSportingRulesets } = await import('./iracing')
+
+    await expect(fetchSeasonsSportingRulesets({ seasonYear: 2026 })).rejects.toThrow(
+      /requires both seasonYear and seasonQuarter/i
+    )
+    await expect(
+      fetchSeasonsSportingRulesets({ seasonYear: 2005, seasonQuarter: 1 })
+    ).rejects.toThrow(/Invalid seasonYear/i)
+    await expect(
+      fetchSeasonsSportingRulesets({ seasonYear: 2026, seasonQuarter: 5 })
+    ).rejects.toThrow(/Invalid seasonQuarter/i)
+
+    await expect(fetchSeasonsSportingRulesets()).rejects.toThrow(/expected an array of seasons/i)
+
+    vi.stubEnv('IRACING_PASSWORD', '')
+    await expect(fetchSeasonsSportingRulesets()).rejects.toThrow(/Missing iRacing credentials/i)
   })
 })
