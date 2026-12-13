@@ -2261,4 +2261,57 @@ describe('TrophyRoomPage', () => {
     expect(screen.getByText('Spa 6 Hours Double')).toBeInTheDocument()
     expect(screen.queryByText('Imola 3 Hours Solo Award')).not.toBeInTheDocument()
   })
+
+  it('clears Clubhouse Wall hover card on award click, ignores pointer focus, and clears in-place without resurrection on layout/filter changes', async () => {
+    const user = userEvent.setup()
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+
+    render(
+      await TrophyRoomPage({
+        searchParams: Promise.resolve({ view: 'clubhouse', timeframe: 'all' }),
+      })
+    )
+
+    const wall = screen.getByTestId('clubhouse-wall-view')
+    const firstSpot = within(wall).getAllByRole('button', { name: /Click for full details/i })[0]
+
+    // Hovering displays the hover card tooltip; clicking dismisses it immediately as inspect opens
+    await user.hover(firstSpot)
+    expect(within(wall).getByRole('tooltip')).toBeInTheDocument()
+
+    await user.click(firstSpot)
+    expect(within(wall).queryByRole('tooltip')).not.toBeInTheDocument()
+
+    // Close modal and verify non-keyboard focus restoration + pointer focus do not re-open the hover card
+    const matchesSpy = vi.spyOn(firstSpot, 'matches').mockReturnValue(false)
+    try {
+      await user.keyboard('{Escape}')
+      expect(within(wall).queryByRole('tooltip')).not.toBeInTheDocument()
+      fireEvent.focus(firstSpot)
+      expect(within(wall).queryByRole('tooltip')).not.toBeInTheDocument()
+    } finally {
+      matchesSpy.mockRestore()
+    }
+
+    // Hover in-place via mouseEnter, then switch a filter while the wall stays mounted -> hover card clears
+    fireEvent.mouseEnter(firstSpot)
+    expect(within(wall).getByRole('tooltip')).toBeInTheDocument()
+
+    const typeGroup = screen.getByRole('group', { name: 'Trophy type filter' })
+    await user.click(within(typeGroup).getByRole('button', { name: 'Podiums' }))
+    expect(screen.getByTestId('clubhouse-wall-view')).toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('clubhouse-wall-view')).queryByRole('tooltip')
+    ).not.toBeInTheDocument()
+
+    // Toggling filter back to All must NOT resurrect the previously hovered card
+    await user.click(within(typeGroup).getByRole('button', { name: 'All' }))
+    expect(
+      within(screen.getByTestId('clubhouse-wall-view')).queryByRole('tooltip')
+    ).not.toBeInTheDocument()
+  })
 })

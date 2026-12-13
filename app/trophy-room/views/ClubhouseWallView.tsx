@@ -470,10 +470,20 @@ function TrophySpotButton({
   const accessibleLabel = `${item.eventName} — ${buildMetaLine(entry)}. Click for full details.`
 
   const interactionHandlers = {
-    onClick: () => onInspect(item),
+    onClick: () => {
+      onHoverEnd(entry.key)
+      onInspect(item)
+    },
     onMouseEnter: (e: React.MouseEvent<HTMLButtonElement>) => onHoverStart(entry, e.currentTarget),
     onMouseLeave: () => onHoverEnd(entry.key),
-    onFocus: (e: React.FocusEvent<HTMLButtonElement>) => onHoverStart(entry, e.currentTarget),
+    onFocus: (e: React.FocusEvent<HTMLButtonElement>) => {
+      try {
+        if (!e.currentTarget.matches(':focus-visible')) return
+      } catch {
+        // Fallback for environments without :focus-visible selector support
+      }
+      onHoverStart(entry, e.currentTarget)
+    },
     onBlur: () => onHoverEnd(entry.key),
     'aria-label': accessibleLabel,
   }
@@ -790,17 +800,6 @@ export default function ClubhouseWallView({
   const [bayIndex, setBayIndex] = useState(0)
   const [hoveredPreview, setHoveredPreview] = useState<HoveredAwardPreview | null>(null)
 
-  useEffect(() => {
-    if (!hoveredPreview) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setHoveredPreview(null)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [hoveredPreview])
-
   const handleHoverStart = useCallback((entry: ClubhouseWallEntry, el: HTMLElement) => {
     const wallEl = wallRef.current
     if (!wallEl) return
@@ -841,6 +840,55 @@ export default function ClubhouseWallView({
       }),
     [allEntries, curation, shuffleNonce, pinSpecials, bayIndex, plaqueLayout]
   )
+
+  const wallLayoutSignature = useMemo(
+    () =>
+      [
+        typeFilter,
+        sizeMetric,
+        dualLayout,
+        curation,
+        plaqueLayout,
+        jitter,
+        labels,
+        shuffleNonce,
+        bayIndex,
+        pinSpecials ? 1 : 0,
+        curated.shown.map((entry) => entry.key).join(','),
+      ].join('|'),
+    [
+      typeFilter,
+      sizeMetric,
+      dualLayout,
+      curation,
+      plaqueLayout,
+      jitter,
+      labels,
+      shuffleNonce,
+      bayIndex,
+      pinSpecials,
+      curated.shown,
+    ]
+  )
+
+  const [prevWallLayoutSignature, setPrevWallLayoutSignature] = useState(wallLayoutSignature)
+  if (wallLayoutSignature !== prevWallLayoutSignature) {
+    setPrevWallLayoutSignature(wallLayoutSignature)
+    if (hoveredPreview !== null) {
+      setHoveredPreview(null)
+    }
+  }
+
+  useEffect(() => {
+    if (!hoveredPreview) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setHoveredPreview(null)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [hoveredPreview])
 
   const uniqueStyleCount = useMemo(
     () => new Set(curated.shown.map((e) => `${e.visual.archetype}:${e.visual.variantDesc}`)).size,

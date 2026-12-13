@@ -6,15 +6,19 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-13">December 13, 2026</time>**
 
-[2 issues completed][Milestone 23] by **[Nathan]**.
+[3 issues completed][Milestone 23] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.10.2 adds a **Double Awards** filter to the Trophy Room for quickly spotting races that earned both a Podium Trophy and a Dentistry Award, and stabilizes the Trophy Room walkthrough spotlight test in CI.
+Version 1.10.2 adds a **Double Awards** filter to the Trophy Room for quickly spotting races that earned both a Podium Trophy and a Dentistry Award, fixes tooltips getting stuck open after clicking buttons (such as switching Trophy Room views or filters), and stabilizes the Trophy Room walkthrough spotlight test in CI.
 
 ### Trophy Room & Dentistry Awards
 
 - **Filter Trophy Room by Double Awards (Podium + Dentistry in one event)** - Added a **Double Awards** option (`?type=double`) to the Trophy Room award type filter bar with an explanatory tooltip, preserving full compatibility with exclusive Award Tier filtering, Car Class, Search, **My Trophies**, timeframe selection, and all three showcase views (**Metallic Plaques**, **Heritage Wall**, and **Clubhouse Wall**) ([#482](https://github.com/nathanperkins/race-team-planner/issues/482) by [Nathan])
+
+### UI & Accessibility
+
+- **Fix tooltips getting stuck open after clicking buttons** - Scoped shared `Tooltip` hover visibility to `@media (hover: hover)`, replaced `:focus-within` with `:has(:focus-visible)` so pointer focus no longer pins tooltips open, added immediate dismissal on interactive clicks and `Escape` (resetting cleanly on hover/blur), and cleared `ClubhouseWallView` hover cards on award click, non-keyboard focus, or wall filter/layout changes ([#483](https://github.com/nathanperkins/race-team-planner/issues/483) by [Nathan])
 
 ### Testing & CI
 
