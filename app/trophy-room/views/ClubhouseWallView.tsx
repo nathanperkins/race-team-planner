@@ -1,17 +1,22 @@
 'use client'
 
-import { Dices, Wrench } from 'lucide-react'
-import { type CSSProperties, useId, useMemo, useState } from 'react'
+import { Dices, ShieldCheck, Wrench } from 'lucide-react'
+import { type CSSProperties, useCallback, useId, useMemo, useRef, useState } from 'react'
 import Tooltip from '@/components/Tooltip'
 import type {
   TrophyClubhouseCuration,
   TrophyClubhouseDualLayout,
   TrophyClubhouseJitter,
+  TrophyClubhouseLabels,
   TrophyClubhousePlaqueLayout,
   TrophyClubhouseSizeMetric,
   TrophyRoomTypeFilter,
 } from '@/lib/trophy-room-filters'
-import { formatIncidentsPerHour, type TrophyDisplayItem } from '@/lib/trophy-utils'
+import {
+  formatIncidentsPerHour,
+  formatTrophyTierLabel,
+  type TrophyDisplayItem,
+} from '@/lib/trophy-utils'
 import ClubhouseTrophyArtwork from './ClubhouseTrophyArtwork'
 import ClubhouseTrophyWorkshop from './ClubhouseTrophyWorkshop'
 import {
@@ -28,11 +33,14 @@ import styles from './ClubhouseWallView.module.css'
 interface ClubhouseWallViewProps {
   items: readonly TrophyDisplayItem[]
   typeFilter?: TrophyRoomTypeFilter
+  timeZone?: string
   sizeMetric: TrophyClubhouseSizeMetric
   dualLayout: TrophyClubhouseDualLayout
   curation: TrophyClubhouseCuration
   plaqueLayout: TrophyClubhousePlaqueLayout
   jitter: TrophyClubhouseJitter
+  labels: TrophyClubhouseLabels
+  isAdmin?: boolean
   onCurationChange: (next: TrophyClubhouseCuration) => void
   onInspect: (item: TrophyDisplayItem) => void
 }
@@ -303,19 +311,132 @@ function getShelfUnitJitterStyle(
   }
 }
 
+interface HoveredAwardPreview {
+  entry: ClubhouseWallEntry
+  left: number
+  top: number
+  placement: 'above' | 'below'
+}
+
+function formatDurationCompact(mins: number | null): string | null {
+  if (typeof mins !== 'number' || !Number.isFinite(mins) || mins <= 0) return null
+  const hours = Math.floor(mins / 60)
+  const remMins = mins % 60
+  if (hours > 0 && remMins > 0) return `${hours}h ${remMins}m`
+  if (hours > 0) return `${hours}h`
+  return `${remMins}m`
+}
+
+function formatShortRaceDate(date: Date, timeZone?: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      ...(timeZone ? { timeZone } : {}),
+    }).format(date)
+  } catch {
+    return date.toISOString().slice(0, 10)
+  }
+}
+
+function ClubhouseHoverCard({
+  preview,
+  timeZone,
+}: {
+  preview: HoveredAwardPreview
+  timeZone?: string
+}) {
+  const { entry, left, top, placement } = preview
+  const { item } = entry
+  const isDentistry = entry.focusKind === 'DENTISTRY'
+  const durationText = formatDurationCompact(item.raceDurationMins)
+  const dateText = formatShortRaceDate(item.startTime, timeZone)
+
+  const primaryBadgeClass = isDentistry
+    ? styles.hoverCardBadgeDentistry
+    : entry.tier === 'GOLD'
+      ? styles.hoverCardBadgeGold
+      : entry.tier === 'SILVER'
+        ? styles.hoverCardBadgeSilver
+        : styles.hoverCardBadgeBronze
+
+  const primaryAwardLabel = isDentistry
+    ? item.dentistry
+      ? `🦷 ${formatTrophyTierLabel(item.dentistry.tier)} Dentistry · ${formatIncidentsPerHour(item.dentistry.award.incidentsPerHour)}`
+      : `🦷 ${formatTrophyTierLabel(entry.tier)} Dentistry`
+    : item.podium
+      ? `${entry.tier === 'GOLD' ? '🥇' : entry.tier === 'SILVER' ? '🥈' : '🥉'} P${item.podium.finishPositionInClass} in ${item.carClassName} (${item.podium.carsInClass} cars)`
+      : `Podium · ${item.carClassName}`
+
+  const secondaryAwardLabel = item.isDual
+    ? isDentistry && item.podium
+      ? `+ P${item.podium.finishPositionInClass} ${item.carClassName}`
+      : !isDentistry && item.dentistry
+        ? `+ ${formatTrophyTierLabel(item.dentistry.tier)} Dentistry`
+        : null
+    : null
+
+  return (
+    <div
+      role="tooltip"
+      className={`${styles.hoverCard} ${placement === 'below' ? styles.hoverCardBelow : ''}`}
+      style={{ left: `${left}px`, top: `${top}px` }}
+    >
+      <div className={styles.hoverCardHeader}>
+        <div className={styles.hoverCardTitle}>{item.eventName}</div>
+        <div className={styles.hoverCardHeaderTags}>
+          {item.viewerDrove && <span className={styles.hoverCardYou}>YOU</span>}
+          <span className={styles.hoverCardSeason}>{item.seasonLabel}</span>
+        </div>
+      </div>
+
+      <div className={styles.hoverCardAwards}>
+        <span className={`${styles.hoverCardBadge} ${primaryBadgeClass}`}>{primaryAwardLabel}</span>
+        {secondaryAwardLabel && (
+          <span className={styles.hoverCardBadgeSecondary}>{secondaryAwardLabel}</span>
+        )}
+      </div>
+
+      <div className={styles.hoverCardFacts}>
+        <div>
+          {item.trackName}
+          {durationText ? ` · ${durationText}` : ''}
+        </div>
+        <div className={styles.hoverCardMetaRow}>
+          {item.teamName && <span>{item.teamName}</span>}
+          {item.strengthOfField > 0 && <span>· {item.strengthOfField.toLocaleString()} SoF</span>}
+          <span>· {dateText}</span>
+        </div>
+      </div>
+
+      <div className={styles.hoverCardHardware}>
+        <span>{entry.shortTag}</span>
+        <span className={styles.hoverCardHint}>Click for details</span>
+      </div>
+    </div>
+  )
+}
+
 function TrophySpotButton({
   entry,
   mountMode,
   jitter,
+  labels,
   hideMineBadge = false,
   inDualPair = false,
+  onHoverStart,
+  onHoverEnd,
   onInspect,
 }: {
   entry: ClubhouseWallEntry
   mountMode: 'wall-row' | 'inline-wall' | 'shelf'
   jitter: TrophyClubhouseJitter
+  labels: TrophyClubhouseLabels
   hideMineBadge?: boolean
   inDualPair?: boolean
+  onHoverStart: (entry: ClubhouseWallEntry, el: HTMLElement) => void
+  onHoverEnd: (entryKey: string) => void
   onInspect: (item: TrophyDisplayItem) => void
 }) {
   const { item, visual } = entry
@@ -327,33 +448,49 @@ function TrophySpotButton({
         : ''
 
   const artwork = <ClubhouseTrophyArtwork entry={entry} />
-  const titleTooltip = `${item.eventName} · ${visual.variantDesc} (${visual.layer})`
   const isDentistry = entry.focusKind === 'DENTISTRY'
   const plaqueTilt = getPlaqueTiltDeg(entry, jitter)
+  const showTopTags = labels === 'detailed'
+  const showNameplate = labels !== 'hover'
+  const accessibleLabel = `${item.eventName} — ${buildMetaLine(entry)}. Click for full details.`
+
+  const interactionHandlers = {
+    onClick: () => onInspect(item),
+    onMouseEnter: (e: React.MouseEvent<HTMLButtonElement>) => onHoverStart(entry, e.currentTarget),
+    onMouseLeave: () => onHoverEnd(entry.key),
+    onFocus: (e: React.FocusEvent<HTMLButtonElement>) => onHoverStart(entry, e.currentTarget),
+    onBlur: () => onHoverEnd(entry.key),
+    'aria-label': accessibleLabel,
+  }
 
   if (mountMode === 'wall-row') {
     return (
       <button
         type="button"
-        onClick={() => onInspect(item)}
+        {...interactionHandlers}
         className={`${styles.plaqueSpot} ${patinaClass}`}
-        title={titleTooltip}
       >
         <span className={styles.wallNail} aria-hidden="true" />
-        {item.viewerDrove && !hideMineBadge && <span className={styles.spotMine}>YOU</span>}
-        <span className={`${styles.spotTag} ${isDentistry ? styles.spotTagDentistry : ''}`}>
-          {entry.shortTag}
-        </span>
+        {showTopTags && item.viewerDrove && !hideMineBadge && (
+          <span className={styles.spotMine}>YOU</span>
+        )}
+        {showTopTags && (
+          <span className={`${styles.spotTag} ${isDentistry ? styles.spotTagDentistry : ''}`}>
+            {entry.shortTag}
+          </span>
+        )}
         <div
           className={styles.svgWrap}
           style={{ transform: `rotate(${plaqueTilt.toFixed(1)}deg)` }}
         >
           {artwork}
         </div>
-        <div className={styles.spotLabel}>
-          <div className={styles.spotTitle}>{item.eventName}</div>
-          <div className={styles.spotMeta}>{buildMetaLine(entry)}</div>
-        </div>
+        {showNameplate && (
+          <div className={styles.spotLabel}>
+            <div className={styles.spotTitle}>{item.eventName}</div>
+            <div className={styles.spotMeta}>{buildMetaLine(entry)}</div>
+          </div>
+        )}
       </button>
     )
   }
@@ -363,32 +500,35 @@ function TrophySpotButton({
   return (
     <button
       type="button"
-      onClick={() => onInspect(item)}
+      {...interactionHandlers}
       className={`${styles.trophySpot} ${inDualPair ? styles.trophySpotPaired : ''} ${
         isInlineWall ? styles.inlineWallSpot : ''
       } ${patinaClass}`}
-      title={titleTooltip}
     >
-      {item.viewerDrove && !hideMineBadge && <span className={styles.spotMine}>YOU</span>}
-      <span
-        className={`${styles.spotTag} ${
-          inDualPair && isDentistry
-            ? styles.spotTagDentistry
+      {showTopTags && item.viewerDrove && !hideMineBadge && (
+        <span className={styles.spotMine}>YOU</span>
+      )}
+      {showTopTags && (
+        <span
+          className={`${styles.spotTag} ${
+            inDualPair && isDentistry
+              ? styles.spotTagDentistry
+              : visual.isBespoke
+                ? styles.spotTagBespoke
+                : isDentistry
+                  ? styles.spotTagDentistry
+                  : ''
+          }`}
+        >
+          {inDualPair && isDentistry
+            ? visual.isBespoke
+              ? '🦷 ★ Clean Drive'
+              : '🦷 Clean Drive'
             : visual.isBespoke
-              ? styles.spotTagBespoke
-              : isDentistry
-                ? styles.spotTagDentistry
-                : ''
-        }`}
-      >
-        {inDualPair && isDentistry
-          ? visual.isBespoke
-            ? '🦷 ★ Clean Drive'
-            : '🦷 Clean Drive'
-          : visual.isBespoke
-            ? `★ ${entry.shortTag}`
-            : entry.shortTag}
-      </span>
+              ? `★ ${entry.shortTag}`
+              : entry.shortTag}
+        </span>
+      )}
 
       {isInlineWall ? (
         <div className={styles.inlineWallFrame}>
@@ -407,12 +547,14 @@ function TrophySpotButton({
         </>
       )}
 
-      <div className={styles.spotLabel}>
-        <div className={styles.spotTitle}>
-          {inDualPair && isDentistry ? 'Clean Driving Award' : item.eventName}
+      {showNameplate && (
+        <div className={styles.spotLabel}>
+          <div className={styles.spotTitle}>
+            {inDualPair && isDentistry ? 'Clean Driving Award' : item.eventName}
+          </div>
+          <div className={styles.spotMeta}>{buildMetaLine(entry)}</div>
         </div>
-        <div className={styles.spotMeta}>{buildMetaLine(entry)}</div>
-      </div>
+      )}
     </button>
   )
 }
@@ -423,6 +565,9 @@ function WallPlaquesBand({
   badgeTone,
   entries,
   jitter,
+  labels,
+  onHoverStart,
+  onHoverEnd,
   onInspect,
 }: {
   stencil: string
@@ -430,6 +575,9 @@ function WallPlaquesBand({
   badgeTone: 'default' | 'gold' | 'emerald'
   entries: readonly ClubhouseWallEntry[]
   jitter: TrophyClubhouseJitter
+  labels: TrophyClubhouseLabels
+  onHoverStart: (entry: ClubhouseWallEntry, el: HTMLElement) => void
+  onHoverEnd: (entryKey: string) => void
   onInspect: (item: TrophyDisplayItem) => void
 }) {
   const badgeClass =
@@ -441,10 +589,12 @@ function WallPlaquesBand({
 
   return (
     <div className={styles.wallBandRow}>
-      <div className={styles.shelfHeader}>
-        <span className={styles.shelfStencil}>{stencil}</span>
-        <span className={badgeClass}>{badgeText}</span>
-      </div>
+      {labels === 'detailed' && (
+        <div className={styles.shelfHeader}>
+          <span className={styles.shelfStencil}>{stencil}</span>
+          <span className={badgeClass}>{badgeText}</span>
+        </div>
+      )}
       <div className={styles.wallPlaquesRow}>
         {entries.map((entry) => (
           <div
@@ -456,6 +606,9 @@ function WallPlaquesBand({
               entry={entry}
               mountMode="wall-row"
               jitter={jitter}
+              labels={labels}
+              onHoverStart={onHoverStart}
+              onHoverEnd={onHoverEnd}
               onInspect={onInspect}
             />
           </div>
@@ -474,6 +627,9 @@ function WoodShelfRow({
   isHero,
   allowInlineWall,
   jitter,
+  labels,
+  onHoverStart,
+  onHoverEnd,
   onInspect,
 }: {
   stencil: string
@@ -484,6 +640,9 @@ function WoodShelfRow({
   isHero: boolean
   allowInlineWall: boolean
   jitter: TrophyClubhouseJitter
+  labels: TrophyClubhouseLabels
+  onHoverStart: (entry: ClubhouseWallEntry, el: HTMLElement) => void
+  onHoverEnd: (entryKey: string) => void
   onInspect: (item: TrophyDisplayItem) => void
 }) {
   const badgeClass =
@@ -497,13 +656,16 @@ function WoodShelfRow({
     allowInlineWall && entry.visual.placement === 'wall' ? 'inline-wall' : 'shelf'
 
   const hasAbovePlaques = Boolean(abovePlaques && abovePlaques.length > 0)
+  const showDetailedChrome = labels === 'detailed'
 
   return (
     <div className={`${styles.shelfRow} ${hasAbovePlaques ? styles.shelfRowWithAboveWall : ''}`}>
-      <div className={styles.shelfHeader}>
-        <span className={styles.shelfStencil}>{stencil}</span>
-        <span className={badgeClass}>{badgeText}</span>
-      </div>
+      {showDetailedChrome && (
+        <div className={styles.shelfHeader}>
+          <span className={styles.shelfStencil}>{stencil}</span>
+          <span className={badgeClass}>{badgeText}</span>
+        </div>
+      )}
 
       {hasAbovePlaques && abovePlaques && (
         <div className={styles.aboveWallZone}>
@@ -517,6 +679,9 @@ function WoodShelfRow({
                 entry={entry}
                 mountMode="wall-row"
                 jitter={jitter}
+                labels={labels}
+                onHoverStart={onHoverStart}
+                onHoverEnd={onHoverEnd}
                 onInspect={onInspect}
               />
             </div>
@@ -536,8 +701,12 @@ function WoodShelfRow({
             style={getShelfUnitJitterStyle(unit, jitter)}
           >
             {unit.isPair && unit.entries.length > 1 ? (
-              <div className={styles.dualPairGroup}>
-                <span className={styles.dualPairRibbon}>DUAL AWARD · SAME RACE</span>
+              <div
+                className={showDetailedChrome ? styles.dualPairGroup : styles.dualPairGroupClean}
+              >
+                {showDetailedChrome && (
+                  <span className={styles.dualPairRibbon}>DUAL AWARD · SAME RACE</span>
+                )}
                 <div className={styles.dualPairRow}>
                   {unit.entries.map((entry, idx) => (
                     <TrophySpotButton
@@ -545,8 +714,11 @@ function WoodShelfRow({
                       entry={entry}
                       mountMode={resolveMount(entry)}
                       jitter={jitter}
+                      labels={labels}
                       hideMineBadge={idx > 0}
                       inDualPair
+                      onHoverStart={onHoverStart}
+                      onHoverEnd={onHoverEnd}
                       onInspect={onInspect}
                     />
                   ))}
@@ -557,6 +729,9 @@ function WoodShelfRow({
                 entry={unit.entries[0]}
                 mountMode={resolveMount(unit.entries[0])}
                 jitter={jitter}
+                labels={labels}
+                onHoverStart={onHoverStart}
+                onHoverEnd={onHoverEnd}
                 onInspect={onInspect}
               />
             )}
@@ -576,19 +751,48 @@ function WoodShelfRow({
 export default function ClubhouseWallView({
   items,
   typeFilter = 'all',
+  timeZone,
   sizeMetric,
   dualLayout,
   curation,
   plaqueLayout,
   jitter,
+  labels,
+  isAdmin = false,
   onCurationChange,
   onInspect,
 }: ClubhouseWallViewProps) {
   const peelFilterId = `clubhousePeel-${useId().replace(/:/g, '')}`
+  const wallRef = useRef<HTMLDivElement | null>(null)
   const [shuffleNonce, setShuffleNonce] = useState(1)
   const [pinSpecials, setPinSpecials] = useState(true)
   const [bayIndex, setBayIndex] = useState(0)
   const [showWorkshop, setShowWorkshop] = useState(false)
+  const [hoveredPreview, setHoveredPreview] = useState<HoveredAwardPreview | null>(null)
+
+  const handleHoverStart = useCallback((entry: ClubhouseWallEntry, el: HTMLElement) => {
+    const wallEl = wallRef.current
+    if (!wallEl) return
+    const wallRect = wallEl.getBoundingClientRect()
+    const elRect = el.getBoundingClientRect()
+    const rawLeft = elRect.left - wallRect.left + elRect.width / 2
+    const minLeft = Math.min(152, wallRect.width / 2)
+    const maxLeft = Math.max(minLeft, wallRect.width - 152)
+    const clampedLeft = Math.max(minLeft, Math.min(maxLeft, rawLeft))
+    const relTop = elRect.top - wallRect.top
+    const relBottom = elRect.bottom - wallRect.top
+    const placeBelow = relTop < 185
+    setHoveredPreview({
+      entry,
+      left: Math.round(clampedLeft),
+      top: Math.round(placeBelow ? relBottom + 8 : relTop - 8),
+      placement: placeBelow ? 'below' : 'above',
+    })
+  }, [])
+
+  const handleHoverEnd = useCallback((entryKey: string) => {
+    setHoveredPreview((prev) => (prev?.entry.key === entryKey ? null : prev))
+  }, [])
 
   const allEntries = useMemo(
     () => buildClubhouseEntries(items, sizeMetric, dualLayout, typeFilter, plaqueLayout),
@@ -907,146 +1111,175 @@ export default function ClubhouseWallView({
 
   const legendBuckets = CLUBHOUSE_BUCKET_LEGENDS[sizeMetric]
   const canShuffle = allEntries.length > CLUBHOUSE_SHELF_CAPACITY
+  const showShuffleControls = curation === 'shuffle' && canShuffle
+  const showBayControls = curation === 'bays' && curated.totalBays > 1
+  const hasActionControls = showShuffleControls || showBayControls || isAdmin
 
   return (
     <div className={styles.wrapper} data-testid="clubhouse-wall-view">
-      {/* Dynamic Size Bucket Legend */}
-      <div className={styles.legendGrid} aria-label="Clubhouse trophy size buckets">
-        {legendBuckets.map((b) => (
-          <div
-            key={b.key}
-            className={`${styles.legendCard} ${b.key === 'monumental' ? styles.legendCardMonumental : ''}`}
-          >
-            <span className={styles.legendIcon} aria-hidden="true">
-              {b.icon}
-            </span>
-            <div className={styles.legendBody}>
-              <div className={styles.legendHead}>
-                <span className={styles.legendTitle}>{b.title}</span>
-                <span className={styles.legendRange}>{b.range}</span>
+      {/* Compact Shuffle / Bay / Admin Workshop Strip (hidden entirely when no controls apply) */}
+      {hasActionControls && (
+        <div
+          className={`${styles.actionStrip} ${
+            !showShuffleControls && !showBayControls ? styles.actionStripCompact : ''
+          }`}
+        >
+          <div className={styles.actionControls}>
+            {showShuffleControls && (
+              <>
+                <Tooltip
+                  multiline
+                  content="Keep bespoke special-event Crown Jewels locked on display whenever you restock the shelves."
+                >
+                  <label className={styles.pinToggle}>
+                    <input
+                      type="checkbox"
+                      checked={pinSpecials}
+                      onChange={(e) => setPinSpecials(e.target.checked)}
+                    />
+                    <span>Pin Crown Jewels</span>
+                  </label>
+                </Tooltip>
+                <Tooltip
+                  multiline
+                  content="Randomly pull a fresh mix of awards from storage onto the clubhouse wall."
+                >
+                  <button
+                    type="button"
+                    className={styles.shuffleBtn}
+                    onClick={() => setShuffleNonce((n) => n + 1)}
+                  >
+                    <Dices size={14} aria-hidden="true" />
+                    <span>Restock Shelf</span>
+                  </button>
+                </Tooltip>
+              </>
+            )}
+
+            {showBayControls && (
+              <div className={styles.bayNav} role="group" aria-label="Wall Bay navigation">
+                <button
+                  type="button"
+                  className={styles.bayBtn}
+                  disabled={curated.clampedBayIndex <= 0}
+                  onClick={() => setBayIndex(Math.max(0, curated.clampedBayIndex - 1))}
+                  aria-label="Previous wall bay"
+                >
+                  ←
+                </button>
+                <span className={styles.bayLabel}>
+                  Bay {curated.clampedBayIndex + 1} / {curated.totalBays}
+                </span>
+                <button
+                  type="button"
+                  className={styles.bayBtn}
+                  disabled={curated.clampedBayIndex >= curated.totalBays - 1}
+                  onClick={() =>
+                    setBayIndex(Math.min(curated.totalBays - 1, curated.clampedBayIndex + 1))
+                  }
+                  aria-label="Next wall bay"
+                >
+                  →
+                </button>
               </div>
-              <div className={styles.legendSub}>{b.sub}</div>
-            </div>
-          </div>
-        ))}
-      </div>
+            )}
 
-      {/* Clubhouse Wall Status & Shuffle / Bay Action Strip */}
-      <div className={styles.actionStrip}>
-        <div className={styles.actionMeta}>
-          <Tooltip
-            multiline
-            content="Number of awards currently displayed on this wall versus all matching awards in the active filters."
-          >
-            <span className={`${styles.actionPill} ${styles.actionPillAccent}`}>
-              On Wall: {curated.shown.length} / {allEntries.length}
-            </span>
-          </Tooltip>
-          <Tooltip
-            multiline
-            content="Special Events, Crown Jewels, and Gold finishes always earn physical trophies; Silver & Bronze regular-series finishes roll a weighted mix of plaques and smaller trophies."
-          >
-            <span className={styles.actionPill}>
-              Plaques: {plaqueCount} · Trophies: {curated.shown.length - plaqueCount}
-            </span>
-          </Tooltip>
-          <Tooltip
-            multiline
-            content="Distinct physical hardware designs on display — the wall maximizes variety so adjacent awards look earned from different organizers."
-          >
-            <span className={styles.actionPill}>
-              Unique Styles: {uniqueStyleCount} / {curated.shown.length}
-            </span>
-          </Tooltip>
-          <span>{curated.modeNote}</span>
-          {hasEstimatedSplits && (
-            <span>· Split totals estimated on Live DB until split counts are synced</span>
-          )}
-        </div>
-
-        <div className={styles.actionControls}>
-          {curation === 'shuffle' && canShuffle && (
-            <>
+            {isAdmin && (
               <Tooltip
                 multiline
-                content="Keep bespoke special-event Crown Jewels locked on display whenever you restock the shelves."
-              >
-                <label className={styles.pinToggle}>
-                  <input
-                    type="checkbox"
-                    checked={pinSpecials}
-                    onChange={(e) => setPinSpecials(e.target.checked)}
-                  />
-                  <span>Pin Crown Jewels</span>
-                </label>
-              </Tooltip>
-              <Tooltip
-                multiline
-                content="Randomly pull a fresh mix of awards from storage onto the clubhouse wall."
+                content="Admin-only Trophy Workshop: inspect wall stats, event-size buckets, bespoke hardware styles, and dual-award pairs."
               >
                 <button
                   type="button"
-                  className={styles.shuffleBtn}
-                  onClick={() => setShuffleNonce((n) => n + 1)}
+                  aria-expanded={showWorkshop}
+                  onClick={() => setShowWorkshop((open) => !open)}
+                  className={`${styles.workshopToggleBtn} ${
+                    showWorkshop ? styles.workshopToggleBtnActive : ''
+                  }`}
                 >
-                  <Dices size={14} aria-hidden="true" />
-                  <span>Restock Shelf</span>
+                  <Wrench size={13} aria-hidden="true" />
+                  <span>{showWorkshop ? 'Hide Workshop' : 'Trophy Workshop'}</span>
                 </button>
               </Tooltip>
-            </>
-          )}
-
-          {curation === 'bays' && curated.totalBays > 1 && (
-            <div className={styles.bayNav} role="group" aria-label="Wall Bay navigation">
-              <button
-                type="button"
-                className={styles.bayBtn}
-                disabled={curated.clampedBayIndex <= 0}
-                onClick={() => setBayIndex(Math.max(0, curated.clampedBayIndex - 1))}
-                aria-label="Previous wall bay"
-              >
-                ←
-              </button>
-              <span className={styles.bayLabel}>
-                Bay {curated.clampedBayIndex + 1} / {curated.totalBays}
-              </span>
-              <button
-                type="button"
-                className={styles.bayBtn}
-                disabled={curated.clampedBayIndex >= curated.totalBays - 1}
-                onClick={() =>
-                  setBayIndex(Math.min(curated.totalBays - 1, curated.clampedBayIndex + 1))
-                }
-                aria-label="Next wall bay"
-              >
-                →
-              </button>
-            </div>
-          )}
-
-          <Tooltip
-            multiline
-            content="Open the interactive Trophy Workshop to test event-size scaling, browse every bespoke trophy and plaque style, and preview dual-award pairs."
-          >
-            <button
-              type="button"
-              aria-expanded={showWorkshop}
-              onClick={() => setShowWorkshop((open) => !open)}
-              className={`${styles.workshopToggleBtn} ${
-                showWorkshop ? styles.workshopToggleBtnActive : ''
-              }`}
-            >
-              <Wrench size={13} aria-hidden="true" />
-              <span>{showWorkshop ? 'Hide Workshop' : 'Trophy Workshop'}</span>
-            </button>
-          </Tooltip>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
-      {showWorkshop && <ClubhouseTrophyWorkshop sizeMetric={sizeMetric} />}
+      {/* Admin-Only Trophy Workshop + Wall Diagnostics & Size Bucket Legend */}
+      {isAdmin && showWorkshop && (
+        <div
+          className={styles.adminWorkshopDrawer}
+          role="region"
+          aria-label="Admin Trophy Workshop"
+        >
+          <div className={styles.adminWorkshopBanner}>
+            <span className={styles.adminWorkshopBadge}>
+              <ShieldCheck size={12} aria-hidden="true" />
+              <span>Admin Workshop &amp; Wall Diagnostics</span>
+            </span>
+            <div className={styles.actionMeta}>
+              <Tooltip
+                multiline
+                content="Number of awards currently displayed on this wall versus all matching awards in the active filters."
+              >
+                <span className={`${styles.actionPill} ${styles.actionPillAccent}`}>
+                  On Wall: {curated.shown.length} / {allEntries.length}
+                </span>
+              </Tooltip>
+              <Tooltip
+                multiline
+                content="Special Events, Crown Jewels, and Gold finishes always earn physical trophies; Silver & Bronze regular-series finishes roll a weighted mix of plaques and smaller trophies."
+              >
+                <span className={styles.actionPill}>
+                  Plaques: {plaqueCount} · Trophies: {curated.shown.length - plaqueCount}
+                </span>
+              </Tooltip>
+              <Tooltip
+                multiline
+                content="Distinct physical hardware designs on display — the wall maximizes variety so adjacent awards look earned from different organizers."
+              >
+                <span className={styles.actionPill}>
+                  Unique Styles: {uniqueStyleCount} / {curated.shown.length}
+                </span>
+              </Tooltip>
+              <span>{curated.modeNote}</span>
+              {hasEstimatedSplits && (
+                <span>· Split totals estimated on Live DB until split counts are synced</span>
+              )}
+            </div>
+          </div>
+
+          <div className={styles.legendGrid} aria-label="Clubhouse trophy size buckets">
+            {legendBuckets.map((b) => (
+              <div
+                key={b.key}
+                className={`${styles.legendCard} ${b.key === 'monumental' ? styles.legendCardMonumental : ''}`}
+              >
+                <span className={styles.legendIcon} aria-hidden="true">
+                  {b.icon}
+                </span>
+                <div className={styles.legendBody}>
+                  <div className={styles.legendHead}>
+                    <span className={styles.legendTitle}>{b.title}</span>
+                    <span className={styles.legendRange}>{b.range}</span>
+                  </div>
+                  <div className={styles.legendSub}>{b.sub}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <ClubhouseTrophyWorkshop sizeMetric={sizeMetric} />
+        </div>
+      )}
 
       {/* The 2D Weathered Racing Clubhouse Wall */}
-      <div className={styles.clubhouseWall}>
+      <div
+        ref={wallRef}
+        className={styles.clubhouseWall}
+        onMouseLeave={() => setHoveredPreview(null)}
+      >
         <svg
           className={styles.wallOverlay}
           viewBox="0 0 1200 1040"
@@ -1252,6 +1485,9 @@ export default function ClubhouseWallView({
                 badgeTone={band.badgeTone}
                 entries={band.entries}
                 jitter={jitter}
+                labels={labels}
+                onHoverStart={handleHoverStart}
+                onHoverEnd={handleHoverEnd}
                 onInspect={onInspect}
               />
             ) : (
@@ -1265,6 +1501,9 @@ export default function ClubhouseWallView({
                 isHero={band.shelf.isHero}
                 allowInlineWall={plaqueLayout === 'mixed'}
                 jitter={jitter}
+                labels={labels}
+                onHoverStart={handleHoverStart}
+                onHoverEnd={handleHoverEnd}
                 onInspect={onInspect}
               />
             )
@@ -1312,6 +1551,8 @@ export default function ClubhouseWallView({
             </div>
           )}
         </div>
+
+        {hoveredPreview && <ClubhouseHoverCard preview={hoveredPreview} timeZone={timeZone} />}
       </div>
     </div>
   )

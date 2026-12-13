@@ -724,6 +724,227 @@
   color: #fef08a;
 }
 
+.dualPairGroupClean {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.actionStripCompact {
+  justify-content: flex-end;
+}
+
+/* Admin-only Trophy Workshop Drawer (wraps wall diagnostics + size legend + interactive workshop) */
+.adminWorkshopDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  border-radius: 12px;
+  background: rgba(15, 18, 25, 0.94);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+}
+
+.adminWorkshopBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 0.9rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.adminWorkshopBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+/* Floating Quick-Info Hover Card inside Clubhouse Wall */
+.hoverCard {
+  position: absolute;
+  z-index: 40;
+  width: 278px;
+  max-width: calc(100% - 24px);
+  padding: 0.7rem 0.8rem;
+  border-radius: 10px;
+  background: rgba(12, 15, 22, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  backdrop-filter: blur(8px);
+  color: #f1f5f9;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  animation: hoverCardFadeIn 130ms ease-out;
+}
+
+.hoverCardBelow {
+  transform: translate(-50%, 0);
+}
+
+@keyframes hoverCardFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hoverCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.hoverCardTitle {
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #f8fafc;
+}
+
+.hoverCardHeaderTags {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.hoverCardSeason {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.1rem 0.38rem;
+  border-radius: 4px;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.hoverCardYou {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  background: rgba(12, 54, 42, 0.95);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
+}
+
+.hoverCardAwards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.hoverCardBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.16rem 0.48rem;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+}
+
+.hoverCardBadgeGold {
+  background: rgba(120, 74, 12, 0.45);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.hoverCardBadgeSilver {
+  background: rgba(51, 65, 85, 0.58);
+  border-color: rgba(203, 213, 225, 0.45);
+  color: #f1f5f9;
+}
+
+.hoverCardBadgeBronze {
+  background: rgba(110, 56, 26, 0.48);
+  border-color: rgba(217, 119, 6, 0.5);
+  color: #fed7aa;
+}
+
+.hoverCardBadgeDentistry {
+  background: rgba(6, 78, 59, 0.52);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #a7f3d0;
+}
+
+.hoverCardBadgeSecondary {
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 0.14rem 0.42rem;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
+
+.hoverCardFacts {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: #cbd5e1;
+}
+
+.hoverCardMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.28rem 0.45rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.hoverCardHardware {
+  margin-top: 0.38rem;
+  padding-top: 0.34rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.15);
+  font-size: 0.68rem;
+  color: #a8a29e;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.hoverCardHint {
+  color: #93c5fd;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 @media (max-width: 960px) {
   .legendGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import prisma from '@/lib/prisma'
 import type { TrophyRoomRawSearchParams } from '@/lib/trophy-room-filters'
 import { DEFAULT_TIMEZONE, TIMEZONE_COOKIE_NAME, parseTimeZoneCookie } from '@/lib/timezone-utils'
@@ -30,6 +31,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
   }
 
   const userId = session.user.id
+  const isAdmin = session.user.role === UserRole.ADMIN
 
   const resolvedSearchParams = (await searchParams) || {}
   const filterParams: TrophyRoomRawSearchParams = {
@@ -52,6 +54,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
     shelf: resolvedSearchParams.shelf,
     plaques: resolvedSearchParams.plaques,
     jitter: resolvedSearchParams.jitter,
+    labels: resolvedSearchParams.labels,
     trophy: resolvedSearchParams.trophy,
     sample: resolvedSearchParams.sample,
   }
@@ -154,6 +157,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       results={serializedResults}
       viewerTimeZone={viewerTimeZone}
       viewerCustomerId={viewerCustomerId}
+      isAdmin={isAdmin}
       rawSearchParams={filterParams}
       serverNowIso={serverNowIso}
     />

@@ -374,6 +374,162 @@
   outline-offset: 2px;
 }
 
+/* Integrated View switcher + expandable View Options inside the filter box */
+.filtersViewRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid rgba(51, 65, 85, 0.8);
+}
+
+.filtersViewActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.viewOptionsToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.125rem;
+  padding: 0 0.72rem;
+  border-radius: 0.55rem;
+  border: 1px solid #334155;
+  background-color: #0f172a;
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.viewOptionsToggle:hover {
+  border-color: #475569;
+  background-color: #172033;
+  color: #f8fafc;
+}
+
+.viewOptionsToggle:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.viewOptionsToggleOpen {
+  border-color: rgba(96, 165, 250, 0.55);
+  background-color: rgba(30, 58, 138, 0.35);
+  color: #f8fafc;
+}
+
+.viewOptionsBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.32rem;
+  border-radius: 9999px;
+  background-color: rgba(59, 130, 246, 0.25);
+  border: 1px solid rgba(96, 165, 250, 0.5);
+  color: #93c5fd;
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewOptionsChevron {
+  transition: transform 0.18s ease;
+}
+
+.viewOptionsChevronOpen {
+  transform: rotate(180deg);
+}
+
+.viewOptionsDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 0.65rem;
+  background-color: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(51, 65, 85, 0.9);
+}
+
+.viewOptionsHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.65);
+}
+
+.viewOptionsHeadingGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.65rem;
+}
+
+.viewOptionsTitle {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #e2e8f0;
+}
+
+.viewOptionsSavedHint {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.viewOptionsResetBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.62rem;
+  border-radius: 0.48rem;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background-color: rgba(30, 41, 59, 0.75);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.viewOptionsResetBtn:hover:not(:disabled) {
+  background-color: rgba(51, 65, 85, 0.85);
+  border-color: rgba(203, 213, 225, 0.55);
+  color: #ffffff;
+}
+
+.viewOptionsResetBtn:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.viewOptionsResetBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 @media (max-width: 639px) {
   .filtersToolbar {
     padding: 0.75rem;
@@ -1454,7 +1610,10 @@
   .pairToggleButton,
   .densityButton,
   .dataSourceButton,
-  .cabinetStat {
+  .cabinetStat,
+  .viewOptionsToggle,
+  .viewOptionsChevron,
+  .viewOptionsResetBtn {
     transition: none;
   }
 
@@ -1469,6 +1628,10 @@
 .surfaceSolid .previewBar,
 .surfaceCarbon .previewBar {
   background: #162033;
+}
+
+.surfaceCarbon .viewOptionsDrawer {
+  background-color: rgba(11, 18, 32, 0.82);
 }
 
 .surfaceSubtle .cabinetStatGold,

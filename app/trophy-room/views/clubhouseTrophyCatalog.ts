@@ -290,7 +290,9 @@ export function matchBespokeCrownJewel(item: TrophyDisplayItem): ClubhouseArchet
   const duration = item.raceDurationMins ?? 0
 
   if (hay.includes('daytona') && (duration >= 1000 || RE_24H.test(hay))) return 'daytona-24'
-  if (hay.includes('le mans') && !hay.includes('petit')) return 'lemans-24'
+  if (hay.includes('le mans') && !hay.includes('petit') && (duration >= 1000 || RE_24H.test(hay))) {
+    return 'lemans-24'
+  }
   if (hay.includes('sebring') && (duration >= 600 || RE_12H.test(hay))) return 'sebring-12'
   if (
     (hay.includes('nürburgring') || hay.includes('nurburgring')) &&
@@ -832,7 +834,7 @@ export function buildClubhouseEntries(
   sizeMetric: TrophyClubhouseSizeMetric,
   dualLayout: TrophyClubhouseDualLayout,
   typeFilter: TrophyRoomTypeFilter = 'all',
-  plaqueLayout: TrophyClubhousePlaqueLayout = 'nailed-above'
+  plaqueLayout: TrophyClubhousePlaqueLayout = 'top-and-shelf'
 ): ClubhouseWallEntry[] {
   const entries: ClubhouseWallEntry[] = []
   const boostShelfPlaques = plaqueLayout === 'top-and-shelf'
@@ -964,7 +966,7 @@ export function curateClubhouseEntries(
   }
 ): CuratedClubhouseResult {
   const cap = options.capacity ?? CLUBHOUSE_SHELF_CAPACITY
-  const plaqueLayout = options.plaqueLayout ?? 'nailed-above'
+  const plaqueLayout = options.plaqueLayout ?? 'top-and-shelf'
 
   if (curation === 'all' || allEntries.length <= cap) {
     return {

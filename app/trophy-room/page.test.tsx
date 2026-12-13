@@ -986,7 +986,7 @@ describe('TrophyRoomPage', () => {
     expect(screen.queryByRole('option', { name: 'TCR' })).not.toBeInTheDocument()
   })
 
-  it('switches between Metallic Plaques and Heritage Wall views, supports staging preview selectors, and syncs URL params', async () => {
+  it('collapses View Options by default, saves per-view selections to browser storage, supports per-view Reset to defaults, and gates Trophy Workshop to admins', async () => {
     const user = userEvent.setup()
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
@@ -995,48 +995,118 @@ describe('TrophyRoomPage', () => {
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
 
     const jsx = await TrophyRoomPage({})
-    const { container } = render(jsx)
+    const { container, unmount } = render(jsx)
 
-    // Default view is Metallic Plaques with Ornate icons, Ornate background, and Hero + Wide specials
+    // Default view is Metallic Plaques with View Options collapsed by default
     expect(screen.getByRole('button', { name: /Metallic Plaques/i })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
-    expect(screen.queryByRole('group', { name: 'Heritage Wall density' })).not.toBeInTheDocument()
+    const viewOptionsToggle = screen.getByRole('button', { name: /View Options/i })
+    expect(viewOptionsToggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('group', { name: 'Icon style' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('article')).toHaveLength(3)
 
-    // Team Cabinet Summary strip reflects strictly team-wide totals (2 Gold Podiums, 0 Silver, 0 Bronze, 2 Dentistry)
+    // Team Cabinet Summary quick filters strip renders directly below the filter box
     const cabinetSummary = screen.getByLabelText('Team cabinet summary')
     expect(within(cabinetSummary).getByText('Gold Podiums')).toBeInTheDocument()
     expect(within(cabinetSummary).getByText('Dentistry')).toBeInTheDocument()
 
-    // Toggle Icons -> Standard and Background -> Standard
+    // Expand View Options -> defaults are Ornate icons, Standard background, Carbon surface, Hero Only
+    await user.click(viewOptionsToggle)
+    expect(viewOptionsToggle).toHaveAttribute('aria-expanded', 'true')
     const iconsGroup = screen.getByRole('group', { name: 'Icon style' })
+    const bgGroup = screen.getByRole('group', { name: 'Border and background style' })
+    const surfaceGroup = screen.getByRole('group', { name: 'Surface and gradient style' })
+    const specialsGroup = screen.getByRole('group', { name: 'Special events layout' })
+
+    expect(within(iconsGroup).getByRole('button', { name: 'Ornate' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(within(bgGroup).getByRole('button', { name: 'Standard' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(within(surfaceGroup).getByRole('button', { name: 'Carbon' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(within(specialsGroup).getByRole('button', { name: 'Hero Only' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+
+    // Customize Metallic Plaques options -> persists to localStorage & updates URL
     await user.click(within(iconsGroup).getByRole('button', { name: 'Standard' }))
     expect(mockReplace).toHaveBeenLastCalledWith('/trophy-room?icon=standard', { scroll: false })
 
-    const bgGroup = screen.getByRole('group', { name: 'Border and background style' })
-    await user.click(within(bgGroup).getByRole('button', { name: 'Standard' }))
-    expect(mockReplace).toHaveBeenLastCalledWith('/trophy-room?icon=standard&border=standard', {
+    await user.click(within(bgGroup).getByRole('button', { name: 'Ornate' }))
+    expect(mockReplace).toHaveBeenLastCalledWith('/trophy-room?icon=standard&border=ornate', {
       scroll: false,
     })
 
-    // Toggle Specials layout -> Wide Only
-    const specialsGroup = screen.getByRole('group', { name: 'Special events layout' })
     await user.click(within(specialsGroup).getByRole('button', { name: 'Wide Only' }))
     expect(mockReplace).toHaveBeenLastCalledWith(
-      '/trophy-room?icon=standard&border=standard&specials=wide',
+      '/trophy-room?icon=standard&border=ornate&specials=wide',
       { scroll: false }
     )
 
-    // Switch to Heritage Wall -> hides Specials layout selector and renders wall concept
+    // Switch to Heritage Wall -> retains Heritage Wall's own independent defaults (Ornate / Standard / Carbon / Hero On)
     await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
-    expect(mockReplace).toHaveBeenLastCalledWith(
-      '/trophy-room?view=wall&icon=standard&border=standard&specials=wide',
-      { scroll: false }
-    )
+    expect(mockReplace).toHaveBeenLastCalledWith('/trophy-room?view=wall', { scroll: false })
     expect(container.querySelector('[data-view-concept="wall"]')).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Special events layout' })).not.toBeInTheDocument()
+    const heroGroup = screen.getByRole('group', { name: 'Heritage Wall hero banner' })
+    expect(within(heroGroup).getByRole('button', { name: 'On' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await user.click(within(heroGroup).getByRole('button', { name: 'Off' }))
+    expect(mockReplace).toHaveBeenLastCalledWith('/trophy-room?view=wall&specials=none', {
+      scroll: false,
+    })
+
+    // Switch back to Metallic Plaques -> remembers Metallic Plaques customizations; Reset to defaults resets ONLY Metallic Plaques
+    await user.click(screen.getByRole('button', { name: /Metallic Plaques/i }))
+    expect(
+      within(screen.getByRole('group', { name: 'Icon style' })).getByRole('button', {
+        name: 'Standard',
+      })
+    ).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: /Reset to defaults/i }))
+    expect(
+      within(screen.getByRole('group', { name: 'Icon style' })).getByRole('button', {
+        name: 'Ornate',
+      })
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    // Heritage Wall's saved Hero: Off preference was NOT cleared by resetting Metallic Plaques
+    await user.click(screen.getByRole('button', { name: /Heritage Wall/i }))
+    expect(
+      within(screen.getByRole('group', { name: 'Heritage Wall hero banner' })).getByRole('button', {
+        name: 'Off',
+      })
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    // Switch to Clubhouse Wall as Admin -> diagnostics/legend are hidden on wall, Trophy Workshop button is visible
+    await user.click(screen.getByRole('button', { name: /Clubhouse Wall/i }))
+    expect(screen.queryByLabelText('Clubhouse trophy size buckets')).not.toBeInTheDocument()
+    const workshopBtn = screen.getByRole('button', { name: /Trophy Workshop/i })
+    await user.click(workshopBtn)
+    expect(screen.getByRole('region', { name: 'Admin Trophy Workshop' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Clubhouse trophy size buckets')).toBeInTheDocument()
+    unmount()
+
+    // Non-admin member on Clubhouse Wall does NOT see Trophy Workshop or admin diagnostics
+    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    const memberJsx = await TrophyRoomPage({
+      searchParams: Promise.resolve({ view: 'clubhouse' }),
+    })
+    render(memberJsx)
+    expect(screen.getByTestId('clubhouse-wall-view')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Trophy Workshop/i })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Clubhouse trophy size buckets')).not.toBeInTheDocument()
   })
 
   it('opens TrophySpotlightModal with telemetry, Discord avatars, driver profile links, share link, and Copy Discord Summary', async () => {

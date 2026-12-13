@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_CLUBHOUSE_DUAL_LAYOUT,
   DEFAULT_CLUBHOUSE_JITTER,
+  DEFAULT_CLUBHOUSE_LABELS,
   DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT,
   DEFAULT_TROPHY_BORDER_STYLE,
   DEFAULT_TROPHY_ICON_STYLE,
@@ -18,6 +19,7 @@ import {
   matchesTrophyTier,
   parseClubhouseDualLayoutParam,
   parseClubhouseJitterParam,
+  parseClubhouseLabelsParam,
   parseClubhousePlaqueLayoutParam,
   parseTrophyBorderStyleParam,
   parseTrophyDeepLinkParam,
@@ -123,6 +125,7 @@ describe('parseTrophyRoomFilters', () => {
         shelf: 'invalid',
         plaques: 'invalid',
         jitter: 'invalid',
+        labels: 'invalid',
         trophy: 'bad/id..',
       })
     ).toEqual(DEFAULT_TROPHY_ROOM_FILTERS)
@@ -146,6 +149,7 @@ describe('parseTrophyRoomFilters', () => {
         shelf: 'shuffle',
         plaques: 'alternating',
         jitter: 'chaotic',
+        labels: 'minimal',
         trophy: 'rr_12345',
       })
     ).toEqual({
@@ -164,6 +168,7 @@ describe('parseTrophyRoomFilters', () => {
       clubhouseCuration: 'shuffle',
       clubhousePlaqueLayout: 'alternating',
       clubhouseJitter: 'chaotic',
+      clubhouseLabels: 'minimal',
       trophy: 'rr_12345',
     })
 
@@ -192,7 +197,10 @@ describe('parseTrophyRoomFilters', () => {
     expect(parseClubhouseDualLayoutParam('separate')).toBe('paired-full')
     expect(parseClubhouseDualLayoutParam('own-shelf')).toBe('own-shelf')
     expect(parseClubhouseDualLayoutParam(undefined)).toBe(DEFAULT_CLUBHOUSE_DUAL_LAYOUT)
-    expect(DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT).toBe('nailed-above')
+    expect(DEFAULT_TROPHY_BORDER_STYLE).toBe('standard')
+    expect(DEFAULT_TROPHY_SURFACE_STYLE).toBe('carbon')
+    expect(DEFAULT_TROPHY_PLAQUES_SPECIALS).toBe('hero')
+    expect(DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT).toBe('top-and-shelf')
     expect(parseClubhousePlaqueLayoutParam('nailed-above')).toBe('nailed-above')
     expect(parseClubhousePlaqueLayoutParam('mixed')).toBe('mixed')
     expect(parseClubhousePlaqueLayoutParam('top-and-shelf')).toBe('top-and-shelf')
@@ -206,6 +214,11 @@ describe('parseTrophyRoomFilters', () => {
     expect(parseClubhouseJitterParam('chaotic')).toBe('chaotic')
     expect(parseClubhouseJitterParam('packed')).toBe('chaotic')
     expect(parseClubhouseJitterParam(undefined)).toBe(DEFAULT_CLUBHOUSE_JITTER)
+    expect(DEFAULT_CLUBHOUSE_LABELS).toBe('hover')
+    expect(parseClubhouseLabelsParam('hover')).toBe('hover')
+    expect(parseClubhouseLabelsParam('minimal')).toBe('minimal')
+    expect(parseClubhouseLabelsParam('detailed')).toBe('detailed')
+    expect(parseClubhouseLabelsParam(undefined)).toBe(DEFAULT_CLUBHOUSE_LABELS)
     expect(parseTrophyDeepLinkParam('res_abc-123')).toBe('res_abc-123')
     expect(parseTrophyDeepLinkParam('../etc/passwd')).toBeNull()
   })
@@ -364,14 +377,15 @@ describe('URL serialization round-trip', () => {
         ...DEFAULT_TROPHY_ROOM_FILTERS,
         view: 'wall',
         iconStyle: 'standard',
-        borderStyle: 'standard',
-        surfaceStyle: 'carbon',
+        borderStyle: 'ornate',
+        surfaceStyle: 'gradient',
         specialsLayout: 'wide',
+        clubhouseLabels: 'minimal',
         trophy: 'res_42',
       }
     )
     expect(viewHref).toBe(
-      '/trophy-room?view=wall&icon=standard&border=standard&surface=carbon&specials=wide&trophy=res_42'
+      '/trophy-room?view=wall&icon=standard&border=ornate&surface=gradient&specials=wide&labels=minimal&trophy=res_42'
     )
     expect(
       parseTrophyRoomFilters(
@@ -381,9 +395,10 @@ describe('URL serialization round-trip', () => {
       ...DEFAULT_TROPHY_ROOM_FILTERS,
       view: 'wall',
       iconStyle: 'standard',
-      borderStyle: 'standard',
-      surfaceStyle: 'carbon',
+      borderStyle: 'ornate',
+      surfaceStyle: 'gradient',
       specialsLayout: 'wide',
+      clubhouseLabels: 'minimal',
       trophy: 'res_42',
     })
   })
