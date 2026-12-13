@@ -890,23 +890,29 @@
 .cabinetTotals {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.625rem;
+  gap: 0.55rem;
   margin-bottom: 1rem;
 }
 
 @media (min-width: 640px) {
   .cabinetTotals {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .cabinetTotals {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
 .cabinetStat {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.45rem;
   width: 100%;
-  padding: 0.65rem 0.9rem;
+  padding: 0.6rem 0.75rem;
   border-radius: 0.75rem;
   background-color: #1e293b;
   border: 1px solid #334155;
@@ -980,25 +986,98 @@
     0 8px 20px -10px rgba(217, 119, 6, 0.45);
 }
 
-.cabinetStatDentistry {
-  border-color: rgba(16, 185, 129, 0.35);
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.11) 0%, #1e293b 70%);
+.cabinetStatDentistryGold {
+  border-color: rgba(16, 185, 129, 0.4);
+  border-left: 3px solid rgba(251, 191, 36, 0.85);
+  background: linear-gradient(
+    135deg,
+    rgba(16, 185, 129, 0.11) 0%,
+    rgba(245, 158, 11, 0.08) 45%,
+    #1e293b 80%
+  );
 }
 
-.cabinetStatDentistry:hover {
+.cabinetStatDentistryGold:hover {
   border-color: rgba(52, 211, 153, 0.72);
+  border-left-color: #fbbf24;
 }
 
-.cabinetStatDentistryActive {
+.cabinetStatDentistryGoldActive {
   border-color: rgba(52, 211, 153, 0.92);
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.26) 0%, #1e293b 78%);
+  border-left-color: #fbbf24;
+  background: linear-gradient(
+    135deg,
+    rgba(16, 185, 129, 0.24) 0%,
+    rgba(245, 158, 11, 0.18) 50%,
+    #1e293b 85%
+  );
   box-shadow:
-    0 0 0 1px rgba(52, 211, 153, 0.5),
+    0 0 0 1px rgba(52, 211, 153, 0.48),
+    0 8px 20px -10px rgba(16, 185, 129, 0.45);
+}
+
+.cabinetStatDentistrySilver {
+  border-color: rgba(16, 185, 129, 0.36);
+  border-left: 3px solid rgba(203, 213, 225, 0.82);
+  background: linear-gradient(
+    135deg,
+    rgba(16, 185, 129, 0.1) 0%,
+    rgba(203, 213, 225, 0.08) 45%,
+    #1e293b 80%
+  );
+}
+
+.cabinetStatDentistrySilver:hover {
+  border-color: rgba(52, 211, 153, 0.72);
+  border-left-color: #e2e8f0;
+}
+
+.cabinetStatDentistrySilverActive {
+  border-color: rgba(52, 211, 153, 0.92);
+  border-left-color: #e2e8f0;
+  background: linear-gradient(
+    135deg,
+    rgba(16, 185, 129, 0.22) 0%,
+    rgba(203, 213, 225, 0.16) 50%,
+    #1e293b 85%
+  );
+  box-shadow:
+    0 0 0 1px rgba(52, 211, 153, 0.48),
+    0 8px 20px -10px rgba(16, 185, 129, 0.45);
+}
+
+.cabinetStatDentistryBronze {
+  border-color: rgba(16, 185, 129, 0.34);
+  border-left: 3px solid rgba(251, 146, 60, 0.82);
+  background: linear-gradient(
+    135deg,
+    rgba(16, 185, 129, 0.09) 0%,
+    rgba(217, 119, 6, 0.08) 45%,
+    #1e293b 80%
+  );
+}
+
+.cabinetStatDentistryBronze:hover {
+  border-color: rgba(52, 211, 153, 0.72);
+  border-left-color: #fb923c;
+}
+
+.cabinetStatDentistryBronzeActive {
+  border-color: rgba(52, 211, 153, 0.92);
+  border-left-color: #fb923c;
+  background: linear-gradient(
+    135deg,
+    rgba(16, 185, 129, 0.22) 0%,
+    rgba(217, 119, 6, 0.18) 50%,
+    #1e293b 85%
+  );
+  box-shadow:
+    0 0 0 1px rgba(52, 211, 153, 0.48),
     0 8px 20px -10px rgba(16, 185, 129, 0.45);
 }
 
 .cabinetStatValue {
-  font-size: 1.25rem;
+  font-size: 1.15rem;
   font-weight: 800;
   line-height: 1;
   color: #f8fafc;
@@ -1006,12 +1085,13 @@
 }
 
 .cabinetStatLabel {
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   color: #94a3b8;
   text-align: right;
+  line-height: 1.2;
 }
 
 .cabinetStat[aria-pressed='true'] .cabinetStatLabel {
@@ -1084,14 +1164,18 @@
   background-color: rgba(11, 18, 32, 0.82);
 }
 
-.surfaceSubtle .cabinetStatGold,
-.surfaceSubtle .cabinetStatSilver,
-.surfaceSubtle .cabinetStatBronze,
-.surfaceSubtle .cabinetStatDentistry,
-.surfaceSolid .cabinetStatGold,
-.surfaceSolid .cabinetStatSilver,
-.surfaceSolid .cabinetStatBronze,
-.surfaceSolid .cabinetStatDentistry {
+.surfaceSubtle .cabinetStatGold:not([aria-pressed='true']),
+.surfaceSubtle .cabinetStatSilver:not([aria-pressed='true']),
+.surfaceSubtle .cabinetStatBronze:not([aria-pressed='true']),
+.surfaceSubtle .cabinetStatDentistryGold:not([aria-pressed='true']),
+.surfaceSubtle .cabinetStatDentistrySilver:not([aria-pressed='true']),
+.surfaceSubtle .cabinetStatDentistryBronze:not([aria-pressed='true']),
+.surfaceSolid .cabinetStatGold:not([aria-pressed='true']),
+.surfaceSolid .cabinetStatSilver:not([aria-pressed='true']),
+.surfaceSolid .cabinetStatBronze:not([aria-pressed='true']),
+.surfaceSolid .cabinetStatDentistryGold:not([aria-pressed='true']),
+.surfaceSolid .cabinetStatDentistrySilver:not([aria-pressed='true']),
+.surfaceSolid .cabinetStatDentistryBronze:not([aria-pressed='true']) {
   background: #182336;
 }
 
@@ -1107,16 +1191,38 @@
   background: #261f1a;
 }
 
-.surfaceSolid .cabinetStatDentistryActive {
+.surfaceSolid .cabinetStatDentistryGoldActive,
+.surfaceSolid .cabinetStatDentistrySilverActive,
+.surfaceSolid .cabinetStatDentistryBronzeActive {
   background: #142a26;
 }
 
-.surfaceCarbon .cabinetStatGold,
-.surfaceCarbon .cabinetStatSilver,
-.surfaceCarbon .cabinetStatBronze,
-.surfaceCarbon .cabinetStatDentistry {
+.surfaceCarbon .cabinetStatGold:not([aria-pressed='true']),
+.surfaceCarbon .cabinetStatSilver:not([aria-pressed='true']),
+.surfaceCarbon .cabinetStatBronze:not([aria-pressed='true']),
+.surfaceCarbon .cabinetStatDentistryGold:not([aria-pressed='true']),
+.surfaceCarbon .cabinetStatDentistrySilver:not([aria-pressed='true']),
+.surfaceCarbon .cabinetStatDentistryBronze:not([aria-pressed='true']) {
   background: #111a2b;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.surfaceCarbon .cabinetStatGoldActive {
+  background: #221d16;
+}
+
+.surfaceCarbon .cabinetStatSilverActive {
+  background: #1c2636;
+}
+
+.surfaceCarbon .cabinetStatBronzeActive {
+  background: #221b16;
+}
+
+.surfaceCarbon .cabinetStatDentistryGoldActive,
+.surfaceCarbon .cabinetStatDentistrySilverActive,
+.surfaceCarbon .cabinetStatDentistryBronzeActive {
+  background: #102622;
 }
 
 .timeframeTourWrap {

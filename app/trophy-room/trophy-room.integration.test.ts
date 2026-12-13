@@ -182,7 +182,7 @@ describe('Trophy Room real PostgreSQL integration (#414, #413, #385, #448)', () 
       'LMP2',
     ])
 
-    // Combine My Trophies + Trophy Type (Podiums) + Award Tier (Silver+) + Car Class (GTP)
+    // Combine My Trophies + Trophy Type (Podiums) + Award Tier (Silver only) + Car Class (GTP)
     await user.click(screen.getByRole('button', { name: 'Podiums' }))
     await user.selectOptions(screen.getByLabelText('Award Tier'), 'silver')
     await user.selectOptions(classSelect, 'GTP')

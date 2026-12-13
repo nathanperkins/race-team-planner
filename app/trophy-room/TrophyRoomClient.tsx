@@ -2183,88 +2183,76 @@ export default function TrophyRoomClient({
 
         {cabinetScopeTotals.hasAny && (
           <section className={styles.cabinetTotals} aria-label="Team cabinet summary">
-            <button
-              type="button"
-              aria-pressed={typeFilter === 'podium' && tierFilter === 'gold'}
-              aria-label={`${cabinetScopeTotals.totals.podiumGold} Gold Podiums — filter to Gold Podiums`}
-              onClick={() => handleCabinetShortcut('podium', 'gold')}
-              title={
-                typeFilter === 'podium' && tierFilter === 'gold'
-                  ? 'Clear Gold Podiums filter'
-                  : 'Filter to Gold Podiums'
-              }
-              className={`${styles.cabinetStat} ${styles.cabinetStatGold} ${
-                typeFilter === 'podium' && tierFilter === 'gold' ? styles.cabinetStatGoldActive : ''
-              }`}
-            >
-              <span className={styles.cabinetStatValue}>
-                {cabinetScopeTotals.totals.podiumGold}
-              </span>
-              <span className={styles.cabinetStatLabel}>Gold Podiums</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={typeFilter === 'podium' && tierFilter === 'silver'}
-              aria-label={`${cabinetScopeTotals.totals.podiumSilver} Silver Podiums — filter to Silver & Gold Podiums`}
-              onClick={() => handleCabinetShortcut('podium', 'silver')}
-              title={
-                typeFilter === 'podium' && tierFilter === 'silver'
-                  ? 'Clear Silver+ Podiums filter'
-                  : 'Filter to Silver & Gold Podiums'
-              }
-              className={`${styles.cabinetStat} ${styles.cabinetStatSilver} ${
-                typeFilter === 'podium' && tierFilter === 'silver'
-                  ? styles.cabinetStatSilverActive
-                  : ''
-              }`}
-            >
-              <span className={styles.cabinetStatValue}>
-                {cabinetScopeTotals.totals.podiumSilver}
-              </span>
-              <span className={styles.cabinetStatLabel}>Silver Podiums</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={typeFilter === 'podium' && tierFilter === 'all'}
-              aria-label={`${cabinetScopeTotals.totals.podiumBronze} Bronze Podiums — filter to All Podiums`}
-              onClick={() => handleCabinetShortcut('podium', 'all')}
-              title={
-                typeFilter === 'podium' && tierFilter === 'all'
-                  ? 'Clear Podiums filter'
-                  : 'Filter to All Podiums'
-              }
-              className={`${styles.cabinetStat} ${styles.cabinetStatBronze} ${
-                typeFilter === 'podium' && tierFilter === 'all'
-                  ? styles.cabinetStatBronzeActive
-                  : ''
-              }`}
-            >
-              <span className={styles.cabinetStatValue}>
-                {cabinetScopeTotals.totals.podiumBronze}
-              </span>
-              <span className={styles.cabinetStatLabel}>Bronze Podiums</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={typeFilter === 'dentistry' && tierFilter === 'all'}
-              aria-label={`${cabinetScopeTotals.totals.dentistryTotal} Dentistry Awards — filter to Dentistry Awards`}
-              onClick={() => handleCabinetShortcut('dentistry', 'all')}
-              title={
-                typeFilter === 'dentistry' && tierFilter === 'all'
-                  ? 'Clear Dentistry Awards filter'
-                  : 'Filter to Dentistry Awards'
-              }
-              className={`${styles.cabinetStat} ${styles.cabinetStatDentistry} ${
-                typeFilter === 'dentistry' && tierFilter === 'all'
-                  ? styles.cabinetStatDentistryActive
-                  : ''
-              }`}
-            >
-              <span className={styles.cabinetStatValue}>
-                {cabinetScopeTotals.totals.dentistryTotal}
-              </span>
-              <span className={styles.cabinetStatLabel}>Dentistry</span>
-            </button>
+            {(
+              [
+                {
+                  type: 'podium' as const,
+                  tier: 'gold' as const,
+                  count: cabinetScopeTotals.totals.podiumGold,
+                  label: 'Gold Podiums',
+                  toneClass: styles.cabinetStatGold,
+                  activeClass: styles.cabinetStatGoldActive,
+                },
+                {
+                  type: 'podium' as const,
+                  tier: 'silver' as const,
+                  count: cabinetScopeTotals.totals.podiumSilver,
+                  label: 'Silver Podiums',
+                  toneClass: styles.cabinetStatSilver,
+                  activeClass: styles.cabinetStatSilverActive,
+                },
+                {
+                  type: 'podium' as const,
+                  tier: 'bronze' as const,
+                  count: cabinetScopeTotals.totals.podiumBronze,
+                  label: 'Bronze Podiums',
+                  toneClass: styles.cabinetStatBronze,
+                  activeClass: styles.cabinetStatBronzeActive,
+                },
+                {
+                  type: 'dentistry' as const,
+                  tier: 'gold' as const,
+                  count: cabinetScopeTotals.totals.dentistryGold,
+                  label: 'Gold Dentistry',
+                  toneClass: styles.cabinetStatDentistryGold,
+                  activeClass: styles.cabinetStatDentistryGoldActive,
+                },
+                {
+                  type: 'dentistry' as const,
+                  tier: 'silver' as const,
+                  count: cabinetScopeTotals.totals.dentistrySilver,
+                  label: 'Silver Dentistry',
+                  toneClass: styles.cabinetStatDentistrySilver,
+                  activeClass: styles.cabinetStatDentistrySilverActive,
+                },
+                {
+                  type: 'dentistry' as const,
+                  tier: 'bronze' as const,
+                  count: cabinetScopeTotals.totals.dentistryBronze,
+                  label: 'Bronze Dentistry',
+                  toneClass: styles.cabinetStatDentistryBronze,
+                  activeClass: styles.cabinetStatDentistryBronzeActive,
+                },
+              ] as const
+            ).map((stat) => {
+              const isActive = typeFilter === stat.type && tierFilter === stat.tier
+              return (
+                <button
+                  key={`${stat.type}-${stat.tier}`}
+                  type="button"
+                  aria-pressed={isActive}
+                  aria-label={`${stat.count} ${stat.label} — filter to ${stat.label}`}
+                  onClick={() => handleCabinetShortcut(stat.type, stat.tier)}
+                  title={isActive ? `Clear ${stat.label} filter` : `Filter to ${stat.label}`}
+                  className={`${styles.cabinetStat} ${stat.toneClass} ${
+                    isActive ? stat.activeClass : ''
+                  }`}
+                >
+                  <span className={styles.cabinetStatValue}>{stat.count}</span>
+                  <span className={styles.cabinetStatLabel}>{stat.label}</span>
+                </button>
+              )
+            })}
           </section>
         )}
 
