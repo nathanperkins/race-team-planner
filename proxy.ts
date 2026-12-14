@@ -80,10 +80,7 @@ export const handleProxy = async (req: NextRequest & { auth: Session | null }) =
   }
 
   const isPublicRoute =
-    pathname === '/' ||
-    pathname === '/login' ||
-    pathname === '/not-found' ||
-    PUBLIC_STATIC_PATHS.has(pathname)
+    pathname === '/login' || pathname === '/not-found' || PUBLIC_STATIC_PATHS.has(pathname)
 
   // Early return for public/api routes
   if (isPublicRoute || isApiRoute) {

@@ -10,7 +10,6 @@ Feature: Pit Wall Home page
     When I visit "/"
     Then I am redirected to "/expectations"
 
-  @fixme
   Scenario: Member with upcoming signups sees their Next Up hero and dashboard cards
     Given I am signed in as "Alice"
     When I visit "/"
@@ -21,7 +20,6 @@ Feature: Pit Wall Home page
     And the "Open Signups" section lists up to 4 upcoming community events
     And the "Latest SRG Honors" section displays up to 3 recent trophy finishes and the Hall of Fame standing
 
-  @fixme
   Scenario: Member with no upcoming signups sees the empty-schedule hero and next community race
     Given I am signed in as a member with no upcoming signups
     When I visit "/"
@@ -30,7 +28,6 @@ Feature: Pit Wall Home page
     And the "Next Up" section includes a "Browse Upcoming Events" link to "/events"
     And the "Next Up" section previews the next upcoming community event
 
-  @fixme
   Scenario: Clicking a recent honor deep-links straight into the Trophy Room inspect modal
     Given I am signed in as "Alice"
     When I visit "/"
@@ -38,7 +35,6 @@ Feature: Pit Wall Home page
     Then I am navigated to a Trophy Room deep link
     And the Trophy Room inspect modal is visible
 
-  @fixme
   Scenario: Home page renders cleanly on mobile viewports
     Given I am using a mobile viewport
     And I am signed in as "Alice"

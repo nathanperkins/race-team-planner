@@ -184,6 +184,56 @@ describe('proxy', () => {
     }
   })
 
+  it('protects / across signed-out, stale session, incomplete onboarding, and complete states', async () => {
+    // Signed-out visitor redirects to /login without ?callbackUrl=/
+    const unauthReq = {
+      nextUrl: new URL('http://localhost/'),
+      auth: null,
+    } as any
+    await handleProxy(unauthReq)
+    expect(mockRedirect).toHaveBeenCalledTimes(1)
+    const loginTarget = mockRedirect.mock.calls[0][0] as URL
+    expect(loginTarget.pathname).toBe('/login')
+    expect(loginTarget.searchParams.get('callbackUrl')).toBeNull()
+    expect(loginTarget.search).toBe('')
+
+    // Stale session missing user.id redirects to /login?reason=stale_session
+    mockRedirect.mockClear()
+    const staleReq = {
+      nextUrl: new URL('http://localhost/'),
+      auth: { user: { name: 'Alice' } },
+    } as any
+    await handleProxy(staleReq)
+    expect(mockRedirect).toHaveBeenCalledTimes(1)
+    expect((mockRedirect.mock.calls[0][0] as URL).toString()).toContain(
+      '/login?reason=stale_session'
+    )
+
+    // NO_EXPECTATIONS redirects to /expectations
+    mockRedirect.mockClear()
+    const authedReq = {
+      nextUrl: new URL('http://localhost/'),
+      auth: { user: { id: 'user-1', role: UserRole.USER } },
+    } as any
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.NO_EXPECTATIONS)
+    await handleProxy(authedReq)
+    expect(mockRedirect).toHaveBeenCalledWith(
+      expect.objectContaining({ pathname: '/expectations' })
+    )
+
+    // NO_CUSTOMER_ID redirects to /profile
+    mockRedirect.mockClear()
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.NO_CUSTOMER_ID)
+    await handleProxy(authedReq)
+    expect(mockRedirect).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/profile' }))
+
+    // COMPLETE allows access to /
+    mockRedirect.mockClear()
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.COMPLETE)
+    expect(await handleProxy(authedReq)).toBeUndefined()
+    expect(mockRedirect).not.toHaveBeenCalled()
+  })
+
   describe('Maintenance Mode enforcement', () => {
     beforeEach(() => {
       vi.mocked(getMaintenanceState).mockResolvedValue({

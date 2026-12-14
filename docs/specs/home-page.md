@@ -1,5 +1,7 @@
 # Pit Wall Home (`/`)
 
+**Status:** Shipped (v1.11)
+
 ## Goal
 
 Give signed-in SRG members a focused **Home** landing page at `/` that immediately surfaces their next upcoming race, personal upcoming schedule, open community signups, and latest team honors alongside their Rolling 1-Year Hall of Fame standing.
