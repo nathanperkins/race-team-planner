@@ -39,6 +39,12 @@ vitest.config.mts
 vitest.setup.ts
 vitest.integration.config.mts
 vitest.integration.setup.ts
+e2e/
+playwright.config.ts
+.features-gen/
+playwright-report/
+test-results/
+blob-report/
 scripts/*
 !scripts/start.sh
 !scripts/backup-db.sh
