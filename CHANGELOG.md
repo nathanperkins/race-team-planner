@@ -2,6 +2,20 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.11 {#version-1.11}
+
+**Released on <time datetime="2026-12-14">December 14, 2026</time>**
+
+[1 issue completed][Milestone 21] by **[Nathan]**.
+
+### Highlights
+
+Version 1.11 introduces a **Playwright BDD (`playwright-bdd`) end-to-end test harness** so user-facing flows can be authored as plain-English Gherkin `.feature` files and executed in real Chromium against a seeded PostgreSQL database both locally and in GitHub Actions CI.
+
+### Testing & CI
+
+- **Set up Playwright BDD E2E test harness and CI job** - Added `@playwright/test` and `playwright-bdd` with `playwright.config.ts`, shared domain-level Gherkin step definitions (`e2e/steps/common.steps.ts`), a starter navigation smoke feature (`e2e/features/smoke.feature`), `npm run test:e2e` / `test:e2e:bddgen` / `test:e2e:ui` scripts, ignore/exclude rules for generated specs and reports, and a PostgreSQL 17-backed `e2e-tests` CI job in `.github/workflows/ci.yml` ([#493](https://github.com/nathanperkins/race-team-planner/issues/493) by [Nathan])
+
 ## Version 1.10.2 {#version-1.10.2}
 
 **Released on <time datetime="2026-12-13">December 13, 2026</time>**
@@ -707,6 +721,7 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 18]: https://github.com/nathanperkins/race-team-planner/milestone/18
 [Milestone 19]: https://github.com/nathanperkins/race-team-planner/milestone/19
 [Milestone 20]: https://github.com/nathanperkins/race-team-planner/milestone/20
+[Milestone 21]: https://github.com/nathanperkins/race-team-planner/milestone/21
 [Milestone 22]: https://github.com/nathanperkins/race-team-planner/milestone/22
 [Milestone 23]: https://github.com/nathanperkins/race-team-planner/milestone/23
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

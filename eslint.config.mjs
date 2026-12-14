@@ -15,6 +15,9 @@ const eslintConfig = defineConfig([
     'coverage/**',
     'next-env.d.ts',
     'lib/generated/prisma/**',
+    '.features-gen/**',
+    'playwright-report/**',
+    'test-results/**',
   ]),
   {
     // Global rules for all files

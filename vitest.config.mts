@@ -6,6 +6,8 @@ const SHARED_EXCLUDES = [
   'node_modules/**',
   '.next/**',
   'lib/generated/prisma/**',
+  'e2e/**',
+  '.features-gen/**',
   '**/*.integration.test.ts',
 ]
 
@@ -47,6 +49,8 @@ export default defineConfig({
         'node_modules/**',
         '.next/**',
         'lib/generated/prisma/**',
+        'e2e/**',
+        '.features-gen/**',
         '*.config.{js,mjs,ts,mts}',
         'instrumentation.ts',
         'prisma/**',
