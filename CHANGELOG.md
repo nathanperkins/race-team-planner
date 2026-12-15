@@ -6,49 +6,47 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-15">December 15, 2026</time>**
 
-[15 issues completed][Milestone 21] by **[Nathan]**.
+[17 issues completed][Milestone 21] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.11 gives the app a real home base and a personal hub for every driver:
+Version 1.11 introduces a dedicated home page and a personal hub for every driver, alongside major navigation and admin workflow upgrades:
 
-- **Pit Wall home page** with your next race, schedule, open signups, and latest team honors.
-- **Driver Hub** replaces My Registrations with license badges, career stats, and Upcoming, Scheduled, and Completed tabs.
-- **Grouped sidebar navigation** with page icons under Racing, Community, and App.
-- **Pinned Events** let admins highlight upcoming races across Pit Wall, Events, and the Driver Hub.
-- **Car class aliases** and **automatic iRacePlan strategy links** cut down on manual admin work.
+- **Pit Wall home page** with your next race, upcoming schedule, open signups, and latest team honors at a glance.
+- **Driver Hub** replaces My Registrations with synced iRacing license & iRating badges, career stats, race readiness warnings, expandable telemetry, and streamlined Upcoming & Recent, Scheduled, and Completed tabs.
+- **Grouped sidebar navigation** with page icons under **Racing**, **Community**, and **App**.
+- **Pinned Events** let admins highlight key upcoming races across Pit Wall, Events, and the Driver Hub.
+- **Car class aliases**, **automatic iRacePlan strategy links**, and **configurable club branding** reduce manual admin overhead.
 
 ### Navigation & Home
 
-- **Pit Wall home page** - A new landing page at `/` showing your next race, upcoming schedule with overlap warnings, open signups, and recent team honors ([#494](https://github.com/nathanperkins/race-team-planner/issues/494) by [Nathan])
-- **Pit Wall card tooltips** - Added `?` info tooltips explaining each Pit Wall card ([#514](https://github.com/nathanperkins/race-team-planner/issues/514) by [Nathan])
-- **Driver Hub** - Redesigned My Registrations into a Driver Hub at `/drivers/<id>` with license badges, Hall of Fame/Podium/Dentistry stats, race readiness warnings, and Upcoming & Recent, Scheduled, and Completed tabs; teammates' hubs are read-only ([#446](https://github.com/nathanperkins/race-team-planner/issues/446) by [Nathan])
-- **Grouped sidebar navigation** - Organized the sidebar and mobile menu into Racing, Community, and App groups with an icon for each page, and old registration links now redirect to the Driver Hub ([#528](https://github.com/nathanperkins/race-team-planner/issues/528) and [#539](https://github.com/nathanperkins/race-team-planner/issues/539) by [Nathan])
-- **Pinned Events on the Driver Hub** - Active pinned events now appear in the Upcoming & Recent tab of your own Driver Hub ([#531](https://github.com/nathanperkins/race-team-planner/issues/531) by [Nathan])
+- **Pit Wall home page** - Replaced the automatic redirect to Events with a dedicated home page showing your next race (with countdown, team crew, and quick links), upcoming schedule with overlap warnings, open community signups, and recent team honors. Each card includes a `?` info tooltip explaining what it shows ([#494](https://github.com/nathanperkins/race-team-planner/issues/494) and [#514](https://github.com/nathanperkins/race-team-planner/issues/514) by [Nathan])
+- **Driver Hub** - Redesigned My Registrations into a unified Driver Hub with synced iRacing license and iRating badges, clickable Hall of Fame, Podium, and Dentistry stat cards, pre-race readiness warnings, expandable race telemetry drawers, and streamlined Upcoming & Recent, Scheduled, and Completed tabs. Teammates' hubs are strictly read-only ([#446](https://github.com/nathanperkins/race-team-planner/issues/446) by [Nathan])
+- **Grouped sidebar navigation with icons** - Organized the desktop sidebar and mobile menu into **Racing**, **Community**, and **App** groups with recognizable icons for each page and legible section headers. Legacy registration links redirect seamlessly to the new Driver Hub ([#528](https://github.com/nathanperkins/race-team-planner/issues/528) and [#539](https://github.com/nathanperkins/race-team-planner/issues/539) by [Nathan])
 
 ### Configuration & Branding
 
-- **Configurable club name** - Self-hosted deployments can set their own club name, and the app uses generic copy when it isn't set ([#502](https://github.com/nathanperkins/race-team-planner/issues/502) by [Nathan])
+- **Configurable club name** - Self-hosted deployments can configure their own club name for branding across the app, falling back to clean generic team copy when unset ([#502](https://github.com/nathanperkins/race-team-planner/issues/502) by [Nathan])
 
 ### Events
 
-- **Pinned Events** - Admins can pin upcoming events with an optional short note so they stand out on Pit Wall and the Events page; members can dismiss pins they've seen ([#521](https://github.com/nathanperkins/race-team-planner/issues/521) by [Nathan])
-- **Car class aliases** - Admins can rename cryptic iRacing car classes and combine duplicates, with the original names still available on hover ([#15](https://github.com/nathanperkins/race-team-planner/issues/15) by [Nathan])
-- **Car class pills no longer truncate** - Event cards show full class names and move extras into a `+N` badge ([#501](https://github.com/nathanperkins/race-team-planner/issues/501) by [Nathan])
+- **Pinned Events** - Admins can pin upcoming events with an optional short callout note so they stand out on Pit Wall, the Events page, and your Driver Hub's Upcoming & Recent tab. Members can dismiss pins they have seen across all three views ([#521](https://github.com/nathanperkins/race-team-planner/issues/521) and [#531](https://github.com/nathanperkins/race-team-planner/issues/531) by [Nathan])
+- **Car class aliases** - Admins can rename cryptic iRacing car classes and combine duplicate classes across events, filters, Trophy Room, calendars, and Discord notifications, with original class names still available on hover ([#15](https://github.com/nathanperkins/race-team-planner/issues/15) by [Nathan])
+- **Readable event card car class pills** - Event cards now display full car class names without awkward truncation and neatly fold extra classes into a `+N` overflow badge with a tooltip ([#501](https://github.com/nathanperkins/race-team-planner/issues/501) by [Nathan])
 
 ### Discord Notifications
 
-- **New events grouped by week** - "New Events Discovered" notifications are now sorted by iRacing week with week headers ([#500](https://github.com/nathanperkins/race-team-planner/issues/500) by [Nathan])
+- **New events grouped by week** - "New Events Discovered" Discord notifications are now sorted chronologically by iRacing week with clear week headers ([#500](https://github.com/nathanperkins/race-team-planner/issues/500) by [Nathan])
 
 ### Registrations & Sync
 
-- **Automatic iRacePlan strategy links** - Team strategy links are filled in automatically from iRacePlan without overwriting manual links, and Discord team threads are updated when a link changes ([#417](https://github.com/nathanperkins/race-team-planner/issues/417) by [Nathan])
-- **Track IDs synced from iRacing** - Events now store their iRacing track ID for more reliable matching ([#518](https://github.com/nathanperkins/race-team-planner/issues/518) by [Nathan])
-- **Retired the "No Team Formed" outcome** - Old "No Team Formed" registrations were converted to Did Not Start ([#447](https://github.com/nathanperkins/race-team-planner/issues/447) by [Nathan])
+- **Automatic iRacePlan strategy links** - Upcoming team strategy links sync automatically from iRacePlan without overwriting manual links, and existing Discord team threads post a quiet update whenever a link changes ([#417](https://github.com/nathanperkins/race-team-planner/issues/417) by [Nathan])
+- **Synced iRacing track IDs** - Synced events now capture their official iRacing track ID for more reliable event and strategy matching ([#518](https://github.com/nathanperkins/race-team-planner/issues/518) by [Nathan])
+- **Retired legacy "No Team Formed" outcome** - Completed cleanup by converting remaining legacy "No Team Formed" registration records to **Did Not Race** ([#447](https://github.com/nathanperkins/race-team-planner/issues/447) by [Nathan])
 
 ### Testing & CI
 
-- **Playwright BDD end-to-end tests** - Added plain-English Gherkin end-to-end tests that run in CI ([#493](https://github.com/nathanperkins/race-team-planner/issues/493) by [Nathan])
+- **Living feature specs & Playwright BDD end-to-end tests** - Added plain-English feature specifications and automated browser/domain BDD tests for core flows running in CI ([#493](https://github.com/nathanperkins/race-team-planner/issues/493) and [#503](https://github.com/nathanperkins/race-team-planner/issues/503) by [Nathan])
 
 ## Version 1.10.2 {#version-1.10.2}
 
