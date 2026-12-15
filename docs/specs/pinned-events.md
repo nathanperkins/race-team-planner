@@ -62,4 +62,4 @@ Allow club admins to pin upcoming events (such as major iRacing Special Events o
 
 ## Executable Acceptance Criteria
 
-See [e2e/features/pinned-events.feature](../../e2e/features/pinned-events.feature) for the executable BDD scenarios covering admin pinning with optional notes and zero Discord side effects, chronological Pit Wall display above Next Up, filter-independent `/events` Pinned Events display with weekly schedule `Pinned` badges, cross-page per-browser dismissal keyed by event without restore UI, completion auto-hide, Admin Panel management, non-admin access restrictions, event merge pin carryover, and responsive mobile layout.
+See [e2e/features/pinned-events.feature](../../e2e/features/pinned-events.feature) for the executable BDD scenarios covering admin pinning with optional notes and zero Discord side effects, chronological Pit Wall display above Next Up, filter-independent `/events` Pinned Events display with weekly schedule `Pinned` badges, cross-page per-browser dismissal keyed by event, completion auto-hide, Admin Panel management, non-admin access restrictions, event merge pin carryover, and responsive mobile layout.

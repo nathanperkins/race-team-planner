@@ -40,7 +40,21 @@ Given('an upcoming event exists', async () => {
 })
 
 Given(
-  'a pinned manual custom event to be merged into an unpinned synced target event and another pinned manual event to be merged into an already pinned synced target event',
+  'a pinned manual custom event with an admin note and an unpinned synced target event',
+  async () => {
+    pending()
+  }
+)
+
+Given(
+  'a pinned manual custom event and an already pinned synced target event with its own note',
+  async () => {
+    pending()
+  }
+)
+
+Given(
+  'an upcoming event and a pinned manual custom event ready to merge into a synced target event',
   async () => {
     pending()
   }
@@ -83,7 +97,25 @@ When('I open Event Details for that upcoming event', async () => {
   pending()
 })
 
-When('the admin completes both event merges', async () => {
+When(
+  'a non-admin member attempts to pin, update the pin note of, or unpin that event',
+  async () => {
+    pending()
+  }
+)
+
+When('an admin merges the pinned manual event into the unpinned synced target event', async () => {
+  pending()
+})
+
+When(
+  'an admin merges the pinned manual event into the already pinned synced target event',
+  async () => {
+    pending()
+  }
+)
+
+When('an admin pins, updates the pin note of, unpins, or merges a pinned event', async () => {
   pending()
 })
 
@@ -93,10 +125,6 @@ Then(
     pending(`${$testInfo.title} (${stateLabel})`)
   }
 )
-
-Then('no Discord notifications or thread updates are triggered', async () => {
-  pending()
-})
 
 Then(
   'the {string} strip appears above the {string} section on Pit Wall',
@@ -140,21 +168,10 @@ Then(
   }
 )
 
-Then('no restore dismissed pins control is shown on Pit Wall', async () => {
-  pending()
-})
-
 Then(
   'the dismissed pinned event is also hidden from the {string} section on {string} while remaining in its chronological week',
   async ({ $testInfo }, sectionName: string, path: string) => {
     pending(`${$testInfo.title} (${sectionName}, ${path})`)
-  }
-)
-
-Then(
-  'no restore dismissed pins control is shown on {string}',
-  async ({ $testInfo }, path: string) => {
-    pending(`${$testInfo.title} (${path})`)
   }
 )
 
@@ -194,9 +211,9 @@ Then(
 )
 
 Then(
-  'the updated pin note appears on Pit Wall and {string}',
-  async ({ $testInfo }, path: string) => {
-    pending(`${$testInfo.title} (${path})`)
+  'the Admin Panel shows the updated pin note {string} for that event',
+  async ({ $testInfo }, note: string) => {
+    pending(`${$testInfo.title} (${note})`)
   }
 )
 
@@ -211,23 +228,21 @@ Then('no pin management control is visible to me', async () => {
   pending()
 })
 
-Then('direct attempts to pin or unpin an event as a non-admin are rejected', async () => {
+Then('the pin management request is rejected without modifying the event', async () => {
   pending()
 })
 
-Then(
-  'the previously unpinned synced target event inherits the source pin state and pin note',
-  async () => {
-    pending()
-  }
-)
+Then('the synced target event inherits the source pin state and pin note', async () => {
+  pending()
+})
 
-Then(
-  'the already pinned synced target event preserves its own existing pin state and note',
-  async () => {
-    pending()
-  }
-)
+Then('the synced target event preserves its own existing pin state and note', async () => {
+  pending()
+})
+
+Then('no Discord notifications or thread updates are triggered', async () => {
+  pending()
+})
 
 Then(
   'the {string} strip renders cleanly on mobile without horizontal overflow',
