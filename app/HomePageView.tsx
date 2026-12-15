@@ -1,5 +1,6 @@
 'use client'
 
+import { useId } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import {
@@ -79,6 +80,41 @@ function getTierClass(tier: TrophyTier): string {
   }
 }
 
+const SCHEDULE_CARD_TOOLTIP =
+  'Your next upcoming race registrations, team assignments, and any overlapping race warnings.'
+
+const OPEN_SIGNUPS_CARD_TOOLTIP =
+  'Soonest upcoming community events accepting driver signups, with current driver counts.'
+
+function CardInfoTooltip({
+  label,
+  content,
+  alignEnd = false,
+}: {
+  label: string
+  content: string
+  alignEnd?: boolean
+}) {
+  const tooltipId = useId()
+  const wrapperClass = alignEnd
+    ? `${styles.cardInfoTooltip} ${styles.cardInfoTooltipEnd}`
+    : styles.cardInfoTooltip
+
+  return (
+    <Tooltip id={tooltipId} content={content} multiline className={wrapperClass}>
+      <span
+        role="img"
+        tabIndex={0}
+        className={styles.cardInfoTrigger}
+        aria-label={`About ${label}`}
+        aria-describedby={tooltipId}
+      >
+        ?
+      </span>
+    </Tooltip>
+  )
+}
+
 export default function HomePageView({
   userId,
   userName,
@@ -97,6 +133,9 @@ export default function HomePageView({
   const honorsHeading = normalizedClubName
     ? `Latest ${normalizedClubName} Honors`
     : 'Latest Team Honors'
+  const honorsTooltip = normalizedClubName
+    ? `Most recent ${normalizedClubName} podium finishes and Dentistry Awards from synced race results.`
+    : 'Most recent club podium finishes and Dentistry Awards from synced race results.'
 
   return (
     <div className={styles.container}>
@@ -368,6 +407,7 @@ export default function HomePageView({
               <div className={styles.cardTitleGroup}>
                 <CalendarCheck size={18} className={styles.cardIconBlue} aria-hidden="true" />
                 <h2 className={styles.cardTitle}>Your Schedule</h2>
+                <CardInfoTooltip label="Your Schedule" content={SCHEDULE_CARD_TOOLTIP} />
               </div>
               <Link href={upcomingRegistrationsHref} className={styles.cardLink}>
                 View all
@@ -448,6 +488,7 @@ export default function HomePageView({
               <div className={styles.cardTitleGroup}>
                 <Users size={18} className={styles.cardIconGreen} aria-hidden="true" />
                 <h2 className={styles.cardTitle}>Open Signups</h2>
+                <CardInfoTooltip label="Open Signups" content={OPEN_SIGNUPS_CARD_TOOLTIP} />
               </div>{' '}
               <Link href="/events" className={styles.cardLink}>
                 All events
@@ -510,6 +551,7 @@ export default function HomePageView({
               <div className={styles.cardTitleGroup}>
                 <Trophy size={18} className={styles.cardIconAmber} aria-hidden="true" />
                 <h2 className={styles.cardTitle}>{honorsHeading}</h2>
+                <CardInfoTooltip label={honorsHeading} content={honorsTooltip} alignEnd />
               </div>{' '}
               <Link href="/trophy-room" className={styles.cardLink}>
                 Trophy Room
