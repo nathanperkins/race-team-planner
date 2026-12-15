@@ -31,6 +31,13 @@ import {
   reconcileUnlinkedDriverLinks,
 } from '@/lib/services/results-sync-service'
 import { syncUpcomingIRacePlanLinks } from '@/lib/services/iraceplan-sync-service'
+import {
+  findSeasonReplacementMatches,
+  resolveSeriesId,
+  type ExistingDisappearedEventCandidate,
+  type SeasonReplacementMatch,
+  type SyncEventIdentityCandidate,
+} from '@/lib/event-sync-matching'
 import { parseIRacingTrackId } from '@/lib/track-id-backfill'
 
 const logger = createLogger('sync-service')
@@ -104,6 +111,7 @@ export interface SyncUserStatsOptions {
 }
 
 interface ExistingRaceSnapshot {
+  id?: string
   externalId: string | null
   startTime: Date
   endTime: Date
@@ -131,9 +139,42 @@ interface ExistingEventSnapshot {
   seriesId?: number | null
   seasonId?: number | null
   sportingRuleset?: string | null
-  carClasses?: Array<{ id: string }>
+  carClasses?: Array<{ id: string; externalId?: number }>
   races?: ExistingRaceSnapshot[]
 }
+
+const EVENT_SNAPSHOT_SELECT = {
+  id: true,
+  externalId: true,
+  name: true,
+  startTime: true,
+  endTime: true,
+  track: true,
+  trackConfig: true,
+  iracingTrackId: true,
+  description: true,
+  licenseGroup: true,
+  tempValue: true,
+  tempUnits: true,
+  relHumidity: true,
+  skies: true,
+  precipChance: true,
+  durationMins: true,
+  raceWeekNum: true,
+  seriesId: true,
+  seasonId: true,
+  sportingRuleset: true,
+  carClasses: { select: { id: true, externalId: true } },
+  races: {
+    select: {
+      id: true,
+      externalId: true,
+      startTime: true,
+      endTime: true,
+      eventId: true,
+    },
+  },
+} as const
 
 interface ExistingTeamSnapshot {
   id: string
@@ -452,6 +493,82 @@ async function syncCarClasses(externalCarClasses: readonly IRacingCarClass[]): P
   }
 }
 
+interface RaceWriteDelegate {
+  update: typeof prisma.race.update
+  upsert: typeof prisma.race.upsert
+  create: typeof prisma.race.create
+}
+
+async function syncSingleRaceRecord(
+  raceDelegate: RaceWriteDelegate,
+  r: IRacingRace,
+  savedEventId: string,
+  existingRacesByExternalId: ReadonlyMap<string, ExistingRaceSnapshot>,
+  existingRacesByStartMs: ReadonlyMap<number, ExistingRaceSnapshot>
+): Promise<ExistingRaceSnapshot> {
+  const rStart = new Date(r.startTime)
+  const rEnd = new Date(r.endTime)
+  const existingByExt = r.externalId ? existingRacesByExternalId.get(r.externalId) : undefined
+  const existingByStart = existingRacesByStartMs.get(rStart.getTime())
+
+  if (!existingByExt && existingByStart?.id) {
+    const updated = await raceDelegate.update({
+      where: { id: existingByStart.id },
+      data: {
+        ...(r.externalId !== undefined ? { externalId: r.externalId } : {}),
+        endTime: rEnd,
+      },
+    })
+    return {
+      id: updated?.id ?? existingByStart.id,
+      externalId: r.externalId ?? existingByStart.externalId,
+      startTime: rStart,
+      endTime: rEnd,
+      eventId: savedEventId,
+    }
+  }
+
+  if (r.externalId) {
+    const upserted = await raceDelegate.upsert({
+      where: { externalId: r.externalId },
+      update: {
+        startTime: rStart,
+        endTime: rEnd,
+        eventId: savedEventId,
+      },
+      create: {
+        externalId: r.externalId,
+        startTime: rStart,
+        endTime: rEnd,
+        eventId: savedEventId,
+      },
+    })
+    const retainedId = upserted?.id ?? existingByExt?.id
+    return {
+      ...(retainedId ? { id: retainedId } : {}),
+      externalId: r.externalId,
+      startTime: rStart,
+      endTime: rEnd,
+      eventId: savedEventId,
+    }
+  }
+
+  const created = await raceDelegate.create({
+    data: {
+      startTime: rStart,
+      endTime: rEnd,
+      eventId: savedEventId,
+    },
+  })
+  return {
+    ...(created?.id ? { id: created.id } : {}),
+    externalId: null,
+    startTime: rStart,
+    endTime: rEnd,
+    eventId: savedEventId,
+  }
+}
+
 /**
  * Syncs Special Events and their Race timeslots with a single batch preload,
  * skipping unchanged events and races, deduplicating concurrent writes on the
@@ -486,37 +603,7 @@ async function syncEvents(
     uniqueExternalEventIds.length > 0
       ? prisma.event.findMany({
           where: { externalId: { in: uniqueExternalEventIds } },
-          select: {
-            id: true,
-            externalId: true,
-            name: true,
-            startTime: true,
-            endTime: true,
-            track: true,
-            trackConfig: true,
-            iracingTrackId: true,
-            description: true,
-            licenseGroup: true,
-            tempValue: true,
-            tempUnits: true,
-            relHumidity: true,
-            skies: true,
-            precipChance: true,
-            durationMins: true,
-            raceWeekNum: true,
-            seriesId: true,
-            seasonId: true,
-            sportingRuleset: true,
-            carClasses: { select: { id: true } },
-            races: {
-              select: {
-                externalId: true,
-                startTime: true,
-                endTime: true,
-                eventId: true,
-              },
-            },
-          },
+          select: EVENT_SNAPSHOT_SELECT,
         })
       : Promise.resolve([]),
   ])
@@ -536,12 +623,122 @@ async function syncEvents(
   let unchangedCount = 0
   let writtenCount = 0
 
+  const incomingExternalIdSet = new Set(uniqueExternalEventIds)
+  const unmatchedIncomingCandidates: SyncEventIdentityCandidate[] = []
+  const unmatchedSeriesIds = new Set<number>()
+
+  for (const [externalId, eventGroup] of eventsByExternalId.entries()) {
+    if (existingByExternalId.has(externalId)) continue
+    const latestEvent = eventGroup[eventGroup.length - 1]
+    if (!latestEvent) continue
+
+    const hasUpcomingEntry = eventGroup.some((entry) => {
+      const start = new Date(entry.startTime)
+      const end = entry.endTime
+        ? new Date(entry.endTime)
+        : new Date(start.getTime() + 24 * 60 * 60 * 1000)
+      return end > syncNow
+    })
+    if (!hasUpcomingEntry) continue
+
+    const resolvedSeriesId = resolveSeriesId({
+      seriesId: latestEvent.seriesId ?? null,
+      externalId,
+    })
+    if (resolvedSeriesId === null) continue
+
+    unmatchedSeriesIds.add(resolvedSeriesId)
+    unmatchedIncomingCandidates.push({
+      externalId,
+      seriesId: resolvedSeriesId,
+      seasonId: latestEvent.seasonId ?? null,
+      raceWeekNum: latestEvent.raceWeekNum ?? null,
+      track: latestEvent.track,
+      trackConfig: latestEvent.trackConfig ?? null,
+      iracingTrackId: parseIRacingTrackId(latestEvent.iracingTrackId),
+      carClassExternalIds: latestEvent.carClassIds ?? [],
+      raceStartTimesMs: eventGroup.flatMap((entry) =>
+        entry.races.map((r) => new Date(r.startTime).getTime())
+      ),
+    })
+  }
+
+  const adoptedSnapshotByNewExternalId = new Map<
+    string,
+    { snapshot: ExistingEventSnapshot; match: SeasonReplacementMatch }
+  >()
+
+  if (
+    !isInitialEventSeed &&
+    unmatchedIncomingCandidates.length > 0 &&
+    unmatchedSeriesIds.size > 0
+  ) {
+    const rawCandidateExisting = await prisma.event.findMany({
+      where: {
+        externalId: { not: null },
+        OR: [{ seriesId: { in: Array.from(unmatchedSeriesIds) } }, { seriesId: null }],
+        endTime: { gt: syncNow },
+      },
+      select: EVENT_SNAPSHOT_SELECT,
+    })
+
+    const disappearedById = new Map<string, ExistingEventSnapshot>()
+    const disappearedCandidates: ExistingDisappearedEventCandidate[] = []
+
+    for (const row of Array.isArray(rawCandidateExisting) ? rawCandidateExisting : []) {
+      if (typeof row.externalId !== 'string' || incomingExternalIdSet.has(row.externalId)) {
+        continue
+      }
+      if (row.endTime instanceof Date && row.endTime <= syncNow) {
+        continue
+      }
+      disappearedById.set(row.id, row)
+      disappearedCandidates.push({
+        id: row.id,
+        externalId: row.externalId,
+        seriesId: row.seriesId ?? null,
+        seasonId: row.seasonId ?? null,
+        raceWeekNum: row.raceWeekNum ?? null,
+        track: row.track ?? '',
+        trackConfig: row.trackConfig ?? null,
+        iracingTrackId: parseIRacingTrackId(row.iracingTrackId),
+        carClassExternalIds: (row.carClasses ?? [])
+          .map((cc) => cc.externalId)
+          .filter((id): id is number => typeof id === 'number'),
+        raceStartTimesMs: (row.races ?? []).map((r) => r.startTime.getTime()),
+      })
+    }
+
+    if (disappearedCandidates.length > 0) {
+      const matchResult = findSeasonReplacementMatches(
+        unmatchedIncomingCandidates,
+        disappearedCandidates
+      )
+
+      if (matchResult.ambiguousIncomingExternalIds.length > 0) {
+        logger.warn(
+          { ambiguousExternalIds: matchResult.ambiguousIncomingExternalIds },
+          'Skipped automatic season replacement reconciliation due to ambiguous candidate matches'
+        )
+      }
+
+      for (const [newExternalId, match] of matchResult.matchesByIncomingExternalId.entries()) {
+        const snapshot = disappearedById.get(match.existingId)
+        if (snapshot) {
+          adoptedSnapshotByNewExternalId.set(newExternalId, { snapshot, match })
+        }
+      }
+    }
+  }
+
   const notificationResults = await mapWithConcurrency(
     Array.from(eventsByExternalId.entries()),
     SYNC_DB_CONCURRENCY,
     async ([externalId, eventGroup]): Promise<NewEventNotificationData | null> => {
-      let currentSnapshot = existingByExternalId.get(externalId)
+      const adoption = adoptedSnapshotByNewExternalId.get(externalId)
+      let currentSnapshot = existingByExternalId.get(externalId) ?? adoption?.snapshot
       let wasKnown = currentSnapshot !== undefined
+      let pendingExternalIdAdoption = Boolean(adoption)
       let notification: NewEventNotificationData | null = null
 
       for (const event of eventGroup) {
@@ -577,11 +774,13 @@ async function syncEvents(
         }
 
         const existingRacesByExternalId = new Map<string, ExistingRaceSnapshot>()
+        const existingRacesByStartMs = new Map<number, ExistingRaceSnapshot>()
         if (currentSnapshot?.races) {
           for (const race of currentSnapshot.races) {
             if (typeof race.externalId === 'string') {
               existingRacesByExternalId.set(race.externalId, race)
             }
+            existingRacesByStartMs.set(race.startTime.getTime(), race)
           }
         }
 
@@ -622,151 +821,250 @@ async function syncEvents(
             dbCarClassIds
           )
 
+        const wasAdoption = pendingExternalIdAdoption && Boolean(currentSnapshot)
         let savedEventId: string
+        let writtenRaces: ExistingRaceSnapshot[] = []
         if (
           currentSnapshot &&
+          !pendingExternalIdAdoption &&
           !metadataChanged &&
           !carClassesChanged &&
           racesToUpsert.length === 0
         ) {
           savedEventId = currentSnapshot.id
           unchangedCount += 1
-        } else if (currentSnapshot && !metadataChanged && !carClassesChanged) {
+        } else if (
+          currentSnapshot &&
+          !pendingExternalIdAdoption &&
+          !metadataChanged &&
+          !carClassesChanged
+        ) {
           // Event row and car classes are unchanged; only upsert added/modified races
           savedEventId = currentSnapshot.id
           if (racesToUpsert.length === 1) {
-            const r = racesToUpsert[0]
-            await prisma.race.upsert({
-              where: { externalId: r.externalId },
-              update: {
-                startTime: new Date(r.startTime),
-                endTime: new Date(r.endTime),
-                eventId: savedEventId,
-              },
-              create: {
-                externalId: r.externalId,
-                startTime: new Date(r.startTime),
-                endTime: new Date(r.endTime),
-                eventId: savedEventId,
-              },
-            })
+            writtenRaces = [
+              await syncSingleRaceRecord(
+                prisma.race,
+                racesToUpsert[0],
+                savedEventId,
+                existingRacesByExternalId,
+                existingRacesByStartMs
+              ),
+            ]
           } else {
-            await prisma.$transaction(async (tx) => {
+            writtenRaces = await prisma.$transaction(async (tx) => {
+              const saved: ExistingRaceSnapshot[] = []
               for (const r of racesToUpsert) {
-                await tx.race.upsert({
-                  where: { externalId: r.externalId },
-                  update: {
-                    startTime: new Date(r.startTime),
-                    endTime: new Date(r.endTime),
-                    eventId: savedEventId,
-                  },
-                  create: {
-                    externalId: r.externalId,
-                    startTime: new Date(r.startTime),
-                    endTime: new Date(r.endTime),
-                    eventId: savedEventId,
-                  },
-                })
+                saved.push(
+                  await syncSingleRaceRecord(
+                    tx.race,
+                    r,
+                    savedEventId,
+                    existingRacesByExternalId,
+                    existingRacesByStartMs
+                  )
+                )
               }
+              return saved
             })
           }
           writtenCount += 1
         } else {
-          const upsertedEvent = await prisma.$transaction(async (tx) => {
-            const savedEvent = await tx.event.upsert({
-              where: { externalId },
-              update: {
-                name: event.name,
-                startTime: start,
-                endTime: end,
-                track: event.track,
-                trackConfig: event.trackConfig,
-                ...(incomingIracingTrackId !== undefined
-                  ? { iracingTrackId: incomingIracingTrackId }
-                  : {}),
-                description: event.description,
-                licenseGroup: event.licenseGroup,
-                tempValue: event.tempValue,
-                tempUnits: event.tempUnits,
-                relHumidity: event.relHumidity,
-                skies: event.skies,
-                precipChance: event.precipChance,
-                durationMins: event.durationMins,
-                raceWeekNum: event.raceWeekNum,
-                seriesId: event.seriesId,
-                seasonId: event.seasonId,
-                sportingRuleset: event.sportingRuleset,
-                ...(!currentSnapshot || carClassesChanged
-                  ? {
-                      carClasses: {
-                        set: dbCarClassIds.map((id) => ({ id })),
-                      },
-                    }
-                  : {}),
-              },
-              create: {
-                externalId,
-                name: event.name,
-                startTime: start,
-                endTime: end,
-                track: event.track,
-                trackConfig: event.trackConfig,
-                ...(incomingIracingTrackId !== undefined
-                  ? { iracingTrackId: incomingIracingTrackId }
-                  : {}),
-                description: event.description,
-                licenseGroup: event.licenseGroup,
-                tempValue: event.tempValue,
-                tempUnits: event.tempUnits,
-                relHumidity: event.relHumidity,
-                skies: event.skies,
-                precipChance: event.precipChance,
-                durationMins: event.durationMins,
-                raceWeekNum: event.raceWeekNum,
-                seriesId: event.seriesId,
-                seasonId: event.seasonId,
-                sportingRuleset: event.sportingRuleset,
-                carClasses: {
-                  connect: dbCarClassIds.map((id) => ({ id })),
-                },
-              },
-            })
-
-            for (const r of racesToUpsert) {
-              await tx.race.upsert({
-                where: { externalId: r.externalId },
-                update: {
-                  startTime: new Date(r.startTime),
-                  endTime: new Date(r.endTime),
-                  eventId: savedEvent.id,
-                },
-                create: {
-                  externalId: r.externalId,
-                  startTime: new Date(r.startTime),
-                  endTime: new Date(r.endTime),
-                  eventId: savedEvent.id,
-                },
-              })
+          const upsertedResult = await prisma.$transaction(async (tx) => {
+            const eventUpdateData = {
+              name: event.name,
+              startTime: start,
+              endTime: end,
+              track: event.track,
+              trackConfig: event.trackConfig,
+              ...(incomingIracingTrackId !== undefined
+                ? { iracingTrackId: incomingIracingTrackId }
+                : {}),
+              description: event.description,
+              licenseGroup: event.licenseGroup,
+              tempValue: event.tempValue,
+              tempUnits: event.tempUnits,
+              relHumidity: event.relHumidity,
+              skies: event.skies,
+              precipChance: event.precipChance,
+              durationMins: event.durationMins,
+              raceWeekNum: event.raceWeekNum,
+              seriesId: event.seriesId,
+              seasonId: event.seasonId,
+              sportingRuleset: event.sportingRuleset,
+              ...(!currentSnapshot || carClassesChanged
+                ? {
+                    carClasses: {
+                      set: dbCarClassIds.map((id) => ({ id })),
+                    },
+                  }
+                : {}),
             }
 
-            return savedEvent
+            const savedEvent =
+              wasAdoption && currentSnapshot
+                ? await tx.event.update({
+                    where: { id: currentSnapshot.id },
+                    data: {
+                      externalId,
+                      ...eventUpdateData,
+                    },
+                  })
+                : await tx.event.upsert({
+                    where: { externalId },
+                    update: eventUpdateData,
+                    create: {
+                      externalId,
+                      name: event.name,
+                      startTime: start,
+                      endTime: end,
+                      track: event.track,
+                      trackConfig: event.trackConfig,
+                      ...(incomingIracingTrackId !== undefined
+                        ? { iracingTrackId: incomingIracingTrackId }
+                        : {}),
+                      description: event.description,
+                      licenseGroup: event.licenseGroup,
+                      tempValue: event.tempValue,
+                      tempUnits: event.tempUnits,
+                      relHumidity: event.relHumidity,
+                      skies: event.skies,
+                      precipChance: event.precipChance,
+                      durationMins: event.durationMins,
+                      raceWeekNum: event.raceWeekNum,
+                      seriesId: event.seriesId,
+                      seasonId: event.seasonId,
+                      sportingRuleset: event.sportingRuleset,
+                      carClasses: {
+                        connect: dbCarClassIds.map((id) => ({ id })),
+                      },
+                    },
+                  })
+
+            const txWrittenRaces: ExistingRaceSnapshot[] = []
+            if (wasAdoption) {
+              for (const r of dedupedRaces) {
+                const rStart = new Date(r.startTime)
+                const rEnd = new Date(r.endTime)
+                const existingRaceByStart = existingRacesByStartMs.get(rStart.getTime())
+
+                if (existingRaceByStart?.id) {
+                  const needsRaceUpdate =
+                    (r.externalId !== undefined &&
+                      existingRaceByStart.externalId !== r.externalId) ||
+                    existingRaceByStart.endTime.getTime() !== rEnd.getTime()
+
+                  if (needsRaceUpdate) {
+                    const updatedRace = await tx.race.update({
+                      where: { id: existingRaceByStart.id },
+                      data: {
+                        ...(r.externalId !== undefined ? { externalId: r.externalId } : {}),
+                        endTime: rEnd,
+                      },
+                    })
+                    txWrittenRaces.push({
+                      id: updatedRace?.id ?? existingRaceByStart.id,
+                      externalId: r.externalId ?? existingRaceByStart.externalId,
+                      startTime: rStart,
+                      endTime: rEnd,
+                      eventId: savedEvent.id,
+                    })
+                  }
+                } else if (!existingRaceByStart) {
+                  if (r.externalId) {
+                    const upsertedRace = await tx.race.upsert({
+                      where: { externalId: r.externalId },
+                      update: {
+                        startTime: rStart,
+                        endTime: rEnd,
+                        eventId: savedEvent.id,
+                      },
+                      create: {
+                        externalId: r.externalId,
+                        startTime: rStart,
+                        endTime: rEnd,
+                        eventId: savedEvent.id,
+                      },
+                    })
+                    txWrittenRaces.push({
+                      ...(upsertedRace?.id ? { id: upsertedRace.id } : {}),
+                      externalId: r.externalId,
+                      startTime: rStart,
+                      endTime: rEnd,
+                      eventId: savedEvent.id,
+                    })
+                  } else {
+                    const createdRace = await tx.race.create({
+                      data: {
+                        startTime: rStart,
+                        endTime: rEnd,
+                        eventId: savedEvent.id,
+                      },
+                    })
+                    txWrittenRaces.push({
+                      ...(createdRace?.id ? { id: createdRace.id } : {}),
+                      externalId: null,
+                      startTime: rStart,
+                      endTime: rEnd,
+                      eventId: savedEvent.id,
+                    })
+                  }
+                }
+              }
+            } else {
+              for (const r of racesToUpsert) {
+                txWrittenRaces.push(
+                  await syncSingleRaceRecord(
+                    tx.race,
+                    r,
+                    savedEvent.id,
+                    existingRacesByExternalId,
+                    existingRacesByStartMs
+                  )
+                )
+              }
+            }
+
+            return { savedEvent, txWrittenRaces }
           })
-          savedEventId = upsertedEvent.id
+          savedEventId = upsertedResult.savedEvent.id
+          writtenRaces = upsertedResult.txWrittenRaces
           writtenCount += 1
+
+          if (wasAdoption && adoption) {
+            pendingExternalIdAdoption = false
+            logger.info(
+              {
+                eventId: savedEventId,
+                previousExternalId: adoption.match.previousExternalId,
+                newExternalId: externalId,
+                previousSeasonId: adoption.snapshot.seasonId ?? null,
+                newSeasonId: event.seasonId ?? null,
+                matchTier: adoption.match.matchTier,
+              },
+              'Reconciled replaced iRacing season onto existing event'
+            )
+          }
         }
 
         // Keep local snapshot in sync so any duplicate entry with the same externalId
         // compares accurately against the latest persisted state.
-        const updatedRaces = new Map<string, ExistingRaceSnapshot>(existingRacesByExternalId)
-        for (const r of dedupedRaces) {
-          if (r.externalId) {
-            updatedRaces.set(r.externalId, {
-              externalId: r.externalId,
-              startTime: new Date(r.startTime),
-              endTime: new Date(r.endTime),
-              eventId: savedEventId,
-            })
+        const nextRacesByKey = new Map<string, ExistingRaceSnapshot>()
+        for (const existingRace of currentSnapshot?.races ?? []) {
+          const key =
+            existingRace.id ?? existingRace.externalId ?? String(existingRace.startTime.getTime())
+          nextRacesByKey.set(key, existingRace)
+        }
+        for (const writtenRace of writtenRaces) {
+          if (writtenRace.id) {
+            if (writtenRace.externalId) {
+              nextRacesByKey.delete(writtenRace.externalId)
+            }
+            nextRacesByKey.delete(String(writtenRace.startTime.getTime()))
           }
+          const key =
+            writtenRace.id ?? writtenRace.externalId ?? String(writtenRace.startTime.getTime())
+          nextRacesByKey.set(key, writtenRace)
         }
         currentSnapshot = {
           id: savedEventId,
@@ -821,7 +1119,7 @@ async function syncEvents(
               ? event.sportingRuleset
               : (currentSnapshot?.sportingRuleset ?? null),
           carClasses: dbCarClassIds.map((id) => ({ id })),
-          races: Array.from(updatedRaces.values()),
+          races: Array.from(nextRacesByKey.values()),
         }
         wasKnown = true
 

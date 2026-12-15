@@ -1326,4 +1326,403 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
     expect(mockRevalidatePath).toHaveBeenCalledWith('/hall-of-fame')
     expect(mockRevalidatePath).toHaveBeenCalledWith('/trophy-room')
   })
+
+  it('reconciles a replaced upcoming season (ir_573_6819_w0 -> ir_573_6820_w0) in place, preserving Event/Race IDs, registrations, RaceTeams, Discord threads, iRacePlan links, and pins without duplicate notifications', async () => {
+    const baseFutureMs = Date.now() + 30 * 24 * 60 * 60 * 1000
+    const slot1Start = new Date(baseFutureMs).toISOString()
+    const slot1End = new Date(baseFutureMs + 4 * 60 * 60 * 1000).toISOString()
+    const slot2Start = new Date(baseFutureMs + 9 * 60 * 60 * 1000).toISOString()
+    const slot2End = new Date(baseFutureMs + 13 * 60 * 60 * 1000).toISOString()
+
+    const driver = await testPrisma.user.create({
+      data: {
+        email: 'driver-adopt@example.com',
+        name: 'Driver Adopt',
+        role: UserRole.USER,
+      },
+    })
+    const team = await testPrisma.team.create({
+      data: {
+        name: 'SRG Adopt Team',
+        iracingTeamId: -330999,
+        isManualPlaceholder: false,
+      },
+    })
+
+    // Seed initial sync with season 6819
+    mockFetchCarClasses.mockResolvedValue([
+      { carClassId: 101, name: 'GT3 Class', shortName: 'GT3' },
+    ])
+    mockFetchSpecialEvents.mockResolvedValueOnce([
+      {
+        externalId: 'ir_573_6819_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: slot1Start,
+        endTime: slot2End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '4h VIR',
+        tempValue: 73,
+        durationMins: 240,
+        raceWeekNum: 1,
+        seriesId: 573,
+        seasonId: 6819,
+        carClassIds: [101],
+        races: [
+          { externalId: 'ir_573_6819_w0_s0', startTime: slot1Start, endTime: slot1End },
+          { externalId: 'ir_573_6819_w0_s1', startTime: slot2Start, endTime: slot2End },
+        ],
+      },
+    ])
+
+    const seedSync = await runIRacingSync(SyncSource.CRON)
+    expect(seedSync.success).toBe(true)
+    mockSendNewEventsNotification.mockClear()
+
+    const initialEvent = await testPrisma.event.findUniqueOrThrow({
+      where: { externalId: 'ir_573_6819_w0' },
+      include: {
+        races: { orderBy: { startTime: 'asc' } },
+        carClasses: true,
+      },
+    })
+    const [race1, race2] = initialEvent.races
+    const carClass = initialEvent.carClasses[0]
+
+    // Attach pinned state, Discord event thread, RaceTeam (+ iRacePlan URL), and Registration
+    const pinnedAt = new Date(baseFutureMs - 24 * 60 * 60 * 1000)
+    await testPrisma.event.update({
+      where: { id: initialEvent.id },
+      data: {
+        pinnedAt,
+        pinNote: 'VIR PCC weekend',
+        discordTeamsThreadId: 'discord-evt-thread-573',
+      },
+    })
+
+    const raceTeam = await testPrisma.raceTeam.create({
+      data: {
+        raceId: race1.id,
+        teamId: team.id,
+        carClassId: carClass.id,
+        discordThreadId: 'discord-team-thread-573',
+        iracePlanUrl: 'https://iraceplan.com/plannings/999',
+      },
+    })
+
+    const registration = await testPrisma.registration.create({
+      data: {
+        userId: driver.id,
+        raceId: race1.id,
+        carClassId: carClass.id,
+        teamId: team.id,
+        raceTeamId: raceTeam.id,
+      },
+    })
+
+    // Replacement sync: season 6819 disappears, season 6820 appears for same series/track/timeslots with tempValue 74
+    mockFetchSpecialEvents.mockResolvedValueOnce([
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: slot1Start,
+        endTime: slot2End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '4h VIR',
+        tempValue: 74,
+        durationMins: 240,
+        raceWeekNum: 1,
+        seriesId: 573,
+        seasonId: 6820,
+        carClassIds: [101],
+        races: [
+          { externalId: 'ir_573_6820_w0_s0', startTime: slot1Start, endTime: slot1End },
+          { externalId: 'ir_573_6820_w0_s1', startTime: slot2Start, endTime: slot2End },
+        ],
+      },
+    ])
+
+    const replacementSync = await runIRacingSync(SyncSource.CRON)
+    expect(replacementSync).toMatchObject({
+      success: true,
+      eventsCount: 1,
+      newEventsCount: 0,
+    })
+    expect(mockSendNewEventsNotification).not.toHaveBeenCalled()
+
+    // Event and Races adopted in place without creating duplicates
+    expect(await testPrisma.event.count()).toBe(1)
+    expect(await testPrisma.race.count()).toBe(2)
+
+    const adoptedEvent = await testPrisma.event.findUniqueOrThrow({
+      where: { id: initialEvent.id },
+      include: {
+        races: { orderBy: { startTime: 'asc' } },
+      },
+    })
+    expect(adoptedEvent.externalId).toBe('ir_573_6820_w0')
+    expect(adoptedEvent.seasonId).toBe(6820)
+    expect(adoptedEvent.tempValue).toBe(74)
+    expect(adoptedEvent.pinnedAt?.toISOString()).toBe(pinnedAt.toISOString())
+    expect(adoptedEvent.pinNote).toBe('VIR PCC weekend')
+    expect(adoptedEvent.discordTeamsThreadId).toBe('discord-evt-thread-573')
+
+    expect(adoptedEvent.races[0].id).toBe(race1.id)
+    expect(adoptedEvent.races[0].externalId).toBe('ir_573_6820_w0_s0')
+    expect(adoptedEvent.races[1].id).toBe(race2.id)
+    expect(adoptedEvent.races[1].externalId).toBe('ir_573_6820_w0_s1')
+
+    const preservedRaceTeam = await testPrisma.raceTeam.findUniqueOrThrow({
+      where: { id: raceTeam.id },
+    })
+    expect(preservedRaceTeam.raceId).toBe(race1.id)
+    expect(preservedRaceTeam.discordThreadId).toBe('discord-team-thread-573')
+    expect(preservedRaceTeam.iracePlanUrl).toBe('https://iraceplan.com/plannings/999')
+
+    const preservedReg = await testPrisma.registration.findUniqueOrThrow({
+      where: { id: registration.id },
+    })
+    expect(preservedReg.raceId).toBe(race1.id)
+    expect(preservedReg.raceTeamId).toBe(raceTeam.id)
+
+    // Subsequent identical sync with 6820 is a true no-op
+    await waitForTimestampTick()
+    const beforeNoopSnap = await captureUpdatedAtSnapshot(testPrisma)
+    mockFetchSpecialEvents.mockResolvedValueOnce([
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: slot1Start,
+        endTime: slot2End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '4h VIR',
+        tempValue: 74,
+        durationMins: 240,
+        raceWeekNum: 1,
+        seriesId: 573,
+        seasonId: 6820,
+        carClassIds: [101],
+        races: [
+          { externalId: 'ir_573_6820_w0_s0', startTime: slot1Start, endTime: slot1End },
+          { externalId: 'ir_573_6820_w0_s1', startTime: slot2Start, endTime: slot2End },
+        ],
+      },
+    ])
+
+    const noopSync = await runIRacingSync(SyncSource.CRON)
+    expect(noopSync).toMatchObject({ success: true, eventsCount: 1, newEventsCount: 0 })
+    const afterNoopSnap = await captureUpdatedAtSnapshot(testPrisma)
+    expect(afterNoopSnap.events.get('ir_573_6820_w0')).toBe(
+      beforeNoopSnap.events.get('ir_573_6820_w0')
+    )
+    expect(afterNoopSnap.races.get('ir_573_6820_w0_s0')).toBe(
+      beforeNoopSnap.races.get('ir_573_6820_w0_s0')
+    )
+    expect(afterNoopSnap.races.get('ir_573_6820_w0_s1')).toBe(
+      beforeNoopSnap.races.get('ir_573_6820_w0_s1')
+    )
+  })
+
+  it('reconciles Tier 2 majority-timeslots replacement (preserving dropped slots, restoring them later without P2002, updating carClasses, isolating anchor events, and notifying only genuinely new events)', async () => {
+    const baseFutureMs = Date.now() + 40 * 24 * 60 * 60 * 1000
+    const s0Start = new Date(baseFutureMs).toISOString()
+    const s0End = new Date(baseFutureMs + 4 * 60 * 60 * 1000).toISOString()
+    const s1Start = new Date(baseFutureMs + 6 * 60 * 60 * 1000).toISOString()
+    const s1End = new Date(baseFutureMs + 10 * 60 * 60 * 1000).toISOString()
+    const s1UpdatedEnd = new Date(baseFutureMs + 11 * 60 * 60 * 1000).toISOString()
+    const s2Start = new Date(baseFutureMs + 12 * 60 * 60 * 1000).toISOString()
+    const s2End = new Date(baseFutureMs + 16 * 60 * 60 * 1000).toISOString()
+    const s3Start = new Date(baseFutureMs + 18 * 60 * 60 * 1000).toISOString()
+    const s3End = new Date(baseFutureMs + 22 * 60 * 60 * 1000).toISOString()
+
+    const driver = await testPrisma.user.create({
+      data: {
+        email: 'tier2-driver@example.com',
+        name: 'Tier 2 Driver',
+        role: UserRole.USER,
+      },
+    })
+
+    // Seed car classes + initial event with 3 slots AND an unrelated anchor event
+    mockFetchCarClasses.mockResolvedValue([
+      { carClassId: 101, name: 'GT3 Class', shortName: 'GT3' },
+      { carClassId: 102, name: 'GT4 Class', shortName: 'GT4' },
+    ])
+    const anchorEvent = {
+      externalId: 'ir_888_9000_w0',
+      name: 'Unrelated Anchor Endurance',
+      startTime: s0Start,
+      endTime: s0End,
+      track: 'Spa-Francorchamps',
+      iracingTrackId: 500,
+      description: 'Anchor',
+      raceWeekNum: 1,
+      seriesId: 888,
+      seasonId: 9000,
+      carClassIds: [101],
+      races: [{ externalId: 'ir_888_9000_w0_s0', startTime: s0Start, endTime: s0End }],
+    }
+    mockFetchSpecialEvents.mockResolvedValueOnce([
+      anchorEvent,
+      {
+        externalId: 'ir_573_6819_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: s0Start,
+        endTime: s2End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '4h VIR',
+        raceWeekNum: 1,
+        seriesId: 573,
+        seasonId: 6819,
+        carClassIds: [101],
+        races: [
+          { externalId: 'ir_573_6819_w0_s0', startTime: s0Start, endTime: s0End },
+          { externalId: 'ir_573_6819_w0_s1', startTime: s1Start, endTime: s1End },
+          { externalId: 'ir_573_6819_w0_s2', startTime: s2Start, endTime: s2End },
+        ],
+      },
+    ])
+
+    await runIRacingSync(SyncSource.CRON)
+    mockSendNewEventsNotification.mockClear()
+
+    // Clear seriesId on the initial event to exercise the legacy seriesId IS NULL query fallback too
+    const seededEvent = await testPrisma.event.findUniqueOrThrow({
+      where: { externalId: 'ir_573_6819_w0' },
+      include: { races: { orderBy: { startTime: 'asc' } }, carClasses: true },
+    })
+    const [race0, race1, race2] = seededEvent.races
+    const gt3Class = seededEvent.carClasses[0]
+    await testPrisma.event.update({
+      where: { id: seededEvent.id },
+      data: { seriesId: null },
+    })
+
+    // Attach registrations to temporarily dropped slot (race0) and re-indexed slot (race1)
+    await testPrisma.registration.create({
+      data: { userId: driver.id, raceId: race0.id, carClassId: gt3Class.id },
+    })
+    await testPrisma.registration.create({
+      data: { userId: driver.id, raceId: race1.id, carClassId: gt3Class.id },
+    })
+
+    await waitForTimestampTick()
+    const beforeAnchorSnap = await captureUpdatedAtSnapshot(testPrisma)
+
+    // Replacement sync via Tier 2 (2 of 3 slots shared >= 50%): old s0 is temporarily dropped
+    // (preserved untouched in DB), old s1 & s2 are re-indexed as s0 (updated endTime) & s1,
+    // new slot s3 is added as s2, AND a genuinely new special event arrives in the same batch.
+    const newSpecialStart = new Date(baseFutureMs + 72 * 60 * 60 * 1000).toISOString()
+    const newSpecialEnd = new Date(baseFutureMs + 78 * 60 * 60 * 1000).toISOString()
+    mockFetchSpecialEvents.mockResolvedValueOnce([
+      anchorEvent,
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: s1Start,
+        endTime: s3End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '4h VIR',
+        raceWeekNum: 1,
+        seriesId: 573,
+        seasonId: 6820,
+        carClassIds: [101],
+        races: [
+          { externalId: 'ir_573_6820_w0_s0', startTime: s1Start, endTime: s1UpdatedEnd },
+          { externalId: 'ir_573_6820_w0_s1', startTime: s2Start, endTime: s2End },
+          { externalId: 'ir_573_6820_w0_s2', startTime: s3Start, endTime: s3End },
+        ],
+      },
+      {
+        externalId: 'ir_999_7100_w0',
+        name: 'Bathurst 12 Hour',
+        startTime: newSpecialStart,
+        endTime: newSpecialEnd,
+        track: 'Mount Panorama Circuit',
+        iracingTrackId: 215,
+        description: 'Bathurst',
+        raceWeekNum: 1,
+        seriesId: 999,
+        seasonId: 7100,
+        carClassIds: [101],
+        races: [
+          { externalId: 'ir_999_7100_w0_s0', startTime: newSpecialStart, endTime: newSpecialEnd },
+        ],
+      },
+    ])
+
+    const tier2Sync = await runIRacingSync(SyncSource.CRON)
+    expect(tier2Sync).toMatchObject({ success: true, eventsCount: 3, newEventsCount: 1 })
+    expect(mockSendNewEventsNotification).toHaveBeenCalledTimes(1)
+    expect(mockSendNewEventsNotification).toHaveBeenCalledWith([
+      expect.objectContaining({ name: 'Bathurst 12 Hour' }),
+    ])
+
+    // Unrelated anchor event must stay completely untouched
+    const afterAnchorSnap = await captureUpdatedAtSnapshot(testPrisma)
+    expect(afterAnchorSnap.events.get('ir_888_9000_w0')).toBe(
+      beforeAnchorSnap.events.get('ir_888_9000_w0')
+    )
+
+    // Subsequent sync restores the dropped s0 slot under the new season + updates M2M carClasses
+    // without triggering a P2002 unique constraint collision on (eventId, startTime)
+    mockSendNewEventsNotification.mockClear()
+    mockFetchSpecialEvents.mockResolvedValueOnce([
+      anchorEvent,
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: s0Start,
+        endTime: s3End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '4h VIR',
+        raceWeekNum: 1,
+        seriesId: 573,
+        seasonId: 6820,
+        carClassIds: [101, 102],
+        races: [
+          { externalId: 'ir_573_6820_w0_s0', startTime: s1Start, endTime: s1UpdatedEnd },
+          { externalId: 'ir_573_6820_w0_s1', startTime: s2Start, endTime: s2End },
+          { externalId: 'ir_573_6820_w0_s2', startTime: s3Start, endTime: s3End },
+          { externalId: 'ir_573_6820_w0_s3', startTime: s0Start, endTime: s0End },
+        ],
+      },
+    ])
+
+    const restoreSync = await runIRacingSync(SyncSource.CRON)
+    expect(restoreSync).toMatchObject({ success: true, eventsCount: 2, newEventsCount: 0 })
+    expect(mockSendNewEventsNotification).not.toHaveBeenCalled()
+
+    const finalAdopted = await testPrisma.event.findUniqueOrThrow({
+      where: { id: seededEvent.id },
+      include: {
+        races: { orderBy: { startTime: 'asc' }, include: { registrations: true } },
+        carClasses: true,
+      },
+    })
+    expect(finalAdopted.externalId).toBe('ir_573_6820_w0')
+    expect(finalAdopted.carClasses.map((c) => c.externalId).sort()).toEqual([101, 102])
+    // All 4 races (restored s0, re-indexed s1, re-indexed s2, added s3) exist with preserved IDs & registrations
+    expect(finalAdopted.races).toHaveLength(4)
+    const preservedRestoredS0 = finalAdopted.races.find((r) => r.id === race0.id)
+    const preservedS1 = finalAdopted.races.find((r) => r.id === race1.id)
+    const preservedS2 = finalAdopted.races.find((r) => r.id === race2.id)
+    expect(preservedRestoredS0?.externalId).toBe('ir_573_6820_w0_s3')
+    expect(preservedRestoredS0?.registrations).toHaveLength(1)
+    expect(preservedS1?.externalId).toBe('ir_573_6820_w0_s0')
+    expect(preservedS1?.endTime.toISOString()).toBe(s1UpdatedEnd)
+    expect(preservedS1?.registrations).toHaveLength(1)
+    expect(preservedS2?.externalId).toBe('ir_573_6820_w0_s1')
+  })
 })

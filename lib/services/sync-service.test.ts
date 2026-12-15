@@ -89,9 +89,12 @@ vi.mock('@/lib/prisma', () => ({
       count: vi.fn(),
       findMany: vi.fn(),
       upsert: vi.fn(),
+      update: vi.fn(),
     },
     race: {
       upsert: vi.fn(),
+      update: vi.fn(),
+      create: vi.fn(),
     },
     user: {
       findMany: vi.fn(),
@@ -495,6 +498,9 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     vi.mocked(prisma.racerStats.findMany).mockResolvedValue([])
     vi.mocked(prisma.team.findMany).mockResolvedValue([])
     vi.mocked(prisma.race.upsert).mockResolvedValue({} as never)
+    vi.mocked(prisma.race.update).mockResolvedValue({} as never)
+    vi.mocked(prisma.race.create).mockResolvedValue({} as never)
+    vi.mocked(prisma.event.update).mockResolvedValue({ id: 'db-updated' } as never)
     vi.mocked(sendNewEventsNotification).mockResolvedValue(true)
     vi.mocked(handleCronSyncFailureAlert).mockResolvedValue(undefined)
     vi.mocked(handleCronSyncRecoveryAlert).mockResolvedValue(undefined)
@@ -771,6 +777,10 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
     vi.mocked(prisma.carClass.createMany).mockResolvedValue({ count: 0 } as never)
     vi.mocked(prisma.event.count).mockResolvedValue(5)
     vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.event.update).mockResolvedValue({ id: 'db-updated' } as never)
+    vi.mocked(prisma.race.upsert).mockResolvedValue({} as never)
+    vi.mocked(prisma.race.update).mockResolvedValue({} as never)
+    vi.mocked(prisma.race.create).mockResolvedValue({} as never)
     vi.mocked(prisma.user.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.racerStats.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.team.findMany).mockResolvedValue([] as never)
@@ -2100,6 +2110,710 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
       expect.objectContaining({ err: expect.any(Error), source: SyncSource.CRON }),
       'Unexpected error running iRacePlan strategy link sync'
     )
+  })
+
+  it('reconciles a disappeared upcoming season in place via event.update + race.update without firing duplicate Discord notifications', async () => {
+    const slot1Start = futureStart
+    const slot1End = new Date(Date.parse(futureStart) + 4 * 60 * 60 * 1000).toISOString()
+    const slot2Start = new Date(Date.parse(futureStart) + 9 * 60 * 60 * 1000).toISOString()
+    const slot2End = new Date(Date.parse(slot2Start) + 4 * 60 * 60 * 1000).toISOString()
+
+    vi.mocked(fetchCarClasses).mockResolvedValue([
+      { carClassId: 1, name: 'GT3 Class', shortName: 'GT3' },
+    ])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-gt3', externalId: 1, name: 'GT3 Class', shortName: 'GT3', alias: null },
+    ] as never)
+
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: slot1Start,
+        endTime: slot2End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: 'Endurance',
+        tempValue: 74,
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 1,
+        carClassIds: [1],
+        races: [
+          { externalId: 'ir_573_6820_w0_s0', startTime: slot1Start, endTime: slot1End },
+          { externalId: 'ir_573_6820_w0_s1', startTime: slot2Start, endTime: slot2End },
+        ],
+      },
+    ])
+
+    vi.mocked(prisma.event.count).mockResolvedValue(2)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'evt_old_6819',
+          externalId: 'ir_573_6819_w0',
+          name: '2026 THE Production Car Challenge',
+          startTime: new Date(slot1Start),
+          endTime: new Date(slot2End),
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          iracingTrackId: 400,
+          description: 'Endurance',
+          licenseGroup: null,
+          tempValue: 73,
+          tempUnits: null,
+          relHumidity: null,
+          skies: null,
+          precipChance: null,
+          durationMins: null,
+          raceWeekNum: 1,
+          seriesId: 573,
+          seasonId: 6819,
+          sportingRuleset: null,
+          carClasses: [{ id: 'cc-gt3', externalId: 1 }],
+          races: [
+            {
+              id: 'race_old_s0',
+              externalId: 'ir_573_6819_w0_s0',
+              startTime: new Date(slot1Start),
+              endTime: new Date(slot1End),
+              eventId: 'evt_old_6819',
+            },
+            {
+              id: 'race_old_s1',
+              externalId: 'ir_573_6819_w0_s1',
+              startTime: new Date(slot2Start),
+              endTime: new Date(slot2End),
+              eventId: 'evt_old_6819',
+            },
+          ],
+        },
+      ] as never)
+    vi.mocked(prisma.event.update).mockResolvedValue({ id: 'evt_old_6819' } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, eventsCount: 1, newEventsCount: 0 })
+    expect(prisma.event.upsert).not.toHaveBeenCalled()
+    expect(prisma.event.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'evt_old_6819' },
+        data: expect.objectContaining({
+          externalId: 'ir_573_6820_w0',
+          seasonId: 6820,
+          tempValue: 74,
+        }),
+      })
+    )
+    expect(prisma.race.update).toHaveBeenCalledTimes(2)
+    expect(prisma.race.update).toHaveBeenCalledWith({
+      where: { id: 'race_old_s0' },
+      data: { externalId: 'ir_573_6820_w0_s0', endTime: new Date(slot1End) },
+    })
+    expect(prisma.race.update).toHaveBeenCalledWith({
+      where: { id: 'race_old_s1' },
+      data: { externalId: 'ir_573_6820_w0_s1', endTime: new Date(slot2End) },
+    })
+    expect(sendNewEventsNotification).not.toHaveBeenCalled()
+  })
+
+  it('does not overwrite existing event when both old and new seasonIds are simultaneously active in payload', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_573_6819_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '',
+        seriesId: 573,
+        seasonId: 6819,
+        raceWeekNum: 1,
+        carClassIds: [],
+        races: [{ externalId: 'ir_573_6819_w0_s0', startTime: futureStart, endTime: futureEnd }],
+      },
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '',
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 1,
+        carClassIds: [],
+        races: [{ externalId: 'ir_573_6820_w0_s0', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+
+    const existing6819 = {
+      id: 'evt_old_6819',
+      externalId: 'ir_573_6819_w0',
+      name: '2026 THE Production Car Challenge',
+      startTime: new Date(futureStart),
+      endTime: new Date(futureEnd),
+      track: 'Virginia International Raceway',
+      trackConfig: 'Grand Course',
+      iracingTrackId: 400,
+      description: '',
+      licenseGroup: null,
+      tempValue: null,
+      tempUnits: null,
+      relHumidity: null,
+      skies: null,
+      precipChance: null,
+      durationMins: null,
+      raceWeekNum: 1,
+      seriesId: 573,
+      seasonId: 6819,
+      sportingRuleset: null,
+      carClasses: [],
+      races: [
+        {
+          id: 'race_6819_s0',
+          externalId: 'ir_573_6819_w0_s0',
+          startTime: new Date(futureStart),
+          endTime: new Date(futureEnd),
+          eventId: 'evt_old_6819',
+        },
+      ],
+    }
+
+    vi.mocked(prisma.event.count).mockResolvedValue(1)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([existing6819] as never)
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'evt_new_6820' } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, eventsCount: 2, newEventsCount: 1 })
+    expect(prisma.event.update).not.toHaveBeenCalled()
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ir_573_6820_w0' },
+      })
+    )
+    expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it('excludes past disappeared events from season replacement matching', async () => {
+    const pastStart = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString()
+    const pastEnd = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '',
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 1,
+        carClassIds: [],
+        races: [{ externalId: 'ir_573_6820_w0_s0', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+
+    vi.mocked(prisma.event.count).mockResolvedValue(1)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'evt_past_6000',
+          externalId: 'ir_573_6000_w0',
+          name: '2025 THE Production Car Challenge',
+          startTime: new Date(pastStart),
+          endTime: new Date(pastEnd),
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          iracingTrackId: 400,
+          seriesId: 573,
+          seasonId: 6000,
+          raceWeekNum: 1,
+          carClasses: [],
+          races: [
+            {
+              id: 'race_past_s0',
+              externalId: 'ir_573_6000_w0_s0',
+              startTime: new Date(futureStart),
+              endTime: new Date(futureEnd),
+              eventId: 'evt_past_6000',
+            },
+          ],
+        },
+      ] as never)
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'evt_new_6820' } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(prisma.event.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          externalId: { not: null },
+          OR: [{ seriesId: { in: [573] } }, { seriesId: null }],
+          endTime: { gt: expect.any(Date) },
+        },
+      })
+    )
+    expect(prisma.event.update).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ success: true, newEventsCount: 1 })
+    expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs warning and falls back to normal upsert when season replacement matching is ambiguous', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '',
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 1,
+        carClassIds: [],
+        races: [{ externalId: 'ir_573_6820_w0_s0', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+
+    vi.mocked(prisma.event.count).mockResolvedValue(2)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'evt_old_a',
+          externalId: 'ir_573_6818_w0',
+          startTime: new Date(futureStart),
+          endTime: new Date(futureEnd),
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          iracingTrackId: 400,
+          seriesId: 573,
+          seasonId: 6818,
+          raceWeekNum: 1,
+          carClasses: [],
+          races: [
+            {
+              id: 'race_a',
+              externalId: 'ir_573_6818_w0_s0',
+              startTime: new Date(futureStart),
+              endTime: new Date(futureEnd),
+              eventId: 'evt_old_a',
+            },
+          ],
+        },
+        {
+          id: 'evt_old_b',
+          externalId: 'ir_573_6819_w0',
+          startTime: new Date(futureStart),
+          endTime: new Date(futureEnd),
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          iracingTrackId: 400,
+          seriesId: 573,
+          seasonId: 6819,
+          raceWeekNum: 1,
+          carClasses: [],
+          races: [
+            {
+              id: 'race_b',
+              externalId: 'ir_573_6819_w0_s0',
+              startTime: new Date(futureStart),
+              endTime: new Date(futureEnd),
+              eventId: 'evt_old_b',
+            },
+          ],
+        },
+      ] as never)
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'evt_new_6820' } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      { ambiguousExternalIds: ['ir_573_6820_w0'] },
+      'Skipped automatic season replacement reconciliation due to ambiguous candidate matches'
+    )
+    expect(prisma.event.update).not.toHaveBeenCalled()
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ir_573_6820_w0' },
+      })
+    )
+    expect(result).toMatchObject({ success: true, newEventsCount: 1 })
+  })
+
+  it('skips disappeared-event lookup query when all incoming events already exist by externalId', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '',
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 1,
+        carClassIds: [],
+        races: [{ externalId: 'ir_573_6820_w0_s0', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+    vi.mocked(prisma.event.count).mockResolvedValue(1)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'evt_6820',
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '',
+        licenseGroup: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: 1,
+        seriesId: 573,
+        seasonId: 6820,
+        sportingRuleset: null,
+        carClasses: [],
+        races: [
+          {
+            id: 'race_6820_s0',
+            externalId: 'ir_573_6820_w0_s0',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'evt_6820',
+          },
+        ],
+      },
+    ] as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, eventsCount: 1, newEventsCount: 0 })
+    expect(prisma.event.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('still adopts new externalId when metadata and car classes are identical, omitting carClasses.set', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([
+      { carClassId: 1, name: 'GT3 Class', shortName: 'GT3' },
+    ])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-gt3', externalId: 1, name: 'GT3 Class', shortName: 'GT3', alias: null },
+    ] as never)
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: 'Endurance',
+        tempValue: 73,
+        raceWeekNum: 1,
+        seriesId: undefined,
+        seasonId: 6819,
+        carClassIds: [1],
+        races: [{ startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+
+    vi.mocked(prisma.event.count).mockResolvedValue(1)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'evt_old_6819',
+          externalId: 'ir_573_6819_w0',
+          name: '2026 THE Production Car Challenge',
+          startTime: new Date(futureStart),
+          endTime: new Date(futureEnd),
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          iracingTrackId: 400,
+          description: 'Endurance',
+          licenseGroup: null,
+          tempValue: 73,
+          tempUnits: null,
+          relHumidity: null,
+          skies: null,
+          precipChance: null,
+          durationMins: null,
+          raceWeekNum: 1,
+          seriesId: null,
+          seasonId: 6819,
+          sportingRuleset: null,
+          carClasses: [{ id: 'cc-gt3', externalId: 1 }],
+          races: [
+            {
+              id: 'race_old_s0',
+              externalId: 'ir_573_6819_w0_s0',
+              startTime: new Date(futureStart),
+              endTime: new Date(futureEnd),
+              eventId: 'evt_old_6819',
+            },
+          ],
+        },
+      ] as never)
+    vi.mocked(prisma.event.update).mockResolvedValue({ id: 'evt_old_6819' } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, eventsCount: 1, newEventsCount: 0 })
+    const updateCall = vi.mocked(prisma.event.update).mock.calls[0]?.[0]
+    expect(updateCall?.data).not.toHaveProperty('carClasses')
+    expect(prisma.race.update).not.toHaveBeenCalled()
+    expect(prisma.race.upsert).not.toHaveBeenCalled()
+    expect(prisma.race.create).not.toHaveBeenCalled()
+    expect(sendNewEventsNotification).not.toHaveBeenCalled()
+  })
+
+  it('handles multi-entry eventGroup split slots during adoption without colliding on second entry', async () => {
+    const slot1Start = futureStart
+    const slot1End = new Date(Date.parse(futureStart) + 4 * 60 * 60 * 1000).toISOString()
+    const slot2Start = new Date(Date.parse(futureStart) + 9 * 60 * 60 * 1000).toISOString()
+    const slot2End = new Date(Date.parse(slot2Start) + 4 * 60 * 60 * 1000).toISOString()
+
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: slot1Start,
+        endTime: slot1End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '',
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 1,
+        carClassIds: [],
+        races: [{ externalId: 'ir_573_6820_w0_s0', startTime: slot1Start, endTime: slot1End }],
+      },
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: slot1Start,
+        endTime: slot1End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '',
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 1,
+        carClassIds: [],
+        races: [{ externalId: 'ir_573_6820_w0_s1', startTime: slot2Start, endTime: slot2End }],
+      },
+    ])
+
+    vi.mocked(prisma.event.count).mockResolvedValue(1)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'evt_old_6819',
+          externalId: 'ir_573_6819_w0',
+          name: '2026 THE Production Car Challenge',
+          startTime: new Date(slot1Start),
+          endTime: new Date(slot1End),
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          iracingTrackId: 400,
+          description: '',
+          licenseGroup: null,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+          skies: null,
+          precipChance: null,
+          durationMins: null,
+          raceWeekNum: 1,
+          seriesId: 573,
+          seasonId: 6819,
+          sportingRuleset: null,
+          carClasses: [],
+          races: [
+            {
+              id: 'race_old_s0',
+              externalId: 'ir_573_6819_w0_s0',
+              startTime: new Date(slot1Start),
+              endTime: new Date(slot1End),
+              eventId: 'evt_old_6819',
+            },
+            {
+              id: 'race_old_s1',
+              externalId: 'ir_573_6819_w0_s1',
+              startTime: new Date(slot2Start),
+              endTime: new Date(slot2End),
+              eventId: 'evt_old_6819',
+            },
+          ],
+        },
+      ] as never)
+    vi.mocked(prisma.event.update).mockResolvedValue({ id: 'evt_old_6819' } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, eventsCount: 2, newEventsCount: 0 })
+    expect(prisma.race.update).toHaveBeenCalledTimes(2)
+    expect(prisma.race.update).toHaveBeenCalledWith({
+      where: { id: 'race_old_s0' },
+      data: { externalId: 'ir_573_6820_w0_s0', endTime: new Date(slot1End) },
+    })
+    expect(prisma.race.update).toHaveBeenCalledWith({
+      where: { id: 'race_old_s1' },
+      data: { externalId: 'ir_573_6820_w0_s1', endTime: new Date(slot2End) },
+    })
+    expect(prisma.race.upsert).not.toHaveBeenCalled()
+    expect(sendNewEventsNotification).not.toHaveBeenCalled()
+  })
+
+  it('handles Tier 2 adoption with carClasses update, new slot upsert, fallback create, and mixed new event notifications', async () => {
+    const slot1Start = futureStart
+    const slot1End = new Date(Date.parse(futureStart) + 4 * 60 * 60 * 1000).toISOString()
+    const slot2Start = new Date(Date.parse(futureStart) + 9 * 60 * 60 * 1000).toISOString()
+    const slot2End = new Date(Date.parse(slot2Start) + 4 * 60 * 60 * 1000).toISOString()
+    const slot3Start = new Date(Date.parse(futureStart) + 18 * 60 * 60 * 1000).toISOString()
+    const slot3End = new Date(Date.parse(slot3Start) + 4 * 60 * 60 * 1000).toISOString()
+    const brandNewStart = new Date(Date.parse(futureStart) + 48 * 60 * 60 * 1000).toISOString()
+    const brandNewEnd = new Date(Date.parse(brandNewStart) + 6 * 60 * 60 * 1000).toISOString()
+
+    vi.mocked(fetchCarClasses).mockResolvedValue([
+      { carClassId: 1, name: 'GT3 Class', shortName: 'GT3' },
+    ])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-gt3', externalId: 1, name: 'GT3 Class', shortName: 'GT3', alias: null },
+    ] as never)
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_573_6820_w0',
+        name: '2026 THE Production Car Challenge',
+        startTime: slot1Start,
+        endTime: slot3End,
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        description: '',
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 1,
+        carClassIds: [1],
+        races: [
+          { externalId: 'ir_573_6820_w0_s0', startTime: slot1Start, endTime: slot1End },
+          { externalId: 'ir_573_6820_w0_s1', startTime: slot3Start, endTime: slot3End },
+          { startTime: slot3Start.replace(':00.000Z', ':01.000Z'), endTime: slot3End },
+        ],
+      },
+      {
+        externalId: 'ir_999_7000_w0',
+        name: 'Brand New Special',
+        startTime: brandNewStart,
+        endTime: brandNewEnd,
+        track: 'Daytona International Speedway',
+        description: '',
+        seriesId: 999,
+        seasonId: 7000,
+        raceWeekNum: 1,
+        carClassIds: [1],
+        races: [
+          { externalId: 'ir_999_7000_w0_s0', startTime: brandNewStart, endTime: brandNewEnd },
+        ],
+      },
+    ])
+
+    vi.mocked(prisma.event.count).mockResolvedValue(1)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'evt_old_6819',
+          externalId: 'ir_573_6819_w0',
+          name: '2026 THE Production Car Challenge',
+          startTime: new Date(slot1Start),
+          endTime: new Date(slot2End),
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          iracingTrackId: 400,
+          description: '',
+          licenseGroup: null,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+          skies: null,
+          precipChance: null,
+          durationMins: null,
+          raceWeekNum: 1,
+          seriesId: 573,
+          seasonId: 6819,
+          sportingRuleset: null,
+          carClasses: [{ id: 'cc-stale', externalId: 1 }],
+          races: [
+            {
+              id: 'race_old_s0',
+              externalId: 'ir_573_6819_w0_s0',
+              startTime: new Date(slot1Start),
+              endTime: new Date(slot1End),
+              eventId: 'evt_old_6819',
+            },
+            {
+              id: 'race_old_s1',
+              externalId: 'ir_573_6819_w0_s1',
+              startTime: new Date(slot2Start),
+              endTime: new Date(slot2End),
+              eventId: 'evt_old_6819',
+            },
+          ],
+        },
+      ] as never)
+    vi.mocked(prisma.event.update).mockResolvedValue({ id: 'evt_old_6819' } as never)
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'evt_brand_new' } as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, eventsCount: 2, newEventsCount: 1 })
+    expect(prisma.event.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'evt_old_6819' },
+        data: expect.objectContaining({
+          carClasses: { set: [{ id: 'cc-gt3' }] },
+        }),
+      })
+    )
+    expect(prisma.race.create).toHaveBeenCalledTimes(1)
+    expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
+    expect(sendNewEventsNotification).toHaveBeenCalledWith([
+      expect.objectContaining({ name: 'Brand New Special' }),
+    ])
   })
 })
 
