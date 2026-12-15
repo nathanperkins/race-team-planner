@@ -1,6 +1,6 @@
 # iRacePlan Strategy Link Auto-Sync
 
-**Status:** Draft — Ready for Spec Review
+**Status:** Shipped (v1.11)
 
 ## Goal
 

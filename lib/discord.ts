@@ -6,6 +6,7 @@ import {
   OnboardingNotificationData,
   RaceResultNotificationData,
   RegistrationNotificationData,
+  StrategyLinkThreadNotificationData,
   WeeklyScheduleEvent,
   buildDiscordWebLink,
   buildEventThreadName,
@@ -14,6 +15,7 @@ import {
   buildRaceResultButtons,
   buildRaceResultEmbed,
   buildRegistrationEmbed,
+  buildStrategyLinkThreadNotification,
   buildTeamThreadButtons,
   buildTeamThreadEmbed,
   buildTeamThreadName,
@@ -2283,4 +2285,47 @@ export async function archiveAndLockDiscordThread(
     logger.warn({ err: error, threadId }, 'Error archiving and locking Discord thread')
     return 'error'
   }
+}
+
+/**
+ * Posts a silent strategy-link change notification (added, updated, or cleared)
+ * to an existing Discord team thread without `@everyone` / `@here` pings.
+ * Returns `false` non-fatally when Discord is unconfigured, the thread ID is invalid,
+ * the URL fails validation, or the Discord API call fails.
+ */
+export async function sendTeamThreadStrategyLinkNotification(
+  threadId: string,
+  data: StrategyLinkThreadNotificationData
+): Promise<boolean> {
+  const botToken = process.env.DISCORD_BOT_TOKEN
+  if (!botToken) {
+    logger.warn(
+      'Discord strategy link thread notification skipped: DISCORD_BOT_TOKEN not configured'
+    )
+    return false
+  }
+
+  if (!isSafeDiscordId(threadId)) {
+    logger.warn(
+      { threadId },
+      'Skipping strategy link thread notification: invalid Discord thread ID'
+    )
+    return false
+  }
+
+  const payload = buildStrategyLinkThreadNotification(data)
+  if (!payload) {
+    logger.warn(
+      { threadId, action: data.action },
+      'Skipping strategy link thread notification: invalid strategy URL'
+    )
+    return false
+  }
+
+  const status = await postSilentThreadMessage(
+    encodeURIComponent(threadId),
+    payload.content,
+    botToken
+  )
+  return status === 'ok'
 }

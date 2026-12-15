@@ -358,6 +358,49 @@ export async function temporarilyHideVerifiedTeamTrophies(): Promise<() => Promi
   })
 }
 
+interface RaceTeamIRacePlanSnapshotRow {
+  id: string
+  iracePlanUrl: string | null
+}
+
+/**
+ * Snapshots `RaceTeam.iracePlanUrl` for all race teams belonging to an event
+ * and registers an exact, idempotent transactional restore drained by
+ * `restoreE2eDatabaseState()` (or the returned restore function).
+ */
+export async function snapshotEventRaceTeamIRacePlanUrls(
+  eventId: string
+): Promise<() => Promise<void>> {
+  const rows = await withE2eTransaction(async (client) => {
+    const result = await client.query<RaceTeamIRacePlanSnapshotRow>(
+      `
+        SELECT rt."id", rt."iracePlanUrl"
+        FROM "RaceTeam" rt
+        INNER JOIN "Race" r ON r."id" = rt."raceId"
+        WHERE r."eventId" = $1
+      `,
+      [eventId]
+    )
+    return result.rows
+  })
+
+  if (rows.length === 0) {
+    return async () => {}
+  }
+
+  return registerPendingRestore(async (client) => {
+    await client.query(
+      `
+        UPDATE "RaceTeam" AS rt
+        SET "iracePlanUrl" = v."iracePlanUrl"
+        FROM UNNEST($1::text[], $2::text[]) AS v(id, "iracePlanUrl")
+        WHERE rt."id" = v.id
+      `,
+      [rows.map((row) => row.id), rows.map((row) => row.iracePlanUrl)]
+    )
+  })
+}
+
 /**
  * Restores all pending E2E database snapshots atomically in reverse (LIFO) order.
  * Safe to call repeatedly and leaves snapshots queued if the SQL transaction fails.

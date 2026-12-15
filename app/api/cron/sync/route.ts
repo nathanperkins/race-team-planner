@@ -46,6 +46,14 @@ export async function GET(request: NextRequest) {
         usersCount: result.usersCount,
         teamsCount: result.teamsCount,
         ...(result.phaseDurationsMs ? { phaseDurationsMs: result.phaseDurationsMs } : {}),
+        ...(result.iraceplanSync
+          ? {
+              iraceplanSync: {
+                status: result.iraceplanSync.status,
+                linkedCount: result.iraceplanSync.linkedCount,
+              },
+            }
+          : {}),
       })
     } else {
       logger.error({ error: result.error }, 'Automated iRacing synchronization failed')

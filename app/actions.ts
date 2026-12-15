@@ -18,8 +18,9 @@ import {
   postRosterChangeNotifications,
   refreshAllTeamThreads,
   sendRegistrationNotification,
+  sendTeamThreadStrategyLinkNotification,
 } from '@/lib/discord'
-import { resolveAppBaseUrl } from '@/lib/discord-utils'
+import { resolveAppBaseUrl, resolveStrategyLinkChangeAction } from '@/lib/discord-utils'
 import {
   extractSnapshotCarClassByTeamId,
   isPlainRecord,
@@ -2581,6 +2582,7 @@ export async function updateRaceTeamIRacePlanUrl(input: {
         id: true,
         raceId: true,
         teamId: true,
+        iracePlanUrl: true,
         discordThreadId: true,
         discordMainMessageId: true,
         team: { select: { id: true, name: true, alias: true } },
@@ -2635,6 +2637,8 @@ export async function updateRaceTeamIRacePlanUrl(input: {
       return { success: false, error: 'Cannot update iRacePlan link for a completed race.' }
     }
 
+    const changeAction = resolveStrategyLinkChangeAction(raceTeam.iracePlanUrl, validation.url)
+
     const teamRegistrations = raceTeam.race.registrations.filter(
       (reg) => reg.raceTeamId === raceTeam.id || reg.teamId === raceTeam.teamId
     )
@@ -2656,6 +2660,8 @@ export async function updateRaceTeamIRacePlanUrl(input: {
         const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
         const guildId = process.env.DISCORD_GUILD_ID
         const event = raceTeam.race.event
+        const teamDisplayName = raceTeam.team.alias || raceTeam.team.name
+        const actorName = session.user.name || 'Admin'
         const mainEventThreadUrl =
           guildId && event.discordTeamsThreadId
             ? buildDiscordWebLink({ guildId, threadId: event.discordTeamsThreadId })
@@ -2672,7 +2678,7 @@ export async function updateRaceTeamIRacePlanUrl(input: {
             : null
 
         const threadResult = await createOrUpdateTeamThread({
-          teamName: raceTeam.team.alias || raceTeam.team.name,
+          teamName: teamDisplayName,
           teamAlias: raceTeam.team.alias,
           teamOfficialName: raceTeam.team.name,
           eventName: event.name,
@@ -2692,7 +2698,7 @@ export async function updateRaceTeamIRacePlanUrl(input: {
             : {}),
           carClassName: getCarClassDisplayName(raceTeam.carClass),
           members: memberNames,
-          actorName: session.user.name || 'Admin',
+          actorName,
         })
 
         if (
@@ -2710,6 +2716,17 @@ export async function updateRaceTeamIRacePlanUrl(input: {
                 ? { discordMainMessageId: threadResult.mainMessageId }
                 : {}),
             },
+          })
+        }
+
+        const targetThreadId = threadResult?.threadId ?? existingThreadId
+        if (changeAction && targetThreadId) {
+          await sendTeamThreadStrategyLinkNotification(targetThreadId, {
+            action: changeAction,
+            url: validation.url,
+            source: 'admin',
+            teamName: teamDisplayName,
+            actorName,
           })
         }
       } catch (discordError) {

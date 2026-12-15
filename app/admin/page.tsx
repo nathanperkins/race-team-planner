@@ -12,6 +12,9 @@ import CarClassManagement from './CarClassManagement'
 import BackfillNicknamesButton from './BackfillNicknamesButton'
 import ImportRaceResultButton from './ImportRaceResultButton'
 import MaintenanceModeControl from './MaintenanceModeControl'
+import SyncIRacePlanButton from './SyncIRacePlanButton'
+import IRacePlanSyncStatus from './IRacePlanSyncStatus'
+import { isIRacePlanSyncEnabled } from '@/lib/config'
 import { getMaintenanceState, getServerNowMs } from '@/lib/maintenance'
 
 export default async function AdminPage() {
@@ -77,6 +80,7 @@ export default async function AdminPage() {
   const existingManualEventNames = manualEvents.map((event) => event.name)
   const serverNowMs = getServerNowMs()
   const maintenanceControlKey = `${maintenanceState.enabled}-${maintenanceState.activatedAt ?? ''}-${maintenanceState.expectedDurationMinutes ?? ''}-${maintenanceState.message ?? ''}`
+  const iracePlanSyncEnabled = isIRacePlanSyncEnabled()
 
   return (
     <div className={styles.container}>
@@ -169,10 +173,12 @@ export default async function AdminPage() {
         </div>
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
           <SyncButton />
+          {iracePlanSyncEnabled && <SyncIRacePlanButton />}
           <TriggerReportButton />
           <BackfillNicknamesButton />
         </div>
         <p className={styles.description}>Manually trigger system tasks.</p>
+        {iracePlanSyncEnabled && <IRacePlanSyncStatus />}
       </section>
     </div>
   )

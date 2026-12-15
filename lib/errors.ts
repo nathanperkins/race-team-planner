@@ -20,10 +20,15 @@ export class ConsecutiveSyncFailureError extends Error {
   readonly consecutiveFailures: number
   readonly latestError: string
 
-  constructor(consecutiveFailures: number, latestError: string, options?: { cause?: unknown }) {
+  constructor(
+    consecutiveFailures: number,
+    latestError: string,
+    options?: { cause?: unknown; syncLabel?: string }
+  ) {
+    const label = options?.syncLabel ?? 'iRacing cron sync'
     super(
-      `iRacing cron sync failed ${consecutiveFailures} consecutive times: ${latestError}`,
-      options
+      `${label} failed ${consecutiveFailures} consecutive times: ${latestError}`,
+      options?.cause !== undefined ? { cause: options.cause } : undefined
     )
     this.name = 'ConsecutiveSyncFailureError'
     this.consecutiveFailures = consecutiveFailures

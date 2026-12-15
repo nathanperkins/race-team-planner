@@ -53,6 +53,12 @@ vi.mock('./ImportRaceResultButton', () => ({
 vi.mock('./MaintenanceModeControl', () => ({
   default: () => <div data-testid="maintenance-mode-control" />,
 }))
+vi.mock('./SyncIRacePlanButton', () => ({
+  default: () => <div data-testid="sync-iraceplan-btn" />,
+}))
+vi.mock('./IRacePlanSyncStatus', () => ({
+  default: () => <div data-testid="iraceplan-sync-status" />,
+}))
 
 describe('AdminPage', () => {
   beforeEach(() => {

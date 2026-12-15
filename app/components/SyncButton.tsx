@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { syncGlobalDataAction } from '@/app/actions/sync'
 import { Cloud } from 'lucide-react'
 import styles from './sync-button.module.css'
@@ -10,6 +11,7 @@ import { createLogger } from '@/lib/logger'
 const logger = createLogger('SyncButton')
 
 export default function SyncButton() {
+  const router = useRouter()
   const [isActive, setIsActive] = useState(false)
   const [modalStatus, setModalStatus] = useState<'loading' | 'success' | 'error'>('loading')
   const [title, setTitle] = useState('')
@@ -27,18 +29,28 @@ export default function SyncButton() {
       if (result.success) {
         setModalStatus('success')
         setTitle('Sync Complete')
-        setDescription(
-          [
-            `• ${result.eventsCount} events`,
-            `• ${result.carClassesCount} car classes`,
-            `• ${result.usersCount} users`,
-            `• ${result.teamsCount} teams`,
-          ].join('\n')
-        )
+        const lines = [
+          `• ${result.eventsCount} events`,
+          `• ${result.carClassesCount} car classes`,
+          `• ${result.usersCount} users`,
+          `• ${result.teamsCount} teams`,
+        ]
+        if (result.iraceplanSync) {
+          if (result.iraceplanSync.status === 'failed') {
+            lines.push(
+              `• ⚠️ iRacePlan sync failed: ${result.iraceplanSync.error || 'Unknown error'}`
+            )
+          } else {
+            lines.push(`• ${result.iraceplanSync.linkedCount} iRacePlan links synced`)
+          }
+        }
+        setDescription(lines.join('\n'))
+        router.refresh()
       } else {
         setModalStatus('error')
         setTitle('Sync Failed')
         setDescription(`Error: ${'error' in result ? result.error : 'Unknown error'}`)
+        router.refresh()
       }
     } catch (error) {
       setModalStatus('error')

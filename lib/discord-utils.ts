@@ -2003,3 +2003,101 @@ export function formatSafeDiscordErrorMessage(error: unknown, status?: number): 
 
   return 'Failed to update Discord thread'
 }
+
+export type StrategyLinkChangeAction = 'added' | 'updated' | 'cleared'
+export type StrategyLinkChangeSource = 'admin' | 'auto_sync'
+
+export interface StrategyLinkThreadNotificationData {
+  action: StrategyLinkChangeAction
+  url?: string | null
+  source: StrategyLinkChangeSource
+  teamName?: string | null
+  actorName?: string | null
+}
+
+export interface StrategyLinkThreadNotificationPayload {
+  content: string
+  flags: 4096
+  allowed_mentions: { parse: [] }
+}
+
+/**
+ * Determines whether a strategy link transition represents an addition, update,
+ * removal, or no-op (unchanged). Normalizes whitespace before comparing.
+ */
+export function resolveStrategyLinkChangeAction(
+  previousUrl: string | null | undefined,
+  nextUrl: string | null | undefined
+): StrategyLinkChangeAction | null {
+  const prev = typeof previousUrl === 'string' && previousUrl.trim() ? previousUrl.trim() : null
+  const next = typeof nextUrl === 'string' && nextUrl.trim() ? nextUrl.trim() : null
+
+  if (prev === next) return null
+  if (!prev && next) return 'added'
+  if (prev && !next) return 'cleared'
+  return 'updated'
+}
+
+function sanitizeDiscordPlainLabel(value?: string | null): string | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  return trimmed
+    .replace(/@everyone/gi, 'everyone')
+    .replace(/@here/gi, 'here')
+    .replace(/[\r\n]+/g, ' ')
+}
+
+/**
+ * Builds a silent Discord team-thread notification message announcing that a
+ * team's iRacePlan strategy link was added, updated, or cleared.
+ *
+ * Security & noise invariants:
+ * - Always uses silent flag (`4096`) and `allowed_mentions: { parse: [] }`.
+ * - Never includes `@everyone` or `@here` pings.
+ * - Rejects invalid or non-iRacePlan URLs (`null` return) when adding/updating.
+ */
+export function buildStrategyLinkThreadNotification(
+  data: StrategyLinkThreadNotificationData
+): StrategyLinkThreadNotificationPayload | null {
+  const safeActor = sanitizeDiscordPlainLabel(data.actorName)
+  const safeTeam = sanitizeDiscordPlainLabel(data.teamName)
+  const teamPrefix = safeTeam ? ` for **${safeTeam}**` : ''
+
+  if (data.action === 'cleared') {
+    const byLine = data.source === 'admin' && safeActor ? ` by **${safeActor}**` : ''
+    return {
+      content: `📋 **iRacePlan Strategy Link Cleared**\nThe strategy plan link${teamPrefix} was removed${byLine}.`,
+      flags: 4096,
+      allowed_mentions: { parse: [] },
+    }
+  }
+
+  if (!isSafeIRacePlanUrl(data.url)) {
+    return null
+  }
+
+  const safeMarkdownUrl = toSafeDiscordMarkdownUrl(data.url.trim())
+
+  if (data.action === 'added') {
+    if (data.source === 'auto_sync') {
+      return {
+        content: `📋 **iRacePlan Strategy Link Synced**\nAuto-synced strategy plan${teamPrefix}: [Open in iRacePlan](${safeMarkdownUrl})`,
+        flags: 4096,
+        allowed_mentions: { parse: [] },
+      }
+    }
+    const byLine = safeActor ? ` by **${safeActor}**` : ''
+    return {
+      content: `📋 **iRacePlan Strategy Link Added**\nStrategy plan${teamPrefix} added${byLine}: [Open in iRacePlan](${safeMarkdownUrl})`,
+      flags: 4096,
+      allowed_mentions: { parse: [] },
+    }
+  }
+
+  const byLine = data.source === 'admin' && safeActor ? ` by **${safeActor}**` : ''
+  return {
+    content: `📋 **iRacePlan Strategy Link Updated**\nStrategy plan${teamPrefix} updated${byLine}: [Open in iRacePlan](${safeMarkdownUrl})`,
+    flags: 4096,
+    allowed_mentions: { parse: [] },
+  }
+}

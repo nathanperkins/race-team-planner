@@ -1,0 +1,229 @@
+import { z } from 'zod'
+import { getIRacePlanApiKey } from './config'
+import { validateIRacePlanUrl } from './iraceplan-utils'
+
+export const IRACEPLAN_API_BASE_URL = 'https://iraceplan.com/api/v1'
+export const IRACEPLAN_API_TIMEOUT_MS = 15_000
+const MAX_SANITIZED_ERROR_LENGTH = 300
+
+const iraceplanSessionSchema = z.object({
+  start_at: z.string().min(1),
+  end_at: z.string().nullable().optional(),
+  name: z.string(),
+})
+
+const iraceplanRegistrableSchema = z.object({
+  iracing_id: z.number().int(),
+  name: z.string(),
+})
+
+const iraceplanTrackSchema = z.object({
+  iracing_id: z.number().int(),
+  name: z.string(),
+})
+
+export const iraceplanPlanningListItemSchema = z.object({
+  id: z.number().int().positive(),
+  type: z.string(),
+  session: iraceplanSessionSchema,
+  registrable: iraceplanRegistrableSchema.nullable().optional(),
+  track: iraceplanTrackSchema.nullable().optional(),
+  roster_size: z.number().int().nonnegative().optional(),
+  created_at: z.string().optional(),
+  updated_at: z.string().optional(),
+})
+
+export const iraceplanPlanningsResponseSchema = z.object({
+  plannings: z.array(iraceplanPlanningListItemSchema),
+  meta: z
+    .object({
+      count: z.number().int().nonnegative(),
+      total: z.number().int().nonnegative(),
+    })
+    .optional(),
+})
+
+const iraceplanRosterMemberSchema = z.object({
+  iracing_id: z.number().int(),
+  name: z.string(),
+})
+
+const iraceplanStrategySchema = z.object({
+  id: z.number().int(),
+  name: z.string().optional(),
+  race_start_at: z.string().nullable().optional(),
+  stints: z.array(z.unknown()).optional(),
+})
+
+export const iraceplanPlanningDetailSchema = iraceplanPlanningListItemSchema.extend({
+  roster: z.array(iraceplanRosterMemberSchema).optional(),
+  strategies: z.array(iraceplanStrategySchema).optional(),
+  result: z.unknown().optional(),
+})
+
+export const iraceplanPlanningDetailResponseSchema = z.object({
+  planning: iraceplanPlanningDetailSchema,
+})
+
+export type IRacePlanPlanningListItem = z.infer<typeof iraceplanPlanningListItemSchema>
+export type IRacePlanPlanningsResponse = z.infer<typeof iraceplanPlanningsResponseSchema>
+export type IRacePlanPlanningDetail = z.infer<typeof iraceplanPlanningDetailSchema>
+
+export class IRacePlanApiError extends Error {
+  readonly status?: number
+  readonly isRateLimited: boolean
+
+  constructor(message: string, options?: { status?: number; cause?: unknown }) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined)
+    this.name = 'IRacePlanApiError'
+    this.status = options?.status
+    this.isRateLimited = options?.status === 429
+  }
+}
+
+/**
+ * Sanitizes an iRacePlan error into a safe admin-facing string, ensuring the
+ * configured Bearer token (if any) can never leak into logs, SyncLog rows, or UI.
+ */
+export function sanitizeIRacePlanError(error: unknown, apiKey?: string | null): string {
+  let raw: string
+  if (error instanceof IRacePlanApiError) {
+    raw = error.message
+  } else if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      raw = 'iRacePlan API request timed out'
+    } else {
+      raw = error.message || 'iRacePlan API request failed'
+    }
+  } else if (typeof error === 'string' && error.trim().length > 0) {
+    raw = error.trim()
+  } else {
+    raw = 'iRacePlan API request failed'
+  }
+
+  let sanitized = raw.replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
+  const trimmedKey = apiKey?.trim()
+  if (trimmedKey) {
+    sanitized = sanitized.split(trimmedKey).join('[REDACTED]')
+  }
+
+  sanitized = sanitized.replace(/[\r\n\t]+/g, ' ').trim()
+  if (!sanitized) {
+    return 'iRacePlan API request failed'
+  }
+  if (sanitized.length > MAX_SANITIZED_ERROR_LENGTH) {
+    return `${sanitized.slice(0, MAX_SANITIZED_ERROR_LENGTH - 1)}…`
+  }
+  return sanitized
+}
+
+/**
+ * Builds and strictly validates the canonical iRacePlan web URL
+ * (`https://iraceplan.com/plannings/<id>`) for a positive integer planning ID.
+ */
+export function buildIRacePlanPlanningUrl(planningId: number): string | null {
+  if (!Number.isSafeInteger(planningId) || planningId <= 0) {
+    return null
+  }
+  const candidate = `https://iraceplan.com/plannings/${planningId}`
+  const validation = validateIRacePlanUrl(candidate)
+  if (!validation.valid || !validation.url) {
+    return null
+  }
+  return validation.url
+}
+
+function resolveRequiredApiKey(explicitApiKey?: string): string {
+  const key = explicitApiKey !== undefined ? explicitApiKey.trim() : (getIRacePlanApiKey() ?? '')
+  if (!key) {
+    throw new IRacePlanApiError('iRacePlan API key is not configured')
+  }
+  return key
+}
+
+function buildHttpStatusError(status: number, retryAfterHeader: string | null): IRacePlanApiError {
+  if (status === 401 || status === 403) {
+    return new IRacePlanApiError(`iRacePlan API authentication failed (HTTP ${status})`, {
+      status,
+    })
+  }
+  if (status === 429) {
+    const retryAfter = retryAfterHeader?.trim()
+    const suffix = retryAfter && /^\d+$/.test(retryAfter) ? ` (retry after ${retryAfter}s)` : ''
+    return new IRacePlanApiError(`iRacePlan API rate-limited (HTTP 429)${suffix}`, { status })
+  }
+  return new IRacePlanApiError(`iRacePlan API request failed (HTTP ${status})`, { status })
+}
+
+async function requestIRacePlanJson(
+  path: string,
+  apiKey: string,
+  fetchFn: typeof fetch
+): Promise<unknown> {
+  let response: Response
+  try {
+    response = await fetchFn(`${IRACEPLAN_API_BASE_URL}${path}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(IRACEPLAN_API_TIMEOUT_MS),
+    })
+  } catch (error: unknown) {
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      throw new IRacePlanApiError('iRacePlan API request timed out', { cause: error })
+    }
+    throw new IRacePlanApiError(sanitizeIRacePlanError(error, apiKey), { cause: error })
+  }
+
+  if (!response.ok) {
+    throw buildHttpStatusError(response.status, response.headers?.get?.('retry-after') ?? null)
+  }
+
+  try {
+    return await response.json()
+  } catch (error: unknown) {
+    throw new IRacePlanApiError('iRacePlan API returned invalid JSON', {
+      status: response.status,
+      cause: error,
+    })
+  }
+}
+
+/**
+ * Fetches the newest plannings from the iRacePlan Public API v1 (`GET /api/v1/plannings`).
+ */
+export async function fetchIRacePlanPlannings(
+  apiKey?: string,
+  fetchFn: typeof fetch = fetch
+): Promise<IRacePlanPlanningListItem[]> {
+  const token = resolveRequiredApiKey(apiKey)
+  const raw = await requestIRacePlanJson('/plannings', token, fetchFn)
+  const parsed = iraceplanPlanningsResponseSchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new IRacePlanApiError('iRacePlan API returned an unexpected plannings payload')
+  }
+  return parsed.data.plannings
+}
+
+/**
+ * Fetches full planning details (including configured strategies) from the
+ * iRacePlan Public API v1 (`GET /api/v1/plannings/<id>`).
+ */
+export async function fetchIRacePlanPlanningDetail(
+  planningId: number,
+  apiKey?: string,
+  fetchFn: typeof fetch = fetch
+): Promise<IRacePlanPlanningDetail> {
+  if (!Number.isSafeInteger(planningId) || planningId <= 0) {
+    throw new IRacePlanApiError('Invalid iRacePlan planning ID')
+  }
+  const token = resolveRequiredApiKey(apiKey)
+  const raw = await requestIRacePlanJson(`/plannings/${planningId}`, token, fetchFn)
+  const parsed = iraceplanPlanningDetailResponseSchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new IRacePlanApiError('iRacePlan API returned an unexpected planning detail payload')
+  }
+  return parsed.data.planning
+}

@@ -26,6 +26,7 @@ discord_events_forum_id          = "your-discord-forum-id"
  iracing_password         = "your-iracing-password"
  iracing_client_id        = "your-iracing-data-api-client-id"     # Optional if only using mock data
  iracing_client_secret    = "your-iracing-data-api-client-secret" # Optional if only using mock data
+ iraceplan_api_key        = ""  # Optional iRacePlan Public API v1 token for strategy link auto-sync
 
  # Backups
  cron_secret              = ""  # Optional legacy cron secret (Cloud Scheduler uses OIDC)

@@ -24,6 +24,7 @@ function buildWebServerEnv(url: string): Record<string, string> {
     AUTH_TRUST_HOST: 'true',
     NODE_ENV: 'development',
     CLUB_NAME: '',
+    IRACEPLAN_API_KEY: '',
   }
 }
 

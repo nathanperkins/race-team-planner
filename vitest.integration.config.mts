@@ -20,6 +20,7 @@ export default defineConfig({
     env: {
       TZ: 'America/Los_Angeles',
       CLUB_NAME: '',
+      IRACEPLAN_API_KEY: '',
     },
     // Vite automatically loads .env.test in test mode, so DATABASE_URL_TEST
     // and other vars from that file are available in test files.

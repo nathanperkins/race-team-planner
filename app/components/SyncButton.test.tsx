@@ -4,6 +4,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import SyncButton from './SyncButton'
 import { syncGlobalDataAction } from '@/app/actions/sync'
 
+const mockRefresh = vi.fn()
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: mockRefresh }),
+}))
+
 vi.mock('@/app/actions/sync', () => ({
   syncGlobalDataAction: vi.fn(),
 }))
@@ -61,6 +67,7 @@ describe('SyncButton', () => {
     await waitFor(() => {
       expect(screen.getByText(/sync complete/i)).toBeInTheDocument()
     })
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
     expect(screen.getByText(/12 events/)).toBeInTheDocument()
     expect(screen.getByText(/6 car classes/)).toBeInTheDocument()
     expect(screen.getByText(/48 users/)).toBeInTheDocument()
@@ -80,6 +87,7 @@ describe('SyncButton', () => {
     await waitFor(() => {
       expect(screen.getByText(/sync failed/i)).toBeInTheDocument()
     })
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
     expect(screen.getByText(/iracing api unavailable/i)).toBeInTheDocument()
   })
 
@@ -117,5 +125,49 @@ describe('SyncButton', () => {
     await user.click(screen.getByText('Close'))
 
     expect(screen.queryByText(/sync complete/i)).not.toBeInTheDocument()
+  })
+
+  it('shows iRacePlan linked count and failure warnings in the success modal when present', async () => {
+    const user = userEvent.setup()
+    vi.mocked(syncGlobalDataAction).mockResolvedValueOnce({
+      success: true,
+      eventsCount: 4,
+      newEventsCount: 0,
+      carClassesCount: 2,
+      usersCount: 10,
+      teamsCount: 2,
+      iraceplanSync: { status: 'linked', linkedCount: 3 },
+    })
+
+    const { unmount } = render(<SyncButton />)
+    await user.click(screen.getByRole('button', { name: /sync with iracing/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/3 iRacePlan links synced/i)).toBeInTheDocument()
+    })
+    unmount()
+
+    vi.mocked(syncGlobalDataAction).mockResolvedValueOnce({
+      success: true,
+      eventsCount: 4,
+      newEventsCount: 0,
+      carClassesCount: 2,
+      usersCount: 10,
+      teamsCount: 2,
+      iraceplanSync: {
+        status: 'failed',
+        linkedCount: 0,
+        error: 'iRacePlan API rate-limited (HTTP 429)',
+      },
+    })
+
+    render(<SyncButton />)
+    await user.click(screen.getByRole('button', { name: /sync with iracing/i }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/iRacePlan sync failed: iRacePlan API rate-limited \(HTTP 429\)/i)
+      ).toBeInTheDocument()
+    })
   })
 })

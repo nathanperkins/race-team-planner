@@ -20,6 +20,7 @@ import {
   postRosterChangeNotifications,
   refreshAllTeamThreads,
   sendRegistrationNotification,
+  sendTeamThreadStrategyLinkNotification,
 } from '@/lib/discord'
 import { buildRegistrationEmbed } from '@/lib/discord-utils'
 
@@ -99,6 +100,7 @@ vi.mock('@/lib/discord', async (importOriginal) => ({
   createOrUpdateTeamThread: vi.fn(),
   addUsersToThread: vi.fn(),
   sendRegistrationNotification: vi.fn(),
+  sendTeamThreadStrategyLinkNotification: vi.fn(),
   postRosterChangeNotifications: vi.fn(),
   refreshAllTeamThreads: vi.fn(),
 }))
@@ -4983,6 +4985,76 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
         iracePlanUrl: null,
       })
     )
+  })
+
+  it('posts silent team thread notifications for added, updated, and cleared links but skips unchanged saves (#417)', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
+    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+
+    // Added (null -> URL)
+    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValueOnce({
+      ...makeRaceTeamRecord(),
+      iracePlanUrl: null,
+    } as any)
+    await updateRaceTeamIRacePlanUrl({
+      raceTeamId: 'rt-alpha-1',
+      iracePlanUrl: 'https://iraceplan.com/plannings/100',
+    })
+    expect(sendTeamThreadStrategyLinkNotification).toHaveBeenLastCalledWith('team-thread-123', {
+      action: 'added',
+      url: 'https://iraceplan.com/plannings/100',
+      source: 'admin',
+      teamName: 'Alpha',
+      actorName: 'Race Admin',
+    })
+
+    // Updated (URL1 -> URL2)
+    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValueOnce({
+      ...makeRaceTeamRecord(),
+      iracePlanUrl: 'https://iraceplan.com/plannings/100',
+    } as any)
+    await updateRaceTeamIRacePlanUrl({
+      raceTeamId: 'rt-alpha-1',
+      iracePlanUrl: 'https://iraceplan.com/plannings/200',
+    })
+    expect(sendTeamThreadStrategyLinkNotification).toHaveBeenLastCalledWith('team-thread-123', {
+      action: 'updated',
+      url: 'https://iraceplan.com/plannings/200',
+      source: 'admin',
+      teamName: 'Alpha',
+      actorName: 'Race Admin',
+    })
+
+    // Cleared (URL2 -> null)
+    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValueOnce({
+      ...makeRaceTeamRecord(),
+      iracePlanUrl: 'https://iraceplan.com/plannings/200',
+    } as any)
+    await updateRaceTeamIRacePlanUrl({
+      raceTeamId: 'rt-alpha-1',
+      iracePlanUrl: null,
+    })
+    expect(sendTeamThreadStrategyLinkNotification).toHaveBeenLastCalledWith('team-thread-123', {
+      action: 'cleared',
+      url: null,
+      source: 'admin',
+      teamName: 'Alpha',
+      actorName: 'Race Admin',
+    })
+
+    // Unchanged (URL2 -> URL2) -> no notification
+    vi.mocked(sendTeamThreadStrategyLinkNotification).mockClear()
+    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValueOnce({
+      ...makeRaceTeamRecord(),
+      iracePlanUrl: 'https://iraceplan.com/plannings/200',
+    } as any)
+    await updateRaceTeamIRacePlanUrl({
+      raceTeamId: 'rt-alpha-1',
+      iracePlanUrl: 'https://iraceplan.com/plannings/200',
+    })
+    expect(sendTeamThreadStrategyLinkNotification).not.toHaveBeenCalled()
   })
 })
 

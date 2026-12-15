@@ -30,6 +30,7 @@ import {
   reconcileInsufficientQualificationResults,
   reconcileUnlinkedDriverLinks,
 } from '@/lib/services/results-sync-service'
+import { syncUpcomingIRacePlanLinks } from '@/lib/services/iraceplan-sync-service'
 import { parseIRacingTrackId } from '@/lib/track-id-backfill'
 
 const logger = createLogger('sync-service')
@@ -57,6 +58,12 @@ export interface SyncPhaseDurationsMs {
   totalMs: number
 }
 
+export interface IRacePlanSyncSummary {
+  status: 'linked' | 'no_changes' | 'failed'
+  linkedCount: number
+  error?: string
+}
+
 export type IRacingSyncResult =
   | {
       success: true
@@ -66,6 +73,7 @@ export type IRacingSyncResult =
       usersCount: number
       teamsCount: number
       phaseDurationsMs?: SyncPhaseDurationsMs
+      iraceplanSync?: IRacePlanSyncSummary
     }
   | {
       success: false
@@ -1452,6 +1460,37 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
       `[${source}] Completed iRacing sync in ${phaseDurationsMs.totalMs}ms`
     )
 
+    // 6b. Optional iRacePlan strategy link auto-sync (isolated — never aborts event sync)
+    let iraceplanSync: IRacePlanSyncSummary | undefined
+    try {
+      const iraceplanResult = await syncUpcomingIRacePlanLinks({
+        trigger: source === SyncSource.CRON ? 'cron' : 'manual',
+      })
+      if (iraceplanResult.status !== 'unconfigured') {
+        iraceplanSync =
+          iraceplanResult.status === 'failed'
+            ? {
+                status: 'failed',
+                linkedCount: iraceplanResult.linkedCount,
+                error: iraceplanResult.error,
+              }
+            : {
+                status: iraceplanResult.status,
+                linkedCount: iraceplanResult.linkedCount,
+              }
+      }
+    } catch (iraceplanError) {
+      logger.warn(
+        { err: iraceplanError, source },
+        'Unexpected error running iRacePlan strategy link sync'
+      )
+      iraceplanSync = {
+        status: 'failed',
+        linkedCount: 0,
+        error: 'iRacePlan sync failed unexpectedly',
+      }
+    }
+
     return {
       success: true as const,
       eventsCount: externalEvents.length,
@@ -1460,6 +1499,7 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
       usersCount: usersToSync.length,
       teamsCount: syncedTeamsCount,
       phaseDurationsMs,
+      ...(iraceplanSync ? { iraceplanSync } : {}),
     }
   } catch (error: unknown) {
     phaseDurationsMs.totalMs = Math.round(performance.now() - syncStart)

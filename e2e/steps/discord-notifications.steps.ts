@@ -7,27 +7,40 @@ import {
   buildRaceResultEmbed,
   buildRegistrationEmbed,
   buildRosterChangesEmbed,
+  buildStrategyLinkThreadNotification,
   buildTeamThreadButtons,
   buildTeamThreadEmbed,
   buildTeamsAssignedEmbeds,
   buildWeeklyScheduleEmbeds,
   getDiscordEmbedCharCount,
+  resolveStrategyLinkChangeAction,
   type DiscordEmbedLike,
   type NewEventNotificationData,
   type OnboardingNotificationData,
   type RaceResultNotificationData,
   type RegistrationNotificationData,
   type RosterChange,
+  type StrategyLinkThreadNotificationPayload,
   type TeamThreadEmbedData,
   type TeamsAssignedNotificationData,
   type WeeklyScheduleEvent,
 } from '../../lib/discord-utils'
+import {
+  backfillHistoricalIRacePlanLinks,
+  syncUpcomingIRacePlanLinks,
+} from '../../lib/services/iraceplan-sync-service'
 
 const { Given, When, Then } = createBdd()
 
 const APP_TITLE = 'Race Team Planner'
 const DISCORD_MAX_DESCRIPTION_CHARS = 4096
 const DISCORD_MAX_TOTAL_EMBED_CHARS = 6000
+
+interface StrategyLinkTransitionSnapshot {
+  embed: ReturnType<typeof buildTeamThreadEmbed>
+  buttons: ReturnType<typeof buildTeamThreadButtons>
+  notification: StrategyLinkThreadNotificationPayload | null
+}
 
 interface DiscordNotificationState {
   newEvents?: NewEventNotificationData[]
@@ -53,6 +66,13 @@ interface DiscordNotificationState {
   registrationEmbed?: ReturnType<typeof buildRegistrationEmbed>
   rosterChangesEmbed?: ReturnType<typeof buildRosterChangesEmbed>
   onboardingEmbed?: ReturnType<typeof buildOnboardingEmbed>
+  strategyLinkTransitions?: {
+    autoSyncAdded: StrategyLinkTransitionSnapshot
+    adminUpdated: StrategyLinkTransitionSnapshot
+    adminCleared: StrategyLinkTransitionSnapshot
+    unchangedRepeatNotifications: number
+    historicalBackfillNotifications: number
+  }
   generatedEmbeds: DiscordEmbedLike[]
 }
 
@@ -914,40 +934,274 @@ Then(
   }
 )
 
-const PENDING_IRACEPLAN_IMPLEMENTATION = 'Pending implementation (#417)'
-
-function pendingIracePlan(): never {
-  throw new Error(PENDING_IRACEPLAN_IMPLEMENTATION)
-}
-
-Given('an upcoming race team slot with an existing Discord team thread', async () => {
-  pendingIracePlan()
+Given('an upcoming race team slot with an existing Discord team thread', async ({ $testInfo }) => {
+  const state = getState($testInfo)
+  state.teamThreadInput = {
+    teamName: 'Official Endurance Squad',
+    teamAlias: 'Team Blue',
+    eventName: 'Sebring 12 Hours',
+    raceStartTime: new Date('2026-07-18T12:00:00Z'),
+    carClassName: 'GTP',
+    members: ['Alice', 'Bob'],
+    track: 'Sebring International Raceway',
+    trackConfig: 'International',
+    sportingRuleset: 'IMSA',
+    iracePlanUrl: null,
+    raceUrl: 'https://planner.example.com/events/sebring-12h',
+    mainEventThreadUrl: 'https://discord.com/channels/guild-1/event-thread-1',
+  }
 })
 
 When(
   'its iRacePlan strategy link is added, updated, or cleared by an admin or auto-sync',
-  async () => {
-    pendingIracePlan()
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    expect(state.teamThreadInput).toBeDefined()
+    const baseInput = state.teamThreadInput!
+
+    const syncedUrl = 'https://iraceplan.com/plannings/9412'
+    const updatedUrl = 'https://iraceplan.com/plannings/9999'
+
+    // 1. Auto-sync adds strategy link (null -> syncedUrl)
+    const addAction = resolveStrategyLinkChangeAction(null, syncedUrl)
+    expect(addAction).toBe('added')
+    const autoSyncAdded: StrategyLinkTransitionSnapshot = {
+      embed: buildTeamThreadEmbed({ ...baseInput, iracePlanUrl: syncedUrl }, APP_TITLE),
+      buttons: buildTeamThreadButtons({
+        mainEventThreadUrl: baseInput.mainEventThreadUrl,
+        iracePlanUrl: syncedUrl,
+      }),
+      notification: buildStrategyLinkThreadNotification({
+        action: addAction!,
+        url: syncedUrl,
+        source: 'auto_sync',
+        teamName: 'Team Blue',
+      }),
+    }
+
+    // 2. Admin updates strategy link (syncedUrl -> updatedUrl)
+    const updateAction = resolveStrategyLinkChangeAction(syncedUrl, updatedUrl)
+    expect(updateAction).toBe('updated')
+    const adminUpdated: StrategyLinkTransitionSnapshot = {
+      embed: buildTeamThreadEmbed({ ...baseInput, iracePlanUrl: updatedUrl }, APP_TITLE),
+      buttons: buildTeamThreadButtons({
+        mainEventThreadUrl: baseInput.mainEventThreadUrl,
+        iracePlanUrl: updatedUrl,
+      }),
+      notification: buildStrategyLinkThreadNotification({
+        action: updateAction!,
+        url: updatedUrl,
+        source: 'admin',
+        teamName: 'Team Blue',
+        actorName: 'Alice',
+      }),
+    }
+
+    // 3. Admin clears strategy link (updatedUrl -> null)
+    const clearAction = resolveStrategyLinkChangeAction(updatedUrl, null)
+    expect(clearAction).toBe('cleared')
+    const adminCleared: StrategyLinkTransitionSnapshot = {
+      embed: buildTeamThreadEmbed({ ...baseInput, iracePlanUrl: null }, APP_TITLE),
+      buttons: buildTeamThreadButtons({
+        mainEventThreadUrl: baseInput.mainEventThreadUrl,
+        iracePlanUrl: null,
+      }),
+      notification: buildStrategyLinkThreadNotification({
+        action: clearAction!,
+        url: null,
+        source: 'admin',
+        teamName: 'Team Blue',
+        actorName: 'Alice',
+      }),
+    }
+
+    // 4. Verify unchanged repeat sync sends zero notifications
+    let unchangedRepeatNotifications = 0
+    const repeatCandidate = {
+      raceTeamId: 'rt-blue-repeat',
+      raceId: 'race-sebring-1',
+      raceStartTime: new Date('2026-07-18T12:00:00Z'),
+      raceEndTime: new Date('2026-07-19T00:00:00Z'),
+      iracePlanUrl: syncedUrl,
+      discordThreadId: 'thread-blue-1',
+      team: {
+        id: 'team-blue',
+        name: 'Team Blue',
+        iracingTeamId: -330966,
+        isManualPlaceholder: false,
+      },
+      event: {
+        id: 'evt-sebring',
+        name: 'Sebring 12 Hours',
+        track: 'Sebring International Raceway',
+        trackConfig: 'International',
+        iracingTrackId: 95,
+      },
+    }
+    const repeatRes = await syncUpcomingIRacePlanLinks({
+      trigger: 'cron',
+      now: new Date('2026-07-17T00:00:00Z'),
+      apiKey: 'irp_test',
+      db: {
+        syncLog: {
+          create: async () => ({ id: 'log-repeat' }),
+          update: async () => ({}),
+        },
+        raceTeam: {
+          findMany: async () => [repeatCandidate],
+          updateMany: async () => ({ count: 0 }),
+        },
+      },
+      fetchPlanningsFn: async () => [
+        {
+          id: 9412,
+          type: 'team',
+          session: { start_at: '2026-07-18T12:00:00Z', name: 'Sebring 12 Hours' },
+          registrable: { iracing_id: 330966, name: 'Team Blue' },
+          track: { iracing_id: 95, name: 'Sebring International Raceway - International' },
+        },
+      ],
+      notifyTeamThreadFn: async () => {
+        unchangedRepeatNotifications += 1
+      },
+      evaluateRecoveryAlertFn: async () => {},
+      skipRevalidate: true,
+    })
+    expect(repeatRes.success).toBe(true)
+    expect(repeatRes.notificationsSent).toBe(0)
+
+    // 5. Verify historical past-race backfill links quietly with zero Discord notifications
+    let historicalBackfillNotifications = 0
+    const originalFetch = globalThis.fetch
+    const originalBotToken = process.env.DISCORD_BOT_TOKEN
+    process.env.DISCORD_BOT_TOKEN = originalBotToken || 'e2e-discord-bot-token'
+    globalThis.fetch = (async () => {
+      historicalBackfillNotifications += 1
+      return new Response(JSON.stringify({ id: 'unexpected' }), { status: 200 })
+    }) as typeof fetch
+
+    let backfillRes: Awaited<ReturnType<typeof backfillHistoricalIRacePlanLinks>>
+    try {
+      backfillRes = await backfillHistoricalIRacePlanLinks({
+        dryRun: false,
+        now: new Date('2026-09-01T00:00:00Z'),
+        apiKey: 'irp_test',
+        db: {
+          raceTeam: {
+            findMany: async () => [{ ...repeatCandidate, iracePlanUrl: null }],
+            updateMany: async () => ({ count: 1 }),
+          },
+        },
+        fetchPlanningsFn: async () => [
+          {
+            id: 9412,
+            type: 'team',
+            session: { start_at: '2026-07-18T12:00:00Z', name: 'Sebring 12 Hours' },
+            registrable: { iracing_id: 330966, name: 'Team Blue' },
+            track: { iracing_id: 95, name: 'Sebring International Raceway - International' },
+          },
+        ],
+        fetchPlanningDetailFn: async () => ({
+          id: 9412,
+          type: 'team',
+          session: { start_at: '2026-07-18T12:00:00Z', name: 'Sebring 12 Hours' },
+          registrable: { iracing_id: 330966, name: 'Team Blue' },
+          track: { iracing_id: 95, name: 'Sebring International Raceway - International' },
+          strategies: [{ id: 1, name: 'Strategy 1' }],
+        }),
+      })
+    } finally {
+      globalThis.fetch = originalFetch
+      if (originalBotToken === undefined) {
+        delete process.env.DISCORD_BOT_TOKEN
+      } else {
+        process.env.DISCORD_BOT_TOKEN = originalBotToken
+      }
+    }
+    expect(backfillRes.updatedCount).toBe(1)
+
+    state.strategyLinkTransitions = {
+      autoSyncAdded,
+      adminUpdated,
+      adminCleared,
+      unchangedRepeatNotifications,
+      historicalBackfillNotifications,
+    }
+    state.generatedEmbeds = [autoSyncAdded.embed, adminUpdated.embed, adminCleared.embed]
   }
 )
 
 Then(
   'the team thread overview and action buttons are refreshed to reflect the current strategy link',
-  async () => {
-    pendingIracePlan()
+  async ({ $testInfo }) => {
+    const transitions = getState($testInfo).strategyLinkTransitions!
+    expect(transitions).toBeDefined()
+
+    // Added -> field + Open iRacePlan button with synced URL
+    expect(
+      transitions.autoSyncAdded.embed.fields.find((f) => f.name === '📋 Strategy Plan')?.value
+    ).toBe('[Open in iRacePlan](https://iraceplan.com/plannings/9412)')
+    expect(transitions.autoSyncAdded.buttons.find((b) => b.label === 'Open iRacePlan')?.url).toBe(
+      'https://iraceplan.com/plannings/9412'
+    )
+
+    // Updated -> field + Open iRacePlan button with updated URL
+    expect(
+      transitions.adminUpdated.embed.fields.find((f) => f.name === '📋 Strategy Plan')?.value
+    ).toBe('[Open in iRacePlan](https://iraceplan.com/plannings/9999)')
+    expect(transitions.adminUpdated.buttons.find((b) => b.label === 'Open iRacePlan')?.url).toBe(
+      'https://iraceplan.com/plannings/9999'
+    )
+
+    // Cleared -> field and Open iRacePlan button removed while View Main Event Thread remains
+    expect(
+      transitions.adminCleared.embed.fields.find((f) => f.name === '📋 Strategy Plan')
+    ).toBeUndefined()
+    expect(
+      transitions.adminCleared.buttons.find((b) => b.label === 'Open iRacePlan')
+    ).toBeUndefined()
+    expect(
+      transitions.adminCleared.buttons.find((b) => b.label === 'View Main Event Thread')
+    ).toBeDefined()
   }
 )
 
 Then(
   'a silent strategy link change notification message without everyone or here pings is posted in the team thread',
-  async () => {
-    pendingIracePlan()
+  async ({ $testInfo }) => {
+    const transitions = getState($testInfo).strategyLinkTransitions!
+    for (const snapshot of [
+      transitions.autoSyncAdded,
+      transitions.adminUpdated,
+      transitions.adminCleared,
+    ]) {
+      expect(snapshot.notification).not.toBeNull()
+      expect(snapshot.notification!.flags).toBe(4096)
+      expect(snapshot.notification!.allowed_mentions).toEqual({ parse: [] })
+      expect(snapshot.notification!.content).not.toContain('@everyone')
+      expect(snapshot.notification!.content).not.toContain('@here')
+    }
+    expect(transitions.autoSyncAdded.notification!.content).toContain(
+      'https://iraceplan.com/plannings/9412'
+    )
+    expect(transitions.adminUpdated.notification!.content).toContain(
+      'https://iraceplan.com/plannings/9999'
+    )
+    expect(transitions.adminCleared.notification!.content).toContain('Cleared')
   }
 )
 
 Then(
   'unchanged repeat syncs and historical past-race backfills post no team thread notification',
-  async () => {
-    pendingIracePlan()
+  async ({ $testInfo }) => {
+    const transitions = getState($testInfo).strategyLinkTransitions!
+    expect(
+      resolveStrategyLinkChangeAction(
+        'https://iraceplan.com/plannings/9412',
+        'https://iraceplan.com/plannings/9412'
+      )
+    ).toBeNull()
+    expect(transitions.unchangedRepeatNotifications).toBe(0)
+    expect(transitions.historicalBackfillNotifications).toBe(0)
   }
 )
