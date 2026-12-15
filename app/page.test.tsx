@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 const mockRedirect = vi.fn((path: string) => {
   throw new Error(`NEXT_REDIRECT:${path}`)
@@ -525,28 +525,96 @@ describe('HomePage (Pit Wall)', () => {
     expect(honorsRegion).toHaveTextContent('0 team races · Join a team race to rank')
   })
 
-  it('uses configured CLUB_NAME in the Pit Wall subtitle and honors card heading', async () => {
+  it('uses configured CLUB_NAME in the Pit Wall subtitle, honors card heading, and honors tooltip', async () => {
     vi.stubEnv('CLUB_NAME', 'Apex')
-    try {
-      mockAuth.mockResolvedValue(aliceSession)
+    mockAuth.mockResolvedValue(aliceSession)
 
-      vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
-      vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
-      vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
-      vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
 
-      const ui = await HomePage()
-      render(ui)
+    const ui = await HomePage()
+    render(ui)
 
-      expect(
-        screen.getByText(/Your upcoming races, open community signups, and latest Apex honors\./)
-      ).toBeInTheDocument()
-      const honorsRegion = screen.getByRole('region', { name: 'Latest Apex Honors' })
-      expect(
-        within(honorsRegion).getByRole('heading', { name: 'Latest Apex Honors' })
-      ).toBeInTheDocument()
-    } finally {
-      vi.unstubAllEnvs()
+    expect(
+      screen.getByText(/Your upcoming races, open community signups, and latest Apex honors\./)
+    ).toBeInTheDocument()
+    const honorsRegion = screen.getByRole('region', { name: 'Latest Apex Honors' })
+    expect(
+      within(honorsRegion).getByRole('heading', { name: 'Latest Apex Honors' })
+    ).toBeInTheDocument()
+
+    const honorsTrigger = within(honorsRegion).getByRole('img', {
+      name: 'About Latest Apex Honors',
+    })
+    expect(honorsTrigger).toHaveAttribute('tabindex', '0')
+    const honorsTooltipId = honorsTrigger.getAttribute('aria-describedby')
+    expect(honorsTooltipId).toBeTruthy()
+    const honorsTooltip = document.getElementById(honorsTooltipId!)
+    expect(honorsTooltip).toHaveAttribute('role', 'tooltip')
+    expect(honorsTooltip).toHaveTextContent(
+      'Most recent Apex podium finishes and Dentistry Awards from synced race results.'
+    )
+  })
+
+  it('renders accessible info tooltip triggers with exact copy, click persistence, and Escape dismissal for all 3 Pit Wall cards', async () => {
+    vi.stubEnv('CLUB_NAME', '')
+    mockAuth.mockResolvedValue(aliceSession)
+
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+    const ui = await HomePage()
+    render(ui)
+
+    const expectedCards = [
+      {
+        regionName: 'Your Schedule',
+        triggerName: 'About Your Schedule',
+        tooltipCopy:
+          'Your next upcoming race registrations, team assignments, and any overlapping race warnings.',
+      },
+      {
+        regionName: 'Open Signups',
+        triggerName: 'About Open Signups',
+        tooltipCopy:
+          'Soonest upcoming community events accepting driver signups, with current driver counts.',
+      },
+      {
+        regionName: 'Latest Team Honors',
+        triggerName: 'About Latest Team Honors',
+        tooltipCopy:
+          'Most recent club podium finishes and Dentistry Awards from synced race results.',
+      },
+    ]
+
+    for (const { regionName, triggerName, tooltipCopy } of expectedCards) {
+      const region = screen.getByRole('region', { name: regionName })
+      expect(within(region).getByRole('heading', { name: regionName })).toBeInTheDocument()
+
+      const trigger = within(region).getByRole('img', { name: triggerName })
+      expect(trigger).toHaveAttribute('tabindex', '0')
+
+      const tooltipId = trigger.getAttribute('aria-describedby')
+      expect(tooltipId).toBeTruthy()
+
+      const tooltip = document.getElementById(tooltipId!)
+      expect(tooltip).toHaveAttribute('role', 'tooltip')
+      expect(tooltip).toHaveTextContent(tooltipCopy)
+
+      // Pure info triggers must NOT trigger #483 action-button click-dismissal
+      const wrapper = trigger.parentElement as HTMLElement
+      fireEvent.click(trigger)
+      expect(wrapper).not.toHaveAttribute('data-dismissed')
+
+      // WCAG 1.4.13: Escape dismisses the tooltip, and blur resets dismissed state
+      fireEvent.keyDown(trigger, { key: 'Escape' })
+      expect(wrapper).toHaveAttribute('data-dismissed', 'true')
+      fireEvent.blur(trigger)
+      expect(wrapper).not.toHaveAttribute('data-dismissed')
     }
   })
 })
