@@ -52,6 +52,10 @@ Give signed-in members a focused **Home** landing page at `/` that immediately s
    - When no verified team trophies exist yet, display an empty state (`"No verified team trophies yet"`) with an inline `"Visit the Trophy Room"` call-to-action linking to `/trophy-room`.
    - Display the signed-in member's **Rolling 1-Year Hall of Fame standing** (rank and eligible team race count, or an unranked zero-race prompt inviting them to join a team race to rank) with a direct link to `/hall-of-fame`.
 
+7. **Pinned Events Strip**
+   - When one or more upcoming events are actively pinned by an admin and have not been dismissed in the viewer's browser, display a compact **Pinned Events** strip below the Pit Wall header and directly above the **Next Up** hero (see [Pinned Events](./pinned-events.md) for chronological ordering, optional admin callout notes, `Signed up` indicator behavior, completion auto-hide, and per-browser dismissal rules).
+   - When no active undismissed pinned events exist, omit the strip completely without altering **Next Up** or the chronological **Open Signups** list.
+
 ## Executable Acceptance Criteria
 
-See [e2e/features/home-page.feature](../../e2e/features/home-page.feature) for the executable BDD scenarios covering access control, onboarding enforcement, populated Home states, empty-schedule states, no-upcoming-events and no-awards empty states, Trophy Room deep-linking, and mobile layout.
+See [e2e/features/home-page.feature](../../e2e/features/home-page.feature) for the executable BDD scenarios covering access control, onboarding enforcement, populated Home states, empty-schedule states, no-upcoming-events and no-awards empty states, Trophy Room deep-linking, and mobile layout, and [e2e/features/pinned-events.feature](../../e2e/features/pinned-events.feature) for the Pit Wall **Pinned Events** strip scenarios.
