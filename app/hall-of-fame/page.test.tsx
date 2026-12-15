@@ -339,7 +339,7 @@ describe('HallOfFamePage', () => {
     const spotlight = screen.getByLabelText('Top participation leaders')
     const spotlightLinks = within(spotlight).getAllByRole('link')
     expect(spotlightLinks).toHaveLength(3)
-    expect(spotlightLinks[0]).toHaveAttribute('href', '/users/u1/registrations?filter=completed')
+    expect(spotlightLinks[0]).toHaveAttribute('href', '/drivers/u1?tab=completed')
     expect(within(spotlightLinks[0]).getByText('P1')).toHaveAttribute('title', 'P1')
     expect(within(spotlightLinks[0]).getByText('You')).toBeInTheDocument()
     expect(within(spotlightLinks[0]).queryByText('TIED')).not.toBeInTheDocument()
@@ -355,7 +355,7 @@ describe('HallOfFamePage', () => {
     expect(yourStanding).toHaveTextContent(/P1 · 3 races/)
     expect(within(yourStanding).getByRole('link', { name: /my races/i })).toHaveAttribute(
       'href',
-      '/users/u1/registrations?filter=completed'
+      '/drivers/u1?tab=completed'
     )
     expect(
       within(yourStanding).queryByRole('button', { name: /show in list/i })
@@ -378,7 +378,7 @@ describe('HallOfFamePage', () => {
     expect(within(listItems[1]).getByText('=2')).toHaveAttribute('title', 'Tied for P2')
     expect(within(listItems[3]).getByRole('link')).toHaveAttribute(
       'href',
-      '/users/u4/registrations?filter=completed'
+      '/drivers/u4?tab=completed'
     )
   })
 

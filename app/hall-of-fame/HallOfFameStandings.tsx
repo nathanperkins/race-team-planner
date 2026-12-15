@@ -104,7 +104,7 @@ export default function HallOfFameStandings({
                 </button>
               )}
               <Link
-                href={`/users/${currentUserEntry.userId}/registrations?filter=completed`}
+                href={`/drivers/${currentUserEntry.userId}?tab=completed`}
                 className={styles.yourStandingLink}
               >
                 <span>My races</span>
@@ -171,7 +171,7 @@ export default function HallOfFameStandings({
                 className={`${styles.standingsItem} ${isTieContinuation ? styles.standingsItemTieContinuation : ''}`}
               >
                 <Link
-                  href={`/users/${entry.userId}/registrations?filter=completed`}
+                  href={`/drivers/${entry.userId}?tab=completed`}
                   className={`${styles.standingsRow} ${isLeader ? styles.standingsRowLeader : ''} ${isCurrentUser ? styles.standingsRowCurrentUser : ''}`}
                 >
                   <span

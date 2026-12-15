@@ -35,7 +35,7 @@ vi.mock('@/components/UserRoleBadge', () => ({
 vi.mock('@/components/CompletedEventsButton', () => ({
   default: (props: { userId: string; completedCount: number; clubName?: string | null }) => (
     <a
-      href={`/users/${props.userId}/registrations?filter=completed`}
+      href={`/drivers/${props.userId}?tab=completed`}
       data-testid="completed-events-link"
       data-club-name={props.clubName ?? ''}
     >
@@ -132,11 +132,11 @@ describe('RosterPage', () => {
     expect(screen.getByTitle('iRacing Customer ID')).toBeInTheDocument()
 
     const upcomingLink = screen.getByRole('link', { name: /1\s*upcoming/i })
-    expect(upcomingLink).toHaveAttribute('href', '/users/u1/registrations?filter=upcoming')
+    expect(upcomingLink).toHaveAttribute('href', '/drivers/u1?tab=scheduled')
 
     // Strictly 3 qualifying SRG team finishes (race-past-1 + standalone + unregistered; excludes backup/DNS/Solo/No SRG Teammate/Pending)
     const completedLink = screen.getByRole('link', { name: /3\s*completed/i })
-    expect(completedLink).toHaveAttribute('href', '/users/u1/registrations?filter=completed')
+    expect(completedLink).toHaveAttribute('href', '/drivers/u1?tab=completed')
 
     expect(prisma.user.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -246,11 +246,11 @@ describe('RosterPage', () => {
     expect(screen.getAllByTitle('iRacing Customer ID').length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: /1\s*upcoming/i })).toHaveAttribute(
       'href',
-      '/users/u1/registrations?filter=upcoming'
+      '/drivers/u1?tab=scheduled'
     )
     expect(screen.getByRole('link', { name: /1\s*completed/i })).toHaveAttribute(
       'href',
-      '/users/u1/registrations?filter=completed'
+      '/drivers/u1?tab=completed'
     )
   })
 

@@ -1173,10 +1173,10 @@ describe('TrophyRoomPage', () => {
         'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=81492031'
       )
 
-      // Registered drivers link to their completed registrations page
+      // Registered drivers link to their Driver Hub Completed tab
       expect(within(dialog).getByRole('link', { name: /Nathan Perkins/i })).toHaveAttribute(
         'href',
-        '/users/admin-1/registrations?filter=completed'
+        '/drivers/admin-1?tab=completed'
       )
 
       // Real Discord avatar renders with referrerPolicy="no-referrer"

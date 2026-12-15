@@ -164,7 +164,7 @@ export function DriverAvatarChips({
           return (
             <li key={driver.custId} data-viewer={isViewer ? 'true' : undefined}>
               <Link
-                href={`/users/${encodeURIComponent(safeUserId)}/registrations?filter=completed`}
+                href={`/drivers/${encodeURIComponent(safeUserId)}?tab=completed`}
                 className={`${styles.driverChip} ${styles.driverChipLink} ${
                   isViewer ? styles.driverChipViewer : ''
                 }`}

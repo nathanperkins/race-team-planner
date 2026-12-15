@@ -501,6 +501,238 @@ export async function getEventPinState(
 }
 
 /**
+ * Temporarily configures Alice's seeded upcoming races to exercise all three Driver Hub
+ * pre-race readiness & eligibility warnings without mutating seed data permanently:
+ * 1. Removes Alice from `team_red`'s synced roster (`_TeamToTeamMember`) -> MISSING_TEAM_MEMBERSHIP on Sebring
+ * 2. Sets `seed_event_atlanta_6hr.licenseGroup = 5` (Class A) and Alice's `RacerStats` to Class B (`licenseGroup = 4`)
+ *    with `safetyRating = 1.25` -> NOT_QUALIFIED_LICENSE on Atlanta and LOW_SAFETY_RATING on Watkins Glen Sprint (Class B)
+ * Registers an exact, idempotent transactional restore drained by `restoreE2eDatabaseState()`.
+ */
+export async function temporarilyConfigureDriverHubReadinessWarnings(): Promise<
+  () => Promise<void>
+> {
+  interface RacerStatsSnapshotRow {
+    id: string
+    licenseGroup: number
+    groupName: string
+    safetyRating: number
+  }
+
+  const snapshot = await withE2eTransaction(async (client) => {
+    const memberLinkResult = await client.query<{ A: string; B: string }>(
+      `
+        SELECT j."A", j."B"
+        FROM "_TeamToTeamMember" j
+        INNER JOIN "TeamMember" tm ON tm."id" = j."B"
+        WHERE j."A" = 'team_red' AND tm."custId" = 100001
+      `
+    )
+    const removedLink = memberLinkResult.rows[0] ?? null
+    if (removedLink) {
+      await client.query(`DELETE FROM "_TeamToTeamMember" WHERE "A" = $1 AND "B" = $2`, [
+        removedLink.A,
+        removedLink.B,
+      ])
+    }
+
+    const eventResult = await client.query<{ id: string; licenseGroup: number | null }>(
+      `
+        SELECT "id", "licenseGroup"
+        FROM "Event"
+        WHERE "id" = 'seed_event_atlanta_6hr'
+      `
+    )
+    const atlantaEvent = eventResult.rows[0] ?? null
+    if (atlantaEvent) {
+      await client.query(
+        `UPDATE "Event" SET "licenseGroup" = 5 WHERE "id" = 'seed_event_atlanta_6hr'`
+      )
+    }
+
+    const statsResult = await client.query<RacerStatsSnapshotRow>(
+      `
+        SELECT "id", "licenseGroup", "groupName", "safetyRating"
+        FROM "RacerStats"
+        WHERE "userId" = 'user_alice'
+      `
+    )
+    const aliceStats = statsResult.rows
+    if (aliceStats.length > 0) {
+      await client.query(
+        `
+          UPDATE "RacerStats"
+          SET "licenseGroup" = 4,
+              "groupName" = 'Class B',
+              "safetyRating" = 1.25
+          WHERE "userId" = 'user_alice'
+        `
+      )
+    }
+
+    return {
+      removedLink,
+      atlantaEvent,
+      aliceStats,
+    }
+  })
+
+  return registerPendingRestore(async (client) => {
+    if (snapshot.aliceStats.length > 0) {
+      await client.query(
+        `
+          UPDATE "RacerStats" AS rs
+          SET "licenseGroup" = v."licenseGroup",
+              "groupName" = v."groupName",
+              "safetyRating" = v."safetyRating"
+          FROM UNNEST($1::text[], $2::int[], $3::text[], $4::double precision[])
+            AS v(id, "licenseGroup", "groupName", "safetyRating")
+          WHERE rs."id" = v.id
+        `,
+        [
+          snapshot.aliceStats.map((row) => row.id),
+          snapshot.aliceStats.map((row) => row.licenseGroup),
+          snapshot.aliceStats.map((row) => row.groupName),
+          snapshot.aliceStats.map((row) => row.safetyRating),
+        ]
+      )
+    }
+
+    if (snapshot.atlantaEvent) {
+      await client.query(`UPDATE "Event" SET "licenseGroup" = $2 WHERE "id" = $1`, [
+        snapshot.atlantaEvent.id,
+        snapshot.atlantaEvent.licenseGroup,
+      ])
+    }
+
+    if (snapshot.removedLink) {
+      await client.query(
+        `INSERT INTO "_TeamToTeamMember" ("A", "B") VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [snapshot.removedLink.A, snapshot.removedLink.B]
+      )
+    }
+  })
+}
+
+/**
+ * Temporarily shifts specific upcoming events (and their child races) to target day offsets from now
+ * so the ±14-day Upcoming & Recent boundary can be verified against both in-window and beyond-14-day
+ * upcoming registrations, with exact transactional snapshot & restore.
+ */
+export async function temporarilyShiftUpcomingEventsIntoWindow(
+  shifts: ReadonlyArray<{ eventId: string; daysFromNow: number }>
+): Promise<() => Promise<void>> {
+  const eventIds = shifts.map((s) => s.eventId)
+  if (eventIds.length === 0) return async () => {}
+
+  const snapshot = await withE2eTransaction(async (client) => {
+    const eventsResult = await client.query<TimestampWindowSnapshotRow>(
+      `
+        SELECT
+          "id",
+          "startTime"::text AS "startTime",
+          "endTime"::text AS "endTime"
+        FROM "Event"
+        WHERE "id" = ANY($1::text[])
+      `,
+      [eventIds]
+    )
+    const racesResult = await client.query<TimestampWindowSnapshotRow & { eventId: string }>(
+      `
+        SELECT
+          "id",
+          "eventId",
+          "startTime"::text AS "startTime",
+          "endTime"::text AS "endTime"
+        FROM "Race"
+        WHERE "eventId" = ANY($1::text[])
+      `,
+      [eventIds]
+    )
+
+    const nowMs = Date.now()
+    for (const shift of shifts) {
+      const eventRow = eventsResult.rows.find((row) => row.id === shift.eventId)
+      if (!eventRow) continue
+      const normalizedStart = eventRow.startTime.includes('T')
+        ? eventRow.startTime
+        : eventRow.startTime.replace(' ', 'T')
+      const currentStartMs = new Date(`${normalizedStart}Z`).getTime()
+      const targetStartMs = nowMs + shift.daysFromNow * 24 * 60 * 60 * 1000
+      const deltaSeconds = Math.round((targetStartMs - currentStartMs) / 1000)
+      if (!Number.isFinite(deltaSeconds)) {
+        throw new Error(
+          `Invalid event startTime "${eventRow.startTime}" for event "${shift.eventId}"`
+        )
+      }
+
+      await client.query(
+        `
+          UPDATE "Event"
+          SET "startTime" = "startTime" + ($2 * INTERVAL '1 second'),
+              "endTime" = "endTime" + ($2 * INTERVAL '1 second')
+          WHERE "id" = $1
+        `,
+        [shift.eventId, deltaSeconds]
+      )
+      await client.query(
+        `
+          UPDATE "Race"
+          SET "startTime" = "startTime" + ($2 * INTERVAL '1 second'),
+              "endTime" = "endTime" + ($2 * INTERVAL '1 second')
+          WHERE "eventId" = $1
+        `,
+        [shift.eventId, deltaSeconds]
+      )
+    }
+
+    return {
+      events: eventsResult.rows,
+      races: racesResult.rows,
+    }
+  })
+
+  if (snapshot.events.length === 0 && snapshot.races.length === 0) {
+    return async () => {}
+  }
+
+  return registerPendingRestore(async (client) => {
+    if (snapshot.events.length > 0) {
+      await client.query(
+        `
+          UPDATE "Event" AS e
+          SET "startTime" = v."startTime",
+              "endTime" = v."endTime"
+          FROM UNNEST($1::text[], $2::timestamp[], $3::timestamp[]) AS v(id, "startTime", "endTime")
+          WHERE e."id" = v.id
+        `,
+        [
+          snapshot.events.map((row) => row.id),
+          snapshot.events.map((row) => row.startTime),
+          snapshot.events.map((row) => row.endTime),
+        ]
+      )
+    }
+
+    if (snapshot.races.length > 0) {
+      await client.query(
+        `
+          UPDATE "Race" AS r
+          SET "startTime" = v."startTime",
+              "endTime" = v."endTime"
+          FROM UNNEST($1::text[], $2::timestamp[], $3::timestamp[]) AS v(id, "startTime", "endTime")
+          WHERE r."id" = v.id
+        `,
+        [
+          snapshot.races.map((row) => row.id),
+          snapshot.races.map((row) => row.startTime),
+          snapshot.races.map((row) => row.endTime),
+        ]
+      )
+    }
+  })
+}
+
+/**
  * Restores all pending E2E database snapshots atomically in reverse (LIFO) order.
  * Safe to call repeatedly and leaves snapshots queued if the SQL transaction fails.
  */

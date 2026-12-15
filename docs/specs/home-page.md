@@ -39,7 +39,7 @@ Give signed-in members a focused **Home** landing page at `/` that immediately s
      - `Assigned team` when placed on a race team, or `Open` when registered without a team assignment yet.
      - An `Overlap` warning can appear alongside an `Assigned team` or `Open` status whenever the race overlaps in time with another of the member's upcoming registered races.
    - Include a link to view all of the member's upcoming registrations.
-   - When the member has no upcoming signups, display an empty state with inline calls-to-action to explore open events (`/events`) and view past registrations (`/users/<id>/registrations`).
+   - When the member has no upcoming signups, display an empty state with inline calls-to-action to explore open events (`/events`) and view past registrations (`/drivers/<id>?tab=completed`).
 
 5. **Open Signups**
    - Show up to the **4 soonest** upcoming community events, ordered chronologically.

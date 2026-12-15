@@ -180,6 +180,7 @@ describe('admin car-classes actions', () => {
       expect(revalidatePath).toHaveBeenCalledWith('/events')
       expect(revalidatePath).toHaveBeenCalledWith('/trophy-room')
       expect(revalidatePath).toHaveBeenCalledWith('/users', 'layout')
+      expect(revalidatePath).toHaveBeenCalledWith('/drivers', 'layout')
     })
 
     it('clears alias when given empty or whitespace-only string or null', async () => {

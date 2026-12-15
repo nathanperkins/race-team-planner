@@ -143,9 +143,7 @@ Then(
       await expect(items.nth(i)).toContainText(/Assigned team|Open|Overlap/)
     }
 
-    await expect(
-      section.locator('a[href^="/users/"][href*="/registrations"]').first()
-    ).toBeVisible()
+    await expect(section.locator('a[href^="/drivers/"]').first()).toBeVisible()
   }
 )
 
@@ -230,7 +228,7 @@ Then(
 
     const ctaLink = section.getByRole('link', { name: linkLabel })
     await expect(ctaLink).toBeVisible()
-    await expect(ctaLink).toHaveAttribute('href', /^\/users\/[^/]+\/registrations$/)
+    await expect(ctaLink).toHaveAttribute('href', /^\/drivers\/[^/?#]+\?tab=completed$/)
   }
 )
 

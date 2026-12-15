@@ -10,7 +10,7 @@
 import React from 'react'
 import '@testing-library/jest-dom/vitest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { PrismaClient } from '@/lib/generated/prisma/client'
 import {
   ParticipationQualification,
@@ -634,28 +634,28 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
 
     const jsx = await DriverHubPage({
       params: Promise.resolve({ id: alice.id }),
-      searchParams: Promise.resolve({ filter: 'completed' }),
+      searchParams: Promise.resolve({ tab: 'completed' }),
     })
     const { unmount } = render(jsx)
 
-    const table = within(screen.getByRole('table'))
+    const panel = within(screen.getByRole('tabpanel'))
     // 8 visible completed items (Bathurst backup collapsed; Watkins Glen swap merged without duplication)
     expect(screen.getByText('Showing 8 of 8')).toBeInTheDocument()
     expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
-    expect(table.getAllByText('Bathurst 12hr')).toHaveLength(1)
-    expect(table.getAllByText('Watkins Glen 6hr')).toHaveLength(1)
+    expect(panel.getAllByText('Bathurst 12hr')).toHaveLength(1)
+    expect(panel.getAllByText('Watkins Glen 6hr')).toHaveLength(1)
 
     // All 4 finalized UI outcomes + Pending Sync present (EXHAUSTED null-outcome renders uniformly as Did Not Race)
-    expect(table.getAllByText('Verified Result')).toHaveLength(3)
-    expect(table.getByText('Solo Race')).toBeInTheDocument()
-    expect(table.getByText('No Club Teammate')).toBeInTheDocument()
-    expect(table.getAllByText('Did Not Race')).toHaveLength(2)
-    expect(table.getByText('Pending Sync')).toBeInTheDocument()
+    expect(panel.getAllByText('Verified Result', { selector: 'span' })).toHaveLength(3)
+    expect(panel.getByText('Solo Race', { selector: 'span' })).toBeInTheDocument()
+    expect(panel.getByText('No Club Teammate', { selector: 'span' })).toBeInTheDocument()
+    expect(panel.getAllByText('Did Not Race', { selector: 'span' })).toHaveLength(2)
+    expect(panel.getByText('Pending Sync', { selector: 'span' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Did Not Race' })).toBeInTheDocument()
 
-    // Non-counting statuses expose participation callout in tooltips (no separate text) + non-qualifying iRacing links
-    expect(table.queryByText('Not counted toward team participation')).not.toBeInTheDocument()
-    const tooltips = table.getAllByRole('tooltip')
+    // Non-counting statuses expose participation callout in tooltips (no separate text)
+    expect(panel.queryByText('Not counted toward team participation')).not.toBeInTheDocument()
+    const tooltips = panel.getAllByRole('tooltip')
     expect(
       tooltips.filter((el) => /Not counted toward team participation/.test(el.textContent ?? ''))
     ).toHaveLength(4)
@@ -671,13 +671,16 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
         /Not yet counted toward team participation/.test(el.textContent ?? '')
       )
     ).toHaveLength(1)
-    expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(5)
+
+    // Expand all raced cards to verify external iRacing Result links in telemetry drawers
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    expect(panel.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(5)
     unmount()
 
     // Outcome filtering via URL query param against real DB: non-qualifying
     const filteredJsx = await DriverHubPage({
       params: Promise.resolve({ id: alice.id }),
-      searchParams: Promise.resolve({ filter: 'completed', outcome: 'non-qualifying' }),
+      searchParams: Promise.resolve({ tab: 'completed', outcome: 'non-qualifying' }),
     })
     const nonQualView = render(filteredJsx)
 
@@ -690,7 +693,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     // Outcome filtering via URL query param against real DB: did-not-race matches both explicit DNS and EXHAUSTED null-outcome
     const dnrJsx = await DriverHubPage({
       params: Promise.resolve({ id: alice.id }),
-      searchParams: Promise.resolve({ filter: 'completed', outcome: 'did-not-race' }),
+      searchParams: Promise.resolve({ tab: 'completed', outcome: 'did-not-race' }),
     })
     render(dnrJsx)
 
@@ -817,54 +820,56 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
 
     const jsx = await DriverHubPage({
       params: Promise.resolve({ id: alice.id }),
-      searchParams: Promise.resolve({ filter: 'completed' }),
+      searchParams: Promise.resolve({ tab: 'completed' }),
     })
     render(jsx)
 
-    const table = within(screen.getByRole('table'))
+    const panel = within(screen.getByRole('tabpanel'))
     expect(screen.getByText('Showing 1 of 1')).toBeInTheDocument()
     expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
     expect(screen.getByText('+1 backup timeslot collapsed')).toBeInTheDocument()
-    expect(table.getAllByText('Fuji 4hr Multi-Slot Solo')).toHaveLength(1)
-    expect(table.getByText('Solo Race')).toBeInTheDocument()
-    expect(table.queryByText('Did Not Race')).not.toBeInTheDocument()
+    expect(panel.getAllByText('Fuji 4hr Multi-Slot Solo')).toHaveLength(1)
+    expect(panel.getByText('Solo Race', { selector: 'span' })).toBeInTheDocument()
+    expect(panel.queryByText('Did Not Race', { selector: 'span' })).not.toBeInTheDocument()
   })
 
-  it('renders Milestone 1.9 dev seed My Registrations outcomes/filters and /roster counts seamlessly against real PostgreSQL (#407, #419)', async () => {
+  it('renders Milestone 1.9 dev seed Driver Hub outcomes/filters and /roster counts seamlessly against real PostgreSQL (#407, #419, #446)', async () => {
     await seedDatabase(testPrisma)
 
-    // 1. Default Upcoming & Recent view shows 3 upcoming + 5 recent completed states
+    // 1. Default Upcoming & Recent (±14d) shows the 5 recent completed races and links to later scheduled races
     const recentJsx = await DriverHubPage({
       params: Promise.resolve({ id: SEED_IDS.users.alice }),
       searchParams: Promise.resolve({}),
     })
     const recentView = render(recentJsx)
-    expect(screen.getByText('Showing 8 of 8')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Suzuka 4hr')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Brands Hatch 2hr')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Silverstone 3hr')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Zolder 4hr Cup')).toBeInTheDocument()
     expect(screen.getByText('[MOCK] Nürburgring 4hr Solo')).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('button', { name: /View all scheduled \(3\)/i }).length
+    ).toBeGreaterThan(0)
     recentView.unmount()
 
-    // 2. Completed view renders all 15 items, backup collapse, and all 4 active outcome states + Pending Sync
+    // 2. Completed All-Time view renders all 15 items, backup collapse, and all 4 active outcome states + Pending Sync
     const completedJsx = await DriverHubPage({
       params: Promise.resolve({ id: SEED_IDS.users.alice }),
-      searchParams: Promise.resolve({ filter: 'completed' }),
+      searchParams: Promise.resolve({ tab: 'completed', timeframe: 'all' }),
     })
     const completedView = render(completedJsx)
-    const table = within(screen.getByRole('table'))
+    const panel = within(screen.getByRole('tabpanel'))
 
     expect(screen.getByText('Showing 15 of 15')).toBeInTheDocument()
     expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
-    expect(table.getAllByText('[MOCK] Bathurst 12hr')).toHaveLength(1)
-    expect(table.getAllByText('Verified Result')).toHaveLength(10)
-    expect(table.getByText('Solo Race')).toBeInTheDocument()
-    expect(table.getByText('No Club Teammate')).toBeInTheDocument()
-    expect(table.getAllByText('Did Not Race')).toHaveLength(2)
-    expect(table.getByText('Pending Sync')).toBeInTheDocument()
-    expect(table.queryByText('Not counted toward team participation')).not.toBeInTheDocument()
-    const seedTooltips = table.getAllByRole('tooltip')
+    expect(panel.getAllByText('[MOCK] Bathurst 12hr')).toHaveLength(1)
+    expect(panel.getAllByText('Verified Result', { selector: 'span' })).toHaveLength(10)
+    expect(panel.getByText('Solo Race', { selector: 'span' })).toBeInTheDocument()
+    expect(panel.getByText('No Club Teammate', { selector: 'span' })).toBeInTheDocument()
+    expect(panel.getAllByText('Did Not Race', { selector: 'span' })).toHaveLength(2)
+    expect(panel.getByText('Pending Sync', { selector: 'span' })).toBeInTheDocument()
+    expect(panel.queryByText('Not counted toward team participation')).not.toBeInTheDocument()
+    const seedTooltips = panel.getAllByRole('tooltip')
     expect(
       seedTooltips.filter((el) =>
         /Not counted toward team participation/.test(el.textContent ?? '')
@@ -875,13 +880,19 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
         /Not yet counted toward team participation/.test(el.textContent ?? '')
       )
     ).toHaveLength(1)
-    expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(12)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    expect(panel.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(12)
     completedView.unmount()
 
     // 3. Outcome filter: non-qualifying
     const nonQualJsx = await DriverHubPage({
       params: Promise.resolve({ id: SEED_IDS.users.alice }),
-      searchParams: Promise.resolve({ filter: 'completed', outcome: 'non-qualifying' }),
+      searchParams: Promise.resolve({
+        tab: 'completed',
+        timeframe: 'all',
+        outcome: 'non-qualifying',
+      }),
     })
     const nonQualView = render(nonQualJsx)
     expect(screen.getByText('Showing 2 of 15')).toBeInTheDocument()
@@ -892,7 +903,11 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     // 3b. Outcome filter: did-not-race
     const dnrSeedJsx = await DriverHubPage({
       params: Promise.resolve({ id: SEED_IDS.users.alice }),
-      searchParams: Promise.resolve({ filter: 'completed', outcome: 'did-not-race' }),
+      searchParams: Promise.resolve({
+        tab: 'completed',
+        timeframe: 'all',
+        outcome: 'did-not-race',
+      }),
     })
     const dnrSeedView = render(dnrSeedJsx)
     expect(screen.getByText('Showing 2 of 15')).toBeInTheDocument()

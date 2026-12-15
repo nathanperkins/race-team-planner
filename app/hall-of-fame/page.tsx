@@ -190,7 +190,7 @@ export default async function HallOfFamePage({ searchParams }: Props) {
                 return (
                   <Link
                     key={entry.userId}
-                    href={`/users/${entry.userId}/registrations?filter=completed`}
+                    href={`/drivers/${entry.userId}?tab=completed`}
                     className={`${styles.spotlightCard} ${cardTierClass} ${isCurrentUser ? styles.spotlightCardCurrentUser : ''}`}
                   >
                     <div>

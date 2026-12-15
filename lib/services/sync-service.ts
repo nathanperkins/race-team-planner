@@ -1648,6 +1648,7 @@ async function syncUserStatsInternal(
   }
   if (!options?.skipUnchangedRevalidate || changed) {
     revalidatePath(`/users/${userId}`)
+    revalidatePath(`/drivers/${userId}`)
   }
 
   return { success: true, count: licenses.length, changed }

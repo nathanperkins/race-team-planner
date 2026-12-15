@@ -28,14 +28,22 @@ vi.mock('@/lib/driver-hub-data', () => ({
   loadDriverHubData: vi.fn(),
 }))
 
-const mockRegistrationsClient = vi.fn((props: any) => (
-  <div data-testid="registrations-client" data-can-edit={String(props.canEdit)}>
-    {props.userName}
+const mockDriverHubClient = vi.fn((props: any) => (
+  <div
+    data-testid="driver-hub-client"
+    data-can-edit={String(props.data.canEdit)}
+    data-is-own={String(props.data.isOwnProfile)}
+    data-tab={props.initialFilters.tab}
+    data-timeframe={props.initialFilters.timeframe}
+  >
+    <h1>
+      {props.data.isOwnProfile ? 'Driver Hub' : `${props.data.driver.displayName}'s Driver Hub`}
+    </h1>
   </div>
 ))
 
-vi.mock('@/app/users/[userId]/registrations/RegistrationsClient', () => ({
-  default: (props: any) => mockRegistrationsClient(props),
+vi.mock('./DriverHubClient', () => ({
+  default: (props: any) => mockDriverHubClient(props),
 }))
 
 function makeDriverHubData(overrides: Partial<DriverHubData> = {}): DriverHubData {
@@ -128,7 +136,7 @@ describe('DriverHubPage (/drivers/[id])', () => {
     ).rejects.toThrow('NEXT_NOT_FOUND')
   })
 
-  it('renders own Driver Hub with heading "Driver Hub" and canEdit=true', async () => {
+  it('renders DriverHubClient with own-profile context and canEdit=true', async () => {
     const { auth } = await import('@/lib/auth')
     const { loadDriverHubData } = await import('@/lib/driver-hub-data')
     vi.mocked(auth as any).mockResolvedValue({ user: { id: 'user-alice', role: UserRole.USER } })
@@ -141,14 +149,15 @@ describe('DriverHubPage (/drivers/[id])', () => {
     render(jsx)
 
     expect(screen.getByRole('heading', { name: 'Driver Hub' })).toBeInTheDocument()
-    expect(screen.getByTestId('registrations-client')).toHaveAttribute('data-can-edit', 'true')
+    const client = screen.getByTestId('driver-hub-client')
+    expect(client).toHaveAttribute('data-can-edit', 'true')
+    expect(client).toHaveAttribute('data-tab', 'overview')
   })
 
   it('enforces strictly read-only teammate view for both regular members and club admins', async () => {
     const { auth } = await import('@/lib/auth')
     const { loadDriverHubData } = await import('@/lib/driver-hub-data')
 
-    // Admin viewing another member's hub must still get canEdit=false!
     vi.mocked(auth as any).mockResolvedValue({ user: { id: 'user-admin', role: UserRole.ADMIN } })
     vi.mocked(loadDriverHubData).mockResolvedValue(
       makeDriverHubData({ isOwnProfile: false, canEdit: false })
@@ -159,7 +168,7 @@ describe('DriverHubPage (/drivers/[id])', () => {
     render(jsx)
 
     expect(screen.getByRole('heading', { name: "Alice's Driver Hub" })).toBeInTheDocument()
-    expect(screen.getByTestId('registrations-client')).toHaveAttribute('data-can-edit', 'false')
+    expect(screen.getByTestId('driver-hub-client')).toHaveAttribute('data-can-edit', 'false')
     expect(loadDriverHubData).toHaveBeenCalledWith(
       expect.objectContaining({
         targetUserId: 'user-alice',
@@ -168,7 +177,7 @@ describe('DriverHubPage (/drivers/[id])', () => {
     )
   })
 
-  it('maps canonical ?tab=scheduled, ?tab=completed, and ?tab=overview params in the Layer 1 bridge', async () => {
+  it('parses canonical tabs and legacy ?filter=upcoming / ?filter=all bookmarks cleanly', async () => {
     const { auth } = await import('@/lib/auth')
     const { loadDriverHubData } = await import('@/lib/driver-hub-data')
     vi.mocked(auth as any).mockResolvedValue({ user: { id: 'user-alice', role: UserRole.USER } })
@@ -176,22 +185,30 @@ describe('DriverHubPage (/drivers/[id])', () => {
 
     const DriverHubPage = (await import('./page')).default
 
-    for (const [tab, expectedView] of [
-      ['scheduled', 'upcoming'],
-      ['completed', 'completed'],
-      ['overview', 'recent'],
-    ] as const) {
-      mockRegistrationsClient.mockClear()
+    const cases = [
+      { query: { tab: 'scheduled' }, expectedTab: 'scheduled', expectedTimeframe: 'rolling' },
+      { query: { filter: 'upcoming' }, expectedTab: 'scheduled', expectedTimeframe: 'rolling' },
+      { query: { tab: 'completed' }, expectedTab: 'completed', expectedTimeframe: 'rolling' },
+      { query: { filter: 'all' }, expectedTab: 'completed', expectedTimeframe: 'all' },
+      { query: { tab: 'overview' }, expectedTab: 'overview', expectedTimeframe: 'rolling' },
+    ]
+
+    for (const c of cases) {
+      mockDriverHubClient.mockClear()
       const jsx = await DriverHubPage({
         params: Promise.resolve({ id: 'user-alice' }),
-        searchParams: Promise.resolve({ tab }),
+        searchParams: Promise.resolve(c.query),
       })
-      render(jsx)
-      expect(mockRegistrationsClient).toHaveBeenCalledWith(
+      const { unmount } = render(jsx)
+      expect(mockDriverHubClient).toHaveBeenCalledWith(
         expect.objectContaining({
-          initialFilters: expect.objectContaining({ view: expectedView }),
+          initialFilters: expect.objectContaining({
+            tab: c.expectedTab,
+            timeframe: c.expectedTimeframe,
+          }),
         })
       )
+      unmount()
     }
   })
 })

@@ -137,6 +137,7 @@ export async function updateCarClassAlias(id: string, alias: string | null) {
   revalidatePath('/events')
   revalidatePath('/trophy-room')
   revalidatePath('/users', 'layout')
+  revalidatePath('/drivers', 'layout')
 
   return updated
 }
