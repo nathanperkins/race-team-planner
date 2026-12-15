@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
+import { getClubName } from '@/lib/config'
 import { UserRole } from '@/lib/generated/prisma/enums'
 import prisma from '@/lib/prisma'
 import type { TrophyRoomRawSearchParams } from '@/lib/trophy-room-filters'
@@ -159,6 +160,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       viewerTimeZone={viewerTimeZone}
       viewerCustomerId={viewerCustomerId}
       isAdmin={isAdmin}
+      clubName={getClubName()}
       rawSearchParams={filterParams}
       serverNowIso={serverNowIso}
     />

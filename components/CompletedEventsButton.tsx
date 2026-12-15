@@ -6,14 +6,25 @@ interface Props {
   userId: string
   completedCount: number
   className?: string
+  clubName?: string | null
 }
 
-export default function CompletedEventsButton({ userId, completedCount, className }: Props) {
+export default function CompletedEventsButton({
+  userId,
+  completedCount,
+  className,
+  clubName,
+}: Props) {
+  const normalizedClub = clubName?.trim() || null
+  const title = normalizedClub
+    ? `Qualifying ${normalizedClub} team race finishes`
+    : 'Qualifying team race finishes'
+
   return (
     <Link
       href={`/users/${userId}/registrations?filter=completed`}
       className={`${styles.statItem}${className ? ` ${className}` : ''}`}
-      title="Qualifying SRG team race finishes"
+      title={title}
     >
       <span className={styles.statValue}>{completedCount}</span>
       <span className={styles.statLabel}>

@@ -43,6 +43,7 @@ interface ClubhouseWallViewProps {
   items: readonly TrophyDisplayItem[]
   typeFilter?: TrophyRoomTypeFilter
   timeZone?: string
+  clubName?: string | null
   sizeMetric: TrophyClubhouseSizeMetric
   dualLayout: TrophyClubhouseDualLayout
   curation: TrophyClubhouseCuration
@@ -435,6 +436,7 @@ function TrophySpotButton({
   mountMode,
   jitter,
   labels,
+  clubName,
   hideMineBadge = false,
   inDualPair = false,
   onHoverStart,
@@ -445,6 +447,7 @@ function TrophySpotButton({
   mountMode: 'wall-row' | 'inline-wall' | 'shelf'
   jitter: TrophyClubhouseJitter
   labels: TrophyClubhouseLabels
+  clubName?: string | null
   hideMineBadge?: boolean
   inDualPair?: boolean
   onHoverStart: (entry: ClubhouseWallEntry, el: HTMLElement) => void
@@ -459,7 +462,7 @@ function TrophySpotButton({
         ? styles.patinaWarm
         : ''
 
-  const artwork = <ClubhouseTrophyArtwork entry={entry} />
+  const artwork = <ClubhouseTrophyArtwork entry={entry} clubName={clubName} />
   const isDentistry = entry.focusKind === 'DENTISTRY'
   const plaqueTilt = getPlaqueTiltDeg(entry, jitter)
   const showTopTags = labels === 'detailed'
@@ -587,6 +590,7 @@ const WallPlaquesBand = memo(function WallPlaquesBand({
   entries,
   jitter,
   labels,
+  clubName,
   onHoverStart,
   onHoverEnd,
   onInspect,
@@ -597,6 +601,7 @@ const WallPlaquesBand = memo(function WallPlaquesBand({
   entries: readonly ClubhouseWallEntry[]
   jitter: TrophyClubhouseJitter
   labels: TrophyClubhouseLabels
+  clubName?: string | null
   onHoverStart: (entry: ClubhouseWallEntry, el: HTMLElement) => void
   onHoverEnd: (entryKey: string) => void
   onInspect: (item: TrophyDisplayItem) => void
@@ -628,6 +633,7 @@ const WallPlaquesBand = memo(function WallPlaquesBand({
               mountMode="wall-row"
               jitter={jitter}
               labels={labels}
+              clubName={clubName}
               onHoverStart={onHoverStart}
               onHoverEnd={onHoverEnd}
               onInspect={onInspect}
@@ -649,6 +655,7 @@ const WoodShelfRow = memo(function WoodShelfRow({
   allowInlineWall,
   jitter,
   labels,
+  clubName,
   onHoverStart,
   onHoverEnd,
   onInspect,
@@ -662,6 +669,7 @@ const WoodShelfRow = memo(function WoodShelfRow({
   allowInlineWall: boolean
   jitter: TrophyClubhouseJitter
   labels: TrophyClubhouseLabels
+  clubName?: string | null
   onHoverStart: (entry: ClubhouseWallEntry, el: HTMLElement) => void
   onHoverEnd: (entryKey: string) => void
   onInspect: (item: TrophyDisplayItem) => void
@@ -701,6 +709,7 @@ const WoodShelfRow = memo(function WoodShelfRow({
                 mountMode="wall-row"
                 jitter={jitter}
                 labels={labels}
+                clubName={clubName}
                 onHoverStart={onHoverStart}
                 onHoverEnd={onHoverEnd}
                 onInspect={onInspect}
@@ -742,6 +751,7 @@ const WoodShelfRow = memo(function WoodShelfRow({
                         mountMode={resolveMount(entry)}
                         jitter={jitter}
                         labels={labels}
+                        clubName={clubName}
                         hideMineBadge={idx > 0}
                         inDualPair
                         onHoverStart={onHoverStart}
@@ -757,6 +767,7 @@ const WoodShelfRow = memo(function WoodShelfRow({
                   mountMode={resolveMount(unit.entries[0])}
                   jitter={jitter}
                   labels={labels}
+                  clubName={clubName}
                   onHoverStart={onHoverStart}
                   onHoverEnd={onHoverEnd}
                   onInspect={onInspect}
@@ -780,6 +791,7 @@ export default function ClubhouseWallView({
   items,
   typeFilter = 'all',
   timeZone,
+  clubName,
   sizeMetric,
   dualLayout,
   curation,
@@ -793,6 +805,11 @@ export default function ClubhouseWallView({
   onCurationChange,
   onInspect,
 }: ClubhouseWallViewProps) {
+  const normalizedClubName = clubName?.trim() || null
+  const paddockNoteLabel =
+    normalizedClubName && normalizedClubName.length <= 7
+      ? `${normalizedClubName.toUpperCase()} PADDOCK`
+      : 'CLUB PADDOCK'
   const peelFilterId = `clubhousePeel-${useId().replace(/:/g, '')}`
   const wallRef = useRef<HTMLDivElement | null>(null)
   const [shuffleNonce, setShuffleNonce] = useState(1)
@@ -1337,7 +1354,7 @@ export default function ClubhouseWallView({
             ))}
           </div>
 
-          <ClubhouseTrophyWorkshop sizeMetric={sizeMetric} />
+          <ClubhouseTrophyWorkshop sizeMetric={sizeMetric} clubName={normalizedClubName} />
         </div>
       )}
 
@@ -1512,7 +1529,7 @@ export default function ClubhouseWallView({
             />
           </g>
 
-          {/* Yellowed SRG paddock note */}
+          {/* Yellowed paddock note */}
           <g transform="translate(22 868) rotate(-3.5)" opacity="0.66">
             <rect
               x="0"
@@ -1533,7 +1550,7 @@ export default function ClubhouseWallView({
               fontWeight="bold"
               fill="#2c2924"
             >
-              SRG PADDOCK
+              {paddockNoteLabel}
             </text>
             <line x1="8" y1="25" x2="78" y2="25" stroke="#6c6455" strokeWidth="1.2" />
             <line x1="8" y1="35" x2="68" y2="35" stroke="#6c6455" strokeWidth="1.2" />
@@ -1553,6 +1570,7 @@ export default function ClubhouseWallView({
                 entries={band.entries}
                 jitter={jitter}
                 labels={labels}
+                clubName={normalizedClubName}
                 onHoverStart={handleHoverStart}
                 onHoverEnd={handleHoverEnd}
                 onInspect={onInspect}
@@ -1569,6 +1587,7 @@ export default function ClubhouseWallView({
                 allowInlineWall={plaqueLayout === 'mixed'}
                 jitter={jitter}
                 labels={labels}
+                clubName={normalizedClubName}
                 onHoverStart={handleHoverStart}
                 onHoverEnd={handleHoverEnd}
                 onInspect={onInspect}

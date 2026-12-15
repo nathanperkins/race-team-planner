@@ -34,7 +34,13 @@ const METAL_PALETTES: Record<
   },
 }
 
-function ClubhouseTrophyArtworkInner({ entry }: { entry: ClubhouseWallEntry }) {
+function ClubhouseTrophyArtworkInner({
+  entry,
+  clubName,
+}: {
+  entry: ClubhouseWallEntry
+  clubName?: string | null
+}) {
   const uid = useId().replace(/:/g, '')
   const { item, visual } = entry
   const m = METAL_PALETTES[visual.tier]
@@ -60,7 +66,10 @@ function ClubhouseTrophyArtworkInner({ entry }: { entry: ClubhouseWallEntry }) {
   const dentRateShort = item.dentistry
     ? formatIncidentsPerHour(item.dentistry.award.incidentsPerHour)
     : m.label
-  const teamShort = (item.teamName ?? 'SRG').toUpperCase().slice(0, 14)
+  const teamShort = (item.teamName?.trim() || clubName?.trim() || 'Club')
+    .toUpperCase()
+    .slice(0, 14)
+    .trimEnd()
 
   const mId = `${uid}-m`
   const mvId = `${uid}-mv`
@@ -374,7 +383,7 @@ function ClubhouseTrophyArtworkInner({ entry }: { entry: ClubhouseWallEntry }) {
           fontFamily="monospace"
           fill="#cbd5e1"
         >
-          {teamShort.slice(0, 11)}
+          {teamShort.slice(0, 11).trimEnd()}
         </text>
         <text
           x="119"
@@ -554,7 +563,7 @@ function ClubhouseTrophyArtworkInner({ entry }: { entry: ClubhouseWallEntry }) {
           fontFamily="monospace"
           fill="#94a3b8"
         >
-          {`${year} · ${teamShort.slice(0, 10)}`}
+          {`${year} · ${teamShort.slice(0, 10).trimEnd()}`}
         </text>
       </svg>
     )

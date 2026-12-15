@@ -550,18 +550,21 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
     const table = within(screen.getByRole('table'))
     expect(table.getByText('Verified Result')).toBeInTheDocument()
     expect(table.getByText('Solo Race')).toBeInTheDocument()
-    expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
+    expect(table.getByText('No Club Teammate')).toBeInTheDocument()
     expect(table.getByText('Did Not Race')).toBeInTheDocument()
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Verified Team' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('option', { name: 'Non-Qualifying (Solo / No Club Teammate)' })
+    ).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Did Not Race' })).toBeInTheDocument()
+    expect(screen.queryByText(/\bSRG\b/)).not.toBeInTheDocument()
 
     // Non-counting rows explain non-participation via tooltips (not separate inline text) AND show iRacing Result links
-    expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
+    expect(table.queryByText('Not counted toward team participation')).not.toBeInTheDocument()
     const tooltips = table.getAllByRole('tooltip')
     expect(
-      tooltips.filter((el) =>
-        /Not counted toward SRG team participation/.test(el.textContent ?? '')
-      )
+      tooltips.filter((el) => /Not counted toward team participation/.test(el.textContent ?? ''))
     ).toHaveLength(3)
     expect(
       tooltips.filter((el) =>
@@ -572,7 +575,7 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
     ).toHaveLength(1)
     expect(
       tooltips.filter((el) =>
-        /Not yet counted toward SRG team participation/.test(el.textContent ?? '')
+        /Not yet counted toward team participation/.test(el.textContent ?? '')
       )
     ).toHaveLength(1)
     expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(3)
@@ -587,6 +590,82 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
     expect(screen.getByText('Showing 1 of 5')).toBeInTheDocument()
     expect(table.getByText('Silverstone 3hr')).toBeInTheDocument()
     expect(table.queryByText('Bathurst 12hr')).not.toBeInTheDocument()
+  })
+
+  it('uses configured clubName in RegistrationsClient filter options, team tooltip, and outcome badges', () => {
+    const merged = mergeAndCollapseRegistrations(
+      [
+        makeReg({
+          id: 'reg-nomate',
+          raceId: 'r-nomate',
+          eventName: 'Imola 6hr',
+          shortName: 'GT3',
+          resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
+        }),
+      ],
+      [
+        {
+          id: 'p-nomate',
+          raceResult: {
+            id: 'rr-nomate',
+            subsessionId: 80003,
+            raceId: 'r-nomate',
+            eventId: 'evt-r-nomate',
+            teamId: null,
+            eventName: 'Imola 6hr',
+            trackName: 'Imola',
+            trackConfig: null,
+            carClassName: 'GT3',
+            teamName: 'Guest Team',
+            startTime: new Date('2026-12-01T14:00:00Z'),
+            source: RaceResultSource.AUTO_SYNC,
+            countsForParticipation: false,
+            qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+            team: null,
+            carClass: { shortName: 'GT3', name: 'GT3' },
+          },
+        },
+      ],
+      'desc',
+      NOW
+    )
+
+    render(
+      <RegistrationsClient
+        userId="u1"
+        userName="Driver One"
+        canEdit
+        appBaseUrl="https://planner.example.com"
+        clubName="Apex"
+        initialFilters={{ view: 'completed', outcome: 'all', q: '', carClass: '', team: '' }}
+        items={merged.items}
+        collapsedBackupCount={merged.collapsedBackupCount}
+        upcomingRaceWindows={[]}
+        nowIso={NOW.toISOString()}
+      />
+    )
+
+    expect(screen.getByRole('option', { name: 'Verified Apex Team' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('option', { name: 'Non-Qualifying (Solo / No Apex Teammate)' })
+    ).toBeInTheDocument()
+    expect(
+      screen
+        .getAllByRole('tooltip')
+        .some((el) => /Filter by assigned or verified Apex team\./.test(el.textContent ?? ''))
+    ).toBe(true)
+
+    const table = within(screen.getByRole('table'))
+    expect(table.getByText('No Apex Teammate')).toBeInTheDocument()
+    expect(
+      table
+        .getAllByRole('tooltip')
+        .some((el) =>
+          /Not counted toward Apex team participation — team race had fewer than 2 Apex drivers/.test(
+            el.textContent ?? ''
+          )
+        )
+    ).toBe(true)
   })
 
   it('ignores superseded in-flight RSC echo D1 when D2 was dispatched before D1 commits', () => {

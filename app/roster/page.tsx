@@ -1,4 +1,5 @@
 import { auth } from '@/lib/auth'
+import { getClubName } from '@/lib/config'
 import prisma from '@/lib/prisma'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
@@ -20,6 +21,7 @@ export default async function RosterPage({ searchParams }: Props) {
   const session = await auth()
   if (!session) redirect('/login')
 
+  const clubName = getClubName()
   const params = await searchParams
   const sort = typeof params.sort === 'string' ? params.sort : 'name'
   const view = typeof params.view === 'string' ? params.view : 'grid'
@@ -179,6 +181,7 @@ export default async function RosterPage({ searchParams }: Props) {
                     userId={user.id}
                     completedCount={user.completed}
                     className={styles.completedPill}
+                    clubName={clubName}
                   />
                 </div>
               )}
@@ -216,6 +219,7 @@ export default async function RosterPage({ searchParams }: Props) {
                     userId={user.id}
                     completedCount={user.completed}
                     className={styles.completedPill}
+                    clubName={clubName}
                   />
                 </div>
               )}

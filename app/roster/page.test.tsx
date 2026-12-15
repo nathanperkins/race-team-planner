@@ -33,10 +33,11 @@ vi.mock('@/components/UserRoleBadge', () => ({
 }))
 
 vi.mock('@/components/CompletedEventsButton', () => ({
-  default: (props: { userId: string; completedCount: number }) => (
+  default: (props: { userId: string; completedCount: number; clubName?: string | null }) => (
     <a
       href={`/users/${props.userId}/registrations?filter=completed`}
       data-testid="completed-events-link"
+      data-club-name={props.clubName ?? ''}
     >
       {props.completedCount} Completed
     </a>
@@ -312,5 +313,45 @@ describe('RosterPage', () => {
     // Beta has 3 qualifying finishes vs Alpha's 0 (DNS + SOLO_RACE excluded)
     const headings = screen.getAllByRole('heading', { level: 2 }).map((el) => el.textContent)
     expect(headings).toEqual(['Beta VerifiedHeavy', 'Alpha RegOnly'])
+    for (const link of screen.getAllByTestId('completed-events-link')) {
+      expect(link).toHaveAttribute('data-club-name', '')
+    }
+  })
+
+  it('forwards configured CLUB_NAME from getClubName() to CompletedEventsButton in grid and list views', async () => {
+    vi.stubEnv('CLUB_NAME', '  Apex  ')
+    try {
+      const { auth } = await import('@/lib/auth')
+      const prisma = (await import('@/lib/prisma')).default
+
+      vi.mocked(auth).mockResolvedValue({
+        user: { id: 'admin-1', role: 'ADMIN' },
+        expires: '2026-12-31T23:59:59.999Z',
+      } as any)
+
+      vi.mocked(prisma.user.findMany).mockResolvedValue([
+        {
+          id: 'u-1',
+          name: 'Driver One',
+          role: 'USER',
+          iracingCustomerId: 1001,
+          racerStats: [],
+          registrations: [],
+          raceResultDrivers: [],
+          teams: [],
+        },
+      ] as any)
+
+      const { unmount } = render(
+        await RosterPage({ searchParams: Promise.resolve({ view: 'grid' }) })
+      )
+      expect(screen.getByTestId('completed-events-link')).toHaveAttribute('data-club-name', 'Apex')
+      unmount()
+
+      render(await RosterPage({ searchParams: Promise.resolve({ view: 'list' }) }))
+      expect(screen.getByTestId('completed-events-link')).toHaveAttribute('data-club-name', 'Apex')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

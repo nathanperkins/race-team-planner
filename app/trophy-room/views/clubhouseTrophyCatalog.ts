@@ -1236,6 +1236,7 @@ export interface ClubhouseWorkshopInput {
   tier: TrophyTier
   variantSeed: number
   showDualPair: boolean
+  clubName?: string | null
 }
 
 export interface ClubhouseWorkshopPreview {
@@ -1246,7 +1247,8 @@ export interface ClubhouseWorkshopPreview {
 export function buildClubhouseWorkshopPreview(
   input: ClubhouseWorkshopInput
 ): ClubhouseWorkshopPreview {
-  const { sizeMetric, sliderValue, styleChoice, tier, variantSeed, showDualPair } = input
+  const { sizeMetric, sliderValue, styleChoice, tier, variantSeed, showDualPair, clubName } = input
+  const normalizedClub = clubName?.trim() || null
 
   let splitCount = 1
   let carsOverall = 40
@@ -1320,9 +1322,13 @@ export function buildClubhouseWorkshopPreview(
     monumental: 'Endurance 24h Special',
   }
 
+  const fallbackChampionshipTitle = normalizedClub
+    ? `${normalizedClub} Endurance Championship`
+    : 'Club Endurance Championship'
+
   const eventName =
     styleChoice !== 'AUTO_PODIUM' && styleChoice !== 'AUTO_DENTISTRY'
-      ? (bespokeEventTitles[styleChoice] ?? 'SRG Endurance Championship')
+      ? (bespokeEventTitles[styleChoice] ?? fallbackChampionshipTitle)
       : bucketDefaultTitles[previewBucket]
 
   const startTime = new Date('2026-06-21T14:00:00.000Z')
@@ -1335,7 +1341,7 @@ export function buildClubhouseWorkshopPreview(
     eventId: null,
     eventName,
     seriesName: 'Trophy Workshop Preview',
-    teamName: 'SRG - Carbon',
+    teamName: normalizedClub ? `${normalizedClub} - Carbon` : 'Team - Carbon',
     trackName: 'Workshop Bench',
     trackConfig: null,
     carClassName: 'GT3',

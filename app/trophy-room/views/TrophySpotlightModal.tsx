@@ -42,6 +42,7 @@ export interface TrophySpotlightModalProps {
   item: TrophyDisplayItem | null
   timeZone: string
   viewerCustomerId: number | null
+  clubName?: string | null
   iconStyle?: TrophyIconStyle
   surfaceStyle?: TrophySurfaceStyle
   currentIndex?: number
@@ -96,6 +97,7 @@ export default function TrophySpotlightModal({
   item,
   timeZone,
   viewerCustomerId,
+  clubName,
   iconStyle = DEFAULT_TROPHY_ICON_STYLE,
   surfaceStyle = DEFAULT_TROPHY_SURFACE_STYLE,
   currentIndex,
@@ -443,7 +445,9 @@ export default function TrophySpotlightModal({
             <dl className={styles.telemetryGrid}>
               {item.teamName && (
                 <div className={styles.telemetryCell}>
-                  <dt className={styles.telemetryLabel}>SRG Team</dt>
+                  <dt className={styles.telemetryLabel}>
+                    {clubName?.trim() ? `${clubName.trim()} Team` : 'Team'}
+                  </dt>
                   <dd className={styles.telemetryValue}>{item.teamName}</dd>
                 </div>
               )}

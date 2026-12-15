@@ -46,6 +46,7 @@ const COMPACT_DATE_FORMAT: Intl.DateTimeFormatOptions = {
 export interface HomePageViewProps {
   userId: string
   userName: string | null
+  clubName?: string | null
   nextUp: HomeNextUpItem | null
   scheduleItems: HomeScheduleItem[]
   openSignups: HomeOpenSignupItem[]
@@ -80,6 +81,7 @@ function getTierClass(tier: TrophyTier): string {
 export default function HomePageView({
   userId,
   userName,
+  clubName,
   nextUp,
   scheduleItems,
   openSignups,
@@ -90,6 +92,10 @@ export default function HomePageView({
   const registrationsHref = `/users/${encodeURIComponent(userId)}/registrations`
   const upcomingRegistrationsHref = `${registrationsHref}?filter=upcoming`
   const displayName = userName?.trim() || null
+  const normalizedClubName = clubName?.trim() || null
+  const honorsHeading = normalizedClubName
+    ? `Latest ${normalizedClubName} Honors`
+    : 'Latest Team Honors'
 
   return (
     <div className={styles.container}>
@@ -102,7 +108,8 @@ export default function HomePageView({
             </div>
             <p className={styles.subtitle}>
               {displayName ? `Welcome back, ${displayName}. ` : ''}
-              Your upcoming races, open community signups, and latest team honors.
+              Your upcoming races, open community signups, and{' '}
+              {normalizedClubName ? `latest ${normalizedClubName} honors` : 'latest team honors'}.
             </p>
           </div>
 
@@ -477,11 +484,11 @@ export default function HomePageView({
             )}
           </section>
 
-          <section className={styles.card} aria-label="Latest Team Honors">
+          <section className={styles.card} aria-label={honorsHeading}>
             <div className={styles.cardHeader}>
               <div className={styles.cardTitleGroup}>
                 <Trophy size={18} className={styles.cardIconAmber} aria-hidden="true" />
-                <h2 className={styles.cardTitle}>Latest Team Honors</h2>
+                <h2 className={styles.cardTitle}>{honorsHeading}</h2>
               </div>{' '}
               <Link href="/trophy-room" className={styles.cardLink}>
                 Trophy Room

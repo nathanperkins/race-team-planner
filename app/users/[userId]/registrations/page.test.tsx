@@ -920,11 +920,11 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
     expect(screen.getByText('Nurburgring Endurance')).toBeInTheDocument()
     expect(screen.queryByText('Bathurst 12hr')).not.toBeInTheDocument()
     expect(screen.getByText('Solo Race')).toBeInTheDocument()
-    expect(screen.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not counted toward team participation')).not.toBeInTheDocument()
     expect(
       screen
         .getAllByRole('tooltip')
-        .some((el) => /Not counted toward SRG team participation/.test(el.textContent ?? ''))
+        .some((el) => /Not counted toward team participation/.test(el.textContent ?? ''))
     ).toBe(true)
     expect(screen.getByRole('link', { name: /iRacing Result/i })).toHaveAttribute(
       'href',
@@ -1208,10 +1208,74 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
     const tooltips = table.getAllByRole('tooltip')
     expect(
       tooltips.filter((el) =>
-        /Not counted toward SRG team participation — expressed interest on a synced event, but did not race in official iRacing results\./.test(
+        /Not counted toward team participation — expressed interest on a synced event, but did not race in official iRacing results\./.test(
           el.textContent ?? ''
         )
       )
     ).toHaveLength(2)
+  })
+
+  it('passes configured CLUB_NAME from server page into RegistrationsClient', async () => {
+    vi.stubEnv('CLUB_NAME', 'SRG')
+    try {
+      const { auth } = await import('@/lib/auth')
+      const prisma = (await import('@/lib/prisma')).default
+      const { RegistrationOutcome, ResultsSyncStatus } =
+        await import('@/lib/generated/prisma/enums')
+
+      vi.mocked(auth as any).mockResolvedValue(viewerSession)
+      vi.mocked(prisma.user.findUnique).mockResolvedValue(targetUser)
+      vi.mocked(prisma.registration.findMany).mockResolvedValue([
+        {
+          id: 'reg-dns-srg',
+          raceId: 'race-dns-srg',
+          teamId: null,
+          resultOutcome: RegistrationOutcome.DNS,
+          carClass: { id: 'cc-gt3', name: 'GT3', shortName: 'GT3' },
+          team: null,
+          race: {
+            id: 'race-dns-srg',
+            eventId: 'evt-dns-srg',
+            startTime: new Date('2026-12-01T14:00:00Z'),
+            endTime: new Date('2026-12-01T17:00:00Z'),
+            teamsAssigned: true,
+            resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+            event: {
+              id: 'evt-dns-srg',
+              name: 'Monza 3hr',
+              track: 'Monza',
+              trackConfig: null,
+              discordTeamsThreadId: null,
+              durationMins: 180,
+              tempValue: null,
+              tempUnits: null,
+              relHumidity: null,
+              carClasses: [{ id: 'cc-gt3', name: 'GT3', shortName: 'GT3' }],
+              races: [{ id: 'race-dns-srg', startTime: new Date('2026-12-01T14:00:00Z') }],
+            },
+          },
+        },
+      ] as any)
+      vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as any)
+
+      const UserRegistrationsPage = (await import('./page')).default
+      const jsx = await UserRegistrationsPage({
+        params: Promise.resolve({ userId: 'driver-1' }),
+        searchParams: Promise.resolve({ filter: 'completed' }),
+      })
+      render(jsx)
+
+      expect(screen.getByRole('option', { name: 'Verified SRG Team' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('option', { name: 'Non-Qualifying (Solo / No SRG Teammate)' })
+      ).toBeInTheDocument()
+      expect(
+        screen
+          .getAllByRole('tooltip')
+          .some((el) => /Not counted toward SRG team participation/.test(el.textContent ?? ''))
+      ).toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

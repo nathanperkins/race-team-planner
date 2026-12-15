@@ -524,4 +524,29 @@ describe('HomePage (Pit Wall)', () => {
     ).toHaveAttribute('href', '/trophy-room')
     expect(honorsRegion).toHaveTextContent('0 team races · Join a team race to rank')
   })
+
+  it('uses configured CLUB_NAME in the Pit Wall subtitle and honors card heading', async () => {
+    vi.stubEnv('CLUB_NAME', 'Apex')
+    try {
+      mockAuth.mockResolvedValue(aliceSession)
+
+      vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
+      vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+      vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+      const ui = await HomePage()
+      render(ui)
+
+      expect(
+        screen.getByText(/Your upcoming races, open community signups, and latest Apex honors\./)
+      ).toBeInTheDocument()
+      const honorsRegion = screen.getByRole('region', { name: 'Latest Apex Honors' })
+      expect(
+        within(honorsRegion).getByRole('heading', { name: 'Latest Apex Honors' })
+      ).toBeInTheDocument()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 })

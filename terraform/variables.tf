@@ -148,6 +148,17 @@ variable "app_title" {
   default     = "Race Team Planner"
 }
 
+variable "club_name" {
+  description = "Optional short club/community name used in UI copy (leave empty for generic team copy)"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !can(regex("[\r\n]", var.club_name))
+    error_message = "club_name must be a single line without newline characters."
+  }
+}
+
 variable "feedback_url" {
   description = "The URL for reporting feedback and bugs"
   type        = string

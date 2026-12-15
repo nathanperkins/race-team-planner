@@ -1328,7 +1328,7 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
     ).toHaveLength(1)
   })
 
-  it('produces explanatory tooltips and non-counted labels for all 4 finalized outcomes and Pending Sync', () => {
+  it('produces generic white-label tooltips and non-counted labels by default when clubName is unset', () => {
     const verifiedMeta = getRegistrationOutcomeMeta('VERIFIED', {
       teamSwapped: true,
       registeredTeamName: 'Blue',
@@ -1337,7 +1337,10 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
       collapsedBackupCount: 2,
     })
     expect(verifiedMeta.label).toBe('Verified Result')
-    expect(verifiedMeta.tooltip).toContain('Eligible team race result')
+    expect(verifiedMeta.tooltip).toContain(
+      'Eligible team race result — counted toward team participation.'
+    )
+    expect(verifiedMeta.tooltip).not.toContain('SRG')
     expect(verifiedMeta.tooltip).toContain('Blue')
     expect(verifiedMeta.tooltip).toContain('Red')
     expect(verifiedMeta.tooltip).toContain('different timeslot')
@@ -1345,23 +1348,58 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
 
     const soloMeta = getRegistrationOutcomeMeta('SOLO_RACE', { collapsedBackupCount: 1 })
     expect(soloMeta.label).toBe('Solo Race')
-    expect(soloMeta.tooltip).toContain('Not counted toward SRG team participation')
+    expect(soloMeta.tooltip).toContain(
+      'Not counted toward team participation — solo race entry (requires a team race with at least 2 club drivers).'
+    )
+    expect(soloMeta.tooltip).not.toContain('SRG')
     expect(soloMeta.tooltip).toContain('1 backup availability timeslot')
 
     const noMateMeta = getRegistrationOutcomeMeta('NO_SRG_TEAMMATE', { collapsedBackupCount: 2 })
-    expect(noMateMeta.label).toBe('No SRG Teammate')
-    expect(noMateMeta.tooltip).toContain('Not counted toward SRG team participation')
+    expect(noMateMeta.label).toBe('No Club Teammate')
+    expect(noMateMeta.tooltip).toContain(
+      'Not counted toward team participation — team race had fewer than 2 club drivers (stored for reference).'
+    )
+    expect(noMateMeta.tooltip).not.toContain('SRG')
     expect(noMateMeta.tooltip).toContain('2 backup availability timeslots')
 
     const dnsMeta = getRegistrationOutcomeMeta('DNS')
     expect(dnsMeta.label).toBe('Did Not Race')
     expect(dnsMeta.tone).toBe('muted')
-    expect(dnsMeta.tooltip).toContain('Not counted toward SRG team participation')
+    expect(dnsMeta.tooltip).toContain('Not counted toward team participation')
+    expect(dnsMeta.tooltip).not.toContain('SRG')
     expect(dnsMeta.tooltip).toContain('did not race')
 
     const pendingMeta = getRegistrationOutcomeMeta('PENDING_SYNC', { withinSyncWindow: true })
     expect(pendingMeta.label).toBe('Pending Sync')
-    expect(pendingMeta.tooltip).toContain('Not yet counted toward SRG team participation')
+    expect(pendingMeta.tooltip).toContain('Not yet counted toward team participation')
+    expect(pendingMeta.tooltip).not.toContain('SRG')
     expect(pendingMeta.tooltip).toContain('24-hour')
+  })
+
+  it('uses configured clubName in outcome labels and tooltips when provided', () => {
+    const verifiedMeta = getRegistrationOutcomeMeta('VERIFIED', { clubName: '  SRG  ' })
+    expect(verifiedMeta.tooltip).toContain(
+      'Eligible team race result — counted toward SRG team participation.'
+    )
+
+    const soloMeta = getRegistrationOutcomeMeta('SOLO_RACE', { clubName: 'SRG' })
+    expect(soloMeta.tooltip).toContain(
+      'Not counted toward SRG team participation — solo race entry (requires a team race with at least 2 SRG drivers).'
+    )
+
+    const noMateMeta = getRegistrationOutcomeMeta('NO_SRG_TEAMMATE', { clubName: 'Apex' })
+    expect(noMateMeta.label).toBe('No Apex Teammate')
+    expect(noMateMeta.tooltip).toContain(
+      'Not counted toward Apex team participation — team race had fewer than 2 Apex drivers (stored for reference).'
+    )
+
+    const dnsMeta = getRegistrationOutcomeMeta('DNS', { clubName: 'Apex' })
+    expect(dnsMeta.tooltip).toContain('Not counted toward Apex team participation')
+
+    const pendingMeta = getRegistrationOutcomeMeta('PENDING_SYNC', {
+      withinSyncWindow: false,
+      clubName: 'Apex',
+    })
+    expect(pendingMeta.tooltip).toContain('Not yet counted toward Apex team participation')
   })
 })
