@@ -4,6 +4,9 @@ import path from 'node:path'
 import pRetry, { AbortError } from 'p-retry'
 import { createLogger } from '@/lib/logger'
 import { extractSportingRulesetFromSeason } from '@/lib/sporting-ruleset'
+import { MAX_PG_INT32, parseIRacingTrackId } from '@/lib/track-id-backfill'
+
+export { parseIRacingTrackId }
 
 const logger = createLogger('iracing')
 
@@ -20,6 +23,7 @@ export interface IRacingEvent {
   endTime: string // The latest race end
   track: string
   trackConfig?: string // e.g., "Grand Prix", "Road Course"
+  iracingTrackId?: number | null
   description: string
   races: IRacingRace[]
   carClassIds: number[]
@@ -34,6 +38,13 @@ export interface IRacingEvent {
   seriesId?: number
   seasonId?: number
   sportingRuleset?: string | null
+}
+
+export interface IRacingTrackCatalogEntry {
+  track_id: number
+  track_name: string
+  config_name: string | null
+  retired?: boolean
 }
 
 export interface IRacingCarClass {
@@ -277,6 +288,7 @@ const MOCK_EVENTS: IRacingEvent[] = [
     endTime: '2026-02-08T00:00:00Z',
     track: 'Mount Panorama Circuit',
     trackConfig: '2.195 km Grand Prix',
+    iracingTrackId: 219,
     description: 'Mock data. Set IRACING_CLIENT_ID/SECRET to sync real data.',
     races: [
       {
@@ -1034,6 +1046,7 @@ export interface IRacingRawScheduleWeek {
   qualify_length?: number | null
   warmup_length?: number | null
   track?: {
+    track_id?: number | null
     track_name?: string | null
     config_name?: string | null
     track_config_name?: string | null
@@ -1148,21 +1161,21 @@ export function transformSeasonsToEvents(
           week.race_week_num >= 0
             ? week.race_week_num + 1
             : undefined
-        const maxPgInt = 2_147_483_647
         const seriesId =
           typeof season.series_id === 'number' &&
           Number.isInteger(season.series_id) &&
           season.series_id > 0 &&
-          season.series_id <= maxPgInt
+          season.series_id <= MAX_PG_INT32
             ? season.series_id
             : undefined
         const seasonId =
           typeof season.season_id === 'number' &&
           Number.isInteger(season.season_id) &&
           season.season_id > 0 &&
-          season.season_id <= maxPgInt
+          season.season_id <= MAX_PG_INT32
             ? season.season_id
             : undefined
+        const iracingTrackId = parseIRacingTrackId(week.track?.track_id)
 
         events.push({
           externalId: `ir_${season.series_id}_${season.season_id}_w${week.race_week_num}`,
@@ -1174,6 +1187,7 @@ export function transformSeasonsToEvents(
           endTime: eventEnd,
           track: week.track?.track_name || 'TBA',
           trackConfig: week.track?.config_name || week.track?.track_config_name || undefined,
+          iracingTrackId,
           description: season.schedule_description || name,
           races,
           carClassIds: season.car_class_ids || [],
@@ -2167,4 +2181,60 @@ export async function fetchSeasonsSportingRulesets(
   }
 
   return extractSeasonRulesetMap(raw)
+}
+
+/**
+ * Extracts validated `{ track_id, track_name, config_name }` entries from a raw
+ * iRacing `/data/track/get` array payload, filtering out invalid/non-positive IDs
+ * and blank track names while deduplicating by `track_id`.
+ */
+export function extractTrackCatalog(raw: unknown): IRacingTrackCatalogEntry[] {
+  if (!Array.isArray(raw)) {
+    return []
+  }
+
+  const byTrackId = new Map<number, IRacingTrackCatalogEntry>()
+  for (const item of raw) {
+    if (!isRecord(item)) continue
+    const trackId = parseIRacingTrackId(item.track_id)
+    if (trackId === null) continue
+    const trackName = asNonEmptyString(item.track_name)
+    if (!trackName) continue
+
+    const configName =
+      asNonEmptyString(item.config_name) ?? asNonEmptyString(item.track_config_name) ?? null
+
+    if (!byTrackId.has(trackId)) {
+      byTrackId.set(trackId, {
+        track_id: trackId,
+        track_name: trackName,
+        config_name: configName,
+        retired: item.retired === true,
+      })
+    }
+  }
+
+  return Array.from(byTrackId.values())
+}
+
+/**
+ * Fetches iRacing's full track catalog from `/data/track/get`, returning
+ * `{ track_id, track_name, config_name }[]`.
+ */
+export async function fetchTrackCatalog(): Promise<IRacingTrackCatalogEntry[]> {
+  if (!hasIRacingCredentials()) {
+    throw new Error('Missing iRacing credentials.')
+  }
+
+  const token = await getAccessToken()
+  if (!token) {
+    throw new Error('Authentication failed. Please check your iRacing credentials.')
+  }
+
+  const raw = await fetchFromIRacing('/data/track/get', token)
+  if (!Array.isArray(raw)) {
+    throw new Error('Unexpected response from /data/track/get: expected an array of tracks')
+  }
+
+  return extractTrackCatalog(raw)
 }

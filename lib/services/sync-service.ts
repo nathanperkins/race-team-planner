@@ -30,6 +30,7 @@ import {
   reconcileInsufficientQualificationResults,
   reconcileUnlinkedDriverLinks,
 } from '@/lib/services/results-sync-service'
+import { parseIRacingTrackId } from '@/lib/track-id-backfill'
 
 const logger = createLogger('sync-service')
 const tracer = trace.getTracer('sync-service')
@@ -109,6 +110,7 @@ interface ExistingEventSnapshot {
   endTime?: Date
   track?: string
   trackConfig?: string | null
+  iracingTrackId?: number | null
   description?: string | null
   licenseGroup?: number | null
   tempValue?: number | null
@@ -216,7 +218,8 @@ function hasEventMetadataChanged(
   existing: ExistingEventSnapshot,
   event: IRacingEvent,
   start: Date,
-  end: Date
+  end: Date,
+  incomingIracingTrackId: number | undefined
 ): boolean {
   if (!(existing.startTime instanceof Date) || !(existing.endTime instanceof Date)) {
     return true
@@ -228,6 +231,7 @@ function hasEventMetadataChanged(
     hasScalarChanged(existing.name, event.name) ||
     hasScalarChanged(existing.track, event.track) ||
     hasScalarChanged(existing.trackConfig, event.trackConfig) ||
+    hasScalarChanged(existing.iracingTrackId, incomingIracingTrackId) ||
     hasScalarChanged(existing.description, event.description) ||
     hasScalarChanged(existing.licenseGroup, event.licenseGroup) ||
     hasScalarChanged(existing.tempValue, event.tempValue) ||
@@ -482,6 +486,7 @@ async function syncEvents(
             endTime: true,
             track: true,
             trackConfig: true,
+            iracingTrackId: true,
             description: true,
             licenseGroup: true,
             tempValue: true,
@@ -597,8 +602,10 @@ async function syncEvents(
           return !matchingFallback
         })
 
+        const incomingIracingTrackId = parseIRacingTrackId(event.iracingTrackId) ?? undefined
         const metadataChanged =
-          !currentSnapshot || hasEventMetadataChanged(currentSnapshot, event, start, end)
+          !currentSnapshot ||
+          hasEventMetadataChanged(currentSnapshot, event, start, end, incomingIracingTrackId)
         const carClassesChanged =
           !currentSnapshot ||
           !Array.isArray(currentSnapshot.carClasses) ||
@@ -666,6 +673,9 @@ async function syncEvents(
                 endTime: end,
                 track: event.track,
                 trackConfig: event.trackConfig,
+                ...(incomingIracingTrackId !== undefined
+                  ? { iracingTrackId: incomingIracingTrackId }
+                  : {}),
                 description: event.description,
                 licenseGroup: event.licenseGroup,
                 tempValue: event.tempValue,
@@ -693,6 +703,9 @@ async function syncEvents(
                 endTime: end,
                 track: event.track,
                 trackConfig: event.trackConfig,
+                ...(incomingIracingTrackId !== undefined
+                  ? { iracingTrackId: incomingIracingTrackId }
+                  : {}),
                 description: event.description,
                 licenseGroup: event.licenseGroup,
                 tempValue: event.tempValue,
@@ -758,6 +771,10 @@ async function syncEvents(
             event.trackConfig !== undefined
               ? event.trackConfig
               : (currentSnapshot?.trackConfig ?? null),
+          iracingTrackId:
+            incomingIracingTrackId !== undefined
+              ? incomingIracingTrackId
+              : (currentSnapshot?.iracingTrackId ?? null),
           description:
             event.description !== undefined
               ? event.description

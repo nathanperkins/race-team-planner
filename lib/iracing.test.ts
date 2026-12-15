@@ -8,6 +8,7 @@ vi.mock('@/lib/logger', () => ({
 
 import {
   extractSeasonRulesetMap,
+  extractTrackCatalog,
   fetchIRacingChunks,
   type IRacingRawScheduleWeek,
   type IRacingRawSeason,
@@ -226,6 +227,72 @@ describe('transformSeasonsToEvents', () => {
       for (const event of events) {
         expect(event.seriesId).toBeUndefined()
         expect(event.seasonId).toBeUndefined()
+      }
+    })
+  })
+
+  describe('iracingTrackId (schedule.track.track_id)', () => {
+    it('extracts positive 32-bit integer track_id onto IRacingEvent', () => {
+      const seasons = [
+        makeSeason({
+          series_id: 444,
+          season_id: 5123,
+          schedules: [
+            makeWeek({
+              track: {
+                track_id: 192,
+                track_name: 'Daytona International Speedway',
+                config_name: 'Road Course',
+              },
+            }),
+          ],
+        }),
+        makeSeason({
+          series_id: 445,
+          season_id: 5124,
+          schedules: [
+            makeWeek({
+              track: {
+                track_id: 2_147_483_647,
+                track_name: 'Boundary Track',
+                config_name: 'GP',
+              },
+            }),
+          ],
+        }),
+      ]
+
+      const events = transformSeasonsToEvents(seasons, NOW)
+      expect(events).toHaveLength(2)
+      expect(events[0].iracingTrackId).toBe(192)
+      expect(events[1].iracingTrackId).toBe(2_147_483_647)
+    })
+
+    it('sets iracingTrackId to null when track_id is missing, non-positive, fractional, or exceeds 32-bit int max', () => {
+      const invalidTrackIds = [undefined, null, 0, -42, 192.5, 2_147_483_648, Number.NaN]
+      const seasons = invalidTrackIds.map((track_id, idx) =>
+        makeSeason({
+          series_id: 900 + idx,
+          season_id: 9000 + idx,
+          schedules: [
+            makeWeek({
+              track: { track_id, track_name: 'Daytona', config_name: 'Oval' },
+            }),
+          ],
+        })
+      )
+      seasons.push(
+        makeSeason({
+          series_id: 999,
+          season_id: 9999,
+          schedules: [makeWeek({ track: null })],
+        })
+      )
+
+      const events = transformSeasonsToEvents(seasons, NOW)
+      expect(events).toHaveLength(invalidTrackIds.length + 1)
+      for (const event of events) {
+        expect(event.iracingTrackId).toBeNull()
       }
     })
   })
@@ -2585,5 +2652,118 @@ describe('extractSeasonRulesetMap & fetchSeasonsSportingRulesets', () => {
 
     vi.stubEnv('IRACING_PASSWORD', '')
     await expect(fetchSeasonsSportingRulesets()).rejects.toThrow(/Missing iRacing credentials/i)
+  })
+})
+
+describe('extractTrackCatalog & fetchTrackCatalog', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    resetMockLogger()
+    vi.stubEnv('IRACING_CLIENT_ID', 'cid')
+    vi.stubEnv('IRACING_CLIENT_SECRET', 'csecret')
+    vi.stubEnv('IRACING_USERNAME', 'driver@example.com')
+    vi.stubEnv('IRACING_PASSWORD', 'pw')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('extracts valid track entries, normalizes blank configs to null, preserves retired flag, deduplicates track_id, and skips invalid entries', () => {
+    const entries = extractTrackCatalog([
+      {
+        track_id: 192,
+        track_name: 'Daytona International Speedway',
+        config_name: 'Road Course',
+        retired: false,
+      },
+      { track_id: 192, track_name: 'Daytona Duplicate', config_name: 'Other', retired: true },
+      { track_id: 219, track_name: 'Mount Panorama Circuit', config_name: '   ' },
+      {
+        track_id: 252,
+        track_name: 'Nürburgring Combined',
+        track_config_name: '24h',
+        retired: true,
+      },
+      { track_id: 0, track_name: 'Zero ID', config_name: 'GP' },
+      { track_id: -5, track_name: 'Negative ID', config_name: 'GP' },
+      { track_id: 2_147_483_648, track_name: 'Overflow ID', config_name: 'GP' },
+      { track_id: 500, track_name: '   ', config_name: 'GP' },
+      null,
+      'not-a-track',
+    ])
+
+    expect(entries).toEqual([
+      {
+        track_id: 192,
+        track_name: 'Daytona International Speedway',
+        config_name: 'Road Course',
+        retired: false,
+      },
+      {
+        track_id: 219,
+        track_name: 'Mount Panorama Circuit',
+        config_name: null,
+        retired: false,
+      },
+      {
+        track_id: 252,
+        track_name: 'Nürburgring Combined',
+        config_name: '24h',
+        retired: true,
+      },
+    ])
+    expect(extractTrackCatalog(null)).toEqual([])
+  })
+
+  it('fetches /data/track/get via signed S3 link and rejects non-array responses or missing credentials', async () => {
+    const tracksLink = 'https://scorpio-assets.s3.us-east-1.amazonaws.com/cache/tracks.json'
+    let returnBadPayload = false
+
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url === 'https://oauth.iracing.com/oauth2/token') {
+        return jsonResponse({ access_token: 'tok-tracks', expires_in: 3600 })
+      }
+      if (url === 'https://members-ng.iracing.com/data/track/get') {
+        return returnBadPayload
+          ? jsonResponse({ unexpected: true })
+          : jsonResponse({ link: tracksLink })
+      }
+      if (url === tracksLink) {
+        return jsonResponse([
+          {
+            track_id: 95,
+            track_name: 'Sebring International Raceway',
+            config_name: 'International',
+            retired: false,
+          },
+          { track_id: 219, track_name: 'Mount Panorama Circuit', config_name: '', retired: true },
+        ])
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { fetchTrackCatalog } = await import('./iracing')
+
+    const tracks = await fetchTrackCatalog()
+    expect(tracks).toEqual([
+      {
+        track_id: 95,
+        track_name: 'Sebring International Raceway',
+        config_name: 'International',
+        retired: false,
+      },
+      { track_id: 219, track_name: 'Mount Panorama Circuit', config_name: null, retired: true },
+    ])
+
+    returnBadPayload = true
+    await expect(fetchTrackCatalog()).rejects.toThrow(/expected an array of tracks/i)
+
+    vi.stubEnv('IRACING_PASSWORD', '')
+    await expect(fetchTrackCatalog()).rejects.toThrow(/Missing iRacing credentials/i)
   })
 })

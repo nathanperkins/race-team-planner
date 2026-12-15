@@ -552,6 +552,81 @@ describe('admin actions', () => {
         })
       )
     })
+
+    it('resets iracingTrackId to null when track or trackConfig changes, and preserves it when unchanged', async () => {
+      vi.mocked(prisma.carClass.findFirst).mockResolvedValue({
+        id: 'cc-gt3',
+        shortName: 'GT3',
+        externalId: 4011,
+      } as any)
+      vi.mocked(prisma.race.findMany).mockResolvedValue([{ id: 'race-1' }] as any)
+
+      // 1. Track and trackConfig unchanged -> iracingTrackId should NOT be overwritten
+      vi.mocked(prisma.event.findUnique).mockResolvedValueOnce({
+        externalId: null,
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+      } as any)
+
+      const sameTrackForm = new FormData()
+      sameTrackForm.append('eventId', 'event-1')
+      sameTrackForm.append('name', 'Renamed Only')
+      sameTrackForm.append('track', 'Daytona International Speedway')
+      sameTrackForm.append('trackConfig', 'Road Course')
+      sameTrackForm.append('carClasses', 'GT3')
+      sameTrackForm.append('startTimes', '2027-06-01T10:00')
+      sameTrackForm.append('raceIds', 'race-1')
+
+      expect(await updateCustomEvent({ message: '' }, sameTrackForm)).toEqual({
+        message: 'Success',
+      })
+      const sameTrackUpdate = vi.mocked(prisma.event.update).mock.lastCall?.[0] as any
+      expect(sameTrackUpdate.data).not.toHaveProperty('iracingTrackId')
+
+      // 2. trackConfig changed -> iracingTrackId must be cleared to null
+      vi.mocked(prisma.event.findUnique).mockResolvedValueOnce({
+        externalId: null,
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+      } as any)
+
+      const changedConfigForm = new FormData()
+      changedConfigForm.append('eventId', 'event-1')
+      changedConfigForm.append('name', 'Changed Config')
+      changedConfigForm.append('track', 'Daytona International Speedway')
+      changedConfigForm.append('trackConfig', 'Oval')
+      changedConfigForm.append('carClasses', 'GT3')
+      changedConfigForm.append('startTimes', '2027-06-01T10:00')
+      changedConfigForm.append('raceIds', 'race-1')
+
+      expect(await updateCustomEvent({ message: '' }, changedConfigForm)).toEqual({
+        message: 'Success',
+      })
+      const changedConfigUpdate = vi.mocked(prisma.event.update).mock.lastCall?.[0] as any
+      expect(changedConfigUpdate.data.iracingTrackId).toBeNull()
+
+      // 3. track changed -> iracingTrackId must be cleared to null
+      vi.mocked(prisma.event.findUnique).mockResolvedValueOnce({
+        externalId: null,
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+      } as any)
+
+      const changedTrackForm = new FormData()
+      changedTrackForm.append('eventId', 'event-1')
+      changedTrackForm.append('name', 'Changed Track')
+      changedTrackForm.append('track', 'Sebring International Raceway')
+      changedTrackForm.append('trackConfig', 'Road Course')
+      changedTrackForm.append('carClasses', 'GT3')
+      changedTrackForm.append('startTimes', '2027-06-01T10:00')
+      changedTrackForm.append('raceIds', 'race-1')
+
+      expect(await updateCustomEvent({ message: '' }, changedTrackForm)).toEqual({
+        message: 'Success',
+      })
+      const changedTrackUpdate = vi.mocked(prisma.event.update).mock.lastCall?.[0] as any
+      expect(changedTrackUpdate.data.iracingTrackId).toBeNull()
+    })
   })
 
   describe('error redaction on createCustomEvent', () => {
