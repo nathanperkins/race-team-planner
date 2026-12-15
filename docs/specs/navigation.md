@@ -4,7 +4,7 @@
 
 ## Goal
 
-Give signed-in members predictable, scannable navigation across racing schedules, club community pages, and reference information on both desktop and mobile viewports, while consistently enforcing authentication, onboarding completion, and admin role boundaries.
+Give signed-in members predictable, scannable navigation across racing schedules, club community pages, and app resources on both desktop and mobile viewports, while consistently enforcing authentication, onboarding completion, and admin role boundaries.
 
 ## Non-Goals
 
@@ -31,17 +31,18 @@ Give signed-in members predictable, scannable navigation across racing schedules
        1. `Roster`
        2. `Hall of Fame`
        3. `Trophy Room`
-     - **Info**
-       1. `Team Expectations`
-       2. `User Guide` (external, shown only when configured)
-       3. `Changelog`
-       4. `Feedback` (external, shown only when configured)
+       4. `Team Expectations`
+     - **App**
+       1. `User Guide` (external, shown only when configured)
+       2. `Changelog`
+       3. `Feedback` (external, shown only when configured)
+   - Group labels stay clearly legible against the sidebar background (meeting accessible contrast) while remaining visually secondary to the links beneath them.
 
 3. **Persistent Desktop Sidebar & Responsive Mobile Drawer**
    - **Desktop**: A persistent left sidebar displays the application title at the top, the scrollable grouped navigation sections in the middle, and a pinned footer at the bottom alongside main page content.
    - **Mobile** (narrow viewports such as `390px` wide): The sidebar collapses off-screen behind a persistent top header bar showing the menu toggle (`Open sidebar`) and the application title.
    - Opening the mobile menu slides the navigation drawer into view over a dimmed backdrop overlay and prevents background scrolling or interaction until dismissed.
-   - Both desktop and mobile drawers mirror the exact same `Racing`, `Community`, and `Info` groups, link ordering, and `Driver Hub` label.
+   - Both desktop and mobile drawers mirror the exact same `Racing`, `Community`, and `App` groups, link ordering, and `Driver Hub` label.
    - Selecting any navigation link, activating the close control (`Close sidebar`), or tapping the backdrop overlay closes the drawer automatically.
    - Both desktop and mobile navigation states render cleanly with zero horizontal page overflow.
 
@@ -60,9 +61,9 @@ Give signed-in members predictable, scannable navigation across racing schedules
         followed by the application version and copyright notice.
 
 6. **Optional Configured External Links**
-   - Optional club links (`User Guide` and `Feedback`) appear in the **Info** group **only** when configured for the deployment; when unconfigured, they are omitted cleanly.
+   - Optional club links (`User Guide` and `Feedback`) appear in the **App** group **only** when configured for the deployment; when unconfigured, they are omitted cleanly.
    - External links open in a new tab. Discord deep links automatically adapt so desktop users can open the Discord app while mobile web browsers open the Discord web URL.
 
 ## Executable Acceptance Criteria
 
-See [e2e/features/navigation.feature](../../e2e/features/navigation.feature) for the executable BDD scenarios covering signed-out hiding, onboarding checklist gating, desktop `Racing`/`Community`/`Info` grouped navigation with optional `User Guide` and `Feedback` links, standard driver vs. admin pinned footer order and visibility, segment-boundary active-route highlighting (`Home`, `Events`, `Driver Hub`, permanent legacy registrations/signups redirects, and ignoring another member's Driver Hub), signing out from the footer, and mobile drawer open/close/backdrop/grouped-navigation dismissal without horizontal overflow.
+See [e2e/features/navigation.feature](../../e2e/features/navigation.feature) for the executable BDD scenarios covering signed-out hiding, onboarding checklist gating, desktop `Racing`/`Community`/`App` grouped navigation with optional `User Guide` and `Feedback` links, standard driver vs. admin pinned footer order and visibility, segment-boundary active-route highlighting (`Home`, `Events`, `Driver Hub`, permanent legacy registrations/signups redirects, and ignoring another member's Driver Hub), signing out from the footer, and mobile drawer open/close/backdrop/grouped-navigation dismissal without horizontal overflow.

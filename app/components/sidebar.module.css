@@ -173,7 +173,8 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #8a8a8a;
+  /* ~7.9:1 on --background (#0a0a0a); small uppercase type keeps it secondary. */
+  color: #a3a3a3;
   padding: 0 0.875rem 0.2rem;
   user-select: none;
 }
@@ -284,7 +285,7 @@
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #8a8a8a;
+  color: #a3a3a3;
   font-weight: 600;
   margin: 0.5rem 0.875rem 0.4rem;
 }

@@ -6,7 +6,7 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-15">December 15, 2026</time>**
 
-[14 issues completed][Milestone 21] by **[Nathan]**.
+[15 issues completed][Milestone 21] by **[Nathan]**.
 
 ### Highlights
 
@@ -14,7 +14,7 @@ Version 1.11 gives the app a real home base and a personal hub for every driver:
 
 - **Pit Wall home page** with your next race, schedule, open signups, and latest team honors.
 - **Driver Hub** replaces My Registrations with license badges, career stats, and Upcoming, Scheduled, and Completed tabs.
-- **Grouped sidebar navigation** under Racing, Community, and Info.
+- **Grouped sidebar navigation** under Racing, Community, and App.
 - **Pinned Events** let admins highlight upcoming races across Pit Wall, Events, and the Driver Hub.
 - **Car class aliases** and **automatic iRacePlan strategy links** cut down on manual admin work.
 
@@ -23,7 +23,7 @@ Version 1.11 gives the app a real home base and a personal hub for every driver:
 - **Pit Wall home page** - A new landing page at `/` showing your next race, upcoming schedule with overlap warnings, open signups, and recent team honors ([#494](https://github.com/nathanperkins/race-team-planner/issues/494) by [Nathan])
 - **Pit Wall card tooltips** - Added `?` info tooltips explaining each Pit Wall card ([#514](https://github.com/nathanperkins/race-team-planner/issues/514) by [Nathan])
 - **Driver Hub** - Redesigned My Registrations into a Driver Hub at `/drivers/<id>` with license badges, Hall of Fame/Podium/Dentistry stats, race readiness warnings, and Upcoming & Recent, Scheduled, and Completed tabs; teammates' hubs are read-only ([#446](https://github.com/nathanperkins/race-team-planner/issues/446) by [Nathan])
-- **Grouped sidebar navigation** - Organized the sidebar and mobile menu into Racing, Community, and Info groups, and old registration links now redirect to the Driver Hub ([#528](https://github.com/nathanperkins/race-team-planner/issues/528) by [Nathan])
+- **Grouped sidebar navigation** - Organized the sidebar and mobile menu into Racing, Community, and App groups, and old registration links now redirect to the Driver Hub ([#528](https://github.com/nathanperkins/race-team-planner/issues/528) and [#539](https://github.com/nathanperkins/race-team-planner/issues/539) by [Nathan])
 - **Pinned Events on the Driver Hub** - Active pinned events now appear in the Upcoming & Recent tab of your own Driver Hub ([#531](https://github.com/nathanperkins/race-team-planner/issues/531) by [Nathan])
 
 ### Configuration & Branding

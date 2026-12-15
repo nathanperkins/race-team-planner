@@ -222,15 +222,15 @@ function MainSection({
           isActive={checkActive('/trophy-room')}
           onClick={onLinkClick}
         />
-      </NavGroup>
-
-      <NavGroup id={`${idPrefix}-info`} label="Info">
         <NavLink
           href="/expectations"
           label="Team Expectations"
           isActive={checkActive('/expectations')}
           onClick={onLinkClick}
         />
+      </NavGroup>
+
+      <NavGroup id={`${idPrefix}-app`} label="App">
         {userGuideUrl && (
           <ExternalNavLink href={userGuideUrl} label="User Guide" onClick={onLinkClick} />
         )}

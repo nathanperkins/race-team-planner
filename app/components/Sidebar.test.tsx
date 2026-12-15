@@ -57,7 +57,7 @@ describe('Sidebar grouped navigation (#528)', () => {
     vi.restoreAllMocks()
   })
 
-  it('organizes navigation into Racing, Community, and Info groups in exact order with optional external links', () => {
+  it('organizes navigation into Racing, Community, and App groups in exact order with optional external links', () => {
     setup('/')
     render(
       <Sidebar
@@ -73,9 +73,10 @@ describe('Sidebar grouped navigation (#528)', () => {
 
     const racingGroup = within(nav).getByRole('group', { name: 'Racing' })
     const communityGroup = within(nav).getByRole('group', { name: 'Community' })
-    const infoGroup = within(nav).getByRole('group', { name: 'Info' })
+    const appGroup = within(nav).getByRole('group', { name: 'App' })
 
-    expect(groups).toEqual([racingGroup, communityGroup, infoGroup])
+    expect(groups).toEqual([racingGroup, communityGroup, appGroup])
+    expect(within(nav).queryByRole('group', { name: 'Info' })).not.toBeInTheDocument()
 
     const racingLinks = within(racingGroup).getAllByRole('link')
     expect(racingLinks.map((el) => [el.textContent?.trim(), el.getAttribute('href')])).toEqual([
@@ -89,21 +90,21 @@ describe('Sidebar grouped navigation (#528)', () => {
       ['Roster', '/roster'],
       ['Hall of Fame', '/hall-of-fame'],
       ['Trophy Room', '/trophy-room'],
+      ['Team Expectations', '/expectations'],
     ])
 
-    const infoLinks = within(infoGroup).getAllByRole('link')
-    expect(infoLinks.map((el) => [el.textContent?.trim(), el.getAttribute('href')])).toEqual([
-      ['Team Expectations', '/expectations'],
+    const appLinks = within(appGroup).getAllByRole('link')
+    expect(appLinks.map((el) => [el.textContent?.trim(), el.getAttribute('href')])).toEqual([
       ['User Guide', 'https://www.youtube.com/watch?v=example'],
       ['Changelog', '/changelog'],
       ['Feedback', 'https://example.com/feedback'],
     ])
 
-    const userGuideLink = within(infoGroup).getByRole('link', { name: 'User Guide' })
+    const userGuideLink = within(appGroup).getByRole('link', { name: 'User Guide' })
     expect(userGuideLink).toHaveAttribute('target', '_blank')
     expect(userGuideLink).toHaveAttribute('rel', 'noopener noreferrer')
 
-    const feedbackLink = within(infoGroup).getByRole('link', { name: 'Feedback' })
+    const feedbackLink = within(appGroup).getByRole('link', { name: 'Feedback' })
     expect(feedbackLink).toHaveAttribute('target', '_blank')
     expect(feedbackLink).toHaveAttribute('rel', 'noopener noreferrer')
 
@@ -111,16 +112,13 @@ describe('Sidebar grouped navigation (#528)', () => {
     expect(screen.queryByRole('link', { name: 'Report Feedback / Bugs' })).not.toBeInTheDocument()
   })
 
-  it('omits optional User Guide and Feedback links from Info group when unconfigured', () => {
+  it('omits optional User Guide and Feedback links from App group when unconfigured', () => {
     setup('/events')
     render(<Sidebar session={completeSession as any} />)
 
-    const infoGroup = within(screen.getByRole('navigation')).getByRole('group', { name: 'Info' })
-    const infoLinks = within(infoGroup).getAllByRole('link')
-    expect(infoLinks.map((el) => el.textContent?.trim())).toEqual([
-      'Team Expectations',
-      'Changelog',
-    ])
+    const appGroup = within(screen.getByRole('navigation')).getByRole('group', { name: 'App' })
+    const appLinks = within(appGroup).getAllByRole('link')
+    expect(appLinks.map((el) => el.textContent?.trim())).toEqual(['Changelog'])
     expect(screen.queryByRole('link', { name: 'User Guide' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Feedback' })).not.toBeInTheDocument()
   })

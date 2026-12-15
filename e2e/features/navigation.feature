@@ -11,20 +11,20 @@ Feature: Sidebar and application navigation
     Then the sidebar displays the onboarding setup steps instead of main navigation
     And the sidebar footer displays my profile link and "Sign Out" in order without "Admin Panel"
 
-  Scenario: Desktop sidebar organizes links into Racing, Community, and Info groups with a pinned footer
+  Scenario: Desktop sidebar organizes links into Racing, Community, and App groups with a pinned footer
     Given I am signed in as "Alice"
     When I visit the Home page
     Then the sidebar displays the "Racing" navigation group with links "Home", "Events", and "Driver Hub" in order
-    And the sidebar displays the "Community" navigation group with links "Roster", "Hall of Fame", and "Trophy Room" in order
-    And the sidebar displays the "Info" navigation group with "Team Expectations" and "Changelog" in order alongside optional "User Guide" and "Feedback" links when configured
+    And the sidebar displays the "Community" navigation group with links "Roster", "Hall of Fame", "Trophy Room", and "Team Expectations" in order
+    And the sidebar displays the "App" navigation group with "Changelog" between optional "User Guide" and "Feedback" links when configured
     And the sidebar footer displays my profile link, "Admin Panel", and "Sign Out" in order
 
   Scenario: Standard driver sees grouped navigation without Admin Panel in the sidebar footer
     Given I am signed in as "Bob"
     When I visit the Home page
     Then the sidebar displays the "Racing" navigation group with links "Home", "Events", and "Driver Hub" in order
-    And the sidebar displays the "Community" navigation group with links "Roster", "Hall of Fame", and "Trophy Room" in order
-    And the sidebar displays the "Info" navigation group with "Team Expectations" and "Changelog" in order alongside optional "User Guide" and "Feedback" links when configured
+    And the sidebar displays the "Community" navigation group with links "Roster", "Hall of Fame", "Trophy Room", and "Team Expectations" in order
+    And the sidebar displays the "App" navigation group with "Changelog" between optional "User Guide" and "Feedback" links when configured
     And the sidebar footer displays my profile link and "Sign Out" in order without "Admin Panel"
 
   Scenario: Active-route highlighting follows Home, Events, and Driver Hub
@@ -74,12 +74,12 @@ Feature: Sidebar and application navigation
     Then I am on the Events page
     And the mobile navigation drawer is closed without horizontal overflow
 
-  Scenario: Mobile navigation drawer mirrors the Racing, Community, and Info groups with Driver Hub and closes after navigation
+  Scenario: Mobile navigation drawer mirrors the Racing, Community, and App groups with Driver Hub and closes after navigation
     Given I am using a mobile viewport
     And I am signed in as "Bob"
     When I visit the Home page
     And I open the mobile navigation drawer
-    Then the mobile navigation drawer displays the "Racing", "Community", and "Info" groups with "Driver Hub" without horizontal overflow
+    Then the mobile navigation drawer displays the "Racing", "Community", and "App" groups with "Driver Hub" without horizontal overflow
     When I select "Driver Hub" from the mobile navigation drawer
     Then I am on my Driver Hub
     And the mobile navigation drawer is closed without horizontal overflow
