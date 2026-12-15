@@ -848,3 +848,23 @@ export function resolveDiscordThreadSelections(
     droppedTeamThreads,
   }
 }
+
+/**
+ * Returns true only when an event merge involves at least one kept or dropped
+ * Discord event or team thread that requires a post-merge Discord refresh.
+ * Non-Discord event metadata carryover (such as pin state or sporting ruleset)
+ * never triggers Discord notifications or thread updates.
+ */
+export function shouldRefreshDiscordThreadsAfterMerge(
+  resolution: Pick<
+    ResolvedDiscordThreadSelections,
+    'keptEventThreadId' | 'mergedTeamThreads' | 'droppedEventThreads' | 'droppedTeamThreads'
+  >
+): boolean {
+  return (
+    Boolean(resolution.keptEventThreadId) ||
+    Object.keys(resolution.mergedTeamThreads).length > 0 ||
+    resolution.droppedEventThreads.length > 0 ||
+    resolution.droppedTeamThreads.length > 0
+  )
+}

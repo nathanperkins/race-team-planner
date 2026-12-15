@@ -70,25 +70,21 @@ Feature: Pinned Events
     When I open Event Details for that upcoming event
     Then no pin management control is visible to me
 
-  @fixme
   Scenario: Non-admin pin management requests are rejected
     Given an upcoming event exists
     When a non-admin member attempts to pin, update the pin note of, or unpin that event
     Then the pin management request is rejected without modifying the event
 
-  @fixme
   Scenario: Merging a pinned manual event into an unpinned synced event carries over pin state and note
     Given a pinned manual custom event with an admin note and an unpinned synced target event
     When an admin merges the pinned manual event into the unpinned synced target event
     Then the synced target event inherits the source pin state and pin note
 
-  @fixme
   Scenario: Merging a pinned manual event into an already pinned synced event preserves the target pin
     Given a pinned manual custom event and an already pinned synced target event with its own note
     When an admin merges the pinned manual event into the already pinned synced target event
     Then the synced target event preserves its own existing pin state and note
 
-  @fixme
   Scenario: Pinning, editing, unpinning, and merging pinned events trigger no Discord notifications
     Given an upcoming event and a pinned manual custom event ready to merge into a synced target event
     When an admin pins, updates the pin note of, unpins, or merges a pinned event
