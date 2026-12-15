@@ -36,7 +36,8 @@ Give signed-in members predictable, scannable navigation across racing schedules
        1. `User Guide` (external, shown only when configured)
        2. `Changelog`
        3. `Feedback` (external, shown only when configured)
-   - Group labels stay clearly legible against the sidebar background (meeting accessible contrast) while remaining visually secondary to the links beneath them.
+   - Group labels read as section headings rather than links: they stay clearly legible against the sidebar background (meeting accessible contrast) while remaining visually distinct from and secondary to the links beneath them.
+   - Each destination shows a recognizable icon next to its label.
 
 3. **Persistent Desktop Sidebar & Responsive Mobile Drawer**
    - **Desktop**: A persistent left sidebar displays the application title at the top, the scrollable grouped navigation sections in the middle, and a pinned footer at the bottom alongside main page content.
@@ -62,7 +63,7 @@ Give signed-in members predictable, scannable navigation across racing schedules
 
 6. **Optional Configured External Links**
    - Optional club links (`User Guide` and `Feedback`) appear in the **App** group **only** when configured for the deployment; when unconfigured, they are omitted cleanly.
-   - External links open in a new tab. Discord deep links automatically adapt so desktop users can open the Discord app while mobile web browsers open the Discord web URL.
+   - External links open in a new tab and are marked as opening in a new tab for both sighted and assistive-technology users. Discord deep links automatically adapt so desktop users can open the Discord app while mobile web browsers open the Discord web URL.
 
 ## Executable Acceptance Criteria
 

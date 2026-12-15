@@ -1,6 +1,24 @@
 'use client'
 
 import { useId } from 'react'
+import {
+  Award,
+  BookOpen,
+  Calendar,
+  ExternalLink,
+  FileText,
+  Flag,
+  House,
+  LogOut,
+  MessageSquare,
+  RotateCcwClock,
+  ShieldCheck,
+  Trophy,
+  UserPen,
+  UserRound,
+  Users,
+  type LucideIcon,
+} from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import styles from './sidebar.module.css'
@@ -14,6 +32,7 @@ import { appVersion } from '@/lib/version'
 interface NavLinkProps {
   href: string
   label?: string
+  icon?: LucideIcon
   children?: React.ReactNode
   isActive: boolean
   onClick?: () => void
@@ -21,9 +40,20 @@ interface NavLinkProps {
   disabled?: boolean
 }
 
+/** Icon + text label shared by every navigable sidebar item. */
+function NavItemContent({ icon: Icon, label }: { icon?: LucideIcon; label: string }) {
+  return (
+    <>
+      {Icon && <Icon className={styles.navIcon} size={16} aria-hidden="true" focusable="false" />}
+      <span className={styles.linkLabel}>{label}</span>
+    </>
+  )
+}
+
 function NavLink({
   href,
   label,
+  icon,
   children,
   isActive,
   onClick,
@@ -38,18 +68,20 @@ function NavLink({
       aria-current={isActive ? 'page' : undefined}
       aria-disabled={disabled}
     >
-      {label || children}
+      {label ? <NavItemContent icon={icon} label={label} /> : children}
     </Link>
   )
 }
 
 function SidebarButton({
   onClick,
-  children,
+  label,
+  icon,
   className = '',
 }: {
   onClick: () => void
-  children: React.ReactNode
+  label: string
+  icon?: LucideIcon
   className?: string
 }) {
   return (
@@ -58,7 +90,7 @@ function SidebarButton({
       onClick={onClick}
       className={`${styles.link} ${styles.sidebarButton} ${className}`}
     >
-      {children}
+      <NavItemContent icon={icon} label={label} />
     </button>
   )
 }
@@ -66,10 +98,15 @@ function SidebarButton({
 function ExternalNavLink({
   href,
   label,
+  icon,
+  descriptionId,
   onClick,
 }: {
   href: string
   label: string
+  icon?: LucideIcon
+  /** Id of a visually hidden element announcing that the link opens in a new tab. */
+  descriptionId: string
   onClick?: () => void
 }) {
   return (
@@ -79,9 +116,16 @@ function ExternalNavLink({
       target="_blank"
       rel="noopener noreferrer"
       className={styles.link}
+      aria-describedby={descriptionId}
       onClick={onClick}
     >
-      {label}
+      <NavItemContent icon={icon} label={label} />
+      <ExternalLink
+        className={styles.externalIcon}
+        size={12}
+        aria-hidden="true"
+        focusable="false"
+      />
     </a>
   )
 }
@@ -184,20 +228,29 @@ function MainSection({
 }) {
   const idPrefix = useId()
   const driverHubHref = `/drivers/${encodeURIComponent(userId)}`
+  const newTabHintId = `${idPrefix}-new-tab-hint`
 
   return (
     <>
       <NavGroup id={`${idPrefix}-racing`} label="Racing">
-        <NavLink href="/" label="Home" isActive={checkActive('/')} onClick={onLinkClick} />
+        <NavLink
+          href="/"
+          label="Home"
+          icon={House}
+          isActive={checkActive('/')}
+          onClick={onLinkClick}
+        />
         <NavLink
           href="/events"
           label="Events"
+          icon={Calendar}
           isActive={checkActive('/events')}
           onClick={onLinkClick}
         />
         <NavLink
           href={driverHubHref}
           label="Driver Hub"
+          icon={Flag}
           isActive={checkActive(driverHubHref)}
           onClick={onLinkClick}
         />
@@ -207,24 +260,28 @@ function MainSection({
         <NavLink
           href="/roster"
           label="Roster"
+          icon={Users}
           isActive={checkActive('/roster')}
           onClick={onLinkClick}
         />
         <NavLink
           href="/hall-of-fame"
           label="Hall of Fame"
+          icon={Award}
           isActive={checkActive('/hall-of-fame')}
           onClick={onLinkClick}
         />
         <NavLink
           href="/trophy-room"
           label="Trophy Room"
+          icon={Trophy}
           isActive={checkActive('/trophy-room')}
           onClick={onLinkClick}
         />
         <NavLink
           href="/expectations"
           label="Team Expectations"
+          icon={FileText}
           isActive={checkActive('/expectations')}
           onClick={onLinkClick}
         />
@@ -232,18 +289,37 @@ function MainSection({
 
       <NavGroup id={`${idPrefix}-app`} label="App">
         {userGuideUrl && (
-          <ExternalNavLink href={userGuideUrl} label="User Guide" onClick={onLinkClick} />
+          <ExternalNavLink
+            href={userGuideUrl}
+            label="User Guide"
+            icon={BookOpen}
+            descriptionId={newTabHintId}
+            onClick={onLinkClick}
+          />
         )}
         <NavLink
           href="/changelog"
           label="Changelog"
+          icon={RotateCcwClock}
           isActive={checkActive('/changelog')}
           onClick={onLinkClick}
         />
         {feedbackUrl && (
-          <ExternalNavLink href={feedbackUrl} label="Feedback" onClick={onLinkClick} />
+          <ExternalNavLink
+            href={feedbackUrl}
+            label="Feedback"
+            icon={MessageSquare}
+            descriptionId={newTabHintId}
+            onClick={onLinkClick}
+          />
         )}
       </NavGroup>
+      {(userGuideUrl || feedbackUrl) && (
+        // `hidden` keeps the hint out of browse mode; aria-describedby still reads it.
+        <span id={newTabHintId} hidden>
+          Opens in a new tab
+        </span>
+      )}
     </>
   )
 }
@@ -267,16 +343,18 @@ function OnboardingSection({
       <NavLink
         href="/expectations"
         label="1. Team Expectations"
+        icon={FileText}
         isActive={checkActive('/expectations')}
-        className={!needsExpectations ? styles.completedStep : styles.currentStep}
+        className={`${styles.setupStep} ${!needsExpectations ? styles.completedStep : styles.currentStep}`}
         onClick={onLinkClick}
       />
 
       <NavLink
         href="/profile"
         label="2. Set Up Your Profile"
+        icon={UserPen}
         isActive={checkActive('/profile')}
-        className={needsProfile ? styles.currentStep : ''}
+        className={`${styles.setupStep} ${needsProfile ? styles.currentStep : ''}`}
         disabled={needsExpectations}
         onClick={onLinkClick}
       />
@@ -299,7 +377,7 @@ function UserSection({
     <div className={styles.userSection}>
       <NavLink href="/profile" isActive={isActive} onClick={onLinkClick}>
         <div className={styles.userInfo}>
-          {user?.image && (
+          {user?.image ? (
             <Image
               src={user.image}
               alt={user.name || 'User'}
@@ -307,6 +385,8 @@ function UserSection({
               height={32}
               className={styles.avatar}
             />
+          ) : (
+            <UserRound className={styles.navIcon} size={16} aria-hidden="true" focusable="false" />
           )}
           <span className={styles.welcome}>{user?.name}</span>
         </div>
@@ -315,12 +395,13 @@ function UserSection({
         <NavLink
           href="/admin"
           label="Admin Panel"
+          icon={ShieldCheck}
           isActive={checkActive('/admin')}
           onClick={onLinkClick}
           className={styles.adminLink}
         />
       )}
-      <SidebarButton onClick={() => signOut({ callbackUrl: '/' })}>Sign Out</SidebarButton>
+      <SidebarButton onClick={() => signOut({ callbackUrl: '/' })} label="Sign Out" icon={LogOut} />
     </div>
   )
 }

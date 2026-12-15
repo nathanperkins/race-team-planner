@@ -169,13 +169,15 @@
 }
 
 .navGroupLabel {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
   text-transform: uppercase;
-  /* ~7.9:1 on --background (#0a0a0a); small uppercase type keeps it secondary. */
-  color: #a3a3a3;
-  padding: 0 0.875rem 0.2rem;
+  /* Cool slate tint (~7:1 on --background #0a0a0a) so section headers read as
+     headings rather than the neutral-gray links beneath them. */
+  color: #8b9bb4;
+  /* Left-aligned with the link icon column; more space above than below. */
+  padding: 0.35rem 0.875rem 0.3rem;
   user-select: none;
 }
 
@@ -186,7 +188,9 @@
 }
 
 .link {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
   padding: 0.55rem 0.875rem;
   border-radius: 0.5rem;
   color: #a1a1a1;
@@ -206,11 +210,45 @@
   outline-offset: -2px;
 }
 
+.navIcon {
+  flex-shrink: 0;
+  opacity: 0.85;
+  transition:
+    color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.link:hover .navIcon,
+.link:focus-visible .navIcon {
+  opacity: 1;
+}
+
+.linkLabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.externalIcon {
+  flex-shrink: 0;
+  margin-left: auto;
+  opacity: 0.6;
+}
+
+.link:hover .externalIcon,
+.link:focus-visible .externalIcon {
+  opacity: 0.9;
+}
+
 .activeLink {
   background-color: #1a1a1a;
   color: var(--foreground);
   font-weight: 500;
   box-shadow: inset 2px 0 0 var(--primary-color, #5865f2);
+}
+
+.activeLink .navIcon {
+  color: var(--primary-color, #5865f2);
+  opacity: 1;
 }
 
 .disabledLink {
@@ -240,7 +278,6 @@
   border: none;
   cursor: pointer;
   font-family: inherit;
-  font-size: inherit;
 }
 
 .userSection {
@@ -282,19 +319,25 @@
 }
 
 .setupHeader {
-  font-size: 0.75rem;
+  font-size: 0.65rem;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #a3a3a3;
-  font-weight: 600;
+  letter-spacing: 0.11em;
+  color: #8b9bb4;
+  font-weight: 700;
   margin: 0.5rem 0.875rem 0.4rem;
 }
 
+/* Onboarding step labels are long; a tighter right edge keeps them on one line
+   in the 250px desktop sidebar now that each step has an icon. */
+.setupStep {
+  padding-right: 0.5rem;
+}
+
 .currentStep {
-  border-left: 3px solid var(--primary-color, #5865f2);
   border-radius: 0 0.5rem 0.5rem 0;
   background-color: rgba(88, 101, 242, 0.1);
-  box-shadow: none;
+  /* Inset bar instead of a border so the icon stays aligned with other items. */
+  box-shadow: inset 3px 0 0 var(--primary-color, #5865f2);
   font-weight: 600;
   color: var(--foreground);
 }
@@ -302,6 +345,10 @@
 .completedStep {
   color: #4ade80;
   opacity: 0.8;
+}
+
+.completedStep .navIcon {
+  color: inherit;
 }
 
 .setupDisabled {
