@@ -16,14 +16,19 @@ ENV NODE_EXTRA_CA_CERTS="/usr/local/share/ca-certificates/supabase-prod-ca-2021.
 
 # Install local prisma CLI + dotenv matching package.json so versions cannot
 # drift and prisma.config.ts can resolve both "prisma/config" and "dotenv/config".
+# Keep a minimal temporary package.json during install so npm 12 runs
+# @prisma/engines's postinstall (baking schema-engine into the image) and
+# applies root overrides (e.g. patched effect), then remove it cleanly.
 COPY package.json ./package.json
 RUN --mount=type=cache,target=/root/.npm \
     PRISMA_VERSION="$(node -p "(require('./package.json').devDependencies?.prisma || require('./package.json').dependencies?.prisma || '').replace(/^[^0-9]*/, '')")" && \
     DOTENV_VERSION="$(node -p "(require('./package.json').devDependencies?.dotenv || require('./package.json').dependencies?.dotenv || '').replace(/^[^0-9]*/, '')")" && \
     test -n "$PRISMA_VERSION" && \
     test -n "$DOTENV_VERSION" && \
+    node -e "const fs=require('fs'), pkg=require('./package.json'); fs.writeFileSync('./package.json', JSON.stringify({ private: true, allowScripts: { '@prisma/engines': true, prisma: false }, overrides: pkg.overrides || {} }, null, 2));" && \
+    npm install --no-save --no-package-lock --no-audit --no-fund "prisma@${PRISMA_VERSION}" "dotenv@${DOTENV_VERSION}" && \
     rm package.json && \
-    npm install --no-save --no-package-lock --no-audit --no-fund "prisma@${PRISMA_VERSION}" "dotenv@${DOTENV_VERSION}"
+    ls node_modules/@prisma/engines/schema-engine-* >/dev/null
 
 # Copy Prisma config, schema, and migrations
 COPY prisma.config.ts ./prisma.config.ts

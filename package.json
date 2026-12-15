@@ -94,5 +94,15 @@
     "tsx": "^4.23.15",
     "typescript": "^6",
     "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "@prisma/engines": true,
+    "esbuild": false,
+    "fsevents": false,
+    "prisma": false,
+    "protobufjs": false
+  },
+  "overrides": {
+    "effect@<=3.22.0": "^3.22.6"
   }
 }
