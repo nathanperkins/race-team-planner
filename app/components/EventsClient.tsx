@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import EventDetailModal from './EventDetailModal'
+import EventClassPills from './EventClassPills'
 import type { Prisma } from '@/lib/generated/prisma/client'
 import styles from '../events/events.module.css'
 import {
@@ -288,8 +289,6 @@ export default function EventsClient({
         event.carClasses.map((carClass) => carClass.shortName || carClass.name).filter(Boolean)
       )
     )
-    const visibleClasses = carClassNames.slice(0, 3)
-    const hiddenCount = carClassNames.length - visibleClasses.length
 
     return (
       <button
@@ -306,81 +305,68 @@ export default function EventsClient({
             Race Completed
           </div>
         )}
-        <div className={styles.eventLeft}>
-          <div className={styles.eventTopLine}>
-            <div className={styles.eventTitleGroup}>
-              <div className={styles.eventName} title={event.name}>
-                {getSeriesNameOnly(event.name)}
-              </div>
-              {event.durationMins && (
-                <span className={styles.durationPill}>
-                  <Timer size={12} />
-                  {formatDuration(event.durationMins)}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className={styles.eventTrack}>
-            <span className={styles.trackDot}></span>
-            {event.track}
-          </div>
-          <div className={styles.trackConfig}>{event.trackConfig || ''}</div>
-          {eventRight('mobile')}
-
-          <div className={styles.racePills}>
-            {event.races.map((race) => {
-              const raceStart = new Date(race.startTime)
-              const raceEnd = new Date(race.endTime)
-              const isRaceCompleted = now > raceEnd
-              const isRaceLive = now >= raceStart && now <= raceEnd
-              const isRaceLiveMuted = isRaceLive && race.registrations.length === 0
-              return (
-                <div
-                  key={race.id}
-                  className={`${styles.racePill} ${
-                    isRaceCompleted
-                      ? styles.racePillCompleted
-                      : isRaceLive
-                        ? `${styles.racePillLive}${
-                            isRaceLiveMuted ? ` ${styles.racePillLiveMuted}` : ''
-                          }`
-                        : ''
-                  }`}
-                >
-                  <span suppressHydrationWarning>{formatRaceDateTime(raceStart, timeZone)}</span>
-                  <span className={styles.racePillCount}>
-                    <User size={12} />
-                    {race.registrations.length}
-                  </span>
+        <div className={styles.eventHeader}>
+          <div className={styles.eventLeft}>
+            <div className={styles.eventTopLine}>
+              <div className={styles.eventTitleGroup}>
+                <div className={styles.eventName} title={event.name}>
+                  {getSeriesNameOnly(event.name)}
                 </div>
-              )
-            })}
+                {event.durationMins && (
+                  <span className={styles.durationPill}>
+                    <Timer size={12} />
+                    {formatDuration(event.durationMins)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className={styles.eventTrack}>
+              <span className={styles.trackDot}></span>
+              {event.track}
+            </div>
+            <div className={styles.trackConfig}>{event.trackConfig || ''}</div>
           </div>
+
+          {eventRight('desktop')}
+        </div>
+
+        {eventRight('mobile')}
+
+        <div className={styles.racePills}>
+          {event.races.map((race) => {
+            const raceStart = new Date(race.startTime)
+            const raceEnd = new Date(race.endTime)
+            const isRaceCompleted = now > raceEnd
+            const isRaceLive = now >= raceStart && now <= raceEnd
+            const isRaceLiveMuted = isRaceLive && race.registrations.length === 0
+            return (
+              <div
+                key={race.id}
+                className={`${styles.racePill} ${
+                  isRaceCompleted
+                    ? styles.racePillCompleted
+                    : isRaceLive
+                      ? `${styles.racePillLive}${
+                          isRaceLiveMuted ? ` ${styles.racePillLiveMuted}` : ''
+                        }`
+                      : ''
+                }`}
+              >
+                <span suppressHydrationWarning>{formatRaceDateTime(raceStart, timeZone)}</span>
+                <span className={styles.racePillCount}>
+                  <User size={12} />
+                  {race.registrations.length}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+
+        {(carClassNames.length > 0 || weekContext) && (
           <div className={styles.subRow}>
             <div className={styles.subRowMeta}>
-              <Tooltip
-                content={carClassNames.join(', ')}
-                disabled={hiddenCount === 0}
-                multiline
-                className={styles.classPillsTooltip}
-              >
-                <div className={styles.classPills}>
-                  {visibleClasses.map((carClass) => (
-                    <div key={carClass} className={styles.classPill}>
-                      {carClass}
-                    </div>
-                  ))}
-                  {hiddenCount > 0 && (
-                    <span
-                      className={styles.classPillMore}
-                      aria-label={`${hiddenCount} more car classes: ${carClassNames.join(', ')}`}
-                    >
-                      +{hiddenCount}
-                    </span>
-                  )}
-                </div>
-              </Tooltip>
+              <EventClassPills classNames={carClassNames} />
               {weekContext && (
                 <span
                   className={styles.weekContextPill}
@@ -395,9 +381,7 @@ export default function EventsClient({
               )}
             </div>
           </div>
-        </div>
-
-        {eventRight('desktop')}
+        )}
       </button>
     )
   }

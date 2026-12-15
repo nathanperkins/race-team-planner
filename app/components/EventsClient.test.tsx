@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRouter, useSearchParams } from 'next/navigation'
 import EventsClient from './EventsClient'
+import { resetClassPillsMetricsCache } from './EventClassPills'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
 import TimeZoneSelector from '@/components/TimeZoneSelector'
 import type { Prisma } from '@/lib/generated/prisma/client'
@@ -13,6 +14,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 beforeEach(() => {
+  resetClassPillsMetricsCache()
   vi.mocked(useRouter).mockReturnValue({ push: vi.fn() } as any)
   vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams() as any)
 })
@@ -966,6 +968,116 @@ describe('EventsClient car class truncation tooltip (issue #222)', () => {
         .getAllByRole('tooltip', { hidden: true })
         .some((t) => t.textContent === 'GT3, LMP2, GTP')
     ).toBe(false)
+  })
+
+  it('places racePills and subRow at full card width outside eventLeft below eventHeader (issue #501)', () => {
+    const weeks = [
+      makeWeek({
+        events: [
+          makeEvent({
+            carClasses: [
+              { id: 'c1', name: 'GTP Class', shortName: 'GTP' },
+              { id: 'c2', name: 'LMP2 Class', shortName: 'LMP2' },
+              { id: 'c3', name: 'GT3 Class', shortName: 'GT3' },
+            ],
+          }),
+        ],
+      }),
+    ]
+
+    const { container } = render(
+      <EventsClient
+        weeks={weeks}
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+
+    const eventRow = container.querySelector('[class*="eventRow"]')!
+    const eventHeader = eventRow.querySelector('[class*="eventHeader"]')!
+    const eventLeft = eventHeader.querySelector('[class*="eventLeft"]')!
+    const racePills = eventRow.querySelector('[class*="racePills"]')!
+    const subRow = eventRow.querySelector('[class*="subRow"]')!
+
+    expect(eventHeader).toBeInTheDocument()
+    expect(eventLeft).toBeInTheDocument()
+    expect(eventLeft.contains(racePills)).toBe(false)
+    expect(eventLeft.contains(subRow)).toBe(false)
+    expect(racePills.parentElement).toBe(eventRow)
+    expect(subRow.parentElement).toBe(eventRow)
+  })
+
+  it('dynamically collapses 3-class event into +N with tooltip when narrow instead of truncating GTP (issue #501)', () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const makeRect = (width: number) =>
+          ({
+            width,
+            height: 20,
+            top: 0,
+            left: 0,
+            bottom: 20,
+            right: width,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          }) as DOMRect
+
+        if (this.dataset.testid === 'event-class-pills-slot') return makeRect(170)
+        if (this.dataset.measurePill === 'true') {
+          const widths: Record<string, number> = {
+            GTP: 28,
+            'Dallara P217': 90,
+            'GT3 Class': 70,
+          }
+          return makeRect(widths[this.textContent ?? ''] ?? 40)
+        }
+        if (this.dataset.measureSep === 'true') return makeRect(8)
+        if (this.dataset.measureMore === 'single') return makeRect(30)
+        return makeRect(0)
+      })
+
+    try {
+      const weeks = [
+        makeWeek({
+          events: [
+            makeEvent({
+              carClasses: [
+                { id: 'c1', name: 'GTP', shortName: 'GTP' },
+                { id: 'c2', name: 'Dallara P217', shortName: 'Dallara P217' },
+                { id: 'c3', name: 'GT3 Class', shortName: 'GT3 Class' },
+              ],
+            }),
+          ],
+        }),
+      ]
+
+      const { container } = render(
+        <EventsClient
+          weeks={weeks}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={null}
+          teams={[]}
+        />
+      )
+
+      expect(screen.getByText('GTP')).toBeInTheDocument()
+      expect(screen.getByText('Dallara P217')).toBeInTheDocument()
+      expect(screen.queryByText('GT3 Class')).not.toBeInTheDocument()
+      expect(screen.getByText('+1')).toBeInTheDocument()
+      expect(container.querySelector('[class*="classPillTruncate"]')).not.toBeInTheDocument()
+      expect(
+        screen
+          .getAllByRole('tooltip', { hidden: true })
+          .some((t) => t.textContent === 'GTP, Dallara P217, GT3 Class')
+      ).toBe(true)
+    } finally {
+      rectSpy.mockRestore()
+    }
   })
 })
 
