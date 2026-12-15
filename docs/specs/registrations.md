@@ -1,28 +1,29 @@
-# My Races — Driver Hub (`/users/<id>/registrations`)
+# Driver Hub (`/drivers/<id>`)
 
 **Status:** Updating for v1.11 (#446 — Ready for Spec Review)
 
 ## Goal
 
-Evolve `/users/<id>/registrations` into a unified **My Races** **Driver Hub** where signed-in members see their racing identity and clickable career KPI cards, manage upcoming signups from a calm ±14-day landing view or full **Scheduled** race list, and explore their multi-season completed race log with Trophy Room–style timeframe filtering and expandable race telemetry drawers—while preserving read-only teammate inspection and backward-compatible URLs.
+Evolve the legacy registrations page into a unified **Driver Hub** at `/drivers/<id>` where signed-in members see their racing identity and clickable career KPI cards, manage upcoming signups and pre-race readiness from a calm ±14-day landing view or full **Scheduled** race list, and explore their multi-season completed race log with Trophy Room–style timeframe filtering and expandable race telemetry drawers—while keeping teammate views strictly read-only and preserving permanent redirects from legacy URLs.
 
 ## Non-Goals
 
 - **No new signup creation on this page**: Members browse open events and create new registrations on Events (`/events`); this page focuses on reviewing and managing existing registrations and completed race history.
+- **No admin editing of other members on this page**: Viewing another member's Driver Hub is strictly read-only for everyone, including club admins. Admin registration, team assignment, and outcome management stays in Event Details and the Admin Panel.
 - **No non-qualifying runs counted toward club standings**: Solo entries and races without a club teammate remain visible here with full race telemetry for personal history and transparency, but never count toward Hall of Fame or Trophy Room eligibility.
-- **No breaking URL changes**: The page remains at `/users/<id>/registrations` with the legacy `/users/<id>/signups` redirect intact, and legacy `?filter=upcoming` and `?filter=all` bookmarks continue to resolve cleanly.
-- **No app-wide sidebar reorganization here**: App-wide grouped sidebar navigation sections and sidebar link labeling are scoped separately in the Navigation domain (#528); this spec covers the **My Races** Driver Hub page itself.
+- **No breaking URL changes**: Permanent redirects from legacy `/users/<id>/registrations` and `/users/<id>/signups` preserve query parameters, and legacy `?filter=upcoming` and `?filter=all` bookmarks resolve cleanly on `/drivers/<id>`.
+- **No app-wide sidebar reorganization here**: App-wide grouped sidebar navigation sections and the `Driver Hub` sidebar link live in the separate Navigation domain (#528); this spec covers the **Driver Hub** page itself.
 
 ## Domain Rules & Invariants
 
-1. **Access, Viewing Scope & Legacy Route Compatibility**
-   - `/users/<id>/registrations` requires a signed-in, fully onboarded member.
+1. **Canonical Route, Access, Viewing Scope & Legacy Redirects**
+   - `/drivers/<id>` is the canonical Driver Hub route and requires a signed-in, fully onboarded member.
    - Signed-out visitors are redirected to `/login`.
-   - Signed-in members who have not completed onboarding are redirected into the onboarding tunnel (`/expectations` or `/profile`) and cannot bypass onboarding via `/users/<id>/registrations`.
+   - Signed-in members who have not completed onboarding are redirected into the onboarding tunnel (`/expectations` or `/profile`) and cannot bypass onboarding via `/drivers/<id>` or any legacy redirect route.
    - Requesting a malformed or unknown member identifier returns Not Found.
-   - Viewing one's own page displays the member's own Driver Hub (`"My Races"` heading and own-profile context) and enables self-service controls for upcoming signups.
-   - Viewing another member's page displays `"<Member Name>'s Races"` with a clear read-only teammate indicator for regular members (without inline edit, drop, or calendar actions), while club admins retain edit permissions.
-   - The legacy route `/users/<id>/signups` redirects cleanly to `/users/<id>/registrations`.
+   - Viewing one's own hub displays the heading `"Driver Hub"` with own-profile context and enables self-service controls for upcoming signups.
+   - Viewing another member's hub displays `"<Member Name>'s Driver Hub"` with a clear read-only teammate indicator. Teammate views are **strictly read-only for all viewers, including club admins** (no inline edit, drop, or calendar actions); admin registration and team management stays on Event Details and the Admin Panel.
+   - Legacy routes `/users/<id>/registrations` and `/users/<id>/signups` permanently redirect to `/drivers/<id>` while preserving query parameters.
    - Legacy query bookmarks resolve cleanly without breaking shared URLs:
      - `?filter=upcoming` maps cleanly to the **Scheduled** tab.
      - `?filter=all` maps cleanly to the **Completed** tab with the **All-Time** timeframe selected.
@@ -40,10 +41,14 @@ Evolve `/users/<id>/registrations` into a unified **My Races** **Driver Hub** wh
      - **`Scheduled`**: Displays **all** of the member's scheduled upcoming registrations regardless of how far out (including special events months ahead), ordered soonest-first with **no filter options box**, organized cleanly with season/date dividers and status pills (such as `Confirmed`, `Forming`, or `Backup`).
      - **`Completed`**: Full multi-season completed and past race log—the only tab with a filter bar—ordered newest-first under **iRacing Season dividers** (for example, `2026 Season 4`, `2026 Season 3`), each showing per-season summary counts for races, verified runs, podiums, and dentistry awards.
 
-4. **Upcoming & Scheduled Race Cards, Overlap Warnings & Inline Self-Service Controls**
+4. **Upcoming & Scheduled Race Cards, Overlap Warnings, Readiness & Eligibility Warnings & Self-Service Controls**
    - Upcoming and scheduled race cards display a link to Event Details, the track name, race start time formatted in the viewer's timezone, registered car class, status pills (such as `Confirmed`, `Forming`, or `Backup`), assigned team and crew chips (or `"Team Unassigned"`), and direct links to the team's `iRacePlan` strategy plan and Discord team thread when available.
    - **Schedule Overlap Warnings**: Whenever two upcoming registrations overlap in time, each overlapping card displays a `"Schedule Overlap"` warning banner identifying the conflicting race and time window. Exact back-to-back races (where one ends at the exact start time of the next) are not flagged as overlaps.
-   - **Unlocked vs. Team-Assigned Controls**:
+   - **Readiness & Eligibility Warnings**: Upcoming and scheduled race cards display informational, actionable pre-race readiness warnings whenever synced iRacing data reveals an eligibility risk. These warnings appear on both a member's own Driver Hub and read-only teammate views so teams can spot and resolve eligibility gaps before race day:
+     - **Missing iRacing team membership**: The driver is assigned to an iRacing-synced team for an upcoming race, and their synced iRacing account is not currently listed on that team's roster.
+     - **Not qualified (license)**: The upcoming race requires a minimum license class higher than the driver's synced license in the event's relevant license category.
+     - **Close to losing required license**: The driver currently holds the exact license class required by the upcoming event **and** their synced Safety Rating in that category is **below `1.50`** (approaching iRacing's immediate demotion cutoff at `1.00`).
+   - **Unlocked vs. Team-Assigned Controls** _(own Driver Hub only; omitted on all read-only teammate views)_:
      - On editable upcoming registrations before teams are assigned, members can change car class (when the event offers multiple classes), switch race timeslot (when the event offers multiple timeslots), export the race via `"Add to calendar"`, or drop the registration (with confirmation).
      - Once teams are assigned for a race, race time and car class become read-only with tooltip guidance (`"Teams Assigned, contact an admin to change"`). When a member is assigned to a team, dropping is guarded by a team-assignment warning confirmation dialog.
 
@@ -89,4 +94,4 @@ Evolve `/users/<id>/registrations` into a unified **My Races** **Driver Hub** wh
 
 ## Executable Acceptance Criteria
 
-See [e2e/features/registrations.feature](../../e2e/features/registrations.feature) for the executable BDD scenarios covering the shipped baseline My Registrations behaviors (access control, onboarding enforcement, legacy `/users/<id>/signups` redirect, overlap warnings, outcome badges, backup collapsing, read-only teammate viewing, empty states, and mobile layout) alongside the `@fixme` spec-first scenarios for the `#446` Driver Hub redesign (clickable KPI cards with Dentistry tooltip, three streamlined tabs with filter-free ±14-day `Upcoming & Recent` and full `Scheduled` views plus `?filter=upcoming` compatibility, Trophy Room–style `Completed` timeframe filtering with `Last 90 Days` default and `?filter=all` compatibility, iRacing Season dividers, compact cards with expandable telemetry drawers and `Expand all` / `Collapse all`, and mobile layout).
+See [e2e/features/registrations.feature](../../e2e/features/registrations.feature) for the executable BDD scenarios covering the shipped baseline My Registrations behaviors alongside the `@fixme` spec-first scenarios for the `#446` **Driver Hub** redesign (canonical `/drivers/<id>` route with permanent legacy redirects, clickable KPI cards with Dentistry tooltip, three streamlined tabs with filter-free ±14-day `Upcoming & Recent` and full `Scheduled` views, schedule overlap and pre-race readiness/eligibility warnings, strictly read-only teammate views for both regular members and admins, Trophy Room–style `Completed` timeframe filtering with `Last 90 Days` default and iRacing Season dividers, compact cards with expandable telemetry drawers and `Expand all` / `Collapse all`, and mobile layout).
