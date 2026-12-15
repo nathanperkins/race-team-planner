@@ -31,6 +31,7 @@ import {
   getCarClassDisplayName,
   resolveCarClassFilterSelection,
 } from '@/lib/car-class-utils'
+import { filterAndSortActivePinnedEvents } from '@/lib/pinned-events'
 
 type RawSearchParam = string | string[] | undefined
 
@@ -72,39 +73,46 @@ interface WeekGroup {
   }
 }
 
+const EVENT_LIST_INCLUDE = {
+  carClasses: true,
+  raceResults: {
+    where: { countsForParticipation: true },
+    select: EVENT_RACE_RESULT_SELECT,
+    orderBy: [{ finishPositionInClass: 'asc' as const }, { startTime: 'desc' as const }],
+  },
+  races: {
+    include: {
+      raceTeams: {
+        include: {
+          team: true,
+          carClass: true,
+        },
+      },
+      registrations: {
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              image: true,
+              iracingCustomerId: true,
+              racerStats: true,
+            },
+          },
+          carClass: true,
+          team: true,
+          manualDriver: true,
+        },
+      },
+    },
+    orderBy: {
+      startTime: 'asc' as const,
+    },
+  },
+} satisfies Prisma.EventInclude
+
 type EventWithRaces = Prisma.EventGetPayload<{
-  include: {
-    carClasses: true
-    raceResults: {
-      select: typeof EVENT_RACE_RESULT_SELECT
-    }
-    races: {
-      include: {
-        raceTeams: {
-          include: {
-            team: true
-            carClass: true
-          }
-        }
-        registrations: {
-          include: {
-            user: {
-              select: {
-                name: true
-                id: true
-                image: true
-                iracingCustomerId: true
-                racerStats: true
-              }
-            }
-            carClass: true
-            team: true
-            manualDriver: true
-          }
-        }
-      }
-    }
-  }
+  include: typeof EVENT_LIST_INCLUDE
 }>
 
 export default async function EventsPage({ searchParams }: PageProps) {
@@ -340,49 +348,27 @@ export default async function EventsPage({ searchParams }: PageProps) {
     }
   }
 
-  let events: EventWithRaces[] = await prisma.event.findMany({
-    where,
-    include: {
-      carClasses: true,
-      raceResults: {
-        where: { countsForParticipation: true },
-        select: EVENT_RACE_RESULT_SELECT,
-        orderBy: [{ finishPositionInClass: 'asc' }, { startTime: 'desc' }],
+  const now = new Date()
+
+  const [filteredEventsRaw, pinnedEventsRaw] = await Promise.all([
+    prisma.event.findMany({
+      where,
+      include: EVENT_LIST_INCLUDE,
+      orderBy: {
+        startTime: 'asc',
       },
-      races: {
-        include: {
-          raceTeams: {
-            include: {
-              team: true,
-              carClass: true,
-            },
-          },
-          registrations: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  name: true,
-                  image: true,
-                  iracingCustomerId: true,
-                  racerStats: true,
-                },
-              },
-              carClass: true,
-              team: true,
-              manualDriver: true,
-            },
-          },
-        },
-        orderBy: {
-          startTime: 'asc',
-        },
+    }),
+    prisma.event.findMany({
+      where: {
+        pinnedAt: { not: null },
+        endTime: { gt: now },
       },
-    },
-    orderBy: {
-      startTime: 'asc',
-    },
-  })
+      include: EVENT_LIST_INCLUDE,
+      orderBy: [{ startTime: 'asc' }, { pinnedAt: 'asc' }, { id: 'asc' }],
+    }),
+  ])
+
+  let events: EventWithRaces[] = filteredEventsRaw
 
   // Apply eligible filter if requested
   if (params.eligible === 'true') {
@@ -393,7 +379,12 @@ export default async function EventsPage({ searchParams }: PageProps) {
     })
   }
 
-  events = await attachLegacyRaceResultCarClassAliases(events)
+  const [enrichedEvents, enrichedPinnedEvents] = await Promise.all([
+    attachLegacyRaceResultCarClassAliases(events),
+    attachLegacyRaceResultCarClassAliases(pinnedEventsRaw),
+  ])
+  events = enrichedEvents
+  const pinnedEvents: EventWithRaces[] = filterAndSortActivePinnedEvents(enrichedPinnedEvents, now)
 
   // Group events by Season Info
   // We use a Map to group by a unique key (S{Year}Q{Quarter}W{Week})
@@ -442,7 +433,9 @@ export default async function EventsPage({ searchParams }: PageProps) {
 
   // Find the selected event from search params
   const selectedEventPromise = params.eventId
-    ? events.find((event) => event.id === params.eventId) || getEvent(params.eventId)
+    ? events.find((event) => event.id === params.eventId) ||
+      pinnedEvents.find((event) => event.id === params.eventId) ||
+      getEvent(params.eventId)
     : Promise.resolve(null)
 
   const userRegisteredRacesPromise = session.user?.id
@@ -542,6 +535,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
 
       <EventsClient
         weeks={serializedWeeks}
+        pinnedEvents={pinnedEvents}
         sort={activeSort}
         isAdmin={session.user.role === 'ADMIN'}
         userId={session.user.id}

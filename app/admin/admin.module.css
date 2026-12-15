@@ -207,3 +207,231 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Pinned Events Overview */
+.pinnedOverviewHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.9rem;
+}
+
+.pinnedOverviewHeader .subSectionTitle {
+  margin: 0;
+}
+
+.pinnedOverviewTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pinnedOverviewIcon {
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.pinnedCountBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.pinnedErrorBanner {
+  margin-bottom: 0.85rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 8px;
+  background: rgba(127, 29, 29, 0.4);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+  font-size: 0.86rem;
+}
+
+.pinnedEventRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+  background: #111827;
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  border-radius: 10px;
+  flex-wrap: wrap;
+}
+
+.pinnedEventTitleLine {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.pinnedEventLink {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #ffffff;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.pinnedEventLink:hover {
+  color: #fde68a;
+  text-decoration: underline;
+}
+
+.pinnedEventNote {
+  margin: 0.3rem 0 0;
+  padding: 0.38rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  color: #fef3c7;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.pinnedEventNoteEmpty {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  font-style: italic;
+  color: #9ca3af;
+}
+
+.pinnedInlineForm {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  width: 100%;
+}
+
+.pinnedInlineInputRow {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.pinnedNoteInput {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 0.48rem 0.68rem;
+  border-radius: 7px;
+  border: 1px solid #4b5563;
+  background: #1f2937;
+  color: #f9fafb;
+  font-family: inherit;
+  font-size: 0.86rem;
+}
+
+.pinnedNoteInput:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 1px;
+  border-color: #fbbf24;
+}
+
+.pinnedNoteCounter {
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+
+.pinnedNoteCounterOver {
+  color: #f87171;
+  font-weight: 700;
+}
+
+.pinnedInlineActions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pinnedActionBtn,
+.pinnedUnpinBtn,
+.pinnedSaveBtn,
+.pinnedCancelBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.42rem 0.78rem;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    opacity 0.16s ease;
+}
+
+.pinnedActionBtn {
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.4);
+  color: #bfdbfe;
+}
+
+.pinnedActionBtn:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.28);
+  color: #ffffff;
+}
+
+.pinnedUnpinBtn {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  color: #fecaca;
+}
+
+.pinnedUnpinBtn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.26);
+  color: #ffffff;
+}
+
+.pinnedSaveBtn {
+  background: #b45309;
+  border: 1px solid #d97706;
+  color: #ffffff;
+}
+
+.pinnedSaveBtn:hover:not(:disabled) {
+  background: #92400e;
+}
+
+.pinnedCancelBtn {
+  background: #374151;
+  border: 1px solid #4b5563;
+  color: #e5e7eb;
+}
+
+.pinnedCancelBtn:hover:not(:disabled) {
+  background: #4b5563;
+}
+
+.pinnedEventLink:focus-visible,
+.pinnedActionBtn:focus-visible,
+.pinnedUnpinBtn:focus-visible,
+.pinnedSaveBtn:focus-visible,
+.pinnedCancelBtn:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.pinnedActionBtn:disabled,
+.pinnedUnpinBtn:disabled,
+.pinnedSaveBtn:disabled,
+.pinnedCancelBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

@@ -4,9 +4,21 @@ import EventDetailModal from './EventDetailModal'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { refreshEventDiscordThreads } from '@/app/actions'
+import { pinEventAction, unpinEventAction } from '@/app/admin/pinEventActions'
+
+const mockRouterRefresh = vi.fn()
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: mockRouterRefresh }),
+}))
 
 vi.mock('@/app/actions', () => ({
   refreshEventDiscordThreads: vi.fn(),
+}))
+
+vi.mock('@/app/admin/pinEventActions', () => ({
+  pinEventAction: vi.fn(),
+  unpinEventAction: vi.fn(),
 }))
 
 // Mock icons to avoid lucide-react render issues in tests if any
@@ -31,6 +43,7 @@ vi.mock('lucide-react', () => ({
   ExternalLink: () => <div data-testid="icon-external-link" />,
   Fuel: () => <div data-testid="icon-fuel" />,
   Info: () => <div data-testid="icon-info" />,
+  Pin: () => <div data-testid="icon-pin" />,
   RefreshCw: ({ className }: { className?: string }) => (
     <div data-testid="icon-refresh-cw" className={className} />
   ),
@@ -1431,6 +1444,124 @@ describe('EventDetailModal', () => {
         failures: [],
       })
       await Promise.resolve()
+    })
+  })
+
+  describe('admin pin management', () => {
+    const upcomingSyncedEvent = {
+      ...mockEvent,
+      id: 'evt-upcoming-synced',
+      externalId: 999123,
+      startTime: new Date('2099-07-01T14:00:00Z'),
+      endTime: new Date('2099-07-02T14:00:00Z'),
+      pinnedAt: null,
+      pinNote: null,
+      races: [
+        {
+          id: 'race-upcoming-1',
+          startTime: new Date('2099-07-01T14:00:00Z'),
+          endTime: new Date('2099-07-02T14:00:00Z'),
+          registrations: [],
+        },
+      ],
+    }
+
+    it('hides pin controls from non-admin members and for completed events', () => {
+      const { rerender } = render(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal {...defaultProps} isAdmin={false} event={upcomingSyncedEvent as any} />
+        </TimeZoneProvider>
+      )
+      expect(screen.queryByRole('button', { name: /^(Pin|Pinned)$/i })).not.toBeInTheDocument()
+
+      // Completed event also hides pin button for admins
+      const completedEvent = {
+        ...upcomingSyncedEvent,
+        id: 'evt-completed',
+        startTime: new Date('2026-01-10T12:00:00Z'),
+        endTime: new Date('2026-01-10T18:00:00Z'),
+      }
+      rerender(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal {...defaultProps} isAdmin={true} event={completedEvent as any} />
+        </TimeZoneProvider>
+      )
+      expect(screen.queryByRole('button', { name: /^(Pin|Pinned)$/i })).not.toBeInTheDocument()
+    })
+
+    it('allows admins to pin an upcoming synced event with a note, edit the note, and unpin it', async () => {
+      const user = userEvent.setup()
+      mockRouterRefresh.mockClear()
+      vi.mocked(pinEventAction)
+        .mockResolvedValueOnce({
+          success: true,
+          pinnedAt: '2026-12-15T08:00:00.000Z',
+          pinNote: 'Need 2 more GT3 drivers',
+        })
+        .mockResolvedValueOnce({
+          success: true,
+          pinnedAt: '2026-12-15T08:00:00.000Z',
+          pinNote: 'Final stint spot open',
+        })
+      vi.mocked(unpinEventAction).mockResolvedValueOnce({
+        success: true,
+      })
+
+      render(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingSyncedEvent as any} />
+        </TimeZoneProvider>
+      )
+
+      // Open pin dialog
+      await user.click(screen.getByRole('button', { name: /^Pin$/i }))
+      const dialog = screen.getByRole('dialog', { name: /Pin Event/i })
+      expect(dialog).toBeInTheDocument()
+      expect(screen.getByText('0 / 140')).toBeInTheDocument()
+
+      await user.type(screen.getByLabelText(/Pin Note/i), 'Need 2 more GT3 drivers')
+      expect(screen.getByText('23 / 140')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /^Pin Event$/i }))
+
+      await waitFor(() => {
+        expect(pinEventAction).toHaveBeenCalledWith(
+          'evt-upcoming-synced',
+          'Need 2 more GT3 drivers'
+        )
+      })
+      expect(screen.getByRole('button', { name: /^Pinned$/i })).toBeInTheDocument()
+      const notice = screen.getByRole('status', { name: 'Pinned Event Notice' })
+      expect(notice).toHaveTextContent('Pinned')
+      expect(notice).toHaveTextContent('Need 2 more GT3 drivers')
+
+      // Re-open to edit note
+      await user.click(screen.getByRole('button', { name: /^Pinned$/i }))
+      const noteField = screen.getByLabelText(/Pin Note/i)
+      await user.clear(noteField)
+      await user.type(noteField, 'Final stint spot open')
+      await user.click(screen.getByRole('button', { name: /^Save Note$/i }))
+
+      await waitFor(() => {
+        expect(pinEventAction).toHaveBeenLastCalledWith(
+          'evt-upcoming-synced',
+          'Final stint spot open'
+        )
+      })
+      expect(screen.getByRole('status', { name: 'Pinned Event Notice' })).toHaveTextContent(
+        'Final stint spot open'
+      )
+
+      // Re-open and unpin
+      await user.click(screen.getByRole('button', { name: /^Pinned$/i }))
+      await user.click(screen.getByRole('button', { name: /^Unpin Event$/i }))
+
+      await waitFor(() => {
+        expect(unpinEventAction).toHaveBeenCalledWith('evt-upcoming-synced')
+      })
+      expect(screen.getByRole('button', { name: /^Pin$/i })).toBeInTheDocument()
+      expect(screen.queryByRole('status', { name: 'Pinned Event Notice' })).not.toBeInTheDocument()
+      expect(mockRouterRefresh).toHaveBeenCalledTimes(3)
     })
   })
 })

@@ -27,12 +27,19 @@ vi.mock('@/lib/maintenance', () => ({
 }))
 
 const mockImportCustomEventsButton = vi.fn()
+const mockPinnedEventsOverview = vi.fn()
 
 vi.mock('./AddEventButton', () => ({ default: () => <div data-testid="add-event-btn" /> }))
 vi.mock('./ImportCustomEventsButton', () => ({
   default: (props: unknown) => {
     mockImportCustomEventsButton(props)
     return <div data-testid="import-custom-events-btn" />
+  },
+}))
+vi.mock('./PinnedEventsOverview', () => ({
+  default: (props: unknown) => {
+    mockPinnedEventsOverview(props)
+    return <div data-testid="pinned-events-overview" />
   },
 }))
 vi.mock('./ManualEventsList', () => ({ default: () => <div data-testid="manual-events-list" /> }))
@@ -94,7 +101,7 @@ describe('AdminPage', () => {
     expect(getMaintenanceState).not.toHaveBeenCalled()
   })
 
-  it('renders Event Management with wired ImportCustomEventsButton props and Feature Previews placeholder', async () => {
+  it('renders Event Management with wired ImportCustomEventsButton, PinnedEventsOverview, and Feature Previews placeholder', async () => {
     const { verifyAdminSession } = await import('@/lib/auth-guards')
     const prisma = (await import('@/lib/prisma')).default
     const { getMaintenanceState } = await import('@/lib/maintenance')
@@ -106,33 +113,56 @@ describe('AdminPage', () => {
       session: { user: { id: 'admin-1', role: 'ADMIN' } },
     } as never)
     vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce(mockCarClasses as never)
-    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([
-      {
-        id: 'evt-manual-1',
-        name: 'Sebring 12hr',
-        track: 'Sebring',
-        trackConfig: null,
-        description: null,
-        startTime: new Date('2026-03-21T01:00:00.000Z'),
-        endTime: new Date('2026-03-21T13:00:00.000Z'),
-        durationMins: 720,
-        licenseGroup: 3,
-        tempValue: null,
-        tempUnits: null,
-        relHumidity: null,
-        skies: null,
-        precipChance: null,
-        carClasses: mockCarClasses,
-        races: [
-          {
-            id: 'race-1',
-            startTime: new Date('2026-03-21T01:00:00.000Z'),
-            endTime: new Date('2026-03-21T13:00:00.000Z'),
-            _count: { registrations: 2 },
-          },
-        ],
-      },
-    ] as never)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([
+        {
+          id: 'evt-manual-1',
+          name: 'Sebring 12hr',
+          track: 'Sebring',
+          trackConfig: null,
+          description: null,
+          startTime: new Date('2026-03-21T01:00:00.000Z'),
+          endTime: new Date('2026-03-21T13:00:00.000Z'),
+          durationMins: 720,
+          licenseGroup: 3,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+          skies: null,
+          precipChance: null,
+          carClasses: mockCarClasses,
+          races: [
+            {
+              id: 'race-1',
+              startTime: new Date('2026-03-21T01:00:00.000Z'),
+              endTime: new Date('2026-03-21T13:00:00.000Z'),
+              _count: { registrations: 2 },
+            },
+          ],
+        },
+      ] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'evt-pinned-1',
+          name: 'Monza 24hr Special',
+          track: 'Monza',
+          trackConfig: 'GP',
+          startTime: new Date('2099-07-10T12:00:00.000Z'),
+          endTime: new Date('2099-07-11T12:00:00.000Z'),
+          pinnedAt: new Date('2026-12-01T12:00:00.000Z'),
+          pinNote: 'Need 2 more GT3 drivers',
+        },
+        {
+          id: 'evt-pinned-completed',
+          name: 'Completed Daytona 24hr',
+          track: 'Daytona',
+          trackConfig: 'Road',
+          startTime: new Date('2026-01-17T12:00:00.000Z'),
+          endTime: new Date('2026-01-18T12:00:00.000Z'),
+          pinnedAt: new Date('2026-01-01T12:00:00.000Z'),
+          pinNote: 'Should be filtered out',
+        },
+      ] as never)
     vi.mocked(getMaintenanceState).mockResolvedValueOnce({
       enabled: false,
       activatedAt: null,
@@ -149,6 +179,21 @@ describe('AdminPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Admin Panel' })).toBeInTheDocument()
     expect(screen.getByTestId('import-custom-events-btn')).toBeInTheDocument()
     expect(screen.getByTestId('add-event-btn')).toBeInTheDocument()
+    expect(screen.getByTestId('pinned-events-overview')).toBeInTheDocument()
+    expect(mockPinnedEventsOverview).toHaveBeenCalledWith({
+      events: [
+        {
+          id: 'evt-pinned-1',
+          name: 'Monza 24hr Special',
+          track: 'Monza',
+          trackConfig: 'GP',
+          startTime: '2099-07-10T12:00:00.000Z',
+          endTime: '2099-07-11T12:00:00.000Z',
+          pinnedAt: '2026-12-01T12:00:00.000Z',
+          pinNote: 'Need 2 more GT3 drivers',
+        },
+      ],
+    })
     expect(mockImportCustomEventsButton).toHaveBeenCalledWith({
       availableCarClasses: mockCarClasses,
       existingEventNames: ['Sebring 12hr'],

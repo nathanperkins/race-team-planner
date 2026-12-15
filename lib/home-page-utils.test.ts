@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildHomeEventHref,
   buildHomeOpenSignups,
+  buildHomePinnedEvents,
   buildHomeRecentHonors,
   buildHomeScheduleItems,
   formatHomeCountdown,
@@ -10,6 +11,7 @@ import {
   sanitizeIRacePlanUrl,
   selectNextUpRegistration,
   type HomeOpenEventInput,
+  type HomePinnedEventInput,
   type HomeRecentHonorInput,
   type HomeRegistrationInput,
 } from './home-page-utils'
@@ -525,6 +527,119 @@ describe('buildHomeOpenSignups', () => {
     expect(buildHomeOpenSignups([pastOnlyEvent], { viewerUserId: 'user-alice', now: NOW })).toEqual(
       []
     )
+  })
+})
+
+describe('buildHomePinnedEvents', () => {
+  it('filters to active pinned events, orders chronologically by startTime, deduplicates signups, and resolves notes/rulesets/isSignedUp', () => {
+    const events: HomePinnedEventInput[] = [
+      // Later start time, pinned FIRST — should sort SECOND
+      {
+        id: 'evt-monza',
+        name: 'Monza 24hr Special',
+        track: 'Autodromo Nazionale Monza',
+        trackConfig: 'Combined',
+        startTime: new Date('2026-06-12T14:00:00.000Z'),
+        endTime: new Date('2026-06-13T14:00:00.000Z'),
+        pinnedAt: new Date('2026-05-25T10:00:00.000Z'),
+        pinNote: '  Need 2 more GT3 drivers  ',
+        sportingRuleset: 'DTM',
+        races: [
+          {
+            id: 'r-monza-1',
+            startTime: new Date('2026-06-12T14:00:00.000Z'),
+            endTime: new Date('2026-06-13T14:00:00.000Z'),
+            registrations: [{ id: 'reg-bob', userId: 'user-bob' }],
+          },
+        ],
+      },
+      // Earlier start time, pinned SECOND — should sort FIRST
+      {
+        id: 'evt-sebring',
+        name: 'Sebring 12hr',
+        track: 'Sebring International Raceway',
+        trackConfig: 'International',
+        startTime: new Date('2026-06-03T15:00:00.000Z'),
+        endTime: new Date('2026-06-04T03:00:00.000Z'),
+        pinnedAt: new Date('2026-05-30T10:00:00.000Z'),
+        pinNote: '   ',
+        sportingRuleset: 'IMSA',
+        races: [
+          {
+            id: 'r-seb-1',
+            startTime: new Date('2026-06-03T15:00:00.000Z'),
+            endTime: new Date('2026-06-04T03:00:00.000Z'),
+            registrations: [
+              { id: 'reg-1', userId: 'user-alice' },
+              { id: 'reg-2', userId: 'user-bob' },
+            ],
+          },
+          {
+            id: 'r-seb-2',
+            startTime: new Date('2026-06-04T00:00:00.000Z'),
+            endTime: new Date('2026-06-04T03:00:00.000Z'),
+            registrations: [
+              { id: 'reg-3', userId: 'user-alice' }, // Duplicate user across timeslots
+              { id: 'reg-4', userId: null, manualDriverId: 'guest-1' },
+            ],
+          },
+        ],
+      },
+      // Completed pinned event — must be excluded automatically
+      {
+        id: 'evt-past-pinned',
+        name: 'Past Daytona 24hr',
+        track: 'Daytona',
+        startTime: new Date('2026-05-01T12:00:00.000Z'),
+        endTime: new Date('2026-05-02T12:00:00.000Z'),
+        pinnedAt: new Date('2026-04-15T12:00:00.000Z'),
+        pinNote: 'Old note',
+        sportingRuleset: 'IMSA',
+        races: [],
+      },
+      // Unpinned upcoming event — must be excluded
+      {
+        id: 'evt-unpinned',
+        name: 'Spa 6hr',
+        track: 'Spa',
+        startTime: new Date('2026-06-02T12:00:00.000Z'),
+        endTime: new Date('2026-06-02T18:00:00.000Z'),
+        pinnedAt: null,
+        pinNote: null,
+        sportingRuleset: 'NONE',
+        races: [],
+      },
+    ]
+
+    const items = buildHomePinnedEvents(events, { viewerUserId: 'user-alice', now: NOW })
+
+    expect(items).toHaveLength(2)
+    expect(items[0]).toMatchObject({
+      eventId: 'evt-sebring',
+      eventHref: '/events?eventId=evt-sebring',
+      eventName: 'Sebring 12hr',
+      track: 'Sebring International Raceway',
+      trackConfig: 'International',
+      countdownLabel: 'In 2d 3h',
+      isLive: false,
+      driverCount: 3,
+      driverCountLabel: '3 drivers',
+      ruleset: { code: 'IMSA', shortLabel: 'IMSA' },
+      pinNote: null,
+      isSignedUp: true,
+    })
+    expect(items[1]).toMatchObject({
+      eventId: 'evt-monza',
+      eventHref: '/events?eventId=evt-monza',
+      eventName: 'Monza 24hr Special',
+      track: 'Autodromo Nazionale Monza',
+      trackConfig: 'Combined',
+      driverCount: 1,
+      driverCountLabel: '1 driver',
+      ruleset: { code: 'DTM', shortLabel: 'DTM' },
+      pinNote: 'Need 2 more GT3 drivers',
+      isSignedUp: false,
+    })
   })
 })
 

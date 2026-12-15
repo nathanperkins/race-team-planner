@@ -12,6 +12,7 @@ import {
   type HallOfFameParticipationInput,
 } from '@/lib/hall-of-fame-utils'
 import { validateIRacePlanUrl } from '@/lib/iraceplan-utils'
+import { filterAndSortActivePinnedEvents } from '@/lib/pinned-events'
 import { findOverlappingRegistrations, type RegisteredRaceWindow } from '@/lib/registration-utils'
 import { getSportingRulesetInfo, type RulesetVisualTone } from '@/lib/sporting-ruleset'
 import {
@@ -175,6 +176,28 @@ export interface HomeOpenSignupItem {
   driverCount: number
   driverCountLabel: string
   ruleset: HomeRulesetBadge | null
+  isSignedUp: boolean
+}
+
+export interface HomePinnedEventInput extends HomeOpenEventInput {
+  pinnedAt: Date | string | null
+  pinNote?: string | null
+}
+
+export interface HomePinnedEventItem {
+  eventId: string
+  eventHref: string
+  eventName: string
+  track: string
+  trackConfig: string | null
+  startTime: string
+  endTime: string
+  countdownLabel: string
+  isLive: boolean
+  driverCount: number
+  driverCountLabel: string
+  ruleset: HomeRulesetBadge | null
+  pinNote: string | null
   isSignedUp: boolean
 }
 
@@ -645,6 +668,91 @@ export function buildHomeOpenSignups(
   })
 
   return candidates.slice(0, Math.max(0, limit)).map((entry) => entry.item)
+}
+
+/**
+ * Builds chronologically ordered active pinned event view models for the Pit Wall strip.
+ * Excludes unpinned or completed events (`endTime <= now`), orders strictly by
+ * `startTime ASC, pinnedAt ASC, id ASC`, deduplicates drivers across timeslots,
+ * and computes countdown, ruleset badge, optional admin note, and viewer signup state.
+ */
+export function buildHomePinnedEvents(
+  events: ReadonlyArray<HomePinnedEventInput>,
+  options: {
+    viewerUserId: string
+    now?: Date
+  }
+): HomePinnedEventItem[] {
+  const now = options.now ?? new Date()
+  const nowMs = now.getTime()
+  const activePinned = filterAndSortActivePinnedEvents(events, now)
+
+  const items: HomePinnedEventItem[] = []
+
+  for (const event of activePinned) {
+    const upcomingRaces = event.races
+      .map((race) => ({
+        race,
+        start: toDate(race.startTime),
+        end: toDate(race.endTime),
+      }))
+      .filter(
+        (entry): entry is { race: HomeOpenEventInput['races'][number]; start: Date; end: Date } =>
+          Boolean(entry.start && entry.end && entry.end.getTime() > nowMs)
+      )
+      .sort((a, b) => a.start.getTime() - b.start.getTime())
+
+    const eventStart = toDate(event.startTime)
+    const eventEnd = toDate(event.endTime)
+    const displayStart = upcomingRaces[0]?.start ?? eventStart
+    const displayEnd = upcomingRaces[0]?.end ?? eventEnd
+    if (!displayStart || !displayEnd) continue
+
+    const uniqueDrivers = new Set<string>()
+    let isSignedUp = false
+
+    const racesForCounts =
+      upcomingRaces.length > 0 ? upcomingRaces.map((entry) => entry.race) : event.races
+
+    for (const race of racesForCounts) {
+      for (const reg of race.registrations) {
+        if (reg.userId) {
+          uniqueDrivers.add(`u:${reg.userId}`)
+          if (reg.userId === options.viewerUserId) {
+            isSignedUp = true
+          }
+        } else if (reg.manualDriverId) {
+          uniqueDrivers.add(`m:${reg.manualDriverId}`)
+        } else {
+          uniqueDrivers.add(`r:${reg.id}`)
+        }
+      }
+    }
+
+    const driverCount = uniqueDrivers.size
+    const countdownLabel = formatHomeCountdown(displayStart, displayEnd, now)
+    const isLive = nowMs >= displayStart.getTime() && nowMs < displayEnd.getTime()
+    const trimmedNote = event.pinNote?.trim() || null
+
+    items.push({
+      eventId: event.id,
+      eventHref: buildHomeEventHref(event.id),
+      eventName: event.name,
+      track: event.track,
+      trackConfig: event.trackConfig?.trim() || null,
+      startTime: displayStart.toISOString(),
+      endTime: displayEnd.toISOString(),
+      countdownLabel,
+      isLive,
+      driverCount,
+      driverCountLabel: `${driverCount} ${driverCount === 1 ? 'driver' : 'drivers'}`,
+      ruleset: resolveHomeRulesetBadge(event.sportingRuleset),
+      pinNote: trimmedNote,
+      isSignedUp,
+    })
+  }
+
+  return items
 }
 
 /**

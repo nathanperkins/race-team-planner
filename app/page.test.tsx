@@ -54,6 +54,10 @@ vi.mock('@/components/FormattedDate', () => ({
 }))
 
 import { auth } from '@/lib/auth'
+import {
+  PINNED_EVENTS_DISMISSED_STORAGE_KEY,
+  resetDismissedPinnedEventsCacheForTests,
+} from '@/lib/pinned-events'
 import prisma from '@/lib/prisma'
 import HomePage from './page'
 
@@ -129,6 +133,8 @@ describe('HomePage (Pit Wall)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    window.localStorage.removeItem(PINNED_EVENTS_DISMISSED_STORAGE_KEY)
+    resetDismissedPinnedEventsCacheForTests()
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-06-01T12:00:00.000Z'))
     vi.stubEnv('DISCORD_GUILD_ID', 'guild-123')
@@ -616,5 +622,114 @@ describe('HomePage (Pit Wall)', () => {
       fireEvent.blur(trigger)
       expect(wrapper).not.toHaveAttribute('data-dismissed')
     }
+  })
+
+  it('renders Pinned Events strip above Next Up in chronological order, supports dismissal, and omits strip when all dismissed', async () => {
+    mockAuth.mockResolvedValue(aliceSession)
+
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([makeSebringRegistration()] as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+    const sebringPinned = {
+      id: 'evt-sebring',
+      name: 'Sebring 12hr',
+      track: 'Sebring International Raceway',
+      trackConfig: 'International',
+      startTime: new Date('2026-06-03T15:00:00.000Z'),
+      endTime: new Date('2026-06-04T03:00:00.000Z'),
+      pinnedAt: new Date('2026-05-30T10:00:00.000Z'),
+      pinNote: 'Practice server open',
+      sportingRuleset: 'IMSA',
+      races: [
+        {
+          id: 'race-sebring-1',
+          startTime: new Date('2026-06-03T15:00:00.000Z'),
+          endTime: new Date('2026-06-04T03:00:00.000Z'),
+          registrations: [
+            { id: 'reg-1', userId: 'user-alice', manualDriverId: null },
+            { id: 'reg-2', userId: 'user-bob', manualDriverId: null },
+          ],
+        },
+      ],
+    }
+    const monzaPinned = {
+      id: 'evt-monza',
+      name: 'Monza 24hr Special',
+      track: 'Autodromo Nazionale Monza',
+      trackConfig: null,
+      startTime: new Date('2026-06-20T12:00:00.000Z'),
+      endTime: new Date('2026-06-21T12:00:00.000Z'),
+      pinnedAt: new Date('2026-05-20T10:00:00.000Z'),
+      pinNote: 'Need 2 more GT3 drivers',
+      sportingRuleset: 'DTM',
+      races: [
+        {
+          id: 'race-monza-1',
+          startTime: new Date('2026-06-20T12:00:00.000Z'),
+          endTime: new Date('2026-06-21T12:00:00.000Z'),
+          registrations: [{ id: 'reg-3', userId: 'user-charlie', manualDriverId: null }],
+        },
+      ],
+    }
+
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([sebringPinned, monzaPinned] as never)
+      .mockResolvedValueOnce([monzaPinned, sebringPinned] as never)
+
+    const ui = await HomePage()
+    render(ui)
+
+    const pinnedRegion = screen.getByRole('region', { name: 'Pinned Events' })
+    const nextUpRegion = screen.getByRole('region', { name: 'Next Up' })
+    expect(
+      pinnedRegion.compareDocumentPosition(nextUpRegion) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    const items = within(pinnedRegion).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+
+    // Chronological order: Sebring first even though Monza had earlier pinnedAt
+    expect(items[0]).toHaveTextContent('Sebring 12hr')
+    expect(items[0]).toHaveTextContent('Practice server open')
+    expect(items[0]).toHaveTextContent('2 drivers')
+    expect(items[0]).toHaveTextContent('IMSA')
+    expect(items[0]).toHaveTextContent('Signed up')
+    expect(within(items[0]!).getByRole('link', { name: /Event Details/i })).toHaveAttribute(
+      'href',
+      '/events?eventId=evt-sebring'
+    )
+
+    expect(items[1]).toHaveTextContent('Monza 24hr Special')
+    expect(items[1]).toHaveTextContent('Need 2 more GT3 drivers')
+    expect(items[1]).toHaveTextContent('1 driver')
+    expect(items[1]).toHaveTextContent('DTM')
+    expect(items[1]).not.toHaveTextContent('Signed up')
+
+    // Dismiss first pinned event -> switches to single banner for Monza
+    fireEvent.click(within(items[0]!).getByRole('button', { name: /Dismiss Sebring 12hr/i }))
+    expect(within(pinnedRegion).getAllByRole('listitem')).toHaveLength(1)
+    expect(pinnedRegion).not.toHaveTextContent('Sebring 12hr')
+    expect(pinnedRegion).toHaveTextContent('Monza 24hr Special')
+
+    // Dismiss remaining pinned event -> omits Pinned Events section completely with no Show dismissed UI
+    fireEvent.click(
+      within(pinnedRegion).getByRole('button', { name: /Dismiss Monza 24hr Special/i })
+    )
+    expect(screen.queryByRole('region', { name: 'Pinned Events' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Show dismissed/i)).not.toBeInTheDocument()
+  })
+
+  it('omits Pinned Events strip when there are zero active pinned events', async () => {
+    mockAuth.mockResolvedValue(aliceSession)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+    const ui = await HomePage()
+    render(ui)
+
+    expect(screen.queryByRole('region', { name: 'Pinned Events' })).not.toBeInTheDocument()
   })
 })

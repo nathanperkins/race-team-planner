@@ -296,4 +296,47 @@ describe('EventsPage sorting integration', () => {
       })
     )
   })
+
+  it('fetches active pinned events independently of active search filters and passes them to EventsClient', async () => {
+    const prisma = (await import('@/lib/prisma')).default
+    const pinnedEvent = {
+      ...makeDbEvent({
+        id: 'ev-pinned-special',
+        name: 'Monza 24hr Special',
+        startTime: new Date('2099-07-01T12:00:00Z'),
+        durationMins: 1440,
+        registrationCount: 3,
+      }),
+      pinnedAt: new Date('2026-12-01T10:00:00Z'),
+      pinNote: 'Need 2 more GT3 drivers',
+    }
+
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never) // filtered query returns 0 matches
+      .mockResolvedValueOnce([pinnedEvent] as never) // filter-independent pinned query
+
+    const jsx = await EventsPage({
+      searchParams: Promise.resolve({ name: 'NonMatchingFilter' }),
+    })
+    render(jsx)
+
+    expect(prisma.event.findMany).toHaveBeenCalledTimes(2)
+    expect(prisma.event.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          pinnedAt: { not: null },
+          endTime: { gt: expect.any(Date) },
+        }),
+      })
+    )
+    expect(mockEventsClient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        weeks: [],
+        pinnedEvents: [
+          expect.objectContaining({ id: 'ev-pinned-special', pinNote: 'Need 2 more GT3 drivers' }),
+        ],
+      })
+    )
+  })
 })

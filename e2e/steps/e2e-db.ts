@@ -401,6 +401,105 @@ export async function snapshotEventRaceTeamIRacePlanUrls(
   })
 }
 
+interface EventPinSnapshotRow {
+  id: string
+  pinnedAt: string | null
+  pinNote: string | null
+}
+
+/**
+ * Snapshots `Event.pinnedAt` and `Event.pinNote` across all events inside a transaction
+ * and registers an exact, idempotent transactional restore drained by
+ * `restoreE2eDatabaseState()` (or the returned restore function).
+ */
+export async function snapshotEventPinStates(options?: {
+  clearExisting?: boolean
+}): Promise<() => Promise<void>> {
+  const rows = await withE2eTransaction(async (client) => {
+    const result = await client.query<EventPinSnapshotRow>(
+      `
+        SELECT
+          "id",
+          "pinnedAt"::text AS "pinnedAt",
+          "pinNote"
+        FROM "Event"
+      `
+    )
+    if (options?.clearExisting) {
+      await client.query(
+        `UPDATE "Event" SET "pinnedAt" = NULL, "pinNote" = NULL WHERE "pinnedAt" IS NOT NULL OR "pinNote" IS NOT NULL`
+      )
+    }
+    return result.rows
+  })
+
+  if (rows.length === 0) {
+    return async () => {}
+  }
+
+  return registerPendingRestore(async (client) => {
+    await client.query(
+      `
+        UPDATE "Event" AS e
+        SET "pinnedAt" = v."pinnedAt",
+            "pinNote" = v."pinNote"
+        FROM UNNEST($1::text[], $2::timestamp[], $3::text[]) AS v(id, "pinnedAt", "pinNote")
+        WHERE e."id" = v.id
+      `,
+      [rows.map((row) => row.id), rows.map((row) => row.pinnedAt), rows.map((row) => row.pinNote)]
+    )
+  })
+}
+
+/**
+ * Sets `Event.pinnedAt` and `Event.pinNote` for a single event in the local E2E database.
+ */
+export async function setEventPinState(
+  eventId: string,
+  state: { pinnedAt: Date | null; pinNote: string | null }
+): Promise<void> {
+  await withE2eTransaction(async (client) => {
+    const result = await client.query(
+      `
+        UPDATE "Event"
+        SET "pinnedAt" = $2,
+            "pinNote" = $3
+        WHERE "id" = $1
+      `,
+      [eventId, state.pinnedAt, state.pinNote]
+    )
+    if (result.rowCount !== 1) {
+      throw new Error(
+        `Expected to update pin state for 1 event "${eventId}", updated ${result.rowCount}`
+      )
+    }
+  })
+}
+
+/**
+ * Reads `Event.pinnedAt` and `Event.pinNote` for a single event from the local E2E database.
+ */
+export async function getEventPinState(
+  eventId: string
+): Promise<{ pinnedAt: Date | null; pinNote: string | null } | null> {
+  return withE2eDb(async (client) => {
+    const result = await client.query<{ pinnedAt: Date | null; pinNote: string | null }>(
+      `
+        SELECT "pinnedAt", "pinNote"
+        FROM "Event"
+        WHERE "id" = $1
+      `,
+      [eventId]
+    )
+    const row = result.rows[0]
+    if (!row) return null
+    return {
+      pinnedAt: row.pinnedAt ? new Date(row.pinnedAt) : null,
+      pinNote: row.pinNote ?? null,
+    }
+  })
+}
+
 /**
  * Restores all pending E2E database snapshots atomically in reverse (LIFO) order.
  * Safe to call repeatedly and leaves snapshots queued if the SQL transaction fails.

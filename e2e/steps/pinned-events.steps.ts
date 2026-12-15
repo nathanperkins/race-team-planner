@@ -15,23 +15,53 @@ import {
   type PinnedEventsDb,
   type UnpinEventActionResult,
 } from '../../lib/services/pinned-events-service'
+import {
+  getEventPinState,
+  restoreE2eDatabaseState,
+  setEventPinState,
+  snapshotEventPinStates,
+} from './e2e-db'
 
-const { Given, When, Then } = createBdd()
+const { Given, When, Then, After } = createBdd()
 
-const PENDING_IMPLEMENTATION = 'Pending implementation (#521)'
 const SCENARIO_NOW = new Date('2026-07-15T12:00:00.000Z')
 const UPCOMING_EVENT_END = new Date('2026-07-25T18:00:00.000Z')
 
-function pending(detail?: string): never {
-  throw new Error(detail ? `${PENDING_IMPLEMENTATION}: ${detail}` : PENDING_IMPLEMENTATION)
-}
+const SEED_SEBRING_EVENT = {
+  id: 'cmk4taiyi0000kko837utrgwg',
+  name: '[MOCK] Sebring 12hr',
+  shortName: 'Sebring 12hr',
+  ruleset: 'IMSA',
+} as const
+
+const SEED_MONZA_EVENT = {
+  id: 'seed_event_monza_24hr',
+  name: '[MOCK] Monza 24hr Special',
+  shortName: 'Monza 24hr Special',
+  ruleset: 'DTM',
+} as const
+
+const SEED_COMPLETED_PETIT_EVENT = {
+  id: 'seed_event_petit_2026',
+  name: '[MOCK] Petit Le Mans 6hr',
+  shortName: 'Petit Le Mans 6hr',
+} as const
 
 interface MergeEventFixture extends MergeEventInput {
   pinnedAt: Date | null
   pinNote: string | null
 }
 
-interface PinnedEventsBackendState {
+interface BrowserPinnedEventFixture {
+  id: string
+  name: string
+  shortName: string
+  note: string | null
+  ruleset?: string
+  isRegistered?: boolean
+}
+
+interface PinnedEventsScenarioState {
   events: Map<string, PinnedEventRecord>
   initialSnapshots: Map<string, PinnedEventRecord>
   updateCallCount: number
@@ -44,11 +74,19 @@ interface PinnedEventsBackendState {
   mergedTargetPinState?: EventPinState
   discordCalls: string[]
   fetchCalls: string[]
+  // Browser scenario tracking
+  browserTargetEvent?: BrowserPinnedEventFixture
+  browserPinnedEvents: BrowserPinnedEventFixture[]
+  browserDismissedEvent?: BrowserPinnedEventFixture
+  browserRemainingEvent?: BrowserPinnedEventFixture
+  browserCompletedEvent?: BrowserPinnedEventFixture
+  browserSavedNote?: string
 }
 
-const scenarioStates = new WeakMap<TestInfo, PinnedEventsBackendState>()
+const scenarioStates = new WeakMap<TestInfo, PinnedEventsScenarioState>()
+const dbMutatedTests = new WeakSet<TestInfo>()
 
-function getState(testInfo: TestInfo): PinnedEventsBackendState {
+function getState(testInfo: TestInfo): PinnedEventsScenarioState {
   let state = scenarioStates.get(testInfo)
   if (!state) {
     state = {
@@ -59,18 +97,32 @@ function getState(testInfo: TestInfo): PinnedEventsBackendState {
       nonAdminResults: [],
       discordCalls: [],
       fetchCalls: [],
+      browserPinnedEvents: [],
     }
     scenarioStates.set(testInfo, state)
   }
   return state
 }
 
-function registerEvent(state: PinnedEventsBackendState, record: PinnedEventRecord): void {
+async function prepareCleanPinDatabase(testInfo: TestInfo): Promise<void> {
+  if (!dbMutatedTests.has(testInfo)) {
+    await snapshotEventPinStates({ clearExisting: true })
+    dbMutatedTests.add(testInfo)
+  }
+}
+
+// Keep After free of `{ page }` so pure-Node scenarios never launch a browser.
+After(async ({ $testInfo }) => {
+  if (!dbMutatedTests.has($testInfo)) return
+  await restoreE2eDatabaseState()
+})
+
+function registerEvent(state: PinnedEventsScenarioState, record: PinnedEventRecord): void {
   state.events.set(record.id, { ...record })
   state.initialSnapshots.set(record.id, { ...record })
 }
 
-function createInMemoryPinnedEventsDb(state: PinnedEventsBackendState): PinnedEventsDb {
+function createInMemoryPinnedEventsDb(state: PinnedEventsScenarioState): PinnedEventsDb {
   return {
     event: {
       findUnique: async ({ where }) => {
@@ -125,7 +177,7 @@ function makeMergeFixture(
   }
 }
 
-function executeInMemoryMergePinCarryover(state: PinnedEventsBackendState): void {
+function executeInMemoryMergePinCarryover(state: PinnedEventsScenarioState): void {
   const source = state.mergeSource
   const target = state.mergeTarget
   if (!source || !target) {
@@ -160,35 +212,146 @@ function executeInMemoryMergePinCarryover(state: PinnedEventsBackendState): void
 
 Given(
   'two upcoming events are pinned in non-chronological pin order including one I am registered for and one with an admin note',
-  async () => {
-    pending()
+  async ({ $testInfo }) => {
+    await prepareCleanPinDatabase($testInfo)
+    const state = getState($testInfo)
+
+    // Pin Monza (later start date) FIRST with an earlier pinnedAt timestamp
+    const monzaNote = 'Need 2 more GT3 drivers for night stints'
+    await setEventPinState(SEED_MONZA_EVENT.id, {
+      pinnedAt: new Date('2026-12-01T10:00:00.000Z'),
+      pinNote: monzaNote,
+    })
+
+    // Pin Sebring (sooner start date, Alice is registered) SECOND with a later pinnedAt timestamp
+    const sebringNote = 'Practice server opens Wednesday'
+    await setEventPinState(SEED_SEBRING_EVENT.id, {
+      pinnedAt: new Date('2026-12-05T10:00:00.000Z'),
+      pinNote: sebringNote,
+    })
+
+    // Expected display order is chronological by event start time: Sebring first, Monza second
+    state.browserPinnedEvents = [
+      {
+        ...SEED_SEBRING_EVENT,
+        note: sebringNote,
+        isRegistered: true,
+      },
+      {
+        ...SEED_MONZA_EVENT,
+        note: monzaNote,
+        isRegistered: false,
+      },
+    ]
   }
 )
 
-Given('an upcoming event is pinned with an admin note', async () => {
-  pending()
+Given('an upcoming event is pinned with an admin note', async ({ $testInfo }) => {
+  await prepareCleanPinDatabase($testInfo)
+  const state = getState($testInfo)
+
+  const note = 'Signups close next Friday — reserve your GT3 slot'
+  await setEventPinState(SEED_MONZA_EVENT.id, {
+    pinnedAt: new Date('2026-12-02T12:00:00.000Z'),
+    pinNote: note,
+  })
+
+  state.browserTargetEvent = {
+    ...SEED_MONZA_EVENT,
+    note,
+  }
 })
 
-Given('two upcoming events are pinned', async () => {
-  pending()
+Given('two upcoming events are pinned', async ({ $testInfo }) => {
+  await prepareCleanPinDatabase($testInfo)
+  const state = getState($testInfo)
+
+  await setEventPinState(SEED_SEBRING_EVENT.id, {
+    pinnedAt: new Date('2026-12-02T10:00:00.000Z'),
+    pinNote: 'Sebring briefing at 18:00 UTC',
+  })
+  await setEventPinState(SEED_MONZA_EVENT.id, {
+    pinnedAt: new Date('2026-12-03T10:00:00.000Z'),
+    pinNote: 'Monza endurance roster open',
+  })
+
+  state.browserPinnedEvents = [
+    { ...SEED_SEBRING_EVENT, note: 'Sebring briefing at 18:00 UTC' },
+    { ...SEED_MONZA_EVENT, note: 'Monza endurance roster open' },
+  ]
 })
 
-Given('an upcoming event is pinned and I have dismissed it in my browser', async () => {
-  pending()
+Given(
+  'an upcoming event is pinned and I have dismissed it in my browser',
+  async ({ page, $testInfo }) => {
+    await prepareCleanPinDatabase($testInfo)
+    const state = getState($testInfo)
+
+    const note = 'Initial Monza pin before dismissal'
+    await setEventPinState(SEED_MONZA_EVENT.id, {
+      pinnedAt: new Date('2026-12-02T12:00:00.000Z'),
+      pinNote: note,
+    })
+
+    state.browserTargetEvent = {
+      ...SEED_MONZA_EVENT,
+      note,
+    }
+
+    await page.goto('/')
+    const pinnedSection = page.getByRole('region', { name: 'Pinned Events' })
+    await expect(pinnedSection).toBeVisible()
+    await expect(pinnedSection).toContainText(SEED_MONZA_EVENT.shortName)
+
+    const dismissButton = pinnedSection.getByRole('button', {
+      name: new RegExp(`Dismiss.*${SEED_MONZA_EVENT.shortName}`, 'i'),
+    })
+    await dismissButton.click()
+
+    await expect(pinnedSection).toHaveCount(0)
+  }
+)
+
+Given('a pinned event whose final race end time has passed', async ({ $testInfo }) => {
+  await prepareCleanPinDatabase($testInfo)
+  const state = getState($testInfo)
+
+  const historicalNote = 'Completed event pin retained for audit'
+  await setEventPinState(SEED_COMPLETED_PETIT_EVENT.id, {
+    pinnedAt: new Date('2026-10-01T12:00:00.000Z'),
+    pinNote: historicalNote,
+  })
+
+  state.browserCompletedEvent = {
+    ...SEED_COMPLETED_PETIT_EVENT,
+    note: historicalNote,
+  }
 })
 
-Given('a pinned event whose final race end time has passed', async () => {
-  pending()
-})
+Given('an upcoming event is pinned with an initial admin note', async ({ $testInfo }) => {
+  await prepareCleanPinDatabase($testInfo)
+  const state = getState($testInfo)
 
-Given('an upcoming event is pinned with an initial admin note', async () => {
-  pending()
+  const initialNote = 'Initial Monza admin callout'
+  await setEventPinState(SEED_MONZA_EVENT.id, {
+    pinnedAt: new Date('2026-12-02T12:00:00.000Z'),
+    pinNote: initialNote,
+  })
+
+  state.browserTargetEvent = {
+    ...SEED_MONZA_EVENT,
+    note: initialNote,
+  }
 })
 
 Given('an upcoming event exists', async ({ $testInfo }) => {
   const state = getState($testInfo)
   state.upcomingEventId = 'evt_upcoming_unpinned'
   state.pinnedUpcomingEventId = 'evt_upcoming_pinned'
+  state.browserTargetEvent = {
+    ...SEED_MONZA_EVENT,
+    note: null,
+  }
   registerEvent(state, {
     id: state.upcomingEventId,
     endTime: UPCOMING_EVENT_END,
@@ -299,39 +462,122 @@ Given(
 
 When(
   'I open Event Details for an upcoming unpinned event and pin it with note {string}',
-  async ({ $testInfo }, note: string) => {
-    pending(`${$testInfo.title} (${note})`)
+  async ({ page, $testInfo }, note: string) => {
+    await prepareCleanPinDatabase($testInfo)
+    const state = getState($testInfo)
+
+    state.browserTargetEvent = {
+      ...SEED_MONZA_EVENT,
+      note,
+    }
+    state.browserSavedNote = note
+
+    await page.goto(`/events?eventId=${encodeURIComponent(SEED_MONZA_EVENT.id)}`)
+    await expect(page.getByRole('heading', { level: 1, name: SEED_MONZA_EVENT.name })).toBeVisible()
+
+    const pinButton = page.getByRole('button', { name: /^Pin$/i })
+    await expect(pinButton).toBeVisible()
+    await pinButton.click()
+
+    const dialog = page.getByRole('dialog', { name: /Pin Event/i })
+    await expect(dialog).toBeVisible()
+
+    const noteTextarea = dialog.getByLabel(/Pin Note/i)
+    await noteTextarea.fill(note)
+
+    await dialog.getByRole('button', { name: /^Pin Event$/i }).click()
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 })
   }
 )
 
 When(
   'I apply an event filter that excludes the pinned event from the weekly schedule',
-  async () => {
-    pending()
+  async ({ page, $testInfo }) => {
+    const state = getState($testInfo)
+    const pinnedEvent = state.browserTargetEvent
+    expect(pinnedEvent).toBeTruthy()
+
+    const searchInput = page.getByLabel(/Event \/ Track/i)
+    await expect(searchInput).toBeVisible()
+    await searchInput.fill('Sebring')
+
+    await expect(page).toHaveURL(/name=Sebring/)
+    await expect(
+      page.locator('[class*="weekGrid"]').getByRole('button', { name: /Sebring 12hr/i })
+    ).toBeVisible()
+    await expect(
+      page
+        .locator('[class*="weekGrid"]')
+        .getByRole('button', { name: new RegExp(pinnedEvent!.shortName, 'i') })
+    ).toHaveCount(0)
   }
 )
 
-When('I dismiss the first pinned event from Pit Wall', async () => {
-  pending()
+When('I dismiss the first pinned event from Pit Wall', async ({ page, $testInfo }) => {
+  const state = getState($testInfo)
+  const [firstEvent, secondEvent] = state.browserPinnedEvents
+  expect(firstEvent).toBeTruthy()
+  expect(secondEvent).toBeTruthy()
+
+  state.browserDismissedEvent = firstEvent
+  state.browserRemainingEvent = secondEvent
+
+  const pinnedSection = page.getByRole('region', { name: 'Pinned Events' })
+  await expect(pinnedSection).toBeVisible()
+
+  const firstItem = pinnedSection.getByRole('listitem').first()
+  await expect(firstItem).toContainText(firstEvent.shortName)
+  await firstItem.getByRole('button', { name: /Dismiss/i }).click()
 })
 
-When('an admin unpins that event and later re-pins it', async () => {
-  pending()
+When('an admin unpins that event and later re-pins it', async ({ $testInfo }) => {
+  const state = getState($testInfo)
+  const target = state.browserTargetEvent
+  expect(target).toBeTruthy()
+
+  await setEventPinState(target!.id, {
+    pinnedAt: null,
+    pinNote: null,
+  })
+
+  await setEventPinState(target!.id, {
+    pinnedAt: new Date('2026-12-10T15:00:00.000Z'),
+    pinNote: 'Re-pinned with a fresh callout note',
+  })
 })
 
 When(
   'I update the pin note to {string} from the Admin Panel',
-  async ({ $testInfo }, updatedNote: string) => {
-    pending(`${$testInfo.title} (${updatedNote})`)
+  async ({ page, $testInfo }, updatedNote: string) => {
+    const state = getState($testInfo)
+    const target = state.browserTargetEvent
+    expect(target).toBeTruthy()
+
+    const overview = page.getByRole('region', { name: 'Pinned Events' })
+    await expect(overview).toBeVisible()
+
+    await overview.getByRole('button', { name: /^Edit Note$/i }).click()
+    const input = overview.getByLabel(new RegExp(`Pin note for`, 'i'))
+    await expect(input).toBeVisible()
+    await input.fill(updatedNote)
+
+    await overview.getByRole('button', { name: /^Save$/i }).click()
+    state.browserSavedNote = updatedNote
   }
 )
 
-When('I unpin that event from the Admin Panel', async () => {
-  pending()
+When('I unpin that event from the Admin Panel', async ({ page }) => {
+  const overview = page.getByRole('region', { name: 'Pinned Events' })
+  await expect(overview).toBeVisible()
+  await overview.getByRole('button', { name: /^Unpin$/i }).click()
 })
 
-When('I open Event Details for that upcoming event', async () => {
-  pending()
+When('I open Event Details for that upcoming event', async ({ page, $testInfo }) => {
+  const state = getState($testInfo)
+  const target = state.browserTargetEvent ?? { ...SEED_MONZA_EVENT, note: null }
+
+  await page.goto(`/events?eventId=${encodeURIComponent(target.id)}`)
+  await expect(page.getByRole('heading', { level: 1, name: target.name })).toBeVisible()
 })
 
 When(
@@ -435,111 +681,264 @@ When(
 
 Then(
   'Event Details displays the {string} state and saved pin note for that event',
-  async ({ $testInfo }, stateLabel: string) => {
-    pending(`${$testInfo.title} (${stateLabel})`)
+  async ({ page, $testInfo }, stateLabel: string) => {
+    const state = getState($testInfo)
+    expect(state.browserSavedNote).toBeTruthy()
+
+    await expect(
+      page.getByRole('button', { name: new RegExp(`^${stateLabel}$`, 'i') })
+    ).toBeVisible()
+    const pinnedNotice = page.getByRole('status', { name: 'Pinned Event Notice' })
+    await expect(pinnedNotice).toBeVisible()
+    await expect(pinnedNotice).toContainText(stateLabel)
+    await expect(pinnedNotice).toContainText(state.browserSavedNote!)
   }
 )
 
 Then(
   'the {string} strip appears above the {string} section on Pit Wall',
-  async ({ $testInfo }, pinnedSection: string, nextUpSection: string) => {
-    pending(`${$testInfo.title} (${pinnedSection}, ${nextUpSection})`)
+  async ({ page }, pinnedSectionName: string, nextUpSectionName: string) => {
+    const pinnedSection = page.getByRole('region', { name: pinnedSectionName })
+    const nextUpSection = page.getByRole('region', { name: nextUpSectionName })
+
+    await expect(pinnedSection).toBeVisible()
+    await expect(nextUpSection).toBeVisible()
+
+    const [pinnedBox, nextUpBox] = await Promise.all([
+      pinnedSection.boundingBox(),
+      nextUpSection.boundingBox(),
+    ])
+    expect(pinnedBox).not.toBeNull()
+    expect(nextUpBox).not.toBeNull()
+    expect(pinnedBox!.y + pinnedBox!.height).toBeLessThanOrEqual(nextUpBox!.y + 2)
   }
 )
 
 Then(
   'the pinned events appear in chronological start time order with their admin notes, signup counts, ruleset badges, and Event Details links',
-  async () => {
-    pending()
+  async ({ page, $testInfo }) => {
+    const state = getState($testInfo)
+    const expectedEvents = state.browserPinnedEvents
+    expect(expectedEvents.length).toBeGreaterThanOrEqual(2)
+
+    const pinnedSection = page.getByRole('region', { name: 'Pinned Events' })
+    const items = pinnedSection.getByRole('listitem')
+    await expect(items).toHaveCount(expectedEvents.length)
+
+    for (let i = 0; i < expectedEvents.length; i++) {
+      const expected = expectedEvents[i]
+      const card = items.nth(i)
+      await expect(card).toContainText(expected.shortName)
+      await expect(card).toContainText(/\d+\s+drivers?/i)
+      if (expected.note) {
+        await expect(card).toContainText(expected.note)
+      }
+      if (expected.ruleset) {
+        await expect(card).toContainText(expected.ruleset)
+      }
+      const detailsLink = card.getByRole('link', { name: /Event Details/i })
+      await expect(detailsLink).toBeVisible()
+      await expect(detailsLink).toHaveAttribute(
+        'href',
+        `/events?eventId=${encodeURIComponent(expected.id)}`
+      )
+    }
   }
 )
 
 Then(
   'the pinned event I am registered for displays a {string} indicator',
-  async ({ $testInfo }, label: string) => {
-    pending(`${$testInfo.title} (${label})`)
+  async ({ page, $testInfo }, label: string) => {
+    const state = getState($testInfo)
+    const registeredEvent = state.browserPinnedEvents.find((event) => event.isRegistered)
+    const unregisteredEvent = state.browserPinnedEvents.find((event) => !event.isRegistered)
+    expect(registeredEvent).toBeTruthy()
+    expect(unregisteredEvent).toBeTruthy()
+
+    const pinnedSection = page.getByRole('region', { name: 'Pinned Events' })
+    const registeredCard = pinnedSection
+      .getByRole('listitem')
+      .filter({ hasText: registeredEvent!.shortName })
+    const unregisteredCard = pinnedSection
+      .getByRole('listitem')
+      .filter({ hasText: unregisteredEvent!.shortName })
+
+    await expect(registeredCard).toContainText(label)
+    await expect(unregisteredCard).not.toContainText(label)
   }
 )
 
 Then(
   'the pinned event appears in its chronological week card with a {string} badge',
-  async ({ $testInfo }, badgeLabel: string) => {
-    pending(`${$testInfo.title} (${badgeLabel})`)
+  async ({ page, $testInfo }, badgeLabel: string) => {
+    const state = getState($testInfo)
+    const target = state.browserTargetEvent
+    expect(target).toBeTruthy()
+
+    const weeklyRow = page
+      .locator('[class*="weekGrid"]')
+      .getByRole('button', { name: new RegExp(target!.shortName, 'i') })
+    await expect(weeklyRow).toBeVisible()
+    await expect(weeklyRow).toContainText(badgeLabel)
   }
 )
 
 Then(
   'the {string} section displays the pinned event with its pin note and Event Details action above the filtered results',
-  async ({ $testInfo }, sectionName: string) => {
-    pending(`${$testInfo.title} (${sectionName})`)
+  async ({ page, $testInfo }, sectionName: string) => {
+    const state = getState($testInfo)
+    const target = state.browserTargetEvent
+    expect(target).toBeTruthy()
+
+    const pinnedSection = page.getByRole('region', { name: sectionName })
+    const weekGrid = page.locator('[class*="weekGrid"]')
+    await expect(pinnedSection).toBeVisible()
+    await expect(weekGrid).toBeVisible()
+
+    const [pinnedBox, gridBox] = await Promise.all([
+      pinnedSection.boundingBox(),
+      weekGrid.boundingBox(),
+    ])
+    expect(pinnedBox).not.toBeNull()
+    expect(gridBox).not.toBeNull()
+    expect(pinnedBox!.y + pinnedBox!.height).toBeLessThanOrEqual(gridBox!.y + 2)
+
+    await expect(pinnedSection).toContainText(target!.shortName)
+    if (target!.note) {
+      await expect(pinnedSection).toContainText(target!.note)
+    }
+
+    const eventCardButton = pinnedSection
+      .locator('button[class*="pinnedEventRow"]')
+      .filter({ hasText: target!.shortName })
+      .first()
+    await expect(eventCardButton).toBeVisible()
+    await eventCardButton.click()
+
+    await expect(page.getByRole('heading', { level: 1, name: target!.name })).toBeVisible()
   }
 )
 
 Then(
   'the dismissed pinned event is hidden from Pit Wall while the other pinned event remains visible',
-  async () => {
-    pending()
+  async ({ page, $testInfo }) => {
+    const state = getState($testInfo)
+    const dismissed = state.browserDismissedEvent!
+    const remaining = state.browserRemainingEvent!
+
+    const pinnedSection = page.getByRole('region', { name: 'Pinned Events' })
+    await expect(pinnedSection).toBeVisible()
+    await expect(pinnedSection).not.toContainText(dismissed.shortName)
+    await expect(pinnedSection).toContainText(remaining.shortName)
+    await expect(page.getByText(/Show dismissed/i)).toHaveCount(0)
   }
 )
 
 Then(
   'the dismissed pinned event is also hidden from the {string} section on {string} while remaining in its chronological week',
-  async ({ $testInfo }, sectionName: string, path: string) => {
-    pending(`${$testInfo.title} (${sectionName}, ${path})`)
+  async ({ page, $testInfo }, sectionName: string, path: string) => {
+    const state = getState($testInfo)
+    const dismissed = state.browserDismissedEvent!
+    const remaining = state.browserRemainingEvent!
+
+    await expect(page).toHaveURL(new RegExp(`${path.replace('/', '\\/')}(?:\\?|$)`))
+
+    const pinnedSection = page.getByRole('region', { name: sectionName })
+    await expect(pinnedSection).toBeVisible()
+    await expect(pinnedSection).not.toContainText(dismissed.shortName)
+    await expect(pinnedSection).toContainText(remaining.shortName)
+    await expect(page.getByText(/Show dismissed/i)).toHaveCount(0)
+
+    const weeklyRow = page
+      .locator('[class*="weekGrid"]')
+      .getByRole('button', { name: new RegExp(dismissed.shortName, 'i') })
+    await expect(weeklyRow).toBeVisible()
   }
 )
 
 Then(
   'the re-pinned event remains dismissed and hidden from the {string} strip in my browser',
-  async ({ $testInfo }, stripName: string) => {
-    pending(`${$testInfo.title} (${stripName})`)
+  async ({ page }, stripName: string) => {
+    await expect(page.getByRole('heading', { level: 1, name: 'Pit Wall' })).toBeVisible()
+    await expect(page.getByRole('region', { name: stripName })).toHaveCount(0)
+    await expect(page.getByText(/Show dismissed/i)).toHaveCount(0)
   }
 )
 
 Then(
   'the completed pinned event is not displayed in the {string} strip',
-  async ({ $testInfo }, stripName: string) => {
-    pending(`${$testInfo.title} (${stripName})`)
+  async ({ page }, stripName: string) => {
+    await expect(page.getByRole('heading', { level: 1, name: 'Pit Wall' })).toBeVisible()
+    await expect(page.getByRole('region', { name: stripName })).toHaveCount(0)
   }
 )
 
 Then(
   'the completed pinned event is not displayed in the {string} section',
-  async ({ $testInfo }, sectionName: string) => {
-    pending(`${$testInfo.title} (${sectionName})`)
+  async ({ page }, sectionName: string) => {
+    await expect(page.getByRole('heading', { level: 1, name: 'Upcoming Events' })).toBeVisible()
+    await expect(page.getByRole('region', { name: sectionName })).toHaveCount(0)
   }
 )
 
 Then(
   'the completed event retains its stored pin metadata without destructive cleanup',
-  async () => {
-    pending()
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const completed = state.browserCompletedEvent
+    expect(completed).toBeTruthy()
+
+    const stored = await getEventPinState(completed!.id)
+    expect(stored).not.toBeNull()
+    expect(stored!.pinnedAt).not.toBeNull()
+    expect(stored!.pinNote).toBe(completed!.note)
   }
 )
 
 Then(
   'the Admin Panel lists the active pinned event in the {string} overview',
-  async ({ $testInfo }, overviewName: string) => {
-    pending(`${$testInfo.title} (${overviewName})`)
+  async ({ page, $testInfo }, overviewName: string) => {
+    const state = getState($testInfo)
+    const target = state.browserTargetEvent
+    expect(target).toBeTruthy()
+
+    const overview = page.getByRole('region', { name: overviewName })
+    await expect(overview).toBeVisible()
+    await expect(overview).toContainText(target!.shortName)
+    if (target!.note) {
+      await expect(overview).toContainText(target!.note)
+    }
   }
 )
 
 Then(
   'the Admin Panel shows the updated pin note {string} for that event',
-  async ({ $testInfo }, note: string) => {
-    pending(`${$testInfo.title} (${note})`)
+  async ({ page }, note: string) => {
+    const overview = page.getByRole('region', { name: 'Pinned Events' })
+    await expect(overview).toBeVisible()
+    await expect(overview).toContainText(note, { timeout: 15_000 })
   }
 )
 
 Then(
   'the unpinned event no longer appears in the {string} overview or on Pit Wall',
-  async ({ $testInfo }, overviewName: string) => {
-    pending(`${$testInfo.title} (${overviewName})`)
+  async ({ page, $testInfo }, overviewName: string) => {
+    const state = getState($testInfo)
+    const target = state.browserTargetEvent
+    expect(target).toBeTruthy()
+
+    const overview = page.getByRole('region', { name: overviewName })
+    await expect(overview).toBeVisible()
+    await expect(overview).not.toContainText(target!.shortName)
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1, name: 'Pit Wall' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Pinned Events' })).toHaveCount(0)
   }
 )
 
-Then('no pin management control is visible to me', async () => {
-  pending()
+Then('no pin management control is visible to me', async ({ page }) => {
+  await expect(page.getByRole('button', { name: /^(Pin|Pinned)$/i })).toHaveCount(0)
 })
 
 Then(
@@ -593,7 +992,14 @@ Then('no Discord notifications or thread updates are triggered', async ({ $testI
 
 Then(
   'the {string} strip renders cleanly on mobile without horizontal overflow',
-  async ({ $testInfo }, stripName: string) => {
-    pending(`${$testInfo.title} (${stripName})`)
+  async ({ page }, stripName: string) => {
+    const pinnedSection = page.getByRole('region', { name: stripName })
+    await expect(pinnedSection).toBeVisible()
+    await expect(pinnedSection.getByRole('listitem')).toHaveCount(2)
+
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    )
+    expect(hasHorizontalOverflow).toBe(false)
   }
 )
