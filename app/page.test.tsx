@@ -342,7 +342,7 @@ describe('HomePage (Pit Wall)', () => {
     expect(scheduleItems[1]).toHaveTextContent('Overlap')
     expect(within(scheduleRegion).getByRole('link', { name: /View all/i })).toHaveAttribute(
       'href',
-      '/users/user-alice/registrations?filter=upcoming'
+      '/drivers/user-alice?tab=scheduled'
     )
 
     // Open Signups card
@@ -474,7 +474,7 @@ describe('HomePage (Pit Wall)', () => {
     ).toHaveAttribute('href', '/events')
     expect(
       within(scheduleRegion).getByRole('link', { name: /View past registrations/i })
-    ).toHaveAttribute('href', '/users/user-alice/registrations')
+    ).toHaveAttribute('href', '/drivers/user-alice?tab=completed')
 
     const honorsRegion = screen.getByRole('region', { name: 'Latest Team Honors' })
     expect(honorsRegion).toHaveTextContent(
@@ -510,7 +510,7 @@ describe('HomePage (Pit Wall)', () => {
     ).toHaveAttribute('href', '/events')
     expect(
       within(scheduleRegion).getByRole('link', { name: /View past registrations/i })
-    ).toHaveAttribute('href', '/users/user-alice/registrations')
+    ).toHaveAttribute('href', '/drivers/user-alice?tab=completed')
 
     const openRegion = screen.getByRole('region', { name: 'Open Signups' })
     expect(openRegion).toHaveTextContent(

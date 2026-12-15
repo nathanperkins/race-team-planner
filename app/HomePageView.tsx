@@ -137,8 +137,9 @@ export default function HomePageView({
     [pinnedEvents, isDismissed]
   )
   const nextCommunityEvent = openSignups[0] ?? null
-  const registrationsHref = `/users/${encodeURIComponent(userId)}/registrations`
-  const upcomingRegistrationsHref = `${registrationsHref}?filter=upcoming`
+  const driverHubHref = `/drivers/${encodeURIComponent(userId)}`
+  const scheduledRegistrationsHref = `${driverHubHref}?tab=scheduled`
+  const completedRegistrationsHref = `${driverHubHref}?tab=completed`
   const displayName = userName?.trim() || null
   const normalizedClubName = clubName?.trim() || null
   const honorsHeading = normalizedClubName
@@ -169,9 +170,9 @@ export default function HomePageView({
               <Calendar size={15} aria-hidden="true" />
               Browse Events
             </Link>
-            <Link href={registrationsHref} className={styles.headerActionSecondary}>
+            <Link href={driverHubHref} className={styles.headerActionSecondary}>
               <CalendarCheck size={15} aria-hidden="true" />
-              My Registrations
+              Driver Hub
             </Link>
           </div>
         </header>
@@ -375,7 +376,7 @@ export default function HomePageView({
                       </a>
                     )}
 
-                    <Link href={registrationsHref} className={styles.heroGhostLink}>
+                    <Link href={driverHubHref} className={styles.heroGhostLink}>
                       Manage Schedule
                     </Link>
                   </div>
@@ -521,7 +522,7 @@ export default function HomePageView({
                 <h2 className={styles.cardTitle}>Your Schedule</h2>
                 <CardInfoTooltip label="Your Schedule" content={SCHEDULE_CARD_TOOLTIP} />
               </div>
-              <Link href={upcomingRegistrationsHref} className={styles.cardLink}>
+              <Link href={scheduledRegistrationsHref} className={styles.cardLink}>
                 View all
                 <ArrowRight size={13} aria-hidden="true" />
               </Link>
@@ -586,7 +587,7 @@ export default function HomePageView({
                     Explore open events
                     <ArrowRight size={13} aria-hidden="true" />
                   </Link>
-                  <Link href={registrationsHref} className={styles.cardLink}>
+                  <Link href={completedRegistrationsHref} className={styles.cardLink}>
                     View past registrations
                     <ArrowRight size={13} aria-hidden="true" />
                   </Link>

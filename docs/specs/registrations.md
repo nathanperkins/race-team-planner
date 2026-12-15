@@ -1,6 +1,6 @@
 # Driver Hub (`/drivers/<id>`)
 
-**Status:** Updating for v1.11 (#446 — Ready for Spec Review)
+**Status:** Shipped (v1.11)
 
 ## Goal
 
@@ -94,4 +94,4 @@ Evolve the legacy registrations page into a unified **Driver Hub** at `/drivers/
 
 ## Executable Acceptance Criteria
 
-See [e2e/features/registrations.feature](../../e2e/features/registrations.feature) for the executable BDD scenarios covering the shipped baseline My Registrations behaviors alongside the `@fixme` spec-first scenarios for the `#446` **Driver Hub** redesign (canonical `/drivers/<id>` route with permanent legacy redirects, clickable KPI cards with Dentistry tooltip, three streamlined tabs with filter-free ±14-day `Upcoming & Recent` and full `Scheduled` views, schedule overlap and pre-race readiness/eligibility warnings, strictly read-only teammate views for both regular members and admins, Trophy Room–style `Completed` timeframe filtering with `Last 90 Days` default and iRacing Season dividers, compact cards with expandable telemetry drawers and `Expand all` / `Collapse all`, and mobile layout).
+See [e2e/features/registrations.feature](../../e2e/features/registrations.feature) for the executable BDD scenarios covering the **Driver Hub** (access and onboarding enforcement, canonical `/drivers/<id>` route with permanent legacy redirects, clickable KPI cards with Dentistry tooltip, three streamlined tabs with filter-free ±14-day `Upcoming & Recent` and full `Scheduled` views, schedule overlap and pre-race readiness/eligibility warnings, strictly read-only teammate views for both regular members and club admins, Trophy Room–style `Completed` timeframe filtering with `Last 90 Days` default and iRacing Season dividers, compact cards with expandable telemetry drawers and `Expand all` / `Collapse all`, empty states, and mobile layout).

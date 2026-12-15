@@ -22,7 +22,7 @@ export default function CompletedEventsButton({
 
   return (
     <Link
-      href={`/users/${userId}/registrations?filter=completed`}
+      href={`/drivers/${userId}?tab=completed`}
       className={`${styles.statItem}${className ? ` ${className}` : ''}`}
       title={title}
     >

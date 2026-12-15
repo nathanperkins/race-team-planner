@@ -1705,8 +1705,11 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
     expect(prisma.$transaction).toHaveBeenCalledTimes(1)
     // Unchanged user did not trigger per-user revalidatePath; /roster only revalidated once at end
     expect(revalidatePath).not.toHaveBeenCalledWith('/users/user-unchanged')
+    expect(revalidatePath).not.toHaveBeenCalledWith('/drivers/user-unchanged')
     expect(revalidatePath).toHaveBeenCalledWith('/users/user-one-change')
+    expect(revalidatePath).toHaveBeenCalledWith('/drivers/user-one-change')
     expect(revalidatePath).toHaveBeenCalledWith('/users/user-multi-change')
+    expect(revalidatePath).toHaveBeenCalledWith('/drivers/user-multi-change')
     expect(
       vi.mocked(revalidatePath).mock.calls.filter(([path]) => path === '/roster')
     ).toHaveLength(1)
@@ -2141,6 +2144,7 @@ describe('syncUserStats standalone', () => {
     expect(prisma.racerStats.upsert).not.toHaveBeenCalled()
     expect(revalidatePath).toHaveBeenCalledWith('/roster')
     expect(revalidatePath).toHaveBeenCalledWith('/users/user-solo')
+    expect(revalidatePath).toHaveBeenCalledWith('/drivers/user-solo')
   })
 
   it('throws UserFacingError when user has no iracingCustomerId', async () => {

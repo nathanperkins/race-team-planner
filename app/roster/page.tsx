@@ -168,7 +168,7 @@ export default async function RosterPage({ searchParams }: Props) {
               {view === 'grid' && (
                 <div className={styles.stats}>
                   <Link
-                    href={`/users/${user.id}/registrations?filter=upcoming`}
+                    href={`/drivers/${user.id}?tab=scheduled`}
                     className={`${styles.statItem} ${styles.upcomingPill}`}
                   >
                     <span className={styles.statValue}>{user.upcoming}</span>
@@ -206,7 +206,7 @@ export default async function RosterPage({ searchParams }: Props) {
                     </span>
                   )}
                   <Link
-                    href={`/users/${user.id}/registrations?filter=upcoming`}
+                    href={`/drivers/${user.id}?tab=scheduled`}
                     className={`${styles.statItem} ${styles.upcomingPill}`}
                   >
                     <span className={styles.statValue}>{user.upcoming}</span>

@@ -26,7 +26,7 @@ describe('CompletedEventsButton', () => {
     render(<CompletedEventsButton userId="user-42" completedCount={7} className="custom-pill" />)
 
     const link = screen.getByRole('link', { name: /7\s*completed/i })
-    expect(link).toHaveAttribute('href', '/users/user-42/registrations?filter=completed')
+    expect(link).toHaveAttribute('href', '/drivers/user-42?tab=completed')
     expect(link).toHaveClass('custom-pill')
     expect(link).toHaveAttribute('title', 'Qualifying team race finishes')
   })
