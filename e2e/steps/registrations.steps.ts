@@ -338,3 +338,227 @@ Then('the registrations page is visible without horizontal overflow', async ({ p
   )
   expect(hasHorizontalOverflow).toBe(false)
 })
+
+const PENDING_DRIVER_HUB = 'Pending implementation (#446)'
+
+function pendingDriverHub(detail?: string): never {
+  throw new Error(detail ? `${PENDING_DRIVER_HUB}: ${detail}` : PENDING_DRIVER_HUB)
+}
+
+When('I visit my Driver Hub page', async () => {
+  pendingDriverHub('visit Driver Hub page')
+})
+
+When('I select the {string} Driver Hub tab', async ({ $testInfo }, tabLabel: string) => {
+  pendingDriverHub(`${$testInfo.title}: select Driver Hub tab "${tabLabel}"`)
+})
+
+When(
+  'I switch the Completed timeframe filter across {string}, {string}, and {string} modes',
+  async ({ $testInfo }, mode1: string, mode2: string, mode3: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: switch Completed timeframe across ${mode1}, ${mode2}, ${mode3}`
+    )
+  }
+)
+
+When(
+  'I filter Completed races by source {string} and reset with Clear Filters',
+  async ({ $testInfo }, sourceLabel: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: filter Completed races by source "${sourceLabel}" and reset`
+    )
+  }
+)
+
+When(
+  'I expand a completed race card for a {string} or {string} outcome',
+  async ({ $testInfo }, outcomeA: string, outcomeB: string) => {
+    pendingDriverHub(`${$testInfo.title}: expand completed card for "${outcomeA}" or "${outcomeB}"`)
+  }
+)
+
+When(
+  'I use the {string} and {string} controls on the Completed tab',
+  async ({ $testInfo }, expandLabel: string, collapseLabel: string) => {
+    pendingDriverHub(`${$testInfo.title}: toggle "${expandLabel}" and "${collapseLabel}" controls`)
+  }
+)
+
+When(
+  'I select the {string} Driver Hub tab and expand a completed race card',
+  async ({ $testInfo }, tabLabel: string) => {
+    pendingDriverHub(`${$testInfo.title}: select "${tabLabel}" tab and expand a completed card`)
+  }
+)
+
+Then(
+  'the sidebar displays labeled navigation sections {string}, {string}, and {string}',
+  async ({ $testInfo }, section1: string, section2: string, section3: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify sidebar sections ${section1}, ${section2}, ${section3}`
+    )
+  }
+)
+
+Then(
+  'the {string} sidebar section lists {string}, {string}, and {string} linking to my races page',
+  async ({ $testInfo }, section: string, item1: string, item2: string, item3: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify ${section} sidebar links ${item1}, ${item2}, ${item3}`
+    )
+  }
+)
+
+Then(
+  'the {string} sidebar section lists {string}, {string}, and {string}',
+  async ({ $testInfo }, section: string, item1: string, item2: string, item3: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify ${section} sidebar links ${item1}, ${item2}, ${item3}`
+    )
+  }
+)
+
+Then(
+  'the {string} sidebar section includes {string} and {string} while keeping profile and sign-out pinned in the footer',
+  async ({ $testInfo }, section: string, item1: string, item2: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify ${section} sidebar links ${item1}, ${item2} and pinned footer`
+    )
+  }
+)
+
+Then(
+  'the Driver Hub header displays member identity, iRacing badges when synced, and own-profile context',
+  async () => {
+    pendingDriverHub('verify Driver Hub header identity and badges')
+  }
+)
+
+Then(
+  'the {string} KPI card displays rolling 1-year rank and verified race count linking to {string}',
+  async ({ $testInfo }, cardTitle: string, expectedHref: string) => {
+    pendingDriverHub(`${$testInfo.title}: verify ${cardTitle} KPI card linking to ${expectedHref}`)
+  }
+)
+
+Then(
+  'the {string} KPI card displays podium totals with Gold-Silver-Bronze tier breakdown and double-award count linking to {string}',
+  async ({ $testInfo }, cardTitle: string, expectedHref: string) => {
+    pendingDriverHub(`${$testInfo.title}: verify ${cardTitle} KPI card linking to ${expectedHref}`)
+  }
+)
+
+Then(
+  'the {string} KPI card displays Dentistry Award totals with Gold-Silver-Bronze tier breakdown, an accessible clean-driving cutoffs tooltip, and a link to {string}',
+  async ({ $testInfo }, cardTitle: string, expectedHref: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify ${cardTitle} KPI card tooltip and link to ${expectedHref}`
+    )
+  }
+)
+
+Then(
+  'the Driver Hub displays exactly the three tabs {string}, {string}, and {string} without an {string} tab',
+  async ({ $testInfo }, tab1: string, tab2: string, tab3: string, removedTab: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify tabs ${tab1}, ${tab2}, ${tab3} without ${removedTab}`
+    )
+  }
+)
+
+Then(
+  'the {string} tab is active by default with no filter options box',
+  async ({ $testInfo }, tab: string) => {
+    pendingDriverHub(`${$testInfo.title}: verify ${tab} tab active without filter options box`)
+  }
+)
+
+Then(
+  'the {string} view displays upcoming schedule cards, recent 7-day completed races, and a {string} link into the {string} tab',
+  async ({ $testInfo }, viewName: string, linkLabel: string, targetTab: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify ${viewName} layout and "${linkLabel}" link to ${targetTab}`
+    )
+  }
+)
+
+Then(
+  'only upcoming schedule cards grouped into time buckets are displayed with strategy, Discord thread, calendar, and inline controls',
+  async () => {
+    pendingDriverHub('verify grouped Upcoming schedule cards and controls')
+  }
+)
+
+Then(
+  'the Completed timeframe filter defaults to {string} with {string} selected',
+  async ({ $testInfo }, mode: string, windowLabel: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify Completed timeframe default ${mode} / ${windowLabel}`
+    )
+  }
+)
+
+Then(
+  'completed races are ordered newest-first under iRacing Season dividers with per-season race, verified, podium, and dentistry summary counts',
+  async () => {
+    pendingDriverHub('verify iRacing Season dividers and per-season summaries')
+  }
+)
+
+Then(
+  'the {string} Driver Hub tab is active with the {string} timeframe selected',
+  async ({ $testInfo }, tabLabel: string, timeframeLabel: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify ${tabLabel} tab active with ${timeframeLabel} timeframe`
+    )
+  }
+)
+
+Then(
+  'the Completed race list and shareable URL update for each selected timeframe mode',
+  async () => {
+    pendingDriverHub('verify Completed race list and URL updates per timeframe mode')
+  }
+)
+
+Then(
+  'secondary filters clear and the Completed timeframe resets to {string} with {string} selected',
+  async ({ $testInfo }, mode: string, windowLabel: string) => {
+    pendingDriverHub(
+      `${$testInfo.title}: verify Clear Filters resets timeframe to ${mode} / ${windowLabel}`
+    )
+  }
+)
+
+Then(
+  'completed race cards display date, finish tile, car class alias pill, team or Solo Entry, Registered or Spontaneous source indicator, and outcome badges',
+  async () => {
+    pendingDriverHub('verify compact completed race card fields')
+  }
+)
+
+Then(
+  'its inline telemetry drawer displays SOF, laps completed, incidents, clean rate, crew telemetry, registration linkage, and direct action links',
+  async () => {
+    pendingDriverHub('verify expanded telemetry drawer fields and links')
+  }
+)
+
+Then('all visible completed race telemetry drawers open and close together', async () => {
+  pendingDriverHub('verify Expand all / Collapse all toggles all drawers')
+})
+
+Then(
+  'the Driver Hub header, KPI cards, and grouped mobile sidebar drawer render without horizontal overflow',
+  async () => {
+    pendingDriverHub('verify mobile Driver Hub header, KPI cards, and sidebar drawer')
+  }
+)
+
+Then(
+  'the expanded completed race telemetry drawer renders cleanly on mobile without horizontal overflow',
+  async () => {
+    pendingDriverHub('verify mobile expanded telemetry drawer without overflow')
+  }
+)

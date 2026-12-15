@@ -77,3 +77,68 @@ Feature: My Registrations page
     And I am signed in as "Alice"
     When I visit my registrations page
     Then the registrations page is visible without horizontal overflow
+
+  @fixme
+  Scenario: Grouped sidebar organizes navigation into Racing, Community, and Info with My Races
+    Given I am signed in as "Alice"
+    When I visit "/"
+    Then the sidebar displays labeled navigation sections "Racing", "Community", and "Info"
+    And the "Racing" sidebar section lists "Home", "Events", and "My Races" linking to my races page
+    And the "Community" sidebar section lists "Roster", "Hall of Fame", and "Trophy Room"
+    And the "Info" sidebar section includes "Team Expectations" and "Changelog" while keeping profile and sign-out pinned in the footer
+
+  @fixme
+  Scenario: Driver Hub header displays member identity and clickable Hall of Fame, Podiums, and Dentistry KPI cards
+    Given I am signed in as "Alice"
+    When I visit my Driver Hub page
+    Then the Driver Hub header displays member identity, iRacing badges when synced, and own-profile context
+    And the "Hall of Fame" KPI card displays rolling 1-year rank and verified race count linking to "/hall-of-fame"
+    And the "Podiums" KPI card displays podium totals with Gold-Silver-Bronze tier breakdown and double-award count linking to "/trophy-room"
+    And the "Dentistry" KPI card displays Dentistry Award totals with Gold-Silver-Bronze tier breakdown, an accessible clean-driving cutoffs tooltip, and a link to "/trophy-room"
+
+  @fixme
+  Scenario: Driver Hub offers three streamlined tabs with a distraction-free Upcoming & Recent default view
+    Given I am signed in as "Alice"
+    When I visit my Driver Hub page
+    Then the Driver Hub displays exactly the three tabs "Upcoming & Recent", "Upcoming", and "Completed" without an "All" tab
+    And the "Upcoming & Recent" tab is active by default with no filter options box
+    And the "Upcoming & Recent" view displays upcoming schedule cards, recent 7-day completed races, and a "View all completed races" link into the "Completed" tab
+    When I select the "Upcoming" Driver Hub tab
+    Then only upcoming schedule cards grouped into time buckets are displayed with strategy, Discord thread, calendar, and inline controls
+
+  @fixme
+  Scenario: Completed tab defaults to Rolling Last 90 Days and groups races newest-first under iRacing Season dividers
+    Given I am signed in as "Alice"
+    When I visit my Driver Hub page
+    And I select the "Completed" Driver Hub tab
+    Then the Completed timeframe filter defaults to "Rolling" with "Last 90 Days" selected
+    And completed races are ordered newest-first under iRacing Season dividers with per-season race, verified, podium, and dentistry summary counts
+
+  @fixme
+  Scenario: Completed tab timeframe and secondary filters update shareable URLs and legacy filter=all maps to Completed All-Time
+    Given I am signed in as "Alice"
+    When I visit "/users/user_alice/registrations?filter=all"
+    Then the "Completed" Driver Hub tab is active with the "All-Time" timeframe selected
+    When I switch the Completed timeframe filter across "Rolling", "Year", and "iRacing Season" modes
+    Then the Completed race list and shareable URL update for each selected timeframe mode
+    When I filter Completed races by source "Spontaneous" and reset with Clear Filters
+    Then secondary filters clear and the Completed timeframe resets to "Rolling" with "Last 90 Days" selected
+
+  @fixme
+  Scenario: Compact completed cards expand telemetry drawers for all raced outcomes and support Expand all / Collapse all
+    Given I am signed in as "Alice"
+    When I visit "/users/user_alice/registrations?filter=all"
+    Then completed race cards display date, finish tile, car class alias pill, team or Solo Entry, Registered or Spontaneous source indicator, and outcome badges
+    When I expand a completed race card for a "Solo Race" or "No Club Teammate" outcome
+    Then its inline telemetry drawer displays SOF, laps completed, incidents, clean rate, crew telemetry, registration linkage, and direct action links
+    When I use the "Expand all" and "Collapse all" controls on the Completed tab
+    Then all visible completed race telemetry drawers open and close together
+
+  @fixme
+  Scenario: Driver Hub, grouped sidebar drawer, and expanded telemetry drawers render cleanly on mobile without horizontal overflow
+    Given I am using a mobile viewport
+    And I am signed in as "Alice"
+    When I visit my Driver Hub page
+    Then the Driver Hub header, KPI cards, and grouped mobile sidebar drawer render without horizontal overflow
+    When I select the "Completed" Driver Hub tab and expand a completed race card
+    Then the expanded completed race telemetry drawer renders cleanly on mobile without horizontal overflow
