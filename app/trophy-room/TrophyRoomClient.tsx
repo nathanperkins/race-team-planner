@@ -121,6 +121,7 @@ interface TrophyRoomClientProps {
   viewerTimeZone: string
   viewerCustomerId?: number | null
   isAdmin?: boolean
+  clubName?: string | null
   rawSearchParams: TrophyRoomRawSearchParams
   serverNowIso: string
   defaultUseSampleData?: boolean
@@ -546,10 +547,12 @@ export default function TrophyRoomClient({
   viewerTimeZone,
   viewerCustomerId = null,
   isAdmin = false,
+  clubName,
   rawSearchParams,
   serverNowIso,
   defaultUseSampleData,
 }: TrophyRoomClientProps) {
+  const normalizedClubName = clubName?.trim() || null
   const router = useRouter()
   const tierSelectId = useId()
   const classSelectId = useId()
@@ -772,8 +775,10 @@ export default function TrophyRoomClient({
 
   const activeSourceResults = useMemo(
     () =>
-      effectiveUseSampleData ? buildPreviewMockResults(serverNowIso, viewerCustomerId) : results,
-    [effectiveUseSampleData, serverNowIso, viewerCustomerId, results]
+      effectiveUseSampleData
+        ? buildPreviewMockResults(serverNowIso, viewerCustomerId, normalizedClubName)
+        : results,
+    [effectiveUseSampleData, serverNowIso, viewerCustomerId, normalizedClubName, results]
   )
 
   const allCards = useMemo(
@@ -1300,6 +1305,7 @@ export default function TrophyRoomClient({
           items={displayItems}
           typeFilter={typeFilter}
           timeZone={viewerTimeZone}
+          clubName={normalizedClubName}
           sizeMetric={clubhouseSizeMetric}
           dualLayout={clubhouseDualLayout}
           curation={clubhouseCuration}
@@ -2375,6 +2381,7 @@ export default function TrophyRoomClient({
         item={inspectedItem}
         timeZone={viewerTimeZone}
         viewerCustomerId={viewerCustomerId}
+        clubName={normalizedClubName}
         iconStyle={iconStyle}
         surfaceStyle={surfaceStyle}
         currentIndex={inspectedIndex}

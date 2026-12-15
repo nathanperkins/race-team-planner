@@ -116,16 +116,17 @@ const PREVIEW_DRIVERS = {
   },
 } as const satisfies Record<string, TrophyDriverInput>
 
-interface PreviewRaceTemplate extends Omit<SerializedTrophyRaceResult, 'startTime'> {
+interface PreviewRaceTemplate extends Omit<SerializedTrophyRaceResult, 'startTime' | 'teamName'> {
+  teamSuffix: string
   daysAgo: number
   startHourUtc: number
 }
 
 /**
- * 20 curated SRG endurance races covering every Trophy Room award combination,
+ * 20 curated club endurance races covering every Trophy Room award combination,
  * all 4 Clubhouse Wall size buckets (1-split shop cups to 44-split Daytona 24),
  * and all 8 bespoke Crown Jewel special events:
- * - 5 Car classes (GT3, GTP, LMP2, GT4, PCup) across 4 SRG teams and 7 seasons
+ * - 5 Car classes (GT3, GTP, LMP2, GT4, PCup) across 4 sample teams and 7 seasons
  */
 const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
   // 1. Dual Gold (P1 + 1.17x/hr) — Rolling 3m
@@ -135,7 +136,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Petit Le Mans 6 Hours',
     seriesName: 'IMSA Endurance Series',
-    teamName: 'SRG - Carbon',
+    teamSuffix: 'Carbon',
     trackName: 'Road Atlanta',
     trackConfig: 'Full Course',
     carClassName: 'GTP',
@@ -161,7 +162,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Watkins Glen 6h Classic',
     seriesName: 'IMSA Endurance Series',
-    teamName: 'SRG - White',
+    teamSuffix: 'White',
     trackName: 'Watkins Glen International',
     trackConfig: 'Boot',
     carClassName: 'GT3',
@@ -192,7 +193,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Spa 24 Hours',
     seriesName: 'iRacing Special Events',
-    teamName: 'SRG - Red',
+    teamSuffix: 'Red',
     trackName: 'Circuit de Spa-Francorchamps',
     trackConfig: 'Grand Prix Pits',
     carClassName: 'GT3',
@@ -224,7 +225,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Imola 4h',
     seriesName: 'GT Endurance VRS Series',
-    teamName: 'SRG - Black',
+    teamSuffix: 'Black',
     trackName: 'Autodromo Enzo e Dino Ferrari',
     trackConfig: 'Grand Prix',
     carClassName: 'LMP2',
@@ -250,7 +251,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Suzuka 10 Hours',
     seriesName: 'iRacing Special Events',
-    teamName: 'SRG - Carbon',
+    teamSuffix: 'Carbon',
     trackName: 'Suzuka International Racing Course',
     trackConfig: 'Grand Prix',
     carClassName: 'GT3',
@@ -281,7 +282,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'IMSA Endurance Series — Road America 4h',
     seriesName: 'IMSA Endurance Series',
-    teamName: 'SRG - White',
+    teamSuffix: 'White',
     trackName: 'Road America',
     trackConfig: 'Full Course',
     carClassName: 'GTP',
@@ -307,7 +308,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Nürburgring Endurance Championship 4h',
     seriesName: 'Nürburgring Endurance Championship',
-    teamName: 'SRG - Red',
+    teamSuffix: 'Red',
     trackName: 'Nürburgring Combined',
     trackConfig: 'Gesamtstrecke VLN',
     carClassName: 'GT4',
@@ -333,7 +334,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Global Endurance Tour — Le Mans 6h',
     seriesName: 'Global Endurance Tour',
-    teamName: 'SRG - Carbon',
+    teamSuffix: 'Carbon',
     trackName: 'Circuit des 24 Heures du Mans',
     trackConfig: '24 Heures du Mans',
     carClassName: 'LMP2',
@@ -359,7 +360,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Sebring 12 Hours',
     seriesName: 'iRacing Special Events',
-    teamName: 'SRG - White',
+    teamSuffix: 'White',
     trackName: 'Sebring International Raceway',
     trackConfig: 'International',
     carClassName: 'GT3',
@@ -390,7 +391,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Silverstone 4h',
     seriesName: 'GT Endurance VRS Series',
-    teamName: 'SRG - Black',
+    teamSuffix: 'Black',
     trackName: 'Silverstone Circuit',
     trackConfig: 'Grand Prix',
     carClassName: 'PCup',
@@ -416,7 +417,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Daytona 24 Hours',
     seriesName: 'iRacing Special Events',
-    teamName: 'SRG - Carbon',
+    teamSuffix: 'Carbon',
     trackName: 'Daytona International Speedway',
     trackConfig: 'Road Course',
     carClassName: 'GTP',
@@ -448,7 +449,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Bathurst 12 Hours',
     seriesName: 'iRacing Special Events',
-    teamName: 'SRG - Red',
+    teamSuffix: 'Red',
     trackName: 'Mount Panorama Circuit',
     trackConfig: null,
     carClassName: 'GT3',
@@ -479,7 +480,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Monza 3h',
     seriesName: 'GT Endurance VRS Series',
-    teamName: 'SRG - Black',
+    teamSuffix: 'Black',
     trackName: 'Autodromo Nazionale Monza',
     trackConfig: 'Grand Prix',
     carClassName: 'GT3',
@@ -505,7 +506,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Fuji 6h',
     seriesName: 'Global Endurance Tour',
-    teamName: 'SRG - White',
+    teamSuffix: 'White',
     trackName: 'Fuji International Speedway',
     trackConfig: 'Grand Prix',
     carClassName: 'LMP2',
@@ -531,7 +532,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Interlagos 6h',
     seriesName: 'IMSA Endurance Series',
-    teamName: 'SRG - Red',
+    teamSuffix: 'Red',
     trackName: 'Autódromo José Carlos Pace',
     trackConfig: 'Grand Prix',
     carClassName: 'GT4',
@@ -557,7 +558,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Laguna Seca 3h',
     seriesName: 'Porsche Cup Endurance',
-    teamName: 'SRG - Black',
+    teamSuffix: 'Black',
     trackName: 'WeatherTech Raceway Laguna Seca',
     trackConfig: 'Full Course',
     carClassName: 'PCup',
@@ -583,7 +584,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Production Endurance Challenge — Oulton Park',
     seriesName: 'Production Endurance Challenge',
-    teamName: 'SRG - White',
+    teamSuffix: 'White',
     trackName: 'Oulton Park Circuit',
     trackConfig: 'Island Historic',
     carClassName: 'GT4',
@@ -609,7 +610,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Nürburgring 24 Hours',
     seriesName: 'iRacing Special Events',
-    teamName: 'SRG - Black',
+    teamSuffix: 'Black',
     trackName: 'Nürburgring Combined',
     trackConfig: '24h',
     carClassName: 'GT3',
@@ -640,7 +641,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'Creventic 12h — Mugello',
     seriesName: 'Creventic Endurance Series',
-    teamName: 'SRG - Black',
+    teamSuffix: 'Black',
     trackName: 'Autodromo Internazionale del Mugello',
     trackConfig: 'Full',
     carClassName: 'GT4',
@@ -666,7 +667,7 @@ const PREVIEW_RACE_TEMPLATES: readonly PreviewRaceTemplate[] = [
     eventId: null,
     eventName: 'PEC — Lime Rock Classic',
     seriesName: 'Production Endurance Challenge',
-    teamName: 'SRG - White',
+    teamSuffix: 'White',
     trackName: 'Lime Rock Park',
     trackConfig: 'Classic',
     carClassName: 'GT4',
@@ -731,18 +732,21 @@ function mapPreviewDrivers(
 export const PREVIEW_MOCK_RACE_COUNT = PREVIEW_RACE_TEMPLATES.length
 
 /**
- * Builds the 20-race SRG Trophy Room preview showcase dataset anchored deterministically
+ * Builds the 20-race Trophy Room preview showcase dataset anchored deterministically
  * relative to `now` (and mapping the viewer's `custId` onto `viewerDrove: true` entries
  * so `My Trophies` and viewer chip highlights showcase seamlessly).
  */
 export function buildPreviewMockResults(
   now: Date | string = DEFAULT_PREVIEW_REFERENCE_ISO,
-  viewerCustomerId: number | null = null
+  viewerCustomerId: number | null = null,
+  clubName?: string | null
 ): SerializedTrophyRaceResult[] {
   const referenceDate = now instanceof Date ? now : new Date(now)
+  const teamPrefix = clubName?.trim() || 'Team'
 
-  return PREVIEW_RACE_TEMPLATES.map(({ daysAgo, startHourUtc, drivers, ...race }) => ({
+  return PREVIEW_RACE_TEMPLATES.map(({ daysAgo, startHourUtc, drivers, teamSuffix, ...race }) => ({
     ...race,
+    teamName: `${teamPrefix} - ${teamSuffix}`,
     startTime: computeRelativeRaceIso(referenceDate, daysAgo, startHourUtc),
     drivers: mapPreviewDrivers(drivers, viewerCustomerId),
   }))

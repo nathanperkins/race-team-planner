@@ -23,6 +23,7 @@ function buildWebServerEnv(url: string): Record<string, string> {
     AUTH_URL: url,
     AUTH_TRUST_HOST: 'true',
     NODE_ENV: 'development',
+    CLUB_NAME: '',
   }
 }
 

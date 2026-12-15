@@ -307,6 +307,7 @@
 }
 
 .telemetryCell {
+  min-width: 0;
   padding: 0.65rem 0.75rem;
   border-radius: 0.625rem;
   background-color: #1e293b;
@@ -322,6 +323,7 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: #94a3b8;
+  overflow-wrap: anywhere;
 }
 
 .telemetryValue {

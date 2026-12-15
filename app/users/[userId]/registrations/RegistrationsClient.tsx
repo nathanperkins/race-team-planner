@@ -47,14 +47,6 @@ const VIEW_OPTIONS: ReadonlyArray<{ value: RegistrationsViewFilter; label: strin
   { value: 'all', label: 'All' },
 ]
 
-const OUTCOME_OPTIONS: ReadonlyArray<{ value: RegistrationsOutcomeFilter; label: string }> = [
-  { value: 'all', label: 'All Outcomes' },
-  { value: 'verified', label: 'Verified SRG Team' },
-  { value: 'non-qualifying', label: 'Non-Qualifying (Solo / No SRG Teammate)' },
-  { value: 'did-not-race', label: 'Did Not Race' },
-  { value: 'pending', label: 'Pending Sync' },
-]
-
 const SEARCH_DEBOUNCE_MS = 250
 
 export interface RegistrationsClientProps {
@@ -63,6 +55,7 @@ export interface RegistrationsClientProps {
   canEdit: boolean
   appBaseUrl: string
   discordGuildId?: string
+  clubName?: string | null
   initialFilters: RegistrationsFilterState
   items: ResolvedRegistrationItem<RegistrationRecordInput>[]
   collapsedBackupCount: number
@@ -114,6 +107,7 @@ export default function RegistrationsClient({
   canEdit,
   appBaseUrl,
   discordGuildId,
+  clubName,
   initialFilters,
   items,
   collapsedBackupCount,
@@ -122,6 +116,27 @@ export default function RegistrationsClient({
 }: RegistrationsClientProps) {
   const router = useRouter()
   const pathname = usePathname()
+  const normalizedClubName = clubName?.trim() || null
+  const outcomeOptions = useMemo<
+    ReadonlyArray<{ value: RegistrationsOutcomeFilter; label: string }>
+  >(
+    () => [
+      { value: 'all', label: 'All Outcomes' },
+      {
+        value: 'verified',
+        label: normalizedClubName ? `Verified ${normalizedClubName} Team` : 'Verified Team',
+      },
+      {
+        value: 'non-qualifying',
+        label: normalizedClubName
+          ? `Non-Qualifying (Solo / No ${normalizedClubName} Teammate)`
+          : 'Non-Qualifying (Solo / No Club Teammate)',
+      },
+      { value: 'did-not-race', label: 'Did Not Race' },
+      { value: 'pending', label: 'Pending Sync' },
+    ],
+    [normalizedClubName]
+  )
 
   const [localFilters, setLocalFilters] = useState<RegistrationsFilterState>(initialFilters)
   const [searchInput, setSearchInput] = useState(initialFilters.q)
@@ -432,7 +447,7 @@ export default function RegistrationsClient({
                   })
                 }
               >
-                {OUTCOME_OPTIONS.map((opt) => (
+                {outcomeOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -470,7 +485,14 @@ export default function RegistrationsClient({
           </div>
 
           <div className={styles.filterGroup}>
-            <Tooltip content="Filter by assigned or verified SRG team." multiline>
+            <Tooltip
+              content={
+                normalizedClubName
+                  ? `Filter by assigned or verified ${normalizedClubName} team.`
+                  : 'Filter by assigned or verified team.'
+              }
+              multiline
+            >
               <label htmlFor="registrations-team" className={styles.filterLabel}>
                 Team
               </label>
@@ -561,6 +583,7 @@ export default function RegistrationsClient({
                       {
                         verifiedTeamName: item.teamDisplayName,
                         collapsedBackupCount: item.collapsedBackupCount,
+                        clubName: normalizedClubName,
                       }
                     )
 
@@ -673,6 +696,7 @@ export default function RegistrationsClient({
                           timeslotSwapped: item.timeslotSwapped,
                           collapsedBackupCount: item.collapsedBackupCount,
                           withinSyncWindow: item.withinSyncWindow,
+                          clubName: normalizedClubName,
                         })
                       : null
 

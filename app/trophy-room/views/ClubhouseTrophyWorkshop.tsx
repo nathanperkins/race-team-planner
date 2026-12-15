@@ -17,6 +17,7 @@ import styles from './ClubhouseTrophyWorkshop.module.css'
 
 interface ClubhouseTrophyWorkshopProps {
   sizeMetric: TrophyClubhouseSizeMetric
+  clubName?: string | null
 }
 
 interface MetricSliderSpec {
@@ -80,7 +81,10 @@ function getPatinaClass(patina: ClubhousePatina): string {
   return ''
 }
 
-export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyWorkshopProps) {
+export default function ClubhouseTrophyWorkshop({
+  sizeMetric,
+  clubName,
+}: ClubhouseTrophyWorkshopProps) {
   const sliderId = useId()
   const styleSelectId = useId()
   const tierSelectId = useId()
@@ -111,8 +115,9 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
         tier,
         variantSeed,
         showDualPair,
+        clubName,
       }),
-    [sizeMetric, sliderValue, styleChoice, tier, variantSeed, showDualPair]
+    [sizeMetric, sliderValue, styleChoice, tier, variantSeed, showDualPair, clubName]
   )
 
   const entry = preview.primary
@@ -307,7 +312,7 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
             <div className={styles.fullSizePair}>
               <div className={styles.pairPiece}>
                 <div className={`${styles.artworkHost} ${getPatinaClass(entry.visual.patina)}`}>
-                  <ClubhouseTrophyArtwork entry={entry} />
+                  <ClubhouseTrophyArtwork entry={entry} clubName={clubName} />
                 </div>
                 <span className={styles.pairCaption}>Podium Award</span>
               </div>
@@ -315,7 +320,7 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
                 <div
                   className={`${styles.artworkHost} ${getPatinaClass(pairedDentistry.visual.patina)}`}
                 >
-                  <ClubhouseTrophyArtwork entry={pairedDentistry} />
+                  <ClubhouseTrophyArtwork entry={pairedDentistry} clubName={clubName} />
                 </div>
                 <span className={`${styles.pairCaption} ${styles.pairCaptionDent}`}>
                   🦷 Clean Driving Award
@@ -331,7 +336,7 @@ export default function ClubhouseTrophyWorkshop({ sizeMetric }: ClubhouseTrophyW
                   : undefined
               }
             >
-              <ClubhouseTrophyArtwork entry={entry} />
+              <ClubhouseTrophyArtwork entry={entry} clubName={clubName} />
             </div>
           )}
 

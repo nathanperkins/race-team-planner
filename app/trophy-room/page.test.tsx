@@ -2314,4 +2314,147 @@ describe('TrophyRoomPage', () => {
       within(screen.getByTestId('clubhouse-wall-view')).queryByRole('tooltip')
     ).not.toBeInTheDocument()
   })
+
+  it('uses generic white-label copy across TrophySpotlightModal, Clubhouse Wall, sample data, and Workshop when CLUB_NAME is unset', async () => {
+    const user = userEvent.setup()
+    const { auth } = await import('@/lib/auth')
+    const prisma = (await import('@/lib/prisma')).default
+    const { buildPreviewMockResults } = await import('./views/previewMockData')
+    const { buildClubhouseWorkshopPreview } = await import('./views/clubhouseTrophyCatalog')
+
+    // Preview mock dataset has zero hardcoded SRG team names by default
+    const defaultMockResults = buildPreviewMockResults('2026-12-06T18:00:00.000Z', null)
+    expect(defaultMockResults.every((r) => !/\bSRG\b/i.test(r.teamName ?? ''))).toBe(true)
+    expect(defaultMockResults[0]?.teamName).toBe('Team - Carbon')
+
+    // Workshop preview uses generic club defaults when clubName is unset
+    const defaultWorkshop = buildClubhouseWorkshopPreview({
+      sizeMetric: 'all-splits',
+      sliderValue: 400,
+      styleChoice: 'monumental-urn',
+      tier: 'GOLD',
+      variantSeed: 1,
+      showDualPair: false,
+    })
+    expect(defaultWorkshop.primary.item.eventName).toBe('Club Endurance Championship')
+    expect(defaultWorkshop.primary.item.teamName).toBe('Team - Carbon')
+
+    vi.mocked(auth as any).mockResolvedValue(adminSession)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as any)
+
+    render(
+      await TrophyRoomPage({
+        searchParams: Promise.resolve({ view: 'clubhouse', sample: '1', timeframe: 'all' }),
+      })
+    )
+
+    const wall = screen.getByTestId('clubhouse-wall-view')
+    expect(within(wall).getByText('CLUB PADDOCK')).toBeInTheDocument()
+    expect(within(wall).queryByText(/SRG PADDOCK/i)).not.toBeInTheDocument()
+
+    // Open spotlight modal on a sample trophy and verify generic Team label and sample team name
+    const firstSpot = within(wall).getAllByRole('button', { name: /Click for full details/i })[0]
+    await user.click(firstSpot)
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('Team')).toBeInTheDocument()
+    expect(within(dialog).queryByText('SRG Team')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/\bSRG\b/i)).not.toBeInTheDocument()
+  })
+
+  it('uses configured CLUB_NAME across TrophySpotlightModal, Clubhouse Wall, sample data, and Workshop', async () => {
+    vi.stubEnv('CLUB_NAME', 'Apex')
+    try {
+      const user = userEvent.setup()
+      const { auth } = await import('@/lib/auth')
+      const prisma = (await import('@/lib/prisma')).default
+      const { buildPreviewMockResults } = await import('./views/previewMockData')
+      const { buildClubhouseWorkshopPreview } = await import('./views/clubhouseTrophyCatalog')
+
+      const apexMockResults = buildPreviewMockResults('2026-12-06T18:00:00.000Z', null, 'Apex')
+      expect(apexMockResults[0]?.teamName).toBe('Apex - Carbon')
+
+      const apexWorkshop = buildClubhouseWorkshopPreview({
+        sizeMetric: 'all-splits',
+        sliderValue: 400,
+        styleChoice: 'monumental-urn',
+        tier: 'GOLD',
+        variantSeed: 1,
+        showDualPair: false,
+        clubName: 'Apex',
+      })
+      expect(apexWorkshop.primary.item.eventName).toBe('Apex Endurance Championship')
+      expect(apexWorkshop.primary.item.teamName).toBe('Apex - Carbon')
+
+      vi.mocked(auth as any).mockResolvedValue(adminSession)
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as any)
+
+      render(
+        await TrophyRoomPage({
+          searchParams: Promise.resolve({ view: 'clubhouse', sample: '1', timeframe: 'all' }),
+        })
+      )
+
+      const wall = screen.getByTestId('clubhouse-wall-view')
+      expect(within(wall).getByText('APEX PADDOCK')).toBeInTheDocument()
+
+      const firstSpot = within(wall).getAllByRole('button', { name: /Click for full details/i })[0]
+      await user.click(firstSpot)
+      const dialog = screen.getByRole('dialog')
+      expect(within(dialog).getByText('Apex Team')).toBeInTheDocument()
+      expect(within(dialog).getByText(/^Apex - /)).toBeInTheDocument()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('uses generic CLUB fallback vs configured clubName in ClubhouseTrophyArtwork when teamName is null', async () => {
+    const { default: ClubhouseTrophyArtwork } = await import('./views/ClubhouseTrophyArtwork')
+    const { buildClubhouseWorkshopPreview } = await import('./views/clubhouseTrophyCatalog')
+
+    const preview = buildClubhouseWorkshopPreview({
+      sizeMetric: 'all-splits',
+      sliderValue: 30,
+      styleChoice: 'vintage-brass-wall',
+      tier: 'GOLD',
+      variantSeed: 1,
+      showDualPair: false,
+    })
+    const entryWithoutTeam = {
+      ...preview.primary,
+      item: {
+        ...preview.primary.item,
+        teamName: null,
+      },
+    }
+
+    const { rerender, container } = render(<ClubhouseTrophyArtwork entry={entryWithoutTeam} />)
+    expect(container.textContent).toContain('CLUB')
+    expect(container.textContent).not.toContain('SRG')
+
+    rerender(<ClubhouseTrophyArtwork entry={entryWithoutTeam} clubName="Apex" />)
+    expect(container.textContent).toContain('APEX')
+  })
+
+  it('falls back to CLUB PADDOCK on the Clubhouse sticky note when CLUB_NAME exceeds 7 characters', async () => {
+    vi.stubEnv('CLUB_NAME', 'Apex Motorsport')
+    try {
+      const { auth } = await import('@/lib/auth')
+      const prisma = (await import('@/lib/prisma')).default
+
+      vi.mocked(auth as any).mockResolvedValue(adminSession)
+      vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as any)
+
+      render(
+        await TrophyRoomPage({
+          searchParams: Promise.resolve({ view: 'clubhouse', sample: '1', timeframe: 'all' }),
+        })
+      )
+
+      const wall = screen.getByTestId('clubhouse-wall-view')
+      expect(within(wall).getByText('CLUB PADDOCK')).toBeInTheDocument()
+      expect(within(wall).queryByText(/APEX .*PADDOCK/i)).not.toBeInTheDocument()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 })

@@ -1,4 +1,5 @@
 import { auth } from '@/lib/auth'
+import { getClubName } from '@/lib/config'
 import prisma from '@/lib/prisma'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
@@ -36,6 +37,13 @@ export default async function HallOfFamePage({ searchParams }: Props) {
   if (!session?.user?.id) {
     redirect('/login')
   }
+
+  const clubName = getClubName()
+  const clubDriversLabel = clubName ? `${clubName} drivers` : 'club drivers'
+  const clubTeamPhrase = clubName ? `a tracked ${clubName} team` : 'a club team'
+  const spontaneousRacePhrase = clubName
+    ? `spontaneous ${clubName} team races`
+    : 'spontaneous team races'
 
   const rawSearchParams = (await searchParams) || {}
 
@@ -136,8 +144,8 @@ export default async function HallOfFamePage({ searchParams }: Props) {
             <p className={styles.emptyDescription}>
               Points come from eligible race results synced automatically from iRacing or imported
               by admins — awarding 1 point per subsession to each member listed on an eligible team
-              entry (a team race with at least 2 SRG drivers). Solo races and entries with fewer
-              than 2 SRG drivers do not count.
+              entry (a team race with at least 2 {clubDriversLabel}). Solo races and entries with
+              fewer than 2 {clubDriversLabel} do not count.
             </p>
             <Link
               href={
@@ -261,12 +269,12 @@ export default async function HallOfFamePage({ searchParams }: Props) {
 
         <p className={styles.footnote}>
           Based on eligible race results synced automatically from iRacing or imported by admins for
-          Race Team Planner members. An eligible team race is any team race on an SRG team (or
-          registered planner event) with at least 2 SRG drivers listed in the iRacing result —
-          including spontaneous SRG team races without a planner signup, regardless of finish
-          position, laps completed, or DNF. Solo races and entries with fewer than 2 SRG drivers do
-          not count. Teammates who raced before joining are retroactively credited once they save
-          their iRacing Customer ID.
+          Race Team Planner members. An eligible team race is any team race on {clubTeamPhrase} (or
+          registered planner event) with at least 2 {clubDriversLabel} listed in the iRacing result
+          — including {spontaneousRacePhrase} without a planner signup, regardless of finish
+          position, laps completed, or DNF. Solo races and entries with fewer than 2{' '}
+          {clubDriversLabel} do not count. Teammates who raced before joining are retroactively
+          credited once they save their iRacing Customer ID.
         </p>
       </div>
     </div>

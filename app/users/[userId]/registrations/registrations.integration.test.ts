@@ -644,18 +644,16 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     // All 4 finalized UI outcomes + Pending Sync present (EXHAUSTED null-outcome renders uniformly as Did Not Race)
     expect(table.getAllByText('Verified Result')).toHaveLength(3)
     expect(table.getByText('Solo Race')).toBeInTheDocument()
-    expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
+    expect(table.getByText('No Club Teammate')).toBeInTheDocument()
     expect(table.getAllByText('Did Not Race')).toHaveLength(2)
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Did Not Race' })).toBeInTheDocument()
 
     // Non-counting statuses expose participation callout in tooltips (no separate text) + non-qualifying iRacing links
-    expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
+    expect(table.queryByText('Not counted toward team participation')).not.toBeInTheDocument()
     const tooltips = table.getAllByRole('tooltip')
     expect(
-      tooltips.filter((el) =>
-        /Not counted toward SRG team participation/.test(el.textContent ?? '')
-      )
+      tooltips.filter((el) => /Not counted toward team participation/.test(el.textContent ?? ''))
     ).toHaveLength(4)
     expect(
       tooltips.filter((el) =>
@@ -666,7 +664,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     ).toHaveLength(2)
     expect(
       tooltips.filter((el) =>
-        /Not yet counted toward SRG team participation/.test(el.textContent ?? '')
+        /Not yet counted toward team participation/.test(el.textContent ?? '')
       )
     ).toHaveLength(1)
     expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(5)
@@ -858,19 +856,19 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(table.getAllByText('[MOCK] Bathurst 12hr')).toHaveLength(1)
     expect(table.getAllByText('Verified Result')).toHaveLength(10)
     expect(table.getByText('Solo Race')).toBeInTheDocument()
-    expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
+    expect(table.getByText('No Club Teammate')).toBeInTheDocument()
     expect(table.getAllByText('Did Not Race')).toHaveLength(2)
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
-    expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
+    expect(table.queryByText('Not counted toward team participation')).not.toBeInTheDocument()
     const seedTooltips = table.getAllByRole('tooltip')
     expect(
       seedTooltips.filter((el) =>
-        /Not counted toward SRG team participation/.test(el.textContent ?? '')
+        /Not counted toward team participation/.test(el.textContent ?? '')
       )
     ).toHaveLength(4)
     expect(
       seedTooltips.filter((el) =>
-        /Not yet counted toward SRG team participation/.test(el.textContent ?? '')
+        /Not yet counted toward team participation/.test(el.textContent ?? '')
       )
     ).toHaveLength(1)
     expect(table.getAllByRole('link', { name: /iRacing Result/i })).toHaveLength(12)

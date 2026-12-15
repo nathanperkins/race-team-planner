@@ -11,8 +11,18 @@ export const features = {
   userGuide: !!process.env.USER_GUIDE_URL,
 } as const
 
+export function normalizeClubName(value?: string | null): string | null {
+  const trimmed = value?.trim()
+  return trimmed ? trimmed : null
+}
+
 export const appTitle = process.env.APP_TITLE || 'Race Team Planner (dev)'
 export const appLocale = process.env.APP_LOCALE || 'en-US'
 export const appTimeZone = process.env.APP_TIMEZONE || 'America/Los_Angeles'
 export const feedbackUrl = process.env.FEEDBACK_URL
 export const userGuideUrl = process.env.USER_GUIDE_URL
+
+/** Reads `CLUB_NAME` dynamically at request time (trimmed, or `null` when unset). */
+export function getClubName(): string | null {
+  return normalizeClubName(process.env.CLUB_NAME)
+}

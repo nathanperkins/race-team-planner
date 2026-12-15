@@ -684,7 +684,9 @@
   padding: 0.25rem 0.65rem;
   font-size: 0.75rem;
   font-weight: 600;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
+  max-width: 100%;
   cursor: help;
 }
 

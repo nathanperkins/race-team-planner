@@ -1,4 +1,5 @@
 import { auth } from '@/lib/auth'
+import { getClubName } from '@/lib/config'
 import prisma from '@/lib/prisma'
 import { notFound, redirect } from 'next/navigation'
 import { isValidRouteId } from '@/lib/validation'
@@ -333,6 +334,7 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
         canEdit={canEdit}
         appBaseUrl={appBaseUrl}
         discordGuildId={discordGuildId}
+        clubName={getClubName()}
         initialFilters={initialFilters}
         items={items}
         collapsedBackupCount={collapsedBackupCount}

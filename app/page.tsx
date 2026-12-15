@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
+import { getClubName } from '@/lib/config'
 import { getRollingCutoffDate, type HallOfFameParticipationInput } from '@/lib/hall-of-fame-utils'
 import {
   buildHomeOpenSignups,
@@ -290,6 +291,7 @@ export default async function HomePage() {
     <HomePageView
       userId={userId}
       userName={session.user.name ?? null}
+      clubName={getClubName()}
       nextUp={nextUp}
       scheduleItems={scheduleItems}
       openSignups={openSignups}

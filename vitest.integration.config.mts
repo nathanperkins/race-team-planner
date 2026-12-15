@@ -19,6 +19,7 @@ export default defineConfig({
     fileParallelism: false,
     env: {
       TZ: 'America/Los_Angeles',
+      CLUB_NAME: '',
     },
     // Vite automatically loads .env.test in test mode, so DATABASE_URL_TEST
     // and other vars from that file are available in test files.

@@ -121,12 +121,13 @@ describe('HallOfFamePage', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        /awarding 1 point per subsession to each member listed on an eligible team entry \(a team race with at least 2 SRG drivers\)/i
+        /awarding 1 point per subsession to each member listed on an eligible team entry \(a team race with at least 2 club drivers\)/i
       )
     ).toBeInTheDocument()
     expect(
-      screen.getAllByText(/Solo races and entries with fewer than 2 SRG drivers do not count/i)
+      screen.getAllByText(/Solo races and entries with fewer than 2 club drivers do not count/i)
     ).toHaveLength(2)
+    expect(screen.queryByText(/\bSRG\b/i)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Browse Upcoming Events' })).toHaveAttribute(
       'href',
       '/events'
@@ -326,8 +327,9 @@ describe('HallOfFamePage', () => {
     expect(footnote).not.toHaveTextContent(/safety rating/i)
     expect(footnote).not.toHaveTextContent(/ties are ordered/i)
     expect(
-      screen.getByText(/An eligible team race is any team race on an SRG team/i)
+      screen.getByText(/An eligible team race is any team race on a club team/i)
     ).toBeInTheDocument()
+    expect(screen.queryByText(/\bSRG\b/i)).not.toBeInTheDocument()
     expect(
       screen.getByText(/retroactively credited once they save their iRacing Customer ID/i)
     ).toBeInTheDocument()
@@ -663,5 +665,33 @@ describe('HallOfFamePage', () => {
     expect(
       within(yourStanding).queryByRole('button', { name: /show in list/i })
     ).not.toBeInTheDocument()
+  })
+
+  it('uses configured CLUB_NAME in Hall of Fame empty state and footnote copy', async () => {
+    vi.stubEnv('CLUB_NAME', 'Apex')
+    try {
+      mockAuth.mockResolvedValue(mockMemberSession)
+      vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+      const jsx = await HallOfFamePage({})
+      render(jsx)
+
+      expect(
+        screen.getByText(
+          /awarding 1 point per subsession to each member listed on an eligible team entry \(a team race with at least 2 Apex drivers\)/i
+        )
+      ).toBeInTheDocument()
+      expect(
+        screen.getAllByText(/Solo races and entries with fewer than 2 Apex drivers do not count/i)
+      ).toHaveLength(2)
+      expect(
+        screen.getByText(/An eligible team race is any team race on a tracked Apex team/i)
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(/including spontaneous Apex team races without a planner signup/i)
+      ).toBeInTheDocument()
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
