@@ -6,15 +6,19 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-14">December 14, 2026</time>**
 
-[2 issues completed][Milestone 21] by **[Nathan]**.
+[3 issues completed][Milestone 21] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.11 introduces the **Pit Wall Home Page (`/`)** giving signed-in members an at-a-glance landing page with their Next Up race hero (countdown, sporting ruleset, assigned team & crew, Discord team thread, and iRacePlan link), personal upcoming schedule with overlap alerts, open community signups, and latest team honors paired with their Rolling 1-Year Hall of Fame standing, and adds a **Playwright BDD (`playwright-bdd`) end-to-end test harness** so user-facing flows can be authored as plain-English Gherkin `.feature` files and executed in real Chromium against a seeded PostgreSQL database both locally and in GitHub Actions CI.
+Version 1.11 introduces the **Pit Wall Home Page (`/`)** giving signed-in members an at-a-glance landing page with their Next Up race hero (countdown, sporting ruleset, assigned team & crew, Discord team thread, and iRacePlan link), personal upcoming schedule with overlap alerts, open community signups, and latest team honors paired with their Rolling 1-Year Hall of Fame standing, adds a **Playwright BDD (`playwright-bdd`) end-to-end test harness** so user-facing flows can be authored as plain-English Gherkin `.feature` files and executed in real Chromium against a seeded PostgreSQL database both locally and in GitHub Actions CI, and sorts **"New Events Discovered" Discord notifications** chronologically by iRacing week with clear week headers and orphan-safe chunking for multi-week rollouts.
 
 ### Navigation & Home
 
 - **Pit Wall Home Page (`/`)** - Replaced the automatic `/` redirect with a dedicated authenticated Pit Wall landing page featuring a **Next Up** hero (countdown, track, start time, non-default sporting ruleset badge, car class, assigned team & crew roster, and direct Event Details / iRacePlan / Discord Team Thread links, plus an empty-schedule CTA and next community event preview when a member has no upcoming signups), **Your Schedule** (up to 3 upcoming signups with `Assigned team` / `Open` and independent `Overlap` badges, plus empty-state links to open events and past registrations), **Open Signups** (up to 4 upcoming community events with unique driver counts and `Signed up` indicators), and **Latest Team Honors** (3 most recent trophy finishes deep-linking into `/trophy-room?trophy=<id>` alongside the viewer's Rolling 1-Year Hall of Fame standing); enforced authentication and onboarding redirects on `/` in `proxy.ts` and added a `Home` link with `aria-current="page"` directly above `Events` in the flat Sidebar ([#494](https://github.com/nathanperkins/race-team-planner/issues/494) by [Nathan])
+
+### Discord Notifications
+
+- **Sort "New Events Discovered" Discord notifications by week with week separators** - Updated `buildNewEventEmbeds` in `lib/discord-utils.ts` to resolve each event's iRacing season/week via `getIracingSeasonInfo` from its earliest valid race time (falling back to `startTime`), sort events chronologically by week, earliest race time, and event name, display a `📅 **Week:**` line on detailed embeds (1–5 events), and group compact digests (>5 events) under bold week headers separated by blank lines with orphan-safe chunking (`(cont.)` headers) within Discord's 4,096-char description and 6,000-char total embed limits ([#500](https://github.com/nathanperkins/race-team-planner/issues/500) by [Nathan])
 
 ### Testing & CI
 
