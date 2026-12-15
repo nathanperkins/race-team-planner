@@ -1,6 +1,6 @@
 # Pinned Events
 
-**Status:** Draft — Ready for Spec Review
+**Status:** Shipped (v1.11)
 
 ## Goal
 

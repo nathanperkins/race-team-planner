@@ -25,13 +25,26 @@ import {
   type WeekContext,
 } from '@/lib/event-sort'
 import type { CSSProperties } from 'react'
-import { AlertTriangle, Check, Globe, ShieldCheck, ShieldX, Timer, User, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Check,
+  Globe,
+  Pin,
+  ShieldCheck,
+  ShieldX,
+  Timer,
+  User,
+  X,
+} from 'lucide-react'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import Tooltip from '@/components/Tooltip'
 import { deduplicateCarClassBadges } from '@/lib/car-class-utils'
+import { filterAndSortActivePinnedEvents, isEventPinActive } from '@/lib/pinned-events'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
+import { useDismissedPinnedEvents } from '@/lib/use-dismissed-pinned-events'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
+import type { PinEventStateUpdate } from '@/app/admin/PinEventButton'
 import type { OverlappingRaceInfo } from '@/lib/registration-utils'
 import type { EventRaceResultItem } from './EventRaceResults'
 
@@ -88,6 +101,7 @@ interface EventsClientProps {
       classes: string[]
     }
   }>
+  pinnedEvents?: EventWithRaces[]
   sort?: EventSortOption
   isAdmin: boolean
   userId: string
@@ -109,6 +123,7 @@ interface EventsClientProps {
 
 export default function EventsClient({
   weeks,
+  pinnedEvents = [],
   sort = DEFAULT_EVENT_SORT,
   isAdmin,
   userId,
@@ -124,6 +139,7 @@ export default function EventsClient({
   const router = useRouter()
   const searchParams = useSearchParams()
   const { timeZone } = useTimeZone()
+  const { isDismissed, dismiss } = useDismissedPinnedEvents()
   const activeSort = parseEventSort(sort)
   const groupedByWeek = isDateSort(activeSort)
   const sortedWeeks = useMemo(
@@ -138,6 +154,10 @@ export default function EventsClient({
   // isRaceStarted) can go stale. Acceptable for now; a useNow() hook could
   // refresh on an interval if accuracy becomes important.
   const now = new Date()
+
+  const visiblePinnedEvents = filterAndSortActivePinnedEvents(pinnedEvents, now).filter(
+    (event) => !isDismissed(event.id)
+  )
 
   // Show modal immediately on click without waiting for the RSC round-trip
   const [optimisticEvent, setOptimisticEvent] = useState<EventWithRaces | null>(null)
@@ -195,7 +215,23 @@ export default function EventsClient({
     router.refresh()
   }
 
-  const renderEventRow = (event: EventWithRaces, weekContext?: WeekContext) => {
+  const handlePinChange = (eventId: string, next: PinEventStateUpdate) => {
+    setOptimisticEvent((prev) =>
+      prev && prev.id === eventId
+        ? {
+            ...prev,
+            pinnedAt: next.pinnedAt,
+            pinNote: next.pinNote,
+          }
+        : prev
+    )
+  }
+
+  const renderEventRow = (
+    event: EventWithRaces,
+    weekContext?: WeekContext,
+    options?: { inPinnedSection?: boolean }
+  ) => {
     const licenseBadge = getLicenseBadgeInfo(event.licenseGroup)
     const isEligible = isLicenseEligible(userLicenseLevel, licenseBadge.license)
     const lastRaceEnd = event.races.reduce<Date | null>((latest, race) => {
@@ -288,15 +324,17 @@ export default function EventsClient({
     }
 
     const carClassBadges = deduplicateCarClassBadges(event.carClasses)
+    const isActivelyPinned = isEventPinActive(event, now)
+    const inPinnedSection = options?.inPinnedSection === true
 
     return (
       <button
-        key={event.id}
+        key={inPinnedSection ? undefined : event.id}
         type="button"
         onClick={() => handleSelectEvent(event)}
-        className={`${styles.eventRow} ${isCompleted ? styles.eventRowCompleted : ''} ${
-          !isEligible ? styles.eventRowIneligible : ''
-        }`}
+        className={`${styles.eventRow} ${inPinnedSection ? styles.pinnedEventRow : ''} ${
+          isCompleted ? styles.eventRowCompleted : ''
+        } ${!isEligible ? styles.eventRowIneligible : ''}`}
         style={licenseStyle}
       >
         {isCompleted && (
@@ -311,6 +349,12 @@ export default function EventsClient({
                 <div className={styles.eventName} title={event.name}>
                   {getSeriesNameOnly(event.name)}
                 </div>
+                {isActivelyPinned && !inPinnedSection && (
+                  <span className={styles.pinnedInlineBadge}>
+                    <Pin size={11} aria-hidden="true" />
+                    Pinned
+                  </span>
+                )}
                 {event.durationMins && (
                   <span className={styles.durationPill}>
                     <Timer size={12} />
@@ -405,6 +449,55 @@ export default function EventsClient({
           </button>
         </div>
       )}
+
+      {visiblePinnedEvents.length > 0 && (
+        <section className={styles.pinnedSection} aria-label="Pinned Events">
+          <div className={styles.pinnedHeader}>
+            <div className={styles.pinnedTitleGroup}>
+              <Pin size={16} className={styles.pinnedHeaderIcon} aria-hidden="true" />
+              <h2 className={styles.pinnedHeading}>Pinned Events</h2>
+            </div>
+            <div className={styles.pill}>
+              {visiblePinnedEvents.length} {visiblePinnedEvents.length === 1 ? 'event' : 'events'}
+            </div>
+          </div>
+
+          <div
+            className={
+              visiblePinnedEvents.length === 1 ? styles.pinnedGridSingle : styles.pinnedGrid
+            }
+          >
+            {visiblePinnedEvents.map((event) => {
+              const trimmedNote = event.pinNote?.trim() || null
+              return (
+                <article key={event.id} className={styles.pinnedCardShell}>
+                  <div className={styles.pinnedCardBar}>
+                    <div className={styles.pinnedCardBarLeft}>
+                      <span className={styles.pinnedInlineBadge}>
+                        <Pin size={11} aria-hidden="true" />
+                        Pinned
+                      </span>
+                      {trimmedNote && <span className={styles.pinnedNoteText}>{trimmedNote}</span>}
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.pinnedDismissBtn}
+                      onClick={() => dismiss(event.id)}
+                      aria-label={`Dismiss ${getSeriesNameOnly(event.name)}`}
+                      title="Dismiss pinned event"
+                    >
+                      <X size={13} aria-hidden="true" />
+                      Dismiss
+                    </button>
+                  </div>
+                  {renderEventRow(event, undefined, { inPinnedSection: true })}
+                </article>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
       {totalEventCount === 0 ? (
         <div className={styles.emptyState}>
           <p className={styles.emptyStateTitle}>No upcoming events found</p>
@@ -483,6 +576,7 @@ export default function EventsClient({
           event={displayEvent}
           onClose={handleCloseModal}
           onEventMerged={handleEventMerged}
+          onPinChange={handlePinChange}
           isAdmin={isAdmin}
           userId={userId}
           userLicenseLevel={userLicenseLevel}

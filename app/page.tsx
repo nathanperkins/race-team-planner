@@ -7,6 +7,7 @@ import { getClubName } from '@/lib/config'
 import { getRollingCutoffDate, type HallOfFameParticipationInput } from '@/lib/hall-of-fame-utils'
 import {
   buildHomeOpenSignups,
+  buildHomePinnedEvents,
   buildHomeRecentHonors,
   buildHomeScheduleItems,
   resolveViewerHallOfFameStanding,
@@ -42,6 +43,7 @@ export default async function HomePage() {
     requestHeaders,
     viewerRegistrations,
     upcomingEvents,
+    pinnedEventsRaw,
     honorCandidates,
     rollingParticipations,
     aliasedCarClasses,
@@ -141,6 +143,44 @@ export default async function HomePage() {
         startTime: true,
         endTime: true,
         durationMins: true,
+        sportingRuleset: true,
+        races: {
+          where: {
+            endTime: { gt: now },
+          },
+          orderBy: {
+            startTime: 'asc',
+          },
+          select: {
+            id: true,
+            startTime: true,
+            endTime: true,
+            registrations: {
+              select: {
+                id: true,
+                userId: true,
+                manualDriverId: true,
+              },
+            },
+          },
+        },
+      },
+    }),
+    prisma.event.findMany({
+      where: {
+        pinnedAt: { not: null },
+        endTime: { gt: now },
+      },
+      orderBy: [{ startTime: 'asc' }, { pinnedAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        track: true,
+        trackConfig: true,
+        startTime: true,
+        endTime: true,
+        pinnedAt: true,
+        pinNote: true,
         sportingRuleset: true,
         races: {
           where: {
@@ -282,6 +322,11 @@ export default async function HomePage() {
     limit: 4,
   })
 
+  const pinnedEvents = buildHomePinnedEvents(pinnedEventsRaw, {
+    viewerUserId: userId,
+    now,
+  })
+
   const recentHonors = buildHomeRecentHonors(orderedHonors, {
     viewerUserId: userId,
     viewerCustomerId,
@@ -310,6 +355,7 @@ export default async function HomePage() {
       userId={userId}
       userName={session.user.name ?? null}
       clubName={getClubName()}
+      pinnedEvents={pinnedEvents}
       nextUp={nextUp}
       scheduleItems={scheduleItems}
       openSignups={openSignups}

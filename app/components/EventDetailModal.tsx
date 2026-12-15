@@ -14,6 +14,7 @@ import {
   Car,
   ChevronDown,
   ChevronRight,
+  Pin,
   RefreshCw,
   CheckCircle2,
   AlertTriangle,
@@ -33,6 +34,7 @@ import EditEventButton from '@/app/admin/EditEventButton'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 import MergeEventButton from '@/app/admin/MergeEventButton'
 import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
+import PinEventButton, { type PinEventStateUpdate } from '@/app/admin/PinEventButton'
 import {
   getLicenseBadgeInfo,
   formatDuration,
@@ -49,6 +51,7 @@ import TimeZoneSelector from '@/components/TimeZoneSelector'
 import { deduplicateCarClassBadges } from '@/lib/car-class-utils'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import { resolveRaceTeamThreads } from '@/lib/discord-thread-map'
+import { isEventPinActive } from '@/lib/pinned-events'
 import type { OverlappingRaceInfo } from '@/lib/registration-utils'
 import { SportingRulesetStat } from '@/components/SportingRulesetBadge'
 import EventRaceResults, { type EventRaceResultItem } from './EventRaceResults'
@@ -159,6 +162,7 @@ interface EventDetailModalProps {
   discordGuildId?: string
   availableCarClasses?: SyncedCarClassOption[]
   onEventMerged?: (result: MergeEventSuccessResult) => void
+  onPinChange?: (eventId: string, next: PinEventStateUpdate) => void
   userRegisteredRaces?: OverlappingRaceInfo[]
   iracePlanAutoSyncEnabled?: boolean
 }
@@ -174,6 +178,7 @@ export default function EventDetailModal({
   discordGuildId,
   availableCarClasses = [],
   onEventMerged,
+  onPinChange,
   userRegisteredRaces = [],
   iracePlanAutoSyncEnabled = false,
 }: EventDetailModalProps) {
@@ -199,6 +204,34 @@ export default function EventDetailModal({
   const isEligible = isLicenseEligible(userLicenseLevel, licenseBadge.license)
 
   const currentTime = new Date().getTime()
+  const eventEndMs = new Date(event.endTime).getTime()
+  const isUpcomingEvent = Number.isFinite(eventEndMs) && eventEndMs > currentTime
+
+  const eventPinnedAtMs = event.pinnedAt ? new Date(event.pinnedAt).getTime() : null
+  const currentPinSyncKey = `${event.id}:${eventPinnedAtMs ?? 'null'}:${event.pinNote ?? ''}`
+  const [prevPinSyncKey, setPrevPinSyncKey] = useState(currentPinSyncKey)
+  const [localPinState, setLocalPinState] = useState<PinEventStateUpdate>(() => ({
+    pinnedAt: event.pinnedAt ? new Date(event.pinnedAt) : null,
+    pinNote: event.pinNote ?? null,
+  }))
+  if (currentPinSyncKey !== prevPinSyncKey) {
+    setPrevPinSyncKey(currentPinSyncKey)
+    setLocalPinState({
+      pinnedAt: event.pinnedAt ? new Date(event.pinnedAt) : null,
+      pinNote: event.pinNote ?? null,
+    })
+  }
+
+  const isActivelyPinned = isEventPinActive(
+    { pinnedAt: localPinState.pinnedAt, endTime: event.endTime },
+    new Date(currentTime)
+  )
+
+  const handlePinChange = (next: PinEventStateUpdate) => {
+    setLocalPinState(next)
+    onPinChange?.(event.id, next)
+  }
+
   const hasVerifiedResults = Boolean(event.raceResults && event.raceResults.length > 0)
   const allRacesEnded =
     event.races.length > 0 &&
@@ -379,6 +412,15 @@ export default function EventDetailModal({
                   />
                 </>
               )}
+              {isAdmin && isUpcomingEvent && (
+                <PinEventButton
+                  eventId={event.id}
+                  eventName={getSeriesNameOnly(event.name)}
+                  isPinned={isActivelyPinned}
+                  pinNote={localPinState.pinNote}
+                  onPinChange={handlePinChange}
+                />
+              )}
               {isAdmin && hasLinkedDiscordThreads && (
                 <button
                   ref={refreshButtonRef}
@@ -453,6 +495,18 @@ export default function EventDetailModal({
           </div>
 
           <div className={styles.content}>
+            {isActivelyPinned && (
+              <div className={styles.pinnedBanner} role="status" aria-label="Pinned Event Notice">
+                <span className={styles.pinnedBannerBadge}>
+                  <Pin size={13} aria-hidden="true" />
+                  Pinned
+                </span>
+                {localPinState.pinNote && (
+                  <span className={styles.pinnedBannerNote}>{localPinState.pinNote}</span>
+                )}
+              </div>
+            )}
+
             <div className={styles.titleRow}>
               <div>
                 <div className={styles.titleWithBadge}>

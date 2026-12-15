@@ -5,6 +5,7 @@ import styles from './admin.module.css'
 import AddEventButton from './AddEventButton'
 import ImportCustomEventsButton from './ImportCustomEventsButton'
 import ManualEventsList, { type AdminManualEventItem } from './ManualEventsList'
+import PinnedEventsOverview, { type AdminPinnedEventItem } from './PinnedEventsOverview'
 import SyncButton from '@/app/components/SyncButton'
 import TriggerReportButton from './TriggerReportButton'
 import TeamManagement from './TeamManagement'
@@ -16,6 +17,7 @@ import SyncIRacePlanButton from './SyncIRacePlanButton'
 import IRacePlanSyncStatus from './IRacePlanSyncStatus'
 import { isIRacePlanSyncEnabled } from '@/lib/config'
 import { getMaintenanceState, getServerNowMs } from '@/lib/maintenance'
+import { isEventPinActive } from '@/lib/pinned-events'
 
 export default async function AdminPage() {
   const guard = await verifyAdminSession()
@@ -24,33 +26,53 @@ export default async function AdminPage() {
     redirect(guard.status === 401 ? '/login' : '/events')
   }
 
-  const [availableCarClasses, rawManualEvents, maintenanceState] = await Promise.all([
-    prisma.carClass.findMany({
-      where: { externalId: { gte: 0 } },
-      select: { id: true, name: true, shortName: true, alias: true, externalId: true },
-      orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
-    }),
-    prisma.event.findMany({
-      where: { externalId: null },
-      orderBy: { startTime: 'asc' },
-      include: {
-        carClasses: {
-          select: { id: true, name: true, shortName: true, alias: true, externalId: true },
-          orderBy: { name: 'asc' },
-        },
-        races: {
-          orderBy: { startTime: 'asc' },
-          select: {
-            id: true,
-            startTime: true,
-            endTime: true,
-            _count: { select: { registrations: true } },
+  const now = new Date()
+
+  const [availableCarClasses, rawManualEvents, rawPinnedEvents, maintenanceState] =
+    await Promise.all([
+      prisma.carClass.findMany({
+        where: { externalId: { gte: 0 } },
+        select: { id: true, name: true, shortName: true, alias: true, externalId: true },
+        orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
+      }),
+      prisma.event.findMany({
+        where: { externalId: null },
+        orderBy: { startTime: 'asc' },
+        include: {
+          carClasses: {
+            select: { id: true, name: true, shortName: true, alias: true, externalId: true },
+            orderBy: { name: 'asc' },
+          },
+          races: {
+            orderBy: { startTime: 'asc' },
+            select: {
+              id: true,
+              startTime: true,
+              endTime: true,
+              _count: { select: { registrations: true } },
+            },
           },
         },
-      },
-    }),
-    getMaintenanceState({ bypassCache: true }),
-  ])
+      }),
+      prisma.event.findMany({
+        where: {
+          pinnedAt: { not: null },
+          endTime: { gt: now },
+        },
+        orderBy: [{ startTime: 'asc' }, { pinnedAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          track: true,
+          trackConfig: true,
+          startTime: true,
+          endTime: true,
+          pinnedAt: true,
+          pinNote: true,
+        },
+      }),
+      getMaintenanceState({ bypassCache: true }),
+    ])
 
   const manualEvents: AdminManualEventItem[] = rawManualEvents.map((event) => ({
     id: event.id,
@@ -77,6 +99,22 @@ export default async function AdminPage() {
     })),
   }))
 
+  const pinnedEvents: AdminPinnedEventItem[] = (rawPinnedEvents ?? [])
+    .filter(
+      (event): event is typeof event & { pinnedAt: Date } =>
+        event.pinnedAt !== null && isEventPinActive(event, now)
+    )
+    .map((event) => ({
+      id: event.id,
+      name: event.name,
+      track: event.track,
+      trackConfig: event.trackConfig,
+      startTime: event.startTime.toISOString(),
+      endTime: event.endTime.toISOString(),
+      pinnedAt: event.pinnedAt.toISOString(),
+      pinNote: event.pinNote ?? null,
+    }))
+
   const existingManualEventNames = manualEvents.map((event) => event.name)
   const serverNowMs = getServerNowMs()
   const maintenanceControlKey = `${maintenanceState.enabled}-${maintenanceState.activatedAt ?? ''}-${maintenanceState.expectedDurationMinutes ?? ''}-${maintenanceState.message ?? ''}`
@@ -100,9 +138,10 @@ export default async function AdminPage() {
           </div>
         </div>
         <p className={styles.description}>
-          Add custom events manually, bulk-import from CSV/JSON, or merge manual placeholder events
-          into synced iRacing events.
+          Add custom events manually, bulk-import from CSV/JSON, manage active pinned events, or
+          merge manual placeholder events into synced iRacing events.
         </p>
+        <PinnedEventsOverview events={pinnedEvents} />
         <ManualEventsList events={manualEvents} availableCarClasses={availableCarClasses} />
       </section>
 

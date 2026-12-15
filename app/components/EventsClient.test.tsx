@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRouter, useSearchParams } from 'next/navigation'
 import EventsClient from './EventsClient'
@@ -6,6 +6,10 @@ import { resetClassPillsMetricsCache } from './EventClassPills'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
 import TimeZoneSelector from '@/components/TimeZoneSelector'
 import type { Prisma } from '@/lib/generated/prisma/client'
+import {
+  PINNED_EVENTS_DISMISSED_STORAGE_KEY,
+  resetDismissedPinnedEventsCacheForTests,
+} from '@/lib/pinned-events'
 import { LicenseLevel } from '@/lib/utils'
 
 vi.mock('next/navigation', () => ({
@@ -15,6 +19,8 @@ vi.mock('next/navigation', () => ({
 
 beforeEach(() => {
   resetClassPillsMetricsCache()
+  window.localStorage.removeItem(PINNED_EVENTS_DISMISSED_STORAGE_KEY)
+  resetDismissedPinnedEventsCacheForTests()
   vi.mocked(useRouter).mockReturnValue({ push: vi.fn() } as any)
   vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams() as any)
 })
@@ -182,6 +188,8 @@ function makeEvent(
     carClasses?: Array<{ id: string; name: string; shortName: string; alias?: string | null }>
     startTime?: Date
     endTime?: Date
+    pinnedAt?: Date | null
+    pinNote?: string | null
   } = {}
 ): EventWithRaces {
   return {
@@ -189,6 +197,8 @@ function makeEvent(
     name: fields.name ?? 'IMSA Endurance Series',
     startTime: fields.startTime ?? new Date('2026-02-15T06:00:00Z'),
     endTime: fields.endTime ?? new Date('2026-02-15T08:00:00Z'),
+    pinnedAt: fields.pinnedAt ?? null,
+    pinNote: fields.pinNote ?? null,
     licenseGroup: 'licenseGroup' in fields ? fields.licenseGroup : 3,
     durationMins: 'durationMins' in fields ? fields.durationMins : 120,
     track: 'Daytona',
@@ -1325,5 +1335,125 @@ describe('EventsClient sorting (issue #19)', () => {
     const modal = screen.getByTestId('event-modal')
     expect(modal).toBeInTheDocument()
     expect(modal).toHaveAttribute('data-sporting-ruleset', 'NEC')
+  })
+})
+
+describe('EventsClient Pinned Events', () => {
+  it('renders filter-independent Pinned Events section above weekly cards, displays weekly Pinned badge, uses non-nested buttons, and dismisses cleanly', () => {
+    const futureStart = new Date('2099-03-10T14:00:00Z')
+    const futureEnd = new Date('2099-03-10T20:00:00Z')
+    const pinnedEvent = makeEvent({
+      id: 'evt-pinned-1',
+      name: 'Special Daytona 24h',
+      startTime: futureStart,
+      endTime: futureEnd,
+      pinnedAt: new Date('2026-12-01T12:00:00Z'),
+      pinNote: 'Need 2 more GT3 drivers',
+      races: [
+        makeRace({
+          id: 'race-pinned-1',
+          startTime: futureStart,
+          endTime: futureEnd,
+          registrations: [makeRegistration({ userId: 'user-123' })],
+        }),
+      ],
+    })
+    const regularEvent = makeEvent({
+      id: 'evt-regular-1',
+      name: 'Regular Weekly Sprint',
+      startTime: new Date('2099-03-11T14:00:00Z'),
+      endTime: new Date('2099-03-11T16:00:00Z'),
+      races: [
+        makeRace({
+          id: 'race-regular-1',
+          startTime: new Date('2099-03-11T14:00:00Z'),
+          endTime: new Date('2099-03-11T16:00:00Z'),
+        }),
+      ],
+    })
+
+    const weeks = [makeWeek({ events: [pinnedEvent, regularEvent] })]
+
+    const { container } = render(
+      <EventsClient
+        weeks={weeks}
+        pinnedEvents={[pinnedEvent]}
+        isAdmin={false}
+        userId="user-123"
+        userLicenseLevel={LicenseLevel.A}
+        teams={[]}
+      />
+    )
+
+    // Pinned Events section exists and sits above the weekly grid
+    const pinnedSection = screen.getByRole('region', { name: 'Pinned Events' })
+    const weekGrid = container.querySelector('[class*="weekGrid"]') as HTMLElement
+    expect(pinnedSection).toBeInTheDocument()
+    expect(weekGrid).toBeInTheDocument()
+    expect(
+      pinnedSection.compareDocumentPosition(weekGrid) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    // Pinned card shows note, Registered badge, and has valid non-nested button semantics
+    expect(pinnedSection).toHaveTextContent('Special Daytona 24h')
+    expect(pinnedSection).toHaveTextContent('Need 2 more GT3 drivers')
+    expect(pinnedSection).toHaveTextContent('Registered')
+    expect(pinnedSection.querySelector('button button')).toBeNull()
+
+    // Weekly schedule card displays the subtle Pinned badge for active pinned event only
+    const weeklyPinnedRow = within(weekGrid).getByRole('button', { name: /Special Daytona 24h/i })
+    const weeklyRegularRow = within(weekGrid).getByRole('button', {
+      name: /Regular Weekly Sprint/i,
+    })
+    expect(weeklyPinnedRow).toHaveTextContent('Pinned')
+    expect(weeklyRegularRow).not.toHaveTextContent('Pinned')
+
+    // Clicking Dismiss hides the Pinned Events section WITHOUT opening Event Details and keeps the event in its weekly card
+    fireEvent.click(
+      within(pinnedSection).getByRole('button', { name: /Dismiss Special Daytona 24h/i })
+    )
+    expect(screen.queryByTestId('event-modal')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Pinned Events' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Show dismissed/i)).not.toBeInTheDocument()
+    expect(within(weekGrid).getByRole('button', { name: /Special Daytona 24h/i })).toBeVisible()
+  })
+
+  it('keeps Pinned Events section visible even when filtered weekly results are empty', () => {
+    const pinnedEvent = makeEvent({
+      id: 'evt-pinned-only',
+      name: 'Spa 24h Special',
+      startTime: new Date('2099-07-10T12:00:00Z'),
+      endTime: new Date('2099-07-11T12:00:00Z'),
+      pinnedAt: new Date('2026-12-01T12:00:00Z'),
+      pinNote: 'Team signups close Friday',
+      races: [
+        makeRace({
+          id: 'race-spa-1',
+          startTime: new Date('2099-07-10T12:00:00Z'),
+          endTime: new Date('2099-07-11T12:00:00Z'),
+        }),
+      ],
+    })
+
+    render(
+      <EventsClient
+        weeks={[]}
+        pinnedEvents={[pinnedEvent]}
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={LicenseLevel.A}
+        teams={[]}
+      />
+    )
+
+    const pinnedSection = screen.getByRole('region', { name: 'Pinned Events' })
+    expect(pinnedSection).toBeInTheDocument()
+    expect(pinnedSection).toHaveTextContent('Spa 24h Special')
+    expect(pinnedSection).toHaveTextContent('Team signups close Friday')
+    expect(screen.getByText('No upcoming events found')).toBeInTheDocument()
+
+    // Clicking the pinned event card opens Event Details
+    fireEvent.click(within(pinnedSection).getByRole('button', { name: /^Spa 24h Special/i }))
+    expect(screen.getByTestId('event-modal')).toBeInTheDocument()
   })
 })
