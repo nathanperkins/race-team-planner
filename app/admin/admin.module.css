@@ -435,3 +435,247 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* Understated Troubleshooting: Duplicate Synced Events */
+.troubleshootingDetails {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #374151;
+}
+
+.troubleshootingSummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  list-style: none;
+  color: #9ca3af;
+  font-size: 0.85rem;
+  font-weight: 500;
+  padding: 0.25rem 0.4rem;
+  margin-left: -0.4rem;
+  border-radius: 6px;
+  user-select: none;
+}
+
+.troubleshootingSummary::-webkit-details-marker {
+  display: none;
+}
+
+.troubleshootingSummary:hover {
+  color: #d1d5db;
+}
+
+.troubleshootingSummary:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+.troubleshootingChevron {
+  flex-shrink: 0;
+  color: #6b7280;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .troubleshootingChevron {
+    transition: transform 0.16s ease;
+  }
+}
+
+.troubleshootingDetails[open] > .troubleshootingSummary .troubleshootingChevron {
+  transform: rotate(90deg);
+}
+
+.troubleshootingBody {
+  margin-top: 0.9rem;
+  padding: 1rem 1.15rem;
+  border-radius: 10px;
+  background: rgba(17, 24, 39, 0.65);
+  border: 1px solid #374151;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.troubleshootingGuidance {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: #9ca3af;
+}
+
+.troubleshootingControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.troubleshootingSearchInput {
+  flex: 1 1 240px;
+  min-width: 0;
+  padding: 0.48rem 0.72rem;
+  border-radius: 7px;
+  border: 1px solid #4b5563;
+  background: #1f2937;
+  color: #f9fafb;
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+
+.troubleshootingSearchInput::placeholder {
+  color: #9ca3af;
+}
+
+.troubleshootingSearchInput:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+  border-color: #3b82f6;
+}
+
+.troubleshootingToggleGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.troubleshootingCheckboxLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.83rem;
+  color: #d1d5db;
+  cursor: pointer;
+}
+
+.troubleshootingCheckboxLabel input[type='checkbox'] {
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+
+.troubleshootingRefreshBtn {
+  padding: 0.42rem 0.8rem;
+  border-radius: 7px;
+  border: 1px solid #4b5563;
+  background: #374151;
+  color: #e5e7eb;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.troubleshootingRefreshBtn:hover:not(:disabled) {
+  background: #4b5563;
+  color: #ffffff;
+}
+
+.troubleshootingRefreshBtn:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+.troubleshootingRefreshBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.duplicateEventsList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.duplicateEventRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.8rem 0.95rem;
+  background: #111827;
+  border: 1px solid #374151;
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+
+.duplicateEventInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.duplicateEventRowFlagged {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.duplicateEventTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.possibleDuplicateBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.5rem;
+  border-radius: 9999px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.syncedMetaCode {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.4rem;
+  border-radius: 4px;
+  background: rgba(31, 41, 55, 0.9);
+  border: 1px solid #374151;
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.duplicateMergeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 8px;
+  border: none;
+  background: #2563eb;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.2s;
+}
+
+.duplicateMergeBtn:hover {
+  background: #1d4ed8;
+}
+
+.duplicateMergeBtn:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.troubleshootingErrorBanner {
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  background: rgba(127, 29, 29, 0.4);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+  font-size: 0.84rem;
+}

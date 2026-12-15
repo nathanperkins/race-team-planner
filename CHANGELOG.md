@@ -6,7 +6,7 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-15">December 15, 2026</time>**
 
-[17 issues completed][Milestone 21] by **[Nathan]**.
+[18 issues completed][Milestone 21] by **[Nathan]**.
 
 ### Highlights
 
@@ -40,6 +40,7 @@ Version 1.11 introduces a dedicated home page and a personal hub for every drive
 
 ### Registrations & Sync
 
+- **Duplicate season reconciliation** - Automatic sync now reconciles replaced iRacing season IDs onto the existing event without sending duplicate Discord alerts, with a hidden admin troubleshooting tool to merge any duplicate synced events ([#542](https://github.com/nathanperkins/race-team-planner/issues/542) by [Nathan])
 - **Automatic iRacePlan strategy links** - Upcoming team strategy links sync automatically from iRacePlan without overwriting manual links, and existing Discord team threads post a quiet update whenever a link changes ([#417](https://github.com/nathanperkins/race-team-planner/issues/417) by [Nathan])
 - **Synced iRacing track IDs** - Synced events now capture their official iRacing track ID for more reliable event and strategy matching ([#518](https://github.com/nathanperkins/race-team-planner/issues/518) by [Nathan])
 - **Retired legacy "No Team Formed" outcome** - Completed cleanup by converting remaining legacy "No Team Formed" registration records to **Did Not Race** ([#447](https://github.com/nathanperkins/race-team-planner/issues/447) by [Nathan])

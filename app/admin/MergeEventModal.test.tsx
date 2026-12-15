@@ -615,4 +615,193 @@ describe('MergeEventModal', () => {
       expect(screen.getByText(expectedSummary)).toBeInTheDocument()
     }
   )
+
+  it('supports allowSyncedSource mode with season ID disambiguation, Steps 2-5 source/target copy, warning callout, and synced-source confirmation', async () => {
+    const user = userEvent.setup()
+    const syncedSource: MergeEventCandidate = {
+      ...mockSourceEvent,
+      id: 'evt_6819',
+      name: '2026 THE Production Car Challenge',
+      externalId: 'ir_573_6819_w0',
+      seriesId: 573,
+      seasonId: 6819,
+      sportingRuleset: 'IMSA',
+      carClasses: [{ id: 'src-gt3', externalId: 101, name: 'GT3 Class', shortName: 'GT3' }],
+      races: [
+        {
+          ...mockSourceEvent.races[0],
+          registrations: [mockSourceEvent.races[0].registrations[0]],
+        },
+      ],
+    }
+    const syncedTarget: MergeEventCandidate = {
+      ...mockTargetEvent,
+      id: 'evt_6820',
+      name: '2026 THE Production Car Challenge',
+      externalId: 'ir_573_6820_w0',
+      seriesId: 573,
+      seasonId: 6820,
+      sportingRuleset: null,
+      carClasses: [{ id: 'tgt-gt3', externalId: 101, name: 'GT3 Class', shortName: 'GT3' }],
+    }
+
+    mockGetMergeTargetEvents.mockResolvedValueOnce({
+      success: true,
+      sourceEvent: syncedSource,
+      targets: [syncedTarget],
+      discordGuildId: 'guild-123',
+      teamNamesById: { 'team-1': 'Team Red' },
+    })
+
+    const { onMerged } = renderModal({
+      sourceEventId: 'evt_6819',
+      sourceEventName: '2026 THE Production Car Challenge',
+      allowSyncedSource: true,
+    })
+
+    await waitFor(() => {
+      expect(mockGetMergeTargetEvents).toHaveBeenCalledWith('evt_6819', {
+        showAll: false,
+        allowSyncedSource: true,
+      })
+    })
+
+    expect(
+      screen.getByRole('heading', { name: 'Merge Duplicate Synced Event' })
+    ).toBeInTheDocument()
+    const banner = screen.getByLabelText('Duplicate synced event details')
+    expect(banner).toHaveTextContent('Duplicate Synced Event')
+    expect(banner).toHaveTextContent('Season #6819')
+    expect(banner).toHaveTextContent('ir_573_6819_w0')
+
+    expect(screen.getByRole('note')).toHaveTextContent(
+      /Merge the older duplicate into the active season/i
+    )
+    expect(
+      screen.getByText(
+        'Showing synced events within ±3 days (same series and newer seasons sorted first).'
+      )
+    ).toBeInTheDocument()
+    const select = screen.getByLabelText('Target synced event') as HTMLSelectElement
+    expect(select.options[0].text).toContain('Season #6820')
+    expect(select.options[0].text).toContain('ir_573_6820_w0')
+
+    // Steps 2 & 3 copy
+    expect(
+      screen.getByText('Multiple source timeslots can map to the same target timeslot.')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Every source class must map to a class on the target event.')
+    ).toBeInTheDocument()
+
+    // Step 4 Discord collision & link labels
+    expect(screen.getByRole('radio', { name: /Keep source synced event thread/i })).toBeChecked()
+    expect(
+      screen.getByRole('radio', { name: /Keep target synced event thread/i })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole('link', { name: 'Open source synced event discussion thread in Discord' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Open target synced event discussion thread in Discord' })
+    ).toBeInTheDocument()
+
+    // Step 5 preview uses source/target phrasing and Season IDs (never "manual")
+    expect(
+      screen.getByText(/Added IMSA \(carried over from source synced event\)/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Keep source thread \(2026 THE Production Car Challenge \(Season #6819\)\)/)
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/\bmanual\b/i)
+
+    await user.click(screen.getByRole('button', { name: /Merge Event/i }))
+    const confirmDialog = screen.getByRole('dialog', {
+      name: 'Merge & Delete Duplicate Synced Event?',
+    })
+    expect(confirmDialog).toHaveTextContent('Season #6820')
+    expect(confirmDialog).toHaveTextContent('Season #6819')
+
+    await user.click(screen.getByRole('button', { name: 'Merge & Delete' }))
+    await waitFor(() => {
+      expect(mockMergeCustomEventIntoSyncedEvent).toHaveBeenCalledWith({
+        sourceEventId: 'evt_6819',
+        targetEventId: 'evt_6820',
+        allowSyncedSource: true,
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { 'src-gt3': 'tgt-gt3' },
+        keptEventThreadId: 'src-event-thread',
+      })
+    })
+    expect(onMerged).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows reverse-season caution when target season is older than source, omits Season #null, and shows synced empty state', async () => {
+    const newerSource: MergeEventCandidate = {
+      ...mockSourceEvent,
+      id: 'evt_6820',
+      name: '2026 THE Production Car Challenge',
+      externalId: 'ir_573_6820_w0',
+      seriesId: 573,
+      seasonId: 6820,
+      carClasses: [{ id: 'src-gt3', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+      discordTeamsThreadId: null,
+      discordTeamThreads: null,
+    }
+    const olderTarget: MergeEventCandidate = {
+      ...mockTargetEvent,
+      id: 'evt_6819',
+      name: '2026 THE Production Car Challenge',
+      externalId: 'ir_573_6819_w0',
+      seriesId: 573,
+      seasonId: 6819,
+      carClasses: [{ id: 'tgt-gt3', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+      discordTeamsThreadId: null,
+      discordTeamThreads: null,
+    }
+
+    mockGetMergeTargetEvents.mockResolvedValueOnce({
+      success: true,
+      sourceEvent: newerSource,
+      targets: [olderTarget],
+      discordGuildId: null,
+      teamNamesById: {},
+    })
+
+    const { unmount } = renderModal({
+      sourceEventId: 'evt_6820',
+      sourceEventName: '2026 THE Production Car Challenge',
+      allowSyncedSource: true,
+    })
+
+    expect(
+      await screen.findByText('Target Season #6819 is older than source Season #6820')
+    ).toBeInTheDocument()
+    unmount()
+
+    // Null seasonIds and empty target list
+    mockGetMergeTargetEvents.mockResolvedValueOnce({
+      success: true,
+      sourceEvent: {
+        ...newerSource,
+        seasonId: null,
+      },
+      targets: [],
+      discordGuildId: null,
+      teamNamesById: {},
+    })
+
+    renderModal({
+      sourceEventId: 'evt_6820',
+      sourceEventName: '2026 THE Production Car Challenge',
+      allowSyncedSource: true,
+    })
+
+    expect(
+      await screen.findByText(
+        /No other synced iRacing events were found within ±3 days of this synced event\./i
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog').textContent).not.toContain('Season #null')
+  })
 })

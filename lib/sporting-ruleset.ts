@@ -485,10 +485,14 @@ export interface MergeSportingRulesetChange {
  */
 export function computeMergeSportingRulesetChange(
   sourceRuleset: string | null | undefined,
-  targetRuleset: string | null | undefined
+  targetRuleset: string | null | undefined,
+  options?: { allowSyncedSource?: boolean }
 ): MergeSportingRulesetChange {
   const src = normalizeSportingRuleset(sourceRuleset, { allowUnknownApiCode: true })
   const tgt = normalizeSportingRuleset(targetRuleset, { allowUnknownApiCode: true })
+  const syncedSource = Boolean(options?.allowSyncedSource)
+  const sourceLabelText = syncedSource ? 'source synced event' : 'manual event'
+  const targetLabelText = syncedSource ? 'target synced event' : 'synced event'
 
   const srcInfo = getSportingRulesetInfo(src)
   const tgtInfo = getSportingRulesetInfo(tgt)
@@ -517,7 +521,7 @@ export function computeMergeSportingRulesetChange(
       sourceLabel: srcInfo.label,
       targetLabel: tgtInfo.label,
       effectiveLabel: srcInfo.label,
-      summary: `Added ${srcInfo.label} (carried over from manual event)`,
+      summary: `Added ${srcInfo.label} (carried over from ${sourceLabelText})`,
     }
   }
 
@@ -531,7 +535,7 @@ export function computeMergeSportingRulesetChange(
       sourceLabel: srcInfo.label,
       targetLabel: tgtInfo.label,
       effectiveLabel: tgtInfo.label,
-      summary: `Kept synced ${tgtInfo.label} (manual event had none)`,
+      summary: `Kept ${syncedSource ? 'target' : 'synced'} ${tgtInfo.label} (${sourceLabelText} had none)`,
     }
   }
 
@@ -559,6 +563,6 @@ export function computeMergeSportingRulesetChange(
     sourceLabel: srcInfo.label,
     targetLabel: tgtInfo.label,
     effectiveLabel: tgtInfo.label,
-    summary: `Changed from ${srcInfo.label} → ${tgtInfo.label} (synced event takes precedence)`,
+    summary: `Changed from ${srcInfo.label} → ${tgtInfo.label} (${targetLabelText} takes precedence)`,
   }
 }

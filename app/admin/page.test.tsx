@@ -66,6 +66,9 @@ vi.mock('./SyncIRacePlanButton', () => ({
 vi.mock('./IRacePlanSyncStatus', () => ({
   default: () => <div data-testid="iraceplan-sync-status" />,
 }))
+vi.mock('./DuplicateSyncedEventsTool', () => ({
+  default: () => <div data-testid="duplicate-synced-events-tool" />,
+}))
 
 describe('AdminPage', () => {
   beforeEach(() => {
@@ -213,5 +216,12 @@ describe('AdminPage', () => {
       )
     ).toBeInTheDocument()
     expect(previewsScope.queryByRole('switch')).not.toBeInTheDocument()
+    const sysOpsSection = screen
+      .getByRole('heading', { level: 2, name: 'System Operations' })
+      .closest('section')
+    expect(sysOpsSection).not.toBeNull()
+    expect(
+      within(sysOpsSection as HTMLElement).getByTestId('duplicate-synced-events-tool')
+    ).toBeInTheDocument()
   })
 })

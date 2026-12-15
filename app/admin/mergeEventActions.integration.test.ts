@@ -66,7 +66,11 @@ vi.mock('@/lib/services/results-sync-service', () => ({
   runRaceResultsSync: mockRunRaceResultsSync,
 }))
 
-import { getMergeTargetEvents, mergeCustomEventIntoSyncedEvent } from './mergeEventActions'
+import {
+  getMergeTargetEvents,
+  getSyncedEventsForDuplicateMerge,
+  mergeCustomEventIntoSyncedEvent,
+} from './mergeEventActions'
 
 let testPrisma: PrismaClient
 
@@ -1414,5 +1418,210 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
     })
     expect(preservedTarget.pinnedAt).toEqual(targetPinnedAt2)
     expect(preservedTarget.pinNote).toBe('Official target pin note')
+  })
+
+  it('lists and flags duplicate synced events via getSyncedEventsForDuplicateMerge and merges ir_573_6819_w0 into ir_573_6820_w0 when allowSyncedSource is true while preserving positive CarClasses', async () => {
+    const gt3 = await testPrisma.carClass.upsert({
+      where: { externalId: 101 },
+      update: {},
+      create: { externalId: 101, name: 'GT3 Class', shortName: 'GT3' },
+    })
+    const userAlice = await testPrisma.user.upsert({
+      where: { email: 'alice-dup-merge@example.com' },
+      update: {},
+      create: {
+        email: 'alice-dup-merge@example.com',
+        name: 'Alice SyncMerge',
+        role: UserRole.USER,
+      },
+    })
+    const team = await testPrisma.team.create({
+      data: {
+        name: 'SRG Sync Merge Team',
+        iracingTeamId: -331500,
+        isManualPlaceholder: false,
+      },
+    })
+
+    const futureStart = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000)
+    const slotEnd = new Date(futureStart.getTime() + 4 * 60 * 60 * 1000)
+    const pinnedAtOld = new Date(futureStart.getTime() - 48 * 60 * 60 * 1000)
+
+    const staleEvent = await testPrisma.event.create({
+      data: {
+        name: '2026 THE Production Car Challenge',
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        seriesId: 573,
+        seasonId: 6819,
+        raceWeekNum: 1,
+        startTime: futureStart,
+        endTime: slotEnd,
+        externalId: 'ir_573_6819_w0',
+        pinnedAt: pinnedAtOld,
+        pinNote: 'Older season note',
+        discordTeamsThreadId: 'discord-old-evt-thread',
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            externalId: 'ir_573_6819_w0_s0',
+            startTime: futureStart,
+            endTime: slotEnd,
+            teamsAssigned: true,
+            teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const activeEvent = await testPrisma.event.create({
+      data: {
+        name: '2026 THE Production Car Challenge',
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        iracingTrackId: 400,
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 1,
+        startTime: futureStart,
+        endTime: slotEnd,
+        externalId: 'ir_573_6820_w0',
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            externalId: 'ir_573_6820_w0_s0',
+            startTime: futureStart,
+            endTime: slotEnd,
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const raceTeam = await testPrisma.raceTeam.create({
+      data: {
+        raceId: staleEvent.races[0].id,
+        teamId: team.id,
+        carClassId: gt3.id,
+        discordThreadId: 'discord-old-team-thread',
+        iracePlanUrl: 'https://iraceplan.com/plannings/6819',
+      },
+    })
+    await testPrisma.registration.create({
+      data: {
+        userId: userAlice.id,
+        raceId: staleEvent.races[0].id,
+        carClassId: gt3.id,
+        teamId: team.id,
+        raceTeamId: raceTeam.id,
+        notes: 'Double stint',
+      },
+    })
+    const staleResult = await testPrisma.raceResult.create({
+      data: {
+        subsessionId: 777001,
+        iracingTeamId: -331500,
+        eventId: staleEvent.id,
+        raceId: staleEvent.races[0].id,
+        teamId: team.id,
+        carClassId: gt3.id,
+        eventName: '2026 THE Production Car Challenge',
+        seriesName: 'THE Production Car Challenge',
+        trackName: 'Virginia International Raceway',
+        carClassName: 'GT3 Class',
+        teamName: 'SRG Sync Merge Team',
+        source: RaceResultSource.ADMIN_IMPORT,
+        finishPosition: 2,
+        finishPositionInClass: 1,
+        carsInClass: 20,
+        carsOverall: 40,
+        strengthOfField: 2400,
+        incidents: 4,
+        lapsComplete: 90,
+        splitCount: 1,
+        startTime: futureStart,
+      },
+    })
+
+    const listed = await getSyncedEventsForDuplicateMerge({ showAll: false })
+    expect(listed.success).toBe(true)
+    if (listed.success) {
+      const flaggedIds = listed.events.filter((e) => e.isLikelyDuplicate).map((e) => e.id)
+      expect(flaggedIds).toEqual([staleEvent.id, activeEvent.id])
+    }
+
+    const targetsRes = await getMergeTargetEvents(staleEvent.id, { allowSyncedSource: true })
+    expect(targetsRes.success).toBe(true)
+    if (targetsRes.success) {
+      expect(targetsRes.sourceEvent.seasonId).toBe(6819)
+      expect(targetsRes.targets.map((t) => t.id)).toContain(activeEvent.id)
+      expect(targetsRes.targets[0].id).toBe(activeEvent.id)
+    }
+
+    // Without allowSyncedSource, synced source is blocked
+    const blocked = await mergeCustomEventIntoSyncedEvent({
+      sourceEventId: staleEvent.id,
+      targetEventId: activeEvent.id,
+      raceMapping: { [staleEvent.races[0].id]: activeEvent.races[0].id },
+      carClassMapping: { [gt3.id]: gt3.id },
+    })
+    expect(blocked).toEqual({
+      success: false,
+      error: 'Source event must be a manual custom event.',
+    })
+
+    // With allowSyncedSource: true, everything consolidates cleanly onto activeEvent
+    const merged = await mergeCustomEventIntoSyncedEvent({
+      sourceEventId: staleEvent.id,
+      targetEventId: activeEvent.id,
+      allowSyncedSource: true,
+      raceMapping: { [staleEvent.races[0].id]: activeEvent.races[0].id },
+      carClassMapping: { [gt3.id]: gt3.id },
+    })
+    expect(merged).toMatchObject({
+      success: true,
+      targetEventId: activeEvent.id,
+      movedRegistrations: 1,
+      deletedOrphanClasses: 0,
+      reparentedResults: 1,
+    })
+
+    expect(await testPrisma.event.findUnique({ where: { id: staleEvent.id } })).toBeNull()
+    expect(await testPrisma.carClass.findUnique({ where: { id: gt3.id } })).not.toBeNull()
+    expect(mockRefreshMergedEventDiscordThreads).toHaveBeenCalledTimes(1)
+
+    const surviving = await testPrisma.event.findUniqueOrThrow({
+      where: { id: activeEvent.id },
+      include: {
+        races: {
+          include: {
+            registrations: true,
+            raceTeams: true,
+          },
+        },
+      },
+    })
+    expect(surviving.externalId).toBe('ir_573_6820_w0')
+    expect(surviving.pinnedAt).toEqual(pinnedAtOld)
+    expect(surviving.pinNote).toBe('Older season note')
+    expect(surviving.discordTeamsThreadId).toBe('discord-old-evt-thread')
+    expect(surviving.discordTeamThreads).toEqual({
+      [activeEvent.races[0].id]: { [team.id]: 'discord-old-team-thread' },
+    })
+    expect(surviving.races[0].registrations).toHaveLength(1)
+    expect(surviving.races[0].registrations[0].notes).toBe('Double stint')
+    expect(surviving.races[0].raceTeams).toHaveLength(1)
+    expect(surviving.races[0].raceTeams[0].discordThreadId).toBe('discord-old-team-thread')
+    expect(surviving.races[0].raceTeams[0].iracePlanUrl).toBe(
+      'https://iraceplan.com/plannings/6819'
+    )
+
+    const reparented = await testPrisma.raceResult.findUniqueOrThrow({
+      where: { id: staleResult.id },
+    })
+    expect(reparented.eventId).toBe(activeEvent.id)
+    expect(reparented.raceId).toBe(activeEvent.races[0].id)
   })
 })
