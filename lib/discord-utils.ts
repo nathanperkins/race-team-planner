@@ -1,3 +1,4 @@
+import { isSafeIRacePlanUrl, toSafeDiscordMarkdownUrl } from './iraceplan-utils'
 import { getIracingSeasonInfo, type IracingSeasonInfo } from './season-utils'
 import { formatDiscordPitRules } from './sporting-ruleset'
 import {
@@ -536,6 +537,147 @@ export function buildTeamsAssignedEmbeds(data: TeamsAssignedNotificationData, ap
 
     return embed
   })
+}
+
+export interface TeamThreadEmbedData {
+  teamName: string
+  teamAlias?: string | null
+  teamOfficialName?: string | null
+  eventName: string
+  raceStartTime: Date
+  iracePlanUrl?: string | null
+  raceUrl?: string
+  track?: string
+  trackConfig?: string
+  tempValue?: number | null
+  precipChance?: number | null
+  sportingRuleset?: string | null
+  carClassName?: string
+  members?: string[]
+  createdByName?: string
+  editedByName?: string
+}
+
+/** Build action-row link buttons for a Discord team thread starter message. */
+export function buildTeamThreadButtons(options: {
+  mainEventThreadUrl?: string
+  iracePlanUrl?: string | null
+}) {
+  const safeMainEventThreadUrl = isSafeHttpUrl(options.mainEventThreadUrl)
+    ? options.mainEventThreadUrl.trim()
+    : null
+  const safeIRacePlanUrl = isSafeIRacePlanUrl(options.iracePlanUrl)
+    ? options.iracePlanUrl.trim()
+    : null
+  return [
+    ...(safeMainEventThreadUrl ? [buildMainEventThreadButton(safeMainEventThreadUrl)] : []),
+    ...(safeIRacePlanUrl ? [buildIRacePlanButton(safeIRacePlanUrl)] : []),
+  ]
+}
+
+/** Build the starter embed for a Discord team preparation thread. */
+export function buildTeamThreadEmbed(data: TeamThreadEmbedData, appTitle: string) {
+  const teamThreadLabel = resolveTeamThreadLabel({
+    teamName: data.teamName,
+    teamAlias: data.teamAlias,
+    teamOfficialName: data.teamOfficialName,
+  })
+  const safeIRacePlanUrl = isSafeIRacePlanUrl(data.iracePlanUrl) ? data.iracePlanUrl.trim() : null
+  const pitRulesSummary = formatDiscordPitRules(data.sportingRuleset)
+
+  return {
+    title: `🏎️ Team Thread: ${teamThreadLabel}`,
+    description: `Official preparation and coordination thread for **${teamThreadLabel}** in **${data.eventName}**.`,
+    color: 0x5865f2, // Blurple
+    url: data.raceUrl,
+    fields: [
+      {
+        name: '🏎️ Team',
+        value: teamThreadLabel,
+        inline: true,
+      },
+      {
+        name: '🏁 Class',
+        value: data.carClassName || 'Unknown',
+        inline: true,
+      },
+      {
+        name: '🕐 Race Start',
+        value: `<t:${Math.floor(data.raceStartTime.getTime() / 1000)}:F>`,
+        inline: true,
+      },
+      ...(data.members !== undefined
+        ? [
+            {
+              name: '👥 Members',
+              value: data.members.length > 0 ? data.members.join('\n') : '*No drivers registered*',
+              inline: false,
+            },
+          ]
+        : []),
+      ...(safeIRacePlanUrl
+        ? [
+            {
+              name: '📋 Strategy Plan',
+              value: `[Open in iRacePlan](${toSafeDiscordMarkdownUrl(safeIRacePlanUrl)})`,
+              inline: true,
+            },
+          ]
+        : []),
+      ...(pitRulesSummary
+        ? [
+            {
+              name: '⛽ Pit Rules',
+              value: pitRulesSummary,
+              inline: false,
+            },
+          ]
+        : []),
+      ...(data.track
+        ? [
+            {
+              name: '🏟️ Track',
+              value: data.trackConfig ? `${data.track} (${data.trackConfig})` : data.track,
+              inline: true,
+            },
+          ]
+        : []),
+      ...(typeof data.tempValue === 'number'
+        ? [
+            {
+              name: '🌤️ Weather',
+              value:
+                typeof data.precipChance === 'number'
+                  ? `${data.tempValue}°F, ${data.precipChance}% Rain`
+                  : `${data.tempValue}°F`,
+              inline: true,
+            },
+          ]
+        : []),
+      ...(data.createdByName
+        ? [
+            {
+              name: 'Created By',
+              value: data.createdByName,
+              inline: true,
+            },
+          ]
+        : []),
+      ...(data.editedByName
+        ? [
+            {
+              name: 'Edited By',
+              value: data.editedByName,
+              inline: true,
+            },
+          ]
+        : []),
+    ],
+    timestamp: new Date().toISOString(),
+    footer: {
+      text: appTitle,
+    },
+  }
 }
 
 export function buildWeeklyScheduleEmbeds(events: WeeklyScheduleEvent[]) {

@@ -8,13 +8,13 @@ import {
   WeeklyScheduleEvent,
   buildDiscordWebLink,
   buildEventThreadName,
-  buildIRacePlanButton,
-  buildMainEventThreadButton,
   buildNewEventEmbeds,
   buildOnboardingEmbed,
   buildRaceResultButtons,
   buildRaceResultEmbed,
   buildRegistrationEmbed,
+  buildTeamThreadButtons,
+  buildTeamThreadEmbed,
   buildTeamThreadName,
   buildTeamsAssignedEmbeds,
   buildViewEventButton,
@@ -23,11 +23,8 @@ import {
   getDiscordEmbedCharCount,
   isSafeDiscordId,
   parseDiscordErrorBody,
-  resolveTeamThreadLabel,
 } from './discord-utils'
-import { isSafeIRacePlanUrl, toSafeDiscordMarkdownUrl } from './iraceplan-utils'
 import { createLogger } from './logger'
-import { formatDiscordPitRules } from './sporting-ruleset'
 
 const logger = createLogger('discord')
 
@@ -1583,16 +1580,10 @@ export async function createOrUpdateTeamThread(options: {
   }
 
   const threadParentId = forumId || channelId
-  const teamThreadLabel = resolveTeamThreadLabel({
-    teamName: options.teamName,
-    teamAlias: options.teamAlias,
-    teamOfficialName: options.teamOfficialName,
+  const actionButtons = buildTeamThreadButtons({
+    mainEventThreadUrl: options.mainEventThreadUrl,
+    iracePlanUrl: options.iracePlanUrl,
   })
-  const safeIRacePlanUrl = isSafeIRacePlanUrl(options.iracePlanUrl) ? options.iracePlanUrl : null
-  const actionButtons = [
-    ...(options.mainEventThreadUrl ? [buildMainEventThreadButton(options.mainEventThreadUrl)] : []),
-    ...(safeIRacePlanUrl ? [buildIRacePlanButton(safeIRacePlanUrl)] : []),
-  ]
   const messageComponents =
     actionButtons.length > 0
       ? [{ type: 1, components: actionButtons }]
@@ -1788,105 +1779,28 @@ export async function createOrUpdateTeamThread(options: {
   }
 
   // Build the team thread embed
-  const buildTeamEmbed = () => ({
-    title: `🏎️ Team Thread: ${teamThreadLabel}`,
-    description: `Official preparation and coordination thread for **${teamThreadLabel}** in **${options.eventName}**.`,
-    color: 0x5865f2, // Blurple
-    url: options.raceUrl,
-    fields: [
+  const buildTeamEmbed = () =>
+    buildTeamThreadEmbed(
       {
-        name: '🏎️ Team',
-        value: teamThreadLabel,
-        inline: true,
+        teamName: options.teamName,
+        teamAlias: options.teamAlias,
+        teamOfficialName: options.teamOfficialName,
+        eventName: options.eventName,
+        raceStartTime: options.raceStartTime,
+        iracePlanUrl: options.iracePlanUrl,
+        raceUrl: options.raceUrl,
+        track: options.track,
+        trackConfig: options.trackConfig,
+        tempValue: options.tempValue,
+        precipChance: options.precipChance,
+        sportingRuleset: options.sportingRuleset,
+        carClassName: options.carClassName,
+        members: options.members,
+        createdByName,
+        editedByName,
       },
-      {
-        name: '🏁 Class',
-        value: options.carClassName || 'Unknown',
-        inline: true,
-      },
-      {
-        name: '🕐 Race Start',
-        value: `<t:${Math.floor(options.raceStartTime.getTime() / 1000)}:F>`,
-        inline: true,
-      },
-      ...(options.members !== undefined
-        ? [
-            {
-              name: '👥 Members',
-              value:
-                options.members.length > 0 ? options.members.join('\n') : '*No drivers registered*',
-              inline: false,
-            },
-          ]
-        : []),
-      ...(safeIRacePlanUrl
-        ? [
-            {
-              name: '📋 Strategy Plan',
-              value: `[Open in iRacePlan](${toSafeDiscordMarkdownUrl(safeIRacePlanUrl)})`,
-              inline: true,
-            },
-          ]
-        : []),
-      ...(() => {
-        const pitRulesSummary = formatDiscordPitRules(options.sportingRuleset)
-        return pitRulesSummary
-          ? [
-              {
-                name: '⛽ Pit Rules',
-                value: pitRulesSummary,
-                inline: false,
-              },
-            ]
-          : []
-      })(),
-      ...(options.track
-        ? [
-            {
-              name: '🏟️ Track',
-              value: options.trackConfig
-                ? `${options.track} (${options.trackConfig})`
-                : options.track,
-              inline: true,
-            },
-          ]
-        : []),
-      ...(typeof options.tempValue === 'number'
-        ? [
-            {
-              name: '🌤️ Weather',
-              value:
-                typeof options.precipChance === 'number'
-                  ? `${options.tempValue}°F, ${options.precipChance}% Rain`
-                  : `${options.tempValue}°F`,
-              inline: true,
-            },
-          ]
-        : []),
-      ...(createdByName
-        ? [
-            {
-              name: 'Created By',
-              value: createdByName,
-              inline: true,
-            },
-          ]
-        : []),
-      ...(editedByName
-        ? [
-            {
-              name: 'Edited By',
-              value: editedByName,
-              inline: true,
-            },
-          ]
-        : []),
-    ],
-    timestamp: new Date().toISOString(),
-    footer: {
-      text: appTitle,
-    },
-  })
+      appTitle
+    )
   // If thread exists, upsert the message to keep it current
   if (options.existingThreadId) {
     let existingInfo: { exists: boolean; parentId: string | null }
