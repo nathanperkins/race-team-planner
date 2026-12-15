@@ -41,6 +41,13 @@ gh stack rebase && gh stack push            # Cascade-rebase stack onto main and
 6. **UI Screenshots**: For any PR that affects the UI, capture browser screenshots of the updated UI states (e.g. via headless Playwright against the dev server) — including **before and after** screenshots whenever changing an existing UI element, and screenshots demonstrating the feature in action when adding a new UI feature — and embed them directly in the PR description (hosted on the orphan `pr-screenshots` branch so binary images never enter `main`).
 7. **Follow-ups & Docs**: File GitHub Issues (`gh issue create`) for any remaining follow-up work, clean up stashes/stale branches, and update `AGENTS.md` with any lessons that would make future sessions more efficient.
 
+### Living Feature Specs & Playwright BDD
+
+- **Living Domain Specs + Executable Gherkin**: Maintain lightweight, implementation-free domain specs in `docs/specs/*.md` (product behavior and domain invariants only — no internal filenames, schema details, or implementation notes), paired with executable Gherkin `.feature` files in `e2e/features/*.feature` via `playwright-bdd` for both UI domains (browser fixtures) and backend domains like Discord notifications (pure Node step definitions with zero browser overhead).
+- **Spec-First PRs**: For new major features, support spec-first PRs by tagging unimplemented scenarios `@fixme` so CI stays green while the spec and Gherkin scenarios are reviewed before implementation; remove `@fixme` in the implementation PR.
+- **Pragmatic Maintenance**: Keep specs focused on major features and invariants worth preserving across refactors, and update the relevant domain spec and `.feature` file whenever changing behavior in that area.
+- **Next.js Dev Guard**: Next.js 16.5 `next dev` auto-appends `<!-- BEGIN:nextjs-agent-rules -->` to `AGENTS.md` — always run `git checkout -- AGENTS.md` after running Playwright or the dev server before committing.
+
 ### Critical Rules
 
 > [!IMPORTANT]
