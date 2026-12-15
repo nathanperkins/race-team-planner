@@ -1,6 +1,13 @@
 import { expect, type Page } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
-import { cleanupE2eUsers, ensureNoSignupsE2eUser, ensureUnonboardedE2eUser } from './e2e-db'
+import {
+  cleanupE2eUsers,
+  ensureNoSignupsE2eUser,
+  ensureUnonboardedE2eUser,
+  restoreE2eDatabaseState,
+  temporarilyHideUpcomingEvents,
+  temporarilyHideVerifiedTeamTrophies,
+} from './e2e-db'
 import { escapeRegExp, signInByUserId } from './helpers'
 
 const { Given, When, Then, After } = createBdd()
@@ -15,7 +22,11 @@ const HOME_DASHBOARD_REGIONS = [
 const clickedTrophyIds = new WeakMap<Page, string>()
 
 After(async () => {
-  await cleanupE2eUsers()
+  try {
+    await restoreE2eDatabaseState()
+  } finally {
+    await cleanupE2eUsers()
+  }
 })
 
 Given('I am signed in as an unonboarded member', async ({ context, page }) => {
@@ -26,6 +37,14 @@ Given('I am signed in as an unonboarded member', async ({ context, page }) => {
 Given('I am signed in as a member with no upcoming signups', async ({ context, page }) => {
   const userId = await ensureNoSignupsE2eUser()
   await signInByUserId(context, page, userId)
+})
+
+Given('there are no upcoming community events scheduled', async () => {
+  await temporarilyHideUpcomingEvents()
+})
+
+Given('there are no verified team trophies recorded', async () => {
+  await temporarilyHideVerifiedTeamTrophies()
 })
 
 When(
@@ -173,6 +192,16 @@ Then(
 )
 
 Then(
+  'the {string} section shows the empty message {string}',
+  async ({ page }, sectionName: string, message: string) => {
+    const section = page.getByRole('region', { name: sectionName })
+    await expect(section).toBeVisible()
+    await expect(section).toContainText(message)
+    await expect(section.getByRole('listitem')).toHaveCount(0)
+  }
+)
+
+Then(
   'the {string} section includes a/an {string} link to {string}',
   async ({ page }, sectionName: string, linkLabel: string, expectedHref: string) => {
     const section = page.getByRole('region', { name: sectionName })
@@ -205,6 +234,26 @@ Then(
     const previewEventLink = section.locator('a[href^="/events?eventId="]').first()
     await expect(previewEventLink).toBeVisible()
     await expect(previewEventLink).toContainText(/\S+/)
+  }
+)
+
+Then(
+  'the {string} section does not show a next community event preview',
+  async ({ page }, sectionName: string) => {
+    const section = page.getByRole('region', { name: sectionName })
+    await expect(section).toBeVisible()
+    await expect(section.locator('a[href^="/events?eventId="]')).toHaveCount(0)
+    await expect(section).not.toContainText('Next Community Event')
+  }
+)
+
+Then(
+  'the {string} section invites me to join a team race to rank',
+  async ({ page }, sectionName: string) => {
+    const section = page.getByRole('region', { name: sectionName })
+    await expect(section).toBeVisible()
+    await expect(section).toContainText(/Join a team race to rank/i)
+    await expect(section.locator('a[href^="/hall-of-fame"]').first()).toBeVisible()
   }
 )
 

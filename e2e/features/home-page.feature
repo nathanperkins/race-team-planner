@@ -30,6 +30,26 @@ Feature: Pit Wall Home page
     And the "Your Schedule" section includes an "Explore open events" link to "/events"
     And the "Your Schedule" section includes a "View past registrations" link to my registrations
 
+  Scenario: Member sees helpful empty state when no upcoming community events are scheduled
+    Given I am signed in as a member with no upcoming signups
+    And there are no upcoming community events scheduled
+    When I visit "/"
+    Then I remain on "/"
+    And the "Next Up" section shows the empty schedule message "No upcoming races on your schedule"
+    And the "Next Up" section includes a "Browse Upcoming Events" link to "/events"
+    And the "Next Up" section does not show a next community event preview
+    And the "Open Signups" section shows the empty message "No upcoming community events are posted yet"
+    And the "Open Signups" section includes a "Browse Events" link to "/events"
+
+  Scenario: Member sees helpful empty state when no verified team trophies exist yet
+    Given I am signed in as a member with no upcoming signups
+    And there are no verified team trophies recorded
+    When I visit "/"
+    Then I remain on "/"
+    And the "Latest Team Honors" section shows the empty message "No verified team trophies yet"
+    And the "Latest Team Honors" section includes a "Visit the Trophy Room" link to "/trophy-room"
+    And the "Latest Team Honors" section invites me to join a team race to rank
+
   Scenario: Clicking a recent honor deep-links straight into the Trophy Room inspect modal
     Given I am signed in as "Alice"
     When I visit "/"

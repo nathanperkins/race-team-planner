@@ -32,7 +32,7 @@ Give signed-in members a focused **Home** landing page at `/` that immediately s
    - **Member with zero upcoming signups**: Display an empty-schedule hero containing:
      - The message `"No upcoming races on your schedule"`.
      - A `"Browse Upcoming Events"` call-to-action linking to `/events`.
-     - A preview of the next upcoming community event so the member can immediately jump into an open race.
+     - A preview of the next upcoming community event when at least one upcoming community event is scheduled so the member can immediately jump into an open race; when no upcoming community events exist, omit the preview while keeping `"No upcoming races on your schedule"` and the `"Browse Upcoming Events"` link to `/events`.
 
 4. **Your Schedule**
    - Show up to the **3 soonest** upcoming signups for the signed-in member, ordered chronologically.
@@ -45,13 +45,13 @@ Give signed-in members a focused **Home** landing page at `/` that immediately s
 5. **Open Signups**
    - Show up to the **4 soonest** upcoming community events, ordered chronologically.
    - Each entry displays the event title, start time, current signup count, sporting ruleset when known, a `Signed up` indicator when the signed-in member is already registered for that event, and a direct link to Event Details.
-   - When no upcoming community events are posted yet, display an empty state with an inline call-to-action to browse events (`/events`).
+   - When no upcoming community events are posted yet, display an empty state (`"No upcoming community events are posted yet"`) with an inline `"Browse Events"` call-to-action linking to `/events`.
 
 6. **Latest Team Honors & Hall of Fame**
    - Show up to the **3 most recent** trophy-eligible verified team finishes ordered newest-first, each displaying the finish position, team name, earned award badge(s), and a deep link to `/trophy-room?trophy=<id>` that opens directly into the Trophy Room inspect modal for that award.
-   - When no verified team trophies exist yet, display an empty state with an inline call-to-action to visit the Trophy Room (`/trophy-room`).
-   - Display the signed-in member's **Rolling 1-Year Hall of Fame standing** (rank and eligible team race count, or a friendly zero-race prompt inviting them to join a team race to rank) with a direct link to `/hall-of-fame`.
+   - When no verified team trophies exist yet, display an empty state (`"No verified team trophies yet"`) with an inline `"Visit the Trophy Room"` call-to-action linking to `/trophy-room`.
+   - Display the signed-in member's **Rolling 1-Year Hall of Fame standing** (rank and eligible team race count, or an unranked zero-race prompt inviting them to join a team race to rank) with a direct link to `/hall-of-fame`.
 
 ## Executable Acceptance Criteria
 
-See [e2e/features/home-page.feature](../../e2e/features/home-page.feature) for the executable BDD scenarios covering access control, onboarding enforcement, populated and empty-schedule Home states, Trophy Room deep-linking, and mobile layout.
+See [e2e/features/home-page.feature](../../e2e/features/home-page.feature) for the executable BDD scenarios covering access control, onboarding enforcement, populated Home states, empty-schedule states, no-upcoming-events and no-awards empty states, Trophy Room deep-linking, and mobile layout.
