@@ -92,6 +92,18 @@ variable "iracing_client_secret" {
   sensitive   = true
 }
 
+variable "iraceplan_api_key" {
+  description = "Optional iRacePlan Public API v1 Bearer token for auto-syncing strategy links"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !can(regex("[\r\n]", var.iraceplan_api_key))
+    error_message = "iraceplan_api_key must be a single line without newline characters."
+  }
+}
+
 variable "cron_secret" {
   description = "Optional legacy secret token for cron API routes (Cloud Scheduler now authenticates via OIDC)"
   type        = string

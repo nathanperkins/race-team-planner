@@ -20,6 +20,7 @@ export default defineConfig({
     env: {
       TZ: 'America/Los_Angeles',
       CLUB_NAME: '',
+      IRACEPLAN_API_KEY: '',
     },
     projects: [
       {

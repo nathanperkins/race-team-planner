@@ -104,6 +104,7 @@ interface EventsClientProps {
   selectedEvent?: EventWithRaces | null
   availableCarClasses?: SyncedCarClassOption[]
   userRegisteredRaces?: OverlappingRaceInfo[]
+  iracePlanAutoSyncEnabled?: boolean
 }
 
 export default function EventsClient({
@@ -118,6 +119,7 @@ export default function EventsClient({
   selectedEvent,
   availableCarClasses = [],
   userRegisteredRaces = [],
+  iracePlanAutoSyncEnabled = false,
 }: EventsClientProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -489,6 +491,7 @@ export default function EventsClient({
           discordGuildId={discordGuildId}
           availableCarClasses={availableCarClasses}
           userRegisteredRaces={userRegisteredRaces}
+          iracePlanAutoSyncEnabled={iracePlanAutoSyncEnabled}
         />
       )}
     </>

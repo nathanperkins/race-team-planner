@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getClubName, normalizeClubName } from './config'
+import {
+  features,
+  getClubName,
+  isIRacePlanSyncEnabledForRequest,
+  normalizeClubName,
+} from './config'
 
 describe('lib/config CLUB_NAME helpers', () => {
   afterEach(() => {
@@ -27,5 +32,21 @@ describe('lib/config CLUB_NAME helpers', () => {
 
     vi.stubEnv('CLUB_NAME', ' Apex ')
     expect(getClubName()).toBe('Apex')
+  })
+})
+
+describe('lib/config iRacePlan sync request helper', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('ignores the dev E2E cookie override when features.mockAuth is false', () => {
+    expect(features.mockAuth).toBe(false)
+
+    vi.stubEnv('IRACEPLAN_API_KEY', '')
+    expect(isIRacePlanSyncEnabledForRequest('1')).toBe(false)
+
+    vi.stubEnv('IRACEPLAN_API_KEY', 'irp_prod_key')
+    expect(isIRacePlanSyncEnabledForRequest('0')).toBe(true)
   })
 })

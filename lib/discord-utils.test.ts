@@ -33,6 +33,8 @@ import {
   formatSafeDiscordErrorMessage,
   buildRaceResultEmbed,
   buildRaceResultButtons,
+  resolveStrategyLinkChangeAction,
+  buildStrategyLinkThreadNotification,
   type NewEventNotificationData,
   type RaceResultNotificationData,
 } from './discord-utils'
@@ -2436,6 +2438,65 @@ describe('Discord Utils', () => {
         'Failed to update Discord thread'
       )
       expect(formatSafeDiscordErrorMessage(null)).toBe('Failed to update Discord thread')
+    })
+  })
+
+  describe('strategy link team thread notifications', () => {
+    it('resolves added, updated, cleared, and unchanged transitions cleanly', () => {
+      expect(resolveStrategyLinkChangeAction(null, 'https://iraceplan.com/plannings/10')).toBe(
+        'added'
+      )
+      expect(
+        resolveStrategyLinkChangeAction(
+          'https://iraceplan.com/plannings/10',
+          'https://iraceplan.com/plannings/11'
+        )
+      ).toBe('updated')
+      expect(resolveStrategyLinkChangeAction('https://iraceplan.com/plannings/10', null)).toBe(
+        'cleared'
+      )
+      expect(
+        resolveStrategyLinkChangeAction(
+          'https://iraceplan.com/plannings/10',
+          '  https://iraceplan.com/plannings/10  '
+        )
+      ).toBeNull()
+      expect(resolveStrategyLinkChangeAction(null, '')).toBeNull()
+    })
+
+    it('builds silent payloads without @everyone/@here pings and rejects unsafe URLs', () => {
+      const synced = buildStrategyLinkThreadNotification({
+        action: 'added',
+        url: 'https://iraceplan.com/plannings/9412',
+        source: 'auto_sync',
+        teamName: 'SRG Blue @everyone',
+      })
+      expect(synced).not.toBeNull()
+      expect(synced?.flags).toBe(4096)
+      expect(synced?.allowed_mentions).toEqual({ parse: [] })
+      expect(synced?.content).toContain('[Open in iRacePlan](https://iraceplan.com/plannings/9412)')
+      expect(synced?.content).not.toContain('@everyone')
+      expect(synced?.content).not.toContain('@here')
+
+      const cleared = buildStrategyLinkThreadNotification({
+        action: 'cleared',
+        url: null,
+        source: 'admin',
+        teamName: 'SRG Blue',
+        actorName: 'Alice @here',
+      })
+      expect(cleared?.flags).toBe(4096)
+      expect(cleared?.allowed_mentions).toEqual({ parse: [] })
+      expect(cleared?.content).toContain('Cleared')
+      expect(cleared?.content).not.toContain('@here')
+
+      expect(
+        buildStrategyLinkThreadNotification({
+          action: 'added',
+          url: 'https://evil.example.com/phish',
+          source: 'admin',
+        })
+      ).toBeNull()
     })
   })
 })

@@ -360,6 +360,8 @@ enum SyncSource {
   MANUAL
   CRON
   RESULTS_SWEEP
+  IRACEPLAN_CRON
+  IRACEPLAN_MANUAL
 }
 
 enum ResultsSyncStatus {

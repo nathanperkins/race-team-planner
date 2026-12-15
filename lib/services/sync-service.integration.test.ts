@@ -60,6 +60,7 @@ vi.mock('@/lib/config', () => ({
   features: {
     iracingSync: true,
   },
+  getIRacePlanApiKey: () => null,
 }))
 
 vi.mock('@/lib/iracing', () => ({

@@ -25,6 +25,8 @@ import {
   getSyncFailureAlertThreshold,
   handleCronSyncFailureAlert,
   handleCronSyncRecoveryAlert,
+  handleIRacePlanSyncFailureAlert,
+  handleIRacePlanSyncRecoveryAlert,
   shouldAlertForConsecutiveFailures,
 } from './sync-alerting'
 
@@ -340,6 +342,94 @@ describe('sync-alerting', () => {
       expect(mockLogger.error).toHaveBeenCalledWith(
         expect.objectContaining({ err: expect.any(Error) }),
         'Failed to evaluate cron sync recovery alert'
+      )
+    })
+  })
+
+  describe('handleIRacePlanSyncFailureAlert', () => {
+    it('filters leading failure streaks strictly by SyncSource.IRACEPLAN_CRON and labels ConsecutiveSyncFailureError', async () => {
+      const t1 = new Date('2026-12-03T04:00:00Z')
+      const lastOk = new Date('2026-12-03T00:01:00Z')
+      const rootCause = new Error('HTTP 429')
+
+      mockSyncLogFindFirst.mockResolvedValueOnce({
+        id: 'irp-ok-1',
+        startTime: lastOk,
+        endTime: lastOk,
+      })
+      mockSyncLogAggregate.mockResolvedValueOnce({
+        _count: { _all: 3 },
+        _min: { startTime: t1 },
+      })
+
+      await handleIRacePlanSyncFailureAlert('iRacePlan API rate-limited (HTTP 429)', rootCause)
+
+      expect(mockSyncLogFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            source: SyncSource.IRACEPLAN_CRON,
+            status: SyncStatus.SUCCESS,
+          }),
+        })
+      )
+      expect(mockSyncLogAggregate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            source: SyncSource.IRACEPLAN_CRON,
+            status: SyncStatus.FAILURE,
+          }),
+        })
+      )
+      expect(mockLogger.error).toHaveBeenCalledTimes(1)
+      const [logPayload, logMessage] = mockLogger.error.mock.calls[0]
+      expect(logPayload.err).toBeInstanceOf(ConsecutiveSyncFailureError)
+      expect(logPayload.source).toBe(SyncSource.IRACEPLAN_CRON)
+      expect(logPayload.consecutiveFailures).toBe(3)
+      expect(logMessage).toBe(
+        'iRacePlan sync failed 3 consecutive times: iRacePlan API rate-limited (HTTP 429)'
+      )
+    })
+
+    it('suppresses alerts below threshold', async () => {
+      mockSyncLogFindFirst.mockResolvedValueOnce(null)
+      mockSyncLogAggregate.mockResolvedValueOnce({
+        _count: { _all: 2 },
+        _min: { startTime: new Date('2026-12-03T12:00:00Z') },
+      })
+
+      await handleIRacePlanSyncFailureAlert('HTTP 503')
+      expect(mockLogger.error).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('handleIRacePlanSyncRecoveryAlert', () => {
+    it('logs recovery when IRACEPLAN_CRON recovers from an alerted streak', async () => {
+      const t1 = new Date('2026-12-01T04:00:00Z')
+      mockSyncLogFindFirst.mockResolvedValueOnce(null)
+      mockSyncLogAggregate.mockResolvedValueOnce({
+        _count: { _all: 6 },
+        _min: { startTime: t1 },
+      })
+
+      await handleIRacePlanSyncRecoveryAlert('irp-log-now', 2)
+
+      expect(mockSyncLogFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: { not: 'irp-log-now' },
+            source: SyncSource.IRACEPLAN_CRON,
+            status: SyncStatus.SUCCESS,
+          }),
+        })
+      )
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: SyncSource.IRACEPLAN_CRON,
+          previousConsecutiveFailures: 6,
+          firstFailureAt: t1,
+          linkedCount: 2,
+        }),
+        'iRacePlan sync recovered after 6 consecutive failures'
       )
     })
   })

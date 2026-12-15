@@ -1673,5 +1673,47 @@ describe('RaceDetails Discord thread links', () => {
         await screen.findByRole('button', { name: 'Add iRacePlan link for Alpha' })
       ).toBeInTheDocument()
     })
+
+    it('shows the auto-sync callout when iracePlanAutoSyncEnabled is true and omits it when false', () => {
+      const { unmount } = render(
+        <RaceDetails
+          race={baseTeamRace(null)}
+          {...raceEventProps}
+          userId="admin-1"
+          isAdmin={true}
+          iracePlanAutoSyncEnabled={true}
+          carClasses={[{ id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' }]}
+          teams={[{ id: 'team-alpha', name: 'Alpha', iracingTeamId: 100 }]}
+          allDrivers={[]}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add iRacePlan link for Alpha' }))
+      const callout = screen.getByTestId('iraceplan-autosync-callout')
+      expect(callout).toHaveTextContent(/automatically synced for upcoming teams/i)
+      expect(callout).toHaveTextContent(/preserved and will not be overwritten/i)
+      expect(callout.id).toBeTruthy()
+      const enabledInput = screen.getByLabelText('iRacePlan Strategy URL')
+      expect(enabledInput.getAttribute('aria-describedby')).toContain(callout.id)
+      unmount()
+
+      render(
+        <RaceDetails
+          race={baseTeamRace(null)}
+          {...raceEventProps}
+          userId="admin-1"
+          isAdmin={true}
+          iracePlanAutoSyncEnabled={false}
+          carClasses={[{ id: 'class-gt3', name: 'GT3 Class', shortName: 'GT3' }]}
+          teams={[{ id: 'team-alpha', name: 'Alpha', iracingTeamId: 100 }]}
+          allDrivers={[]}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add iRacePlan link for Alpha' }))
+      expect(screen.queryByTestId('iraceplan-autosync-callout')).not.toBeInTheDocument()
+      const disabledInput = screen.getByLabelText('iRacePlan Strategy URL')
+      expect(disabledInput.getAttribute('aria-describedby')).not.toContain('-autosync')
+    })
   })
 })

@@ -67,10 +67,13 @@ export function shouldAlertForConsecutiveFailures(
  * `SUCCESS` row for scheduled cron syncs using O(1)-over-the-wire queries
  * (no row-count cap).
  */
-export async function getLeadingFailureStreak(excludeId?: string): Promise<LeadingFailureStreak> {
+export async function getLeadingFailureStreak(
+  excludeId?: string,
+  source: SyncSource = SyncSource.CRON
+): Promise<LeadingFailureStreak> {
   const lastSuccess = await prisma.syncLog.findFirst({
     where: {
-      source: SyncSource.CRON,
+      source,
       status: SyncStatus.SUCCESS,
       ...(excludeId ? { id: { not: excludeId } } : {}),
     },
@@ -84,7 +87,7 @@ export async function getLeadingFailureStreak(excludeId?: string): Promise<Leadi
 
   const failureStats = await prisma.syncLog.aggregate({
     where: {
-      source: SyncSource.CRON,
+      source,
       status: SyncStatus.FAILURE,
       ...(excludeId ? { id: { not: excludeId } } : {}),
       ...(lastSuccess
@@ -176,5 +179,81 @@ export async function handleCronSyncRecoveryAlert(
     )
   } catch (alertError) {
     logger.error({ err: alertError }, 'Failed to evaluate cron sync recovery alert')
+  }
+}
+
+/**
+ * Evaluates sustained scheduled iRacePlan sync failures (`SyncSource.IRACEPLAN_CRON`)
+ * and logs a `ConsecutiveSyncFailureError` on exponential backoff boundaries so
+ * GCP Cloud Error Reporting escalates sustained outages without noisy single-blip alerts.
+ * Manual admin clicks (`SyncSource.IRACEPLAN_MANUAL`) are excluded so they cannot skip
+ * or distort cron alert boundaries. Non-fatal.
+ */
+export async function handleIRacePlanSyncFailureAlert(
+  latestError: string,
+  cause?: unknown
+): Promise<void> {
+  try {
+    const threshold = getSyncFailureAlertThreshold()
+    const { consecutiveFailures, firstFailureAt, lastSuccessAt } = await getLeadingFailureStreak(
+      undefined,
+      SyncSource.IRACEPLAN_CRON
+    )
+
+    if (!shouldAlertForConsecutiveFailures(consecutiveFailures, threshold)) {
+      return
+    }
+
+    const err = new ConsecutiveSyncFailureError(consecutiveFailures, latestError, {
+      ...(cause !== undefined ? { cause } : {}),
+      syncLabel: 'iRacePlan sync',
+    })
+
+    logger.error(
+      {
+        err,
+        source: SyncSource.IRACEPLAN_CRON,
+        consecutiveFailures,
+        threshold,
+        firstFailureAt,
+        lastSuccessAt,
+      },
+      err.message
+    )
+  } catch (alertError) {
+    logger.error({ err: alertError }, 'Failed to evaluate iRacePlan sync failure alert')
+  }
+}
+
+/**
+ * Logs structured recovery when a scheduled iRacePlan sync succeeds after an
+ * alerted consecutive-failure streak. Non-fatal.
+ */
+export async function handleIRacePlanSyncRecoveryAlert(
+  currentLogId: string,
+  linkedCount: number
+): Promise<void> {
+  try {
+    const threshold = getSyncFailureAlertThreshold()
+    const { consecutiveFailures, firstFailureAt } = await getLeadingFailureStreak(
+      currentLogId,
+      SyncSource.IRACEPLAN_CRON
+    )
+
+    if (consecutiveFailures < threshold) {
+      return
+    }
+
+    logger.info(
+      {
+        source: SyncSource.IRACEPLAN_CRON,
+        previousConsecutiveFailures: consecutiveFailures,
+        firstFailureAt,
+        linkedCount,
+      },
+      `iRacePlan sync recovered after ${consecutiveFailures} consecutive failures`
+    )
+  } catch (alertError) {
+    logger.error({ err: alertError }, 'Failed to evaluate iRacePlan sync recovery alert')
   }
 }

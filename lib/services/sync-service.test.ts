@@ -29,6 +29,7 @@ vi.mock('@/lib/config', () => ({
   get features() {
     return mockFeatures
   },
+  getIRacePlanApiKey: () => process.env.IRACEPLAN_API_KEY?.trim() || null,
 }))
 
 vi.mock('@/lib/logger', () => ({
@@ -56,6 +57,20 @@ vi.mock('@/lib/services/results-sync-service', () => ({
   REAL_TEAM_WHERE: { isManualPlaceholder: false },
   reconcileUnlinkedDriverLinks: vi.fn().mockResolvedValue({ linkedCount: 0 }),
   reconcileInsufficientQualificationResults: vi.fn().mockResolvedValue({ upgradedCount: 0 }),
+}))
+
+const mockSyncUpcomingIRacePlanLinks = vi.fn().mockResolvedValue({
+  status: 'unconfigured',
+  success: true,
+  linkedCount: 0,
+  candidatesChecked: 0,
+  skippedAlreadyLinked: 0,
+  skippedAmbiguous: 0,
+  notificationsSent: 0,
+})
+
+vi.mock('@/lib/services/iraceplan-sync-service', () => ({
+  syncUpcomingIRacePlanLinks: (...args: unknown[]) => mockSyncUpcomingIRacePlanLinks(...args),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -2017,6 +2032,70 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
         where: { externalId: 'ev-creventic' },
         update: expect.objectContaining({ sportingRuleset: 'NONE' }),
       })
+    )
+  })
+
+  it('omits iraceplanSync from result when iRacePlan integration is unconfigured', async () => {
+    mockSyncUpcomingIRacePlanLinks.mockResolvedValueOnce({
+      status: 'unconfigured',
+      success: true,
+      linkedCount: 0,
+      candidatesChecked: 0,
+      skippedAlreadyLinked: 0,
+      skippedAmbiguous: 0,
+      notificationsSent: 0,
+    })
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    expect(mockSyncUpcomingIRacePlanLinks).toHaveBeenCalledWith({ trigger: 'cron' })
+    if (result.success) {
+      expect(result.iraceplanSync).toBeUndefined()
+    }
+  })
+
+  it('isolates iRacePlan status=failed without aborting runIRacingSync', async () => {
+    mockSyncUpcomingIRacePlanLinks.mockResolvedValueOnce({
+      status: 'failed',
+      success: false,
+      error: 'iRacePlan API rate-limited (HTTP 429)',
+      linkedCount: 0,
+      candidatesChecked: 3,
+      skippedAlreadyLinked: 0,
+      skippedAmbiguous: 0,
+      notificationsSent: 0,
+    })
+
+    const result = await runIRacingSync(SyncSource.MANUAL)
+
+    expect(result.success).toBe(true)
+    expect(mockSyncUpcomingIRacePlanLinks).toHaveBeenCalledWith({ trigger: 'manual' })
+    if (result.success) {
+      expect(result.iraceplanSync).toEqual({
+        status: 'failed',
+        linkedCount: 0,
+        error: 'iRacePlan API rate-limited (HTTP 429)',
+      })
+    }
+  })
+
+  it('isolates an unexpected throw from syncUpcomingIRacePlanLinks without aborting runIRacingSync', async () => {
+    mockSyncUpcomingIRacePlanLinks.mockRejectedValueOnce(new Error('Unexpected socket reset'))
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.iraceplanSync).toEqual({
+        status: 'failed',
+        linkedCount: 0,
+        error: 'iRacePlan sync failed unexpectedly',
+      })
+    }
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ err: expect.any(Error), source: SyncSource.CRON }),
+      'Unexpected error running iRacePlan strategy link sync'
     )
   })
 })

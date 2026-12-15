@@ -8,6 +8,7 @@ import TimeZoneSelector from '@/components/TimeZoneSelector'
 import EventsClient from '../components/EventsClient'
 import type { Prisma } from '@/lib/generated/prisma/client'
 import { getLicenseLevelFromName, getLicenseForGroup, isLicenseEligible } from '@/lib/utils'
+import { E2E_IRACEPLAN_SYNC_COOKIE, isIRacePlanSyncEnabledForRequest } from '@/lib/config'
 import { isValidRouteId } from '@/lib/validation'
 import {
   EVENT_RACE_RESULT_SELECT,
@@ -523,6 +524,10 @@ export default async function EventsPage({ searchParams }: PageProps) {
     carClass: resolvedCarClassParam,
   }
 
+  const iracePlanAutoSyncEnabled = isIRacePlanSyncEnabledForRequest(
+    cookieStore.get(E2E_IRACEPLAN_SYNC_COOKIE)?.value
+  )
+
   return (
     <main className={styles.main}>
       <div className={styles.topRow}>
@@ -547,6 +552,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
         selectedEvent={selectedEvent}
         availableCarClasses={syncedCarClasses}
         userRegisteredRaces={userRegisteredRaces}
+        iracePlanAutoSyncEnabled={iracePlanAutoSyncEnabled}
       />
     </main>
   )

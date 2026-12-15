@@ -160,6 +160,7 @@ interface EventDetailModalProps {
   availableCarClasses?: SyncedCarClassOption[]
   onEventMerged?: (result: MergeEventSuccessResult) => void
   userRegisteredRaces?: OverlappingRaceInfo[]
+  iracePlanAutoSyncEnabled?: boolean
 }
 
 export default function EventDetailModal({
@@ -174,6 +175,7 @@ export default function EventDetailModal({
   availableCarClasses = [],
   onEventMerged,
   userRegisteredRaces = [],
+  iracePlanAutoSyncEnabled = false,
 }: EventDetailModalProps) {
   const modalRef = useRef<HTMLDivElement>(null)
   const refreshButtonRef = useRef<HTMLButtonElement>(null)
@@ -645,6 +647,7 @@ export default function EventDetailModal({
                     userLicenseLevel={userLicenseLevel}
                     isOnIracingTeam={isOnIracingTeam}
                     userRegisteredRaces={userRegisteredRaces}
+                    iracePlanAutoSyncEnabled={iracePlanAutoSyncEnabled}
                   />
                 ))
 

@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ExternalLink,
   GripVertical,
+  Info,
   Lock,
   Pencil,
   Search,
@@ -205,6 +206,7 @@ interface Props {
   userLicenseLevel?: number | null
   isOnIracingTeam?: boolean
   userRegisteredRaces?: OverlappingRaceInfo[]
+  iracePlanAutoSyncEnabled?: boolean
 }
 
 type LocalTeam = { id: string; name: string }
@@ -335,6 +337,7 @@ export default function RaceDetails({
   userLicenseLevel,
   isOnIracingTeam,
   userRegisteredRaces = [],
+  iracePlanAutoSyncEnabled = false,
 }: Props) {
   const [isSaving, startSaveTransition] = useTransition()
   const { timeZone } = useTimeZone()
@@ -3123,7 +3126,13 @@ export default function RaceDetails({
               const hasExistingUrl = isSafeIRacePlanUrl(rawCurrentUrl)
               const inputId = `iraceplan-url-${race.id}-${teamId}`
               const hintId = `${inputId}-hint`
+              const autoSyncNoteId = `${inputId}-autosync`
               const errorId = `${inputId}-error`
+              const describedByIds = [
+                hintId,
+                ...(iracePlanAutoSyncEnabled ? [autoSyncNoteId] : []),
+                ...(iracePlanError ? [errorId] : []),
+              ].join(' ')
 
               return (
                 <form
@@ -3144,7 +3153,7 @@ export default function RaceDetails({
                     placeholder="https://iraceplan.com/..."
                     value={iracePlanDraft}
                     disabled={isSavingIRacePlan}
-                    aria-describedby={iracePlanError ? `${hintId} ${errorId}` : hintId}
+                    aria-describedby={describedByIds}
                     aria-invalid={Boolean(iracePlanError)}
                     autoFocus
                     onChange={(event) => {
@@ -3162,6 +3171,20 @@ export default function RaceDetails({
                   <p id={hintId} className={styles.iracePlanHint}>
                     Accepts https://iraceplan.com or https://*.iraceplan.com strategy links.
                   </p>
+                  {iracePlanAutoSyncEnabled && (
+                    <p
+                      id={autoSyncNoteId}
+                      role="note"
+                      data-testid="iraceplan-autosync-callout"
+                      className={styles.iracePlanAutoSyncCallout}
+                    >
+                      <Info size={13} aria-hidden="true" />
+                      <span>
+                        iRacePlan strategy links are automatically synced for upcoming teams. Any
+                        link you enter manually is preserved and will not be overwritten.
+                      </span>
+                    </p>
+                  )}
                   {iracePlanError && (
                     <p id={errorId} role="alert" className={styles.iracePlanError}>
                       <AlertCircle size={13} aria-hidden="true" />
