@@ -381,7 +381,7 @@ function buildCrewList(
       const key = `u:${entry.user.id}`
       if (seen.has(key)) continue
       seen.add(key)
-      const displayName = entry.user.name?.trim() || entry.user.iracingName?.trim() || 'SRG Driver'
+      const displayName = entry.user.name?.trim() || entry.user.iracingName?.trim() || 'Team Driver'
       members.push({
         id: entry.user.id,
         name: displayName,
@@ -628,7 +628,7 @@ export function buildHomeOpenSignups(
 }
 
 /**
- * Selects up to `limit` (default 3) most recent trophy-eligible verified SRG team finishes
+ * Selects up to `limit` (default 3) most recent trophy-eligible verified team finishes
  * using canonical Trophy Room pairing (`expandTrophyCards` + `buildTrophyDisplayItems`).
  */
 export function buildHomeRecentHonors(

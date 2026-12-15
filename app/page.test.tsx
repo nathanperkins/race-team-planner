@@ -349,8 +349,11 @@ describe('HomePage (Pit Wall)', () => {
     expect(openItems[1]).not.toHaveTextContent('NONE')
     expect(openItems[1]).not.toHaveTextContent('Global / Default')
 
-    // Latest SRG Honors card
-    const honorsRegion = screen.getByRole('region', { name: 'Latest SRG Honors' })
+    // Latest Team Honors card
+    expect(
+      screen.getByText(/Your upcoming races, open community signups, and latest team honors\./i)
+    ).toBeInTheDocument()
+    const honorsRegion = screen.getByRole('region', { name: 'Latest Team Honors' })
     const trophyLink = within(honorsRegion).getByRole('link', { name: /Daytona 24hr/i })
     expect(trophyLink).toHaveAttribute('href', '/trophy-room?trophy=rr-daytona')
     expect(honorsRegion).toHaveTextContent('P1/22')
@@ -413,7 +416,7 @@ describe('HomePage (Pit Wall)', () => {
     expect(within(nextUpRegion).queryByRole('link', { name: /iRacePlan/i })).toBeNull()
   })
 
-  it('renders empty-schedule hero with community event preview and Unranked HoF state when viewer has 0 signups', async () => {
+  it('renders empty-schedule hero with community event preview, empty-state CTAs, and friendly unranked HoF copy when viewer has 0 signups', async () => {
     mockAuth.mockResolvedValue(aliceSession)
 
     vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
@@ -448,6 +451,9 @@ describe('HomePage (Pit Wall)', () => {
 
     const nextUpRegion = screen.getByRole('region', { name: 'Next Up' })
     expect(nextUpRegion).toHaveTextContent('No upcoming races on your schedule')
+    expect(nextUpRegion).toHaveTextContent(
+      'Explore upcoming endurance and team races to reserve your timeslot and car class.'
+    )
     expect(
       within(nextUpRegion).getByRole('link', { name: /Browse Upcoming Events/i })
     ).toHaveAttribute('href', '/events')
@@ -456,11 +462,25 @@ describe('HomePage (Pit Wall)', () => {
       '/events?eventId=evt-watkins'
     )
 
-    const honorsRegion = screen.getByRole('region', { name: 'Latest SRG Honors' })
-    expect(honorsRegion).toHaveTextContent('Unranked · 0 races')
+    const scheduleRegion = screen.getByRole('region', { name: 'Your Schedule' })
+    expect(
+      within(scheduleRegion).getByRole('link', { name: /Explore open events/i })
+    ).toHaveAttribute('href', '/events')
+    expect(
+      within(scheduleRegion).getByRole('link', { name: /View past registrations/i })
+    ).toHaveAttribute('href', '/users/user-alice/registrations')
+
+    const honorsRegion = screen.getByRole('region', { name: 'Latest Team Honors' })
+    expect(honorsRegion).toHaveTextContent(
+      'No verified team trophies yet — race with your team to earn podiums and Dentistry awards.'
+    )
+    expect(
+      within(honorsRegion).getByRole('link', { name: /Visit the Trophy Room/i })
+    ).toHaveAttribute('href', '/trophy-room')
+    expect(honorsRegion).toHaveTextContent('0 team races · Join a team race to rank')
   })
 
-  it('renders cleanly when both personal schedule and open community events are empty', async () => {
+  it('renders cleanly with inline CTAs when personal schedule, open community events, and honors are all empty', async () => {
     mockAuth.mockResolvedValue(aliceSession)
 
     vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
@@ -475,10 +495,33 @@ describe('HomePage (Pit Wall)', () => {
     expect(nextUpRegion).toHaveTextContent('No upcoming races on your schedule')
     expect(nextUpRegion).not.toHaveTextContent('Next Community Event')
 
-    const openRegion = screen.getByRole('region', { name: 'Open Signups' })
-    expect(openRegion).toHaveTextContent('No upcoming community events are currently scheduled.')
-
     const scheduleRegion = screen.getByRole('region', { name: 'Your Schedule' })
-    expect(scheduleRegion).toHaveTextContent('No upcoming signups yet.')
+    expect(scheduleRegion).toHaveTextContent(
+      'No upcoming signups yet. Register on any event to track your schedule here.'
+    )
+    expect(
+      within(scheduleRegion).getByRole('link', { name: /Explore open events/i })
+    ).toHaveAttribute('href', '/events')
+    expect(
+      within(scheduleRegion).getByRole('link', { name: /View past registrations/i })
+    ).toHaveAttribute('href', '/users/user-alice/registrations')
+
+    const openRegion = screen.getByRole('region', { name: 'Open Signups' })
+    expect(openRegion).toHaveTextContent(
+      'No upcoming community events are posted yet — check back soon or browse past races.'
+    )
+    expect(within(openRegion).getByRole('link', { name: /Browse Events/i })).toHaveAttribute(
+      'href',
+      '/events'
+    )
+
+    const honorsRegion = screen.getByRole('region', { name: 'Latest Team Honors' })
+    expect(honorsRegion).toHaveTextContent(
+      'No verified team trophies yet — race with your team to earn podiums and Dentistry awards.'
+    )
+    expect(
+      within(honorsRegion).getByRole('link', { name: /Visit the Trophy Room/i })
+    ).toHaveAttribute('href', '/trophy-room')
+    expect(honorsRegion).toHaveTextContent('0 team races · Join a team race to rank')
   })
 })

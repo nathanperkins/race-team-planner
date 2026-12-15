@@ -18,7 +18,7 @@ import HomePageView from './HomePageView'
 export const metadata: Metadata = {
   title: 'Pit Wall',
   description:
-    'Your upcoming races, personal schedule, open community signups, and latest SRG team honors.',
+    'Your upcoming races, personal schedule, open community signups, and latest team honors.',
 }
 
 const MAX_HONOR_CANDIDATES = 500

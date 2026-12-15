@@ -9,7 +9,7 @@ const HOME_DASHBOARD_REGIONS = [
   'Next Up',
   'Your Schedule',
   'Open Signups',
-  'Latest SRG Honors',
+  'Latest Team Honors',
 ] as const
 
 const clickedTrophyIds = new WeakMap<Page, string>()
@@ -155,8 +155,8 @@ Then(
 
     await expect(section).toContainText(/\bP\d+(?:\/\d+)?\b/)
     await expect(section).toContainText(/Podium|Dentistry|Gold|Silver|Bronze/i)
-    await expect(section).toContainText(/(?:#\d+|Rank\s*#?\d+|Unranked)/i)
-    await expect(section).toContainText(/\d+\s+(?:eligible\s+)?(?:SRG\s+)?races?/i)
+    await expect(section).toContainText(/(?:#\d+|Rank\s*#?\d+|Join a team race to rank)/i)
+    await expect(section).toContainText(/\d+\s+(?:eligible\s+)?(?:team\s+)?races?/i)
 
     const hofLink = section.locator('a[href^="/hall-of-fame"]').first()
     await expect(hofLink).toBeVisible()
@@ -173,7 +173,7 @@ Then(
 )
 
 Then(
-  'the {string} section includes a {string} link to {string}',
+  'the {string} section includes a/an {string} link to {string}',
   async ({ page }, sectionName: string, linkLabel: string, expectedHref: string) => {
     const section = page.getByRole('region', { name: sectionName })
     await expect(section).toBeVisible()
@@ -181,6 +181,18 @@ Then(
     const ctaLink = section.getByRole('link', { name: linkLabel })
     await expect(ctaLink).toBeVisible()
     await expect(ctaLink).toHaveAttribute('href', expectedHref)
+  }
+)
+
+Then(
+  'the {string} section includes a/an {string} link to my registrations',
+  async ({ page }, sectionName: string, linkLabel: string) => {
+    const section = page.getByRole('region', { name: sectionName })
+    await expect(section).toBeVisible()
+
+    const ctaLink = section.getByRole('link', { name: linkLabel })
+    await expect(ctaLink).toBeVisible()
+    await expect(ctaLink).toHaveAttribute('href', /^\/users\/[^/]+\/registrations$/)
   }
 )
 

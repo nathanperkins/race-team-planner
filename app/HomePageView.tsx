@@ -102,7 +102,7 @@ export default function HomePageView({
             </div>
             <p className={styles.subtitle}>
               {displayName ? `Welcome back, ${displayName}. ` : ''}
-              Your upcoming races, open community signups, and latest SRG honors.
+              Your upcoming races, open community signups, and latest team honors.
             </p>
           </div>
 
@@ -287,7 +287,7 @@ export default function HomePageView({
                   <span className={styles.heroEyebrow}>Next Up</span>
                   <h2 className={styles.heroTitle}>No upcoming races on your schedule</h2>
                   <p className={styles.emptyHeroDescription}>
-                    Explore upcoming SRG endurance and team races to reserve your timeslot and car
+                    Explore upcoming endurance and team races to reserve your timeslot and car
                     class.
                   </p>
                 </div>
@@ -401,10 +401,16 @@ export default function HomePageView({
             ) : (
               <div className={styles.emptyCardBody}>
                 <p>No upcoming signups yet. Register on any event to track your schedule here.</p>
-                <Link href="/events" className={styles.cardLink}>
-                  Explore open events
-                  <ArrowRight size={13} aria-hidden="true" />
-                </Link>
+                <div className={styles.emptyCardActions}>
+                  <Link href="/events" className={styles.cardLink}>
+                    Explore open events
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                  <Link href={registrationsHref} className={styles.cardLink}>
+                    View past registrations
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
             )}
           </section>
@@ -457,16 +463,25 @@ export default function HomePageView({
               </ul>
             ) : (
               <div className={styles.emptyCardBody}>
-                <p>No upcoming community events are currently scheduled.</p>
+                <p>
+                  No upcoming community events are posted yet — check back soon or browse past
+                  races.
+                </p>
+                <div className={styles.emptyCardActions}>
+                  <Link href="/events" className={styles.cardLink}>
+                    Browse Events
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
             )}
           </section>
 
-          <section className={styles.card} aria-label="Latest SRG Honors">
+          <section className={styles.card} aria-label="Latest Team Honors">
             <div className={styles.cardHeader}>
               <div className={styles.cardTitleGroup}>
                 <Trophy size={18} className={styles.cardIconAmber} aria-hidden="true" />
-                <h2 className={styles.cardTitle}>Latest SRG Honors</h2>
+                <h2 className={styles.cardTitle}>Latest Team Honors</h2>
               </div>{' '}
               <Link href="/trophy-room" className={styles.cardLink}>
                 Trophy Room
@@ -514,24 +529,33 @@ export default function HomePageView({
               </ul>
             ) : (
               <div className={styles.emptyCardBody}>
-                <p>No verified SRG team trophies recorded yet.</p>
+                <p>
+                  No verified team trophies yet — race with your team to earn podiums and Dentistry
+                  awards.
+                </p>
+                <div className={styles.emptyCardActions}>
+                  <Link href="/trophy-room" className={styles.cardLink}>
+                    Visit the Trophy Room
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
             )}{' '}
             <div className={styles.hofFooter}>
-              <div className={styles.hofStandingMeta}>
+              <div className={styles.hofHeaderRow}>
                 <span className={styles.hofLabel}>Hall of Fame · Rolling 1y</span>{' '}
-                <span className={styles.hofValue}>
-                  {hofStanding
-                    ? `${hofStanding.rankLabel} · ${hofStanding.raceCount} ${
-                        hofStanding.raceCount === 1 ? 'race' : 'races'
-                      }`
-                    : 'Unranked · 0 races'}
-                </span>
-              </div>{' '}
-              <Link href="/hall-of-fame" className={styles.cardLink}>
-                Standings
-                <ArrowRight size={13} aria-hidden="true" />
-              </Link>
+                <Link href="/hall-of-fame" className={styles.cardLink}>
+                  Standings
+                  <ArrowRight size={13} aria-hidden="true" />
+                </Link>
+              </div>
+              <span className={`${styles.hofValue} ${hofStanding ? '' : styles.hofValueUnranked}`}>
+                {hofStanding
+                  ? `${hofStanding.rankLabel} · ${hofStanding.raceCount} ${
+                      hofStanding.raceCount === 1 ? 'race' : 'races'
+                    }`
+                  : '0 team races · Join a team race to rank'}
+              </span>
             </div>
           </section>
         </div>
