@@ -1,0 +1,527 @@
+import React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+
+const mockRedirect = vi.fn((path: string) => {
+  throw new Error(`NEXT_REDIRECT:${path}`)
+})
+
+const mockHeaders = vi.fn()
+
+vi.mock('next/navigation', () => ({
+  redirect: (path: string) => mockRedirect(path),
+}))
+
+vi.mock('next/headers', () => ({
+  headers: () => mockHeaders(),
+}))
+
+vi.mock('@/lib/auth', () => ({
+  auth: vi.fn(),
+}))
+
+vi.mock('@/lib/prisma', () => ({
+  default: {
+    registration: {
+      findMany: vi.fn(),
+    },
+    event: {
+      findMany: vi.fn(),
+    },
+    raceResult: {
+      findMany: vi.fn(),
+    },
+    raceResultDriver: {
+      findMany: vi.fn(),
+    },
+  },
+}))
+
+vi.mock('next/link', () => ({
+  default: ({ children, ...props }: any) => <a {...props}>{children}</a>,
+}))
+
+vi.mock('next/image', () => ({
+  default: ({ src, alt, className }: { src: string; alt: string; className?: string }) => (
+    <img src={src} alt={alt} className={className} />
+  ),
+}))
+
+vi.mock('@/components/FormattedDate', () => ({
+  default: ({ date }: { date: Date | string }) => (
+    <span>{new Date(date).toISOString().slice(0, 16)}</span>
+  ),
+}))
+
+import { auth } from '@/lib/auth'
+import prisma from '@/lib/prisma'
+import HomePage from './page'
+
+const mockAuth = auth as unknown as ReturnType<typeof vi.fn>
+
+describe('HomePage (Pit Wall)', () => {
+  const aliceSession = {
+    user: {
+      id: 'user-alice',
+      name: 'Alice Driver',
+      role: 'USER',
+      iracingCustomerId: 1001,
+      expectationsVersion: 1,
+    },
+    expires: '2027-01-01T00:00:00.000Z',
+  }
+
+  function makeSebringRegistration() {
+    return {
+      id: 'reg-sebring',
+      raceId: 'race-sebring-1',
+      teamId: 'team-red',
+      carClass: { name: 'GT3 Class', shortName: 'GT3' },
+      team: { id: 'team-red', name: 'Sim Racing Garage Red', alias: 'SRG Red' },
+      raceTeam: {
+        id: 'rt-sebring-red',
+        teamId: 'team-red',
+        discordThreadId: 'thread-999',
+        iracePlanUrl: 'https://iraceplan.com/plan/sebring-red',
+        registrations: [
+          {
+            id: 'reg-sebring',
+            userId: 'user-alice',
+            manualDriverId: null,
+            user: {
+              id: 'user-alice',
+              name: 'Alice Driver',
+              iracingName: 'Alice Driver',
+              image: 'https://cdn.discordapp.com/avatars/1/alice.png',
+            },
+            manualDriver: null,
+          },
+          {
+            id: 'reg-bob',
+            userId: 'user-bob',
+            manualDriverId: null,
+            user: {
+              id: 'user-bob',
+              name: 'Bob Racer',
+              iracingName: 'Bob Racer',
+              image: null,
+            },
+            manualDriver: null,
+          },
+        ],
+      },
+      race: {
+        id: 'race-sebring-1',
+        startTime: new Date('2026-06-03T15:00:00.000Z'),
+        endTime: new Date('2026-06-04T03:00:00.000Z'),
+        event: {
+          id: 'evt-sebring',
+          name: 'Sebring 12hr',
+          track: 'Sebring International Raceway',
+          trackConfig: 'International',
+          durationMins: 720,
+          sportingRuleset: 'IMSA',
+          discordTeamThreads: null,
+        },
+      },
+    }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-06-01T12:00:00.000Z'))
+    vi.stubEnv('DISCORD_GUILD_ID', 'guild-123')
+    mockHeaders.mockResolvedValue(
+      new Headers({
+        'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/125.0.0.0',
+      })
+    )
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('redirects unauthenticated or stale sessions to /login without querying Prisma', async () => {
+    mockAuth.mockResolvedValue(null)
+    await expect(HomePage()).rejects.toThrow('NEXT_REDIRECT:/login')
+    expect(prisma.registration.findMany).not.toHaveBeenCalled()
+
+    vi.clearAllMocks()
+    mockAuth.mockResolvedValue({ user: { name: 'Stale' } })
+    await expect(HomePage()).rejects.toThrow('NEXT_REDIRECT:/login')
+    expect(prisma.registration.findMany).not.toHaveBeenCalled()
+  })
+
+  it('renders populated Next Up hero, schedule with overlaps, open signups, two-step honors, and HoF standing', async () => {
+    mockAuth.mockResolvedValue(aliceSession)
+
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      makeSebringRegistration(),
+      {
+        id: 'reg-atlanta',
+        raceId: 'race-atlanta-1',
+        teamId: null,
+        carClass: { name: 'GT3 Class', shortName: 'GT3' },
+        team: null,
+        raceTeam: null,
+        race: {
+          id: 'race-atlanta-1',
+          startTime: new Date('2026-06-03T18:00:00.000Z'),
+          endTime: new Date('2026-06-04T00:00:00.000Z'),
+          event: {
+            id: 'evt-atlanta',
+            name: 'Atlanta 6hr',
+            track: 'Road Atlanta',
+            trackConfig: null,
+            durationMins: 360,
+            sportingRuleset: 'NONE',
+            discordTeamThreads: null,
+          },
+        },
+      },
+    ] as never)
+
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'evt-sebring',
+        name: 'Sebring 12hr',
+        track: 'Sebring International Raceway',
+        trackConfig: 'International',
+        startTime: new Date('2026-06-03T15:00:00.000Z'),
+        endTime: new Date('2026-06-04T03:00:00.000Z'),
+        durationMins: 720,
+        sportingRuleset: 'IMSA',
+        races: [
+          {
+            id: 'race-sebring-1',
+            startTime: new Date('2026-06-03T15:00:00.000Z'),
+            endTime: new Date('2026-06-04T03:00:00.000Z'),
+            registrations: [
+              { id: 'reg-sebring', userId: 'user-alice', manualDriverId: null },
+              { id: 'reg-bob', userId: 'user-bob', manualDriverId: null },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'evt-spa',
+        name: 'Spa 24hr',
+        track: 'Spa-Francorchamps',
+        trackConfig: null,
+        startTime: new Date('2026-06-20T12:00:00.000Z'),
+        endTime: new Date('2026-06-21T12:00:00.000Z'),
+        durationMins: 1440,
+        sportingRuleset: 'NONE',
+        races: [
+          {
+            id: 'race-spa-1',
+            startTime: new Date('2026-06-20T12:00:00.000Z'),
+            endTime: new Date('2026-06-21T12:00:00.000Z'),
+            registrations: [{ id: 'reg-charlie', userId: 'user-charlie', manualDriverId: null }],
+          },
+        ],
+      },
+    ] as never)
+
+    // Step 1: lightweight scalar eligibility scan (includes a non-trophy finish that gets filtered out)
+    vi.mocked(prisma.raceResult.findMany)
+      .mockResolvedValueOnce([
+        {
+          id: 'rr-non-trophy',
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 12,
+          incidents: 80,
+          raceDurationMins: 360,
+        },
+        {
+          id: 'rr-daytona',
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 1,
+          incidents: 20,
+          raceDurationMins: 1440,
+        },
+      ] as never)
+      // Step 2: hydrate only the trophy-eligible IDs (no drivers.user join)
+      .mockResolvedValueOnce([
+        {
+          id: 'rr-daytona',
+          subsessionId: 88001,
+          eventId: 'evt-daytona',
+          eventName: 'Daytona 24hr',
+          seriesName: 'IMSA Endurance',
+          teamName: 'SRG Red',
+          trackName: 'Daytona International Speedway',
+          trackConfig: 'Road Course',
+          carClassName: 'GT3',
+          startTime: new Date('2026-05-15T12:00:00.000Z'),
+          raceDurationMins: 1440,
+          finishPositionInClass: 1,
+          carsInClass: 22,
+          strengthOfField: 2800,
+          incidents: 20,
+          isFinished: true,
+          isDisqualified: false,
+          drivers: [{ userId: 'user-alice', custId: 1001 }],
+        },
+      ] as never)
+
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
+      {
+        userId: 'user-alice',
+        raceResultId: 'rr-daytona',
+        raceResult: {
+          subsessionId: 88001,
+          startTime: new Date('2026-05-15T12:00:00.000Z'),
+        },
+      },
+      {
+        userId: 'user-alice',
+        raceResultId: 'rr-monza',
+        raceResult: {
+          subsessionId: 88002,
+          startTime: new Date('2026-04-10T12:00:00.000Z'),
+        },
+      },
+    ] as never)
+
+    const ui = await HomePage()
+    render(ui)
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Pit Wall' })).toBeInTheDocument()
+
+    // Confirm two-step honors hydration queried only eligible IDs and avoided User joins
+    expect(prisma.raceResult.findMany).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(prisma.raceResult.findMany).mock.calls[1]?.[0]).toMatchObject({
+      where: { id: { in: ['rr-daytona'] } },
+    })
+
+    // Next Up hero
+    const nextUpRegion = screen.getByRole('region', { name: 'Next Up' })
+    expect(nextUpRegion).toHaveTextContent('Sebring 12hr')
+    expect(nextUpRegion).toHaveTextContent('In 2d 3h')
+    expect(nextUpRegion).toHaveTextContent('IMSA')
+    expect(nextUpRegion).toHaveTextContent('GT3')
+    expect(nextUpRegion).toHaveTextContent('SRG Red')
+    expect(nextUpRegion).toHaveTextContent('Crew · 2 drivers')
+    expect(nextUpRegion).toHaveTextContent('Alice Driver')
+    expect(nextUpRegion).toHaveTextContent('Bob Racer')
+    expect(within(nextUpRegion).getByRole('link', { name: /Event Details/i })).toHaveAttribute(
+      'href',
+      '/events?eventId=evt-sebring'
+    )
+    expect(within(nextUpRegion).getByRole('link', { name: /iRacePlan/i })).toHaveAttribute(
+      'href',
+      'https://iraceplan.com/plan/sebring-red'
+    )
+    expect(within(nextUpRegion).getByRole('link', { name: /Team Thread/i })).toHaveAttribute(
+      'href',
+      'discord://-/channels/guild-123/thread-999'
+    )
+
+    // Your Schedule card
+    const scheduleRegion = screen.getByRole('region', { name: 'Your Schedule' })
+    const scheduleItems = within(scheduleRegion).getAllByRole('listitem')
+    expect(scheduleItems).toHaveLength(2)
+    expect(scheduleItems[0]).toHaveTextContent('Sebring 12hr')
+    expect(scheduleItems[0]).toHaveTextContent('Assigned team')
+    expect(scheduleItems[0]).toHaveTextContent('Overlap')
+    expect(scheduleItems[1]).toHaveTextContent('Atlanta 6hr')
+    expect(scheduleItems[1]).toHaveTextContent('Open')
+    expect(scheduleItems[1]).toHaveTextContent('Overlap')
+    expect(within(scheduleRegion).getByRole('link', { name: /View all/i })).toHaveAttribute(
+      'href',
+      '/users/user-alice/registrations?filter=upcoming'
+    )
+
+    // Open Signups card
+    const openRegion = screen.getByRole('region', { name: 'Open Signups' })
+    const openItems = within(openRegion).getAllByRole('listitem')
+    expect(openItems).toHaveLength(2)
+    expect(openItems[0]).toHaveTextContent('2 drivers')
+    expect(openItems[0]).toHaveTextContent('Signed up')
+    expect(openItems[0]).toHaveTextContent('IMSA')
+    expect(openItems[1]).not.toHaveTextContent('NONE')
+    expect(openItems[1]).not.toHaveTextContent('Global / Default')
+
+    // Latest Team Honors card
+    expect(
+      screen.getByText(/Your upcoming races, open community signups, and latest team honors\./i)
+    ).toBeInTheDocument()
+    const honorsRegion = screen.getByRole('region', { name: 'Latest Team Honors' })
+    const trophyLink = within(honorsRegion).getByRole('link', { name: /Daytona 24hr/i })
+    expect(trophyLink).toHaveAttribute('href', '/trophy-room?trophy=rr-daytona')
+    expect(honorsRegion).toHaveTextContent('P1/22')
+    expect(honorsRegion).toHaveTextContent('Gold Podium')
+    expect(honorsRegion).toHaveTextContent('Gold Dentistry')
+    expect(honorsRegion).toHaveTextContent('You raced')
+    expect(honorsRegion).toHaveTextContent('#1 · 2 races')
+    expect(within(honorsRegion).getByRole('link', { name: /Standings/i })).toHaveAttribute(
+      'href',
+      '/hall-of-fame'
+    )
+  })
+
+  it('resolves mobile Team Thread link on the server to https://discord.com/channels/... via user-agent header', async () => {
+    mockAuth.mockResolvedValue(aliceSession)
+    mockHeaders.mockResolvedValue(
+      new Headers({
+        'user-agent':
+          'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36',
+      })
+    )
+
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([makeSebringRegistration()] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+    const ui = await HomePage()
+    render(ui)
+
+    const nextUpRegion = screen.getByRole('region', { name: 'Next Up' })
+    expect(within(nextUpRegion).getByRole('link', { name: /Team Thread/i })).toHaveAttribute(
+      'href',
+      'https://discord.com/channels/guild-123/thread-999'
+    )
+  })
+
+  it('renders unassigned Next Up Pit Box (Awaiting Team Placement / Open) when no team is assigned', async () => {
+    mockAuth.mockResolvedValue(aliceSession)
+
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+      {
+        ...makeSebringRegistration(),
+        teamId: null,
+        team: null,
+        raceTeam: null,
+      },
+    ] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+    const ui = await HomePage()
+    render(ui)
+
+    const nextUpRegion = screen.getByRole('region', { name: 'Next Up' })
+    expect(nextUpRegion).toHaveTextContent('Awaiting Team Placement')
+    expect(nextUpRegion).toHaveTextContent('Open')
+    expect(within(nextUpRegion).queryByRole('link', { name: /Team Thread/i })).toBeNull()
+    expect(within(nextUpRegion).queryByRole('link', { name: /iRacePlan/i })).toBeNull()
+  })
+
+  it('renders empty-schedule hero with community event preview, empty-state CTAs, and friendly unranked HoF copy when viewer has 0 signups', async () => {
+    mockAuth.mockResolvedValue(aliceSession)
+
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'evt-watkins',
+        name: 'Watkins Glen 6hr',
+        track: 'Watkins Glen International',
+        trackConfig: 'Boot',
+        startTime: new Date('2026-06-14T13:00:00.000Z'),
+        endTime: new Date('2026-06-14T19:00:00.000Z'),
+        durationMins: 360,
+        sportingRuleset: 'IMSA',
+        races: [
+          {
+            id: 'race-wg-1',
+            startTime: new Date('2026-06-14T13:00:00.000Z'),
+            endTime: new Date('2026-06-14T19:00:00.000Z'),
+            registrations: [{ id: 'r1', userId: 'user-bob', manualDriverId: null }],
+          },
+        ],
+      },
+    ] as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+    const ui = await HomePage()
+    render(ui)
+
+    // When Step 1 returns 0 eligible honors, Step 2 hydration query is skipped
+    expect(prisma.raceResult.findMany).toHaveBeenCalledTimes(1)
+
+    const nextUpRegion = screen.getByRole('region', { name: 'Next Up' })
+    expect(nextUpRegion).toHaveTextContent('No upcoming races on your schedule')
+    expect(nextUpRegion).toHaveTextContent(
+      'Explore upcoming endurance and team races to reserve your timeslot and car class.'
+    )
+    expect(
+      within(nextUpRegion).getByRole('link', { name: /Browse Upcoming Events/i })
+    ).toHaveAttribute('href', '/events')
+    expect(within(nextUpRegion).getByRole('link', { name: /Watkins Glen 6hr/i })).toHaveAttribute(
+      'href',
+      '/events?eventId=evt-watkins'
+    )
+
+    const scheduleRegion = screen.getByRole('region', { name: 'Your Schedule' })
+    expect(
+      within(scheduleRegion).getByRole('link', { name: /Explore open events/i })
+    ).toHaveAttribute('href', '/events')
+    expect(
+      within(scheduleRegion).getByRole('link', { name: /View past registrations/i })
+    ).toHaveAttribute('href', '/users/user-alice/registrations')
+
+    const honorsRegion = screen.getByRole('region', { name: 'Latest Team Honors' })
+    expect(honorsRegion).toHaveTextContent(
+      'No verified team trophies yet — race with your team to earn podiums and Dentistry awards.'
+    )
+    expect(
+      within(honorsRegion).getByRole('link', { name: /Visit the Trophy Room/i })
+    ).toHaveAttribute('href', '/trophy-room')
+    expect(honorsRegion).toHaveTextContent('0 team races · Join a team race to rank')
+  })
+
+  it('renders cleanly with inline CTAs when personal schedule, open community events, and honors are all empty', async () => {
+    mockAuth.mockResolvedValue(aliceSession)
+
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+
+    const ui = await HomePage()
+    render(ui)
+
+    const nextUpRegion = screen.getByRole('region', { name: 'Next Up' })
+    expect(nextUpRegion).toHaveTextContent('No upcoming races on your schedule')
+    expect(nextUpRegion).not.toHaveTextContent('Next Community Event')
+
+    const scheduleRegion = screen.getByRole('region', { name: 'Your Schedule' })
+    expect(scheduleRegion).toHaveTextContent(
+      'No upcoming signups yet. Register on any event to track your schedule here.'
+    )
+    expect(
+      within(scheduleRegion).getByRole('link', { name: /Explore open events/i })
+    ).toHaveAttribute('href', '/events')
+    expect(
+      within(scheduleRegion).getByRole('link', { name: /View past registrations/i })
+    ).toHaveAttribute('href', '/users/user-alice/registrations')
+
+    const openRegion = screen.getByRole('region', { name: 'Open Signups' })
+    expect(openRegion).toHaveTextContent(
+      'No upcoming community events are posted yet — check back soon or browse past races.'
+    )
+    expect(within(openRegion).getByRole('link', { name: /Browse Events/i })).toHaveAttribute(
+      'href',
+      '/events'
+    )
+
+    const honorsRegion = screen.getByRole('region', { name: 'Latest Team Honors' })
+    expect(honorsRegion).toHaveTextContent(
+      'No verified team trophies yet — race with your team to earn podiums and Dentistry awards.'
+    )
+    expect(
+      within(honorsRegion).getByRole('link', { name: /Visit the Trophy Room/i })
+    ).toHaveAttribute('href', '/trophy-room')
+    expect(honorsRegion).toHaveTextContent('0 team races · Join a team race to rank')
+  })
+})

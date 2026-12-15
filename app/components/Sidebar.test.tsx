@@ -14,7 +14,7 @@ vi.mock('next-auth/react', () => ({
 }))
 
 vi.mock('next/link', () => ({
-  default: (props: any) => <a href={props.href}>{props.children}</a>,
+  default: ({ children, ...props }: any) => <a {...props}>{children}</a>,
 }))
 
 vi.mock('next/image', () => ({
@@ -217,6 +217,62 @@ describe('Sidebar Hall of Fame and Trophy Room links', () => {
 
     expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('Sidebar Home navigation link', () => {
+  it('renders Home directly above Events and marks Home active only on /', () => {
+    vi.mocked(usePathname).mockReturnValue('/')
+    vi.mocked(useSession).mockReturnValue({
+      data: null,
+      status: 'unauthenticated',
+      update: vi.fn(),
+    })
+
+    const { unmount } = render(<Sidebar session={completeSession as any} />)
+
+    const homeLink = screen.getByRole('link', { name: 'Home' })
+    const eventsLink = screen.getByRole('link', { name: 'Events' })
+
+    expect(homeLink).toHaveAttribute('href', '/')
+    expect(homeLink).toHaveAttribute('aria-current', 'page')
+    expect(eventsLink).not.toHaveAttribute('aria-current')
+
+    const labels = screen.getAllByRole('link').map((el) => el.textContent?.trim())
+    const homeIdx = labels.indexOf('Home')
+    const eventsIdx = labels.indexOf('Events')
+    expect(homeIdx).toBe(0)
+    expect(eventsIdx).toBe(homeIdx + 1)
+    unmount()
+
+    // On /events, Events is active and Home is NOT active
+    vi.mocked(usePathname).mockReturnValue('/events')
+    render(<Sidebar session={completeSession as any} />)
+
+    expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('hides Home link during incomplete onboarding', () => {
+    vi.mocked(usePathname).mockReturnValue('/expectations')
+    vi.mocked(useSession).mockReturnValue({
+      data: null,
+      status: 'unauthenticated',
+      update: vi.fn(),
+    })
+
+    render(
+      <Sidebar
+        session={
+          {
+            ...completeSession,
+            user: { ...completeSession.user, expectationsVersion: 0 },
+          } as any
+        }
+      />
+    )
+
+    expect(screen.queryByRole('link', { name: 'Home' })).not.toBeInTheDocument()
   })
 })
 

@@ -1,0 +1,565 @@
+'use client'
+
+import Image from 'next/image'
+import Link from 'next/link'
+import {
+  AlertTriangle,
+  ArrowRight,
+  Calendar,
+  CalendarCheck,
+  Clock,
+  ExternalLink,
+  Flag,
+  MapPin,
+  MessageSquare,
+  Trophy,
+  Users,
+} from 'lucide-react'
+import FormattedDate from '@/components/FormattedDate'
+import { getDriverInitials } from '@/lib/hall-of-fame-utils'
+import type {
+  HomeNextUpItem,
+  HomeOpenSignupItem,
+  HomeRecentHonorItem,
+  HomeRulesetBadge,
+  HomeScheduleItem,
+  HomeViewerHofStanding,
+} from '@/lib/home-page-utils'
+import { formatTrophyDuration, type TrophyTier } from '@/lib/trophy-utils'
+import styles from './home.module.css'
+
+const HERO_DATE_FORMAT: Intl.DateTimeFormatOptions = {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+}
+
+const COMPACT_DATE_FORMAT: Intl.DateTimeFormatOptions = {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+}
+
+export interface HomePageViewProps {
+  userId: string
+  userName: string | null
+  nextUp: HomeNextUpItem | null
+  scheduleItems: HomeScheduleItem[]
+  openSignups: HomeOpenSignupItem[]
+  recentHonors: HomeRecentHonorItem[]
+  hofStanding: HomeViewerHofStanding | null
+}
+
+function getRulesetToneClass(tone: HomeRulesetBadge['tone']): string {
+  switch (tone) {
+    case 'accent':
+      return styles.rulesetAccent
+    case 'warning':
+      return styles.rulesetWarning
+    case 'info':
+      return styles.rulesetInfo
+    default:
+      return styles.rulesetDefault
+  }
+}
+
+function getTierClass(tier: TrophyTier): string {
+  switch (tier) {
+    case 'GOLD':
+      return styles.tierGold
+    case 'SILVER':
+      return styles.tierSilver
+    case 'BRONZE':
+      return styles.tierBronze
+  }
+}
+
+export default function HomePageView({
+  userId,
+  userName,
+  nextUp,
+  scheduleItems,
+  openSignups,
+  recentHonors,
+  hofStanding,
+}: HomePageViewProps) {
+  const nextCommunityEvent = openSignups[0] ?? null
+  const registrationsHref = `/users/${encodeURIComponent(userId)}/registrations`
+  const upcomingRegistrationsHref = `${registrationsHref}?filter=upcoming`
+  const displayName = userName?.trim() || null
+
+  return (
+    <div className={styles.container}>
+      <div className={styles.inner}>
+        <header className={styles.header}>
+          <div className={styles.titleGroup}>
+            <div className={styles.titleRow}>
+              <Flag size={26} className={styles.titleIcon} aria-hidden="true" />
+              <h1 className={styles.title}>Pit Wall</h1>
+            </div>
+            <p className={styles.subtitle}>
+              {displayName ? `Welcome back, ${displayName}. ` : ''}
+              Your upcoming races, open community signups, and latest team honors.
+            </p>
+          </div>
+
+          <div className={styles.headerActions}>
+            <Link href="/events" className={styles.headerActionPrimary}>
+              <Calendar size={15} aria-hidden="true" />
+              Browse Events
+            </Link>
+            <Link href={registrationsHref} className={styles.headerActionSecondary}>
+              <CalendarCheck size={15} aria-hidden="true" />
+              My Registrations
+            </Link>
+          </div>
+        </header>
+
+        <section className={styles.heroSection} aria-label="Next Up">
+          {nextUp ? (
+            <>
+              <div className={styles.heroTopBar}>
+                <div className={styles.heroEyebrowGroup}>
+                  <span className={styles.heroEyebrow}>Next Up</span>{' '}
+                  <span
+                    className={`${styles.countdownPill} ${
+                      nextUp.isLive
+                        ? styles.countdownPillLive
+                        : nextUp.countdownLabel === 'Starting soon'
+                          ? styles.countdownPillSoon
+                          : ''
+                    }`}
+                  >
+                    {nextUp.isLive && <span className={styles.liveDot} aria-hidden="true" />}
+                    {nextUp.countdownLabel}
+                  </span>
+                  {nextUp.ruleset && (
+                    <>
+                      {' '}
+                      <span
+                        className={`${styles.rulesetPill} ${getRulesetToneClass(nextUp.ruleset.tone)}`}
+                        title={nextUp.ruleset.summary}
+                      >
+                        {nextUp.ruleset.shortLabel}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div className={styles.heroClassGroup}>
+                  <span className={styles.heroClassLabel}>Class</span>{' '}
+                  <span className={styles.classChip}>{nextUp.carClassName}</span>
+                </div>
+              </div>
+
+              <div className={styles.heroGrid}>
+                <div className={styles.heroMain}>
+                  <div>
+                    <h2 className={styles.heroTitle}>{nextUp.eventName}</h2>
+                    <div className={styles.heroMetaRow}>
+                      <span className={styles.heroMetaItem}>
+                        <MapPin size={15} className={styles.metaIcon} aria-hidden="true" />
+                        <span>
+                          {nextUp.track}
+                          {nextUp.trackConfig ? ` — ${nextUp.trackConfig}` : ''}
+                        </span>
+                      </span>
+                      <span className={styles.heroMetaItem}>
+                        <Clock size={15} className={styles.metaIcon} aria-hidden="true" />
+                        <FormattedDate date={nextUp.startTime} format={HERO_DATE_FORMAT} />
+                        {nextUp.durationMins ? (
+                          <span> · {formatTrophyDuration(nextUp.durationMins)}</span>
+                        ) : null}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className={styles.heroActions}>
+                    <Link href={nextUp.eventHref} className={styles.heroPrimaryBtn}>
+                      Event Details
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </Link>
+
+                    {nextUp.iracePlanUrl && (
+                      <a
+                        href={nextUp.iracePlanUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.heroSecondaryBtn}
+                      >
+                        iRacePlan
+                        <ExternalLink size={14} aria-hidden="true" />
+                      </a>
+                    )}
+
+                    {nextUp.discordThreadHref && (
+                      <a
+                        href={nextUp.discordThreadHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.heroSecondaryBtn}
+                      >
+                        <MessageSquare size={14} aria-hidden="true" />
+                        Team Thread
+                      </a>
+                    )}
+
+                    <Link href={registrationsHref} className={styles.heroGhostLink}>
+                      Manage Schedule
+                    </Link>
+                  </div>
+                </div>
+
+                <div className={styles.pitBoxPanel}>
+                  {nextUp.team ? (
+                    <>
+                      <div>
+                        <div className={styles.pitBoxHeader}>
+                          <span className={styles.pitBoxLabel}>Team Assignment</span>{' '}
+                          <span className={`${styles.statusPill} ${styles.statusAssigned}`}>
+                            Assigned team
+                          </span>
+                        </div>
+                        <div className={styles.pitBoxTeamName}>{nextUp.team.name}</div>
+                      </div>
+
+                      <div className={styles.crewSection}>
+                        <div className={styles.crewHeading}>
+                          Crew · {nextUp.team.crew.length}{' '}
+                          {nextUp.team.crew.length === 1 ? 'driver' : 'drivers'}
+                        </div>
+                        {nextUp.team.crew.length > 0 ? (
+                          <ul className={styles.crewList}>
+                            {nextUp.team.crew.map((member) => (
+                              <li
+                                key={member.id}
+                                className={`${styles.crewChip} ${
+                                  member.isViewer ? styles.crewChipViewer : ''
+                                }`}
+                              >
+                                {member.image ? (
+                                  <Image
+                                    src={member.image}
+                                    alt={member.name}
+                                    width={20}
+                                    height={20}
+                                    className={styles.crewAvatar}
+                                  />
+                                ) : (
+                                  <span className={styles.crewAvatarFallback} aria-hidden="true">
+                                    {getDriverInitials(member.name)}
+                                  </span>
+                                )}
+                                <span className={styles.crewName}>{member.name}</span>
+                                {member.isViewer && <span className={styles.youTag}>You</span>}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className={styles.pitBoxHelper}>Crew roster syncing soon.</p>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <div className={styles.pitBoxHeader}>
+                          <span className={styles.pitBoxLabel}>Team Assignment</span>
+                          <span className={`${styles.statusPill} ${styles.statusOpen}`}>Open</span>
+                        </div>
+                        <div className={styles.pitBoxTeamName}>Awaiting Team Placement</div>
+                      </div>
+                      <p className={styles.pitBoxHelper}>
+                        Registered in {nextUp.carClassName}. Your assigned team and crew drivers
+                        will appear here once teams are finalized.
+                      </p>
+                    </>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className={styles.heroGrid}>
+              <div className={styles.heroMain}>
+                <div>
+                  <span className={styles.heroEyebrow}>Next Up</span>
+                  <h2 className={styles.heroTitle}>No upcoming races on your schedule</h2>
+                  <p className={styles.emptyHeroDescription}>
+                    Explore upcoming endurance and team races to reserve your timeslot and car
+                    class.
+                  </p>
+                </div>
+
+                <div className={styles.heroActions}>
+                  <Link href="/events" className={styles.heroPrimaryBtn}>
+                    Browse Upcoming Events
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+
+              {nextCommunityEvent && (
+                <Link href={nextCommunityEvent.eventHref} className={styles.previewCard}>
+                  <div>
+                    <div className={styles.pitBoxHeader}>
+                      <span className={styles.pitBoxLabel}>Next Community Event</span>
+                      {nextCommunityEvent.ruleset && (
+                        <span
+                          className={`${styles.rulesetPill} ${getRulesetToneClass(nextCommunityEvent.ruleset.tone)}`}
+                          title={nextCommunityEvent.ruleset.summary}
+                        >
+                          {nextCommunityEvent.ruleset.shortLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className={styles.previewEventName}>{nextCommunityEvent.eventName}</div>
+                  </div>
+
+                  <div className={styles.previewMeta}>
+                    <span className={styles.heroMetaItem}>
+                      <MapPin size={14} className={styles.metaIcon} aria-hidden="true" />
+                      <span>{nextCommunityEvent.track}</span>
+                    </span>
+                    <span className={styles.heroMetaItem}>
+                      <Clock size={14} className={styles.metaIcon} aria-hidden="true" />
+                      <FormattedDate
+                        date={nextCommunityEvent.nextRaceStartTime}
+                        format={COMPACT_DATE_FORMAT}
+                      />
+                    </span>
+                  </div>
+
+                  <div className={styles.previewFooter}>
+                    <span>{nextCommunityEvent.driverCountLabel} registered</span>
+                    <span className={styles.heroMetaItem}>
+                      View event
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </span>
+                  </div>
+                </Link>
+              )}
+            </div>
+          )}
+        </section>
+
+        <div className={styles.glanceGrid}>
+          <section className={styles.card} aria-label="Your Schedule">
+            <div className={styles.cardHeader}>
+              <div className={styles.cardTitleGroup}>
+                <CalendarCheck size={18} className={styles.cardIconBlue} aria-hidden="true" />
+                <h2 className={styles.cardTitle}>Your Schedule</h2>
+              </div>
+              <Link href={upcomingRegistrationsHref} className={styles.cardLink}>
+                View all
+                <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            </div>
+
+            {scheduleItems.length > 0 ? (
+              <ul className={styles.itemList}>
+                {scheduleItems.map((item) => (
+                  <li key={item.registrationId} className={styles.listRow}>
+                    <Link href={item.eventHref} className={styles.itemTitleLink}>
+                      {item.eventName}
+                    </Link>{' '}
+                    <div className={styles.itemMeta}>
+                      <span className={styles.classChip}>{item.carClassName}</span>{' '}
+                      <FormattedDate date={item.startTime} format={COMPACT_DATE_FORMAT} />
+                    </div>{' '}
+                    <div className={styles.badgeRow}>
+                      <span
+                        className={`${styles.statusPill} ${
+                          item.isAssigned ? styles.statusAssigned : styles.statusOpen
+                        }`}
+                      >
+                        {item.statusLabel}
+                      </span>
+                      {item.teamName && (
+                        <>
+                          {' '}
+                          <span className={styles.teamTag}>{item.teamName}</span>
+                        </>
+                      )}
+                      {item.hasOverlap && (
+                        <>
+                          {' '}
+                          <span
+                            className={`${styles.statusPill} ${styles.statusOverlap}`}
+                            title={item.overlapSummary ?? 'Overlaps another registered race'}
+                          >
+                            <AlertTriangle size={12} aria-hidden="true" />
+                            Overlap
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className={styles.emptyCardBody}>
+                <p>No upcoming signups yet. Register on any event to track your schedule here.</p>
+                <div className={styles.emptyCardActions}>
+                  <Link href="/events" className={styles.cardLink}>
+                    Explore open events
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                  <Link href={registrationsHref} className={styles.cardLink}>
+                    View past registrations
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className={styles.card} aria-label="Open Signups">
+            <div className={styles.cardHeader}>
+              <div className={styles.cardTitleGroup}>
+                <Users size={18} className={styles.cardIconGreen} aria-hidden="true" />
+                <h2 className={styles.cardTitle}>Open Signups</h2>
+              </div>{' '}
+              <Link href="/events" className={styles.cardLink}>
+                All events
+                <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            </div>
+
+            {openSignups.length > 0 ? (
+              <ul className={styles.itemList}>
+                {openSignups.map((item) => (
+                  <li key={item.eventId} className={styles.listRow}>
+                    <Link href={item.eventHref} className={styles.itemTitleLink}>
+                      {item.eventName}
+                    </Link>{' '}
+                    <div className={styles.itemMeta}>
+                      <FormattedDate date={item.nextRaceStartTime} format={COMPACT_DATE_FORMAT} />{' '}
+                      <span>·</span> <span>{item.driverCountLabel}</span>
+                    </div>
+                    {(item.isSignedUp || item.ruleset) && (
+                      <div className={styles.badgeRow}>
+                        {item.isSignedUp && (
+                          <span className={`${styles.statusPill} ${styles.statusSignedUp}`}>
+                            Signed up
+                          </span>
+                        )}
+                        {item.ruleset && (
+                          <>
+                            {' '}
+                            <span
+                              className={`${styles.rulesetPill} ${getRulesetToneClass(item.ruleset.tone)}`}
+                              title={item.ruleset.summary}
+                            >
+                              {item.ruleset.shortLabel}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className={styles.emptyCardBody}>
+                <p>
+                  No upcoming community events are posted yet — check back soon or browse past
+                  races.
+                </p>
+                <div className={styles.emptyCardActions}>
+                  <Link href="/events" className={styles.cardLink}>
+                    Browse Events
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className={styles.card} aria-label="Latest Team Honors">
+            <div className={styles.cardHeader}>
+              <div className={styles.cardTitleGroup}>
+                <Trophy size={18} className={styles.cardIconAmber} aria-hidden="true" />
+                <h2 className={styles.cardTitle}>Latest Team Honors</h2>
+              </div>{' '}
+              <Link href="/trophy-room" className={styles.cardLink}>
+                Trophy Room
+                <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            </div>{' '}
+            {recentHonors.length > 0 ? (
+              <ul className={styles.itemList}>
+                {recentHonors.map((honor) => (
+                  <li key={honor.raceResultId}>
+                    <Link href={honor.trophyHref} className={styles.honorLink}>
+                      <div className={styles.honorTopRow}>
+                        <span className={`${styles.finishTile} ${getTierClass(honor.primaryTier)}`}>
+                          {' '}
+                          {honor.finishStat}{' '}
+                        </span>{' '}
+                        <div className={styles.honorTitleBlock}>
+                          <div className={styles.honorEventName}>{honor.eventName}</div>{' '}
+                          <div className={styles.honorSubline}>
+                            {honor.teamName ? `${honor.teamName} · ` : ''}
+                            {honor.carClassName}
+                          </div>
+                        </div>
+                      </div>{' '}
+                      <div className={styles.badgeRow}>
+                        {honor.awardBadges.map((badge) => (
+                          <span
+                            key={`${honor.raceResultId}:${badge.kind}`}
+                            className={`${styles.awardBadge} ${getTierClass(badge.tier)}`}
+                          >
+                            {' '}
+                            {badge.label}{' '}
+                          </span>
+                        ))}
+                        {honor.viewerDrove && (
+                          <>
+                            {' '}
+                            <span className={styles.viewerDroveTag}>You raced</span>
+                          </>
+                        )}
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className={styles.emptyCardBody}>
+                <p>
+                  No verified team trophies yet — race with your team to earn podiums and Dentistry
+                  awards.
+                </p>
+                <div className={styles.emptyCardActions}>
+                  <Link href="/trophy-room" className={styles.cardLink}>
+                    Visit the Trophy Room
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            )}{' '}
+            <div className={styles.hofFooter}>
+              <div className={styles.hofHeaderRow}>
+                <span className={styles.hofLabel}>Hall of Fame · Rolling 1y</span>{' '}
+                <Link href="/hall-of-fame" className={styles.cardLink}>
+                  Standings
+                  <ArrowRight size={13} aria-hidden="true" />
+                </Link>
+              </div>
+              <span className={`${styles.hofValue} ${hofStanding ? '' : styles.hofValueUnranked}`}>
+                {hofStanding
+                  ? `${hofStanding.rankLabel} · ${hofStanding.raceCount} ${
+                      hofStanding.raceCount === 1 ? 'race' : 'races'
+                    }`
+                  : '0 team races · Join a team race to rank'}
+              </span>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  )
+}

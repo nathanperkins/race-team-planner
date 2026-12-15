@@ -70,6 +70,54 @@ async function withE2eDb<T>(fn: (client: Client) => Promise<T>): Promise<T> {
   }
 }
 
+async function withE2eTransaction<T>(fn: (client: Client) => Promise<T>): Promise<T> {
+  return withE2eDb(async (client) => {
+    await client.query('BEGIN')
+    try {
+      const result = await fn(client)
+      await client.query('COMMIT')
+      return result
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK')
+      } catch {
+        // Preserve the original error if ROLLBACK also fails.
+      }
+      throw error
+    }
+  })
+}
+
+interface PendingDbRestore {
+  restored: boolean
+  run: (client: Client) => Promise<void>
+}
+
+interface TimestampWindowSnapshotRow {
+  id: string
+  startTime: string
+  endTime: string
+}
+
+const pendingDbRestores: PendingDbRestore[] = []
+
+function registerPendingRestore(run: (client: Client) => Promise<void>): () => Promise<void> {
+  const entry: PendingDbRestore = { restored: false, run }
+  pendingDbRestores.push(entry)
+
+  return async () => {
+    if (entry.restored) return
+    await withE2eTransaction(async (client) => {
+      await entry.run(client)
+    })
+    entry.restored = true
+    const idx = pendingDbRestores.indexOf(entry)
+    if (idx !== -1) {
+      pendingDbRestores.splice(idx, 1)
+    }
+  }
+}
+
 interface E2eUserFixture {
   id: string
   email: string
@@ -158,6 +206,180 @@ export async function ensureNoSignupsE2eUser(): Promise<string> {
 
     return E2E_USER_IDS.noSignups
   })
+}
+
+/**
+ * Temporarily shifts upcoming/live `Event` and `Race` windows into the distant past
+ * inside a transaction and registers an exact, idempotent restore drained by
+ * `restoreE2eDatabaseState()` (or the returned restore function).
+ */
+export async function temporarilyHideUpcomingEvents(): Promise<() => Promise<void>> {
+  const snapshot = await withE2eTransaction(async (client) => {
+    const eventsResult = await client.query<TimestampWindowSnapshotRow>(
+      `
+        SELECT
+          "id",
+          "startTime"::text AS "startTime",
+          "endTime"::text AS "endTime"
+        FROM "Event"
+        WHERE "endTime" > NOW() - INTERVAL '48 hours'
+           OR "startTime" > NOW() - INTERVAL '48 hours'
+      `
+    )
+    const racesResult = await client.query<TimestampWindowSnapshotRow>(
+      `
+        SELECT
+          "id",
+          "startTime"::text AS "startTime",
+          "endTime"::text AS "endTime"
+        FROM "Race"
+        WHERE "endTime" > NOW() - INTERVAL '48 hours'
+           OR "startTime" > NOW() - INTERVAL '48 hours'
+      `
+    )
+
+    const eventIds = eventsResult.rows.map((row) => row.id)
+    const raceIds = racesResult.rows.map((row) => row.id)
+
+    if (eventIds.length > 0) {
+      await client.query(
+        `
+          UPDATE "Event"
+          SET "startTime" = "startTime" - INTERVAL '100 years',
+              "endTime" = "endTime" - INTERVAL '100 years'
+          WHERE "id" = ANY($1::text[])
+        `,
+        [eventIds]
+      )
+    }
+
+    if (raceIds.length > 0) {
+      await client.query(
+        `
+          UPDATE "Race"
+          SET "startTime" = "startTime" - INTERVAL '100 years',
+              "endTime" = "endTime" - INTERVAL '100 years'
+          WHERE "id" = ANY($1::text[])
+        `,
+        [raceIds]
+      )
+    }
+
+    return {
+      events: eventsResult.rows,
+      races: racesResult.rows,
+    }
+  })
+
+  if (snapshot.events.length === 0 && snapshot.races.length === 0) {
+    return async () => {}
+  }
+
+  return registerPendingRestore(async (client) => {
+    if (snapshot.events.length > 0) {
+      await client.query(
+        `
+          UPDATE "Event" AS e
+          SET "startTime" = v."startTime",
+              "endTime" = v."endTime"
+          FROM UNNEST($1::text[], $2::timestamp[], $3::timestamp[]) AS v(id, "startTime", "endTime")
+          WHERE e."id" = v.id
+        `,
+        [
+          snapshot.events.map((row) => row.id),
+          snapshot.events.map((row) => row.startTime),
+          snapshot.events.map((row) => row.endTime),
+        ]
+      )
+    }
+
+    if (snapshot.races.length > 0) {
+      await client.query(
+        `
+          UPDATE "Race" AS r
+          SET "startTime" = v."startTime",
+              "endTime" = v."endTime"
+          FROM UNNEST($1::text[], $2::timestamp[], $3::timestamp[]) AS v(id, "startTime", "endTime")
+          WHERE r."id" = v.id
+        `,
+        [
+          snapshot.races.map((row) => row.id),
+          snapshot.races.map((row) => row.startTime),
+          snapshot.races.map((row) => row.endTime),
+        ]
+      )
+    }
+  })
+}
+
+/**
+ * Temporarily marks verified team `RaceResult` rows (`countsForParticipation = true`)
+ * as ineligible inside a transaction and registers an exact, idempotent restore
+ * drained by `restoreE2eDatabaseState()` (or the returned restore function).
+ */
+export async function temporarilyHideVerifiedTeamTrophies(): Promise<() => Promise<void>> {
+  const raceResultIds = await withE2eTransaction(async (client) => {
+    const result = await client.query<{ id: string }>(
+      `
+        SELECT "id"
+        FROM "RaceResult"
+        WHERE "countsForParticipation" = true
+      `
+    )
+
+    const ids = result.rows.map((row) => row.id)
+    if (ids.length > 0) {
+      await client.query(
+        `
+          UPDATE "RaceResult"
+          SET "countsForParticipation" = false
+          WHERE "id" = ANY($1::text[])
+        `,
+        [ids]
+      )
+    }
+
+    return ids
+  })
+
+  if (raceResultIds.length === 0) {
+    return async () => {}
+  }
+
+  return registerPendingRestore(async (client) => {
+    await client.query(
+      `
+        UPDATE "RaceResult"
+        SET "countsForParticipation" = true
+        WHERE "id" = ANY($1::text[])
+      `,
+      [raceResultIds]
+    )
+  })
+}
+
+/**
+ * Restores all pending E2E database snapshots atomically in reverse (LIFO) order.
+ * Safe to call repeatedly and leaves snapshots queued if the SQL transaction fails.
+ */
+export async function restoreE2eDatabaseState(): Promise<void> {
+  const activeRestores = pendingDbRestores.filter((entry) => !entry.restored)
+  if (activeRestores.length === 0) return
+
+  const lifoRestores = [...activeRestores].reverse()
+  await withE2eTransaction(async (client) => {
+    for (const entry of lifoRestores) {
+      await entry.run(client)
+    }
+  })
+
+  for (const entry of activeRestores) {
+    entry.restored = true
+    const idx = pendingDbRestores.indexOf(entry)
+    if (idx !== -1) {
+      pendingDbRestores.splice(idx, 1)
+    }
+  }
 }
 
 /**

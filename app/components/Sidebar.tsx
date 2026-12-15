@@ -34,6 +34,7 @@ function NavLink({
       href={href}
       className={`${styles.link} ${isActive ? styles.activeLink : ''} ${disabled ? styles.setupDisabled : ''} ${className}`}
       onClick={disabled ? undefined : onClick}
+      aria-current={isActive ? 'page' : undefined}
       aria-disabled={disabled}
     >
       {label || children}
@@ -159,6 +160,7 @@ function MainSection({
 }) {
   return (
     <>
+      <NavLink href="/" label="Home" isActive={checkActive('/')} onClick={onLinkClick} />
       <NavLink
         href="/events"
         label="Events"
