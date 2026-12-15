@@ -393,42 +393,6 @@ When(
 )
 
 Then(
-  'the sidebar displays labeled navigation sections {string}, {string}, and {string}',
-  async ({ $testInfo }, section1: string, section2: string, section3: string) => {
-    pendingDriverHub(
-      `${$testInfo.title}: verify sidebar sections ${section1}, ${section2}, ${section3}`
-    )
-  }
-)
-
-Then(
-  'the {string} sidebar section lists {string}, {string}, and {string} linking to my races page',
-  async ({ $testInfo }, section: string, item1: string, item2: string, item3: string) => {
-    pendingDriverHub(
-      `${$testInfo.title}: verify ${section} sidebar links ${item1}, ${item2}, ${item3}`
-    )
-  }
-)
-
-Then(
-  'the {string} sidebar section lists {string}, {string}, and {string}',
-  async ({ $testInfo }, section: string, item1: string, item2: string, item3: string) => {
-    pendingDriverHub(
-      `${$testInfo.title}: verify ${section} sidebar links ${item1}, ${item2}, ${item3}`
-    )
-  }
-)
-
-Then(
-  'the {string} sidebar section includes {string} and {string} while keeping profile and sign-out pinned in the footer',
-  async ({ $testInfo }, section: string, item1: string, item2: string) => {
-    pendingDriverHub(
-      `${$testInfo.title}: verify ${section} sidebar links ${item1}, ${item2} and pinned footer`
-    )
-  }
-)
-
-Then(
   'the Driver Hub header displays member identity, iRacing badges when synced, and own-profile context',
   async () => {
     pendingDriverHub('verify Driver Hub header identity and badges')
@@ -475,18 +439,25 @@ Then(
 )
 
 Then(
-  'the {string} view displays upcoming schedule cards, recent 7-day completed races, and a {string} link into the {string} tab',
+  'the {string} view displays upcoming schedule cards within the next 14 days, recent completed races from the past 14 days, and a {string} link into the {string} tab',
   async ({ $testInfo }, viewName: string, linkLabel: string, targetTab: string) => {
     pendingDriverHub(
-      `${$testInfo.title}: verify ${viewName} layout and "${linkLabel}" link to ${targetTab}`
+      `${$testInfo.title}: verify ${viewName} ±14d layout and "${linkLabel}" link to ${targetTab}`
     )
   }
 )
 
 Then(
-  'only upcoming schedule cards grouped into time buckets are displayed with strategy, Discord thread, calendar, and inline controls',
+  'all scheduled upcoming registrations are displayed with no filter options box under season or date dividers with status pills, strategy, Discord thread, calendar, and inline controls',
   async () => {
-    pendingDriverHub('verify grouped Upcoming schedule cards and controls')
+    pendingDriverHub('verify filter-free Scheduled tab cards, dividers, status pills, and controls')
+  }
+)
+
+Then(
+  'the {string} Driver Hub tab is active with no filter options box',
+  async ({ $testInfo }, tabLabel: string) => {
+    pendingDriverHub(`${$testInfo.title}: verify ${tabLabel} tab active without filter options box`)
   }
 )
 
@@ -550,9 +521,9 @@ Then('all visible completed race telemetry drawers open and close together', asy
 })
 
 Then(
-  'the Driver Hub header, KPI cards, and grouped mobile sidebar drawer render without horizontal overflow',
+  'the Driver Hub header, KPI cards, and tab layout render without horizontal overflow',
   async () => {
-    pendingDriverHub('verify mobile Driver Hub header, KPI cards, and sidebar drawer')
+    pendingDriverHub('verify mobile Driver Hub header, KPI cards, and tab layout')
   }
 )
 
