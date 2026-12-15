@@ -88,3 +88,42 @@ Feature: Pinned Events
     And I am signed in as "Alice"
     When I visit "/"
     Then the "Pinned Events" strip renders cleanly on mobile without horizontal overflow
+
+  Scenario: Active pinned events appear inside Upcoming & Recent on my own Driver Hub and are hidden on Scheduled and Completed tabs
+    Given two upcoming events are pinned in non-chronological pin order including one I am registered for and one with an admin note
+    And I am signed in as "Alice"
+    When I open my Driver Hub
+    Then the "Pinned Events" strip appears above the "Upcoming schedule" section on my Driver Hub
+    And the pinned events appear in chronological start time order with their admin notes, signup counts, ruleset badges, and Event Details links
+    And the pinned event I am registered for displays a "Signed up" indicator
+    When I switch to the "Scheduled" Driver Hub tab
+    Then the "Pinned Events" strip is not displayed on the Driver Hub
+    When I switch to the "Completed" Driver Hub tab
+    Then the "Pinned Events" strip is not displayed on the Driver Hub
+
+  Scenario: Dismissing a pinned event on Driver Hub hides it across Pit Wall and Events and omits the strip when all pins are dismissed
+    Given two upcoming events are pinned
+    And I am signed in as "Alice"
+    When I open my Driver Hub
+    And I dismiss the first pinned event from my Driver Hub
+    Then the dismissed pinned event is hidden from my Driver Hub while the other pinned event remains visible
+    When I visit "/"
+    Then the dismissed pinned event is hidden from Pit Wall while the other pinned event remains visible
+    When I visit "/events"
+    Then the dismissed pinned event is also hidden from the "Pinned Events" section on "/events" while remaining in its chronological week
+    When I dismiss the remaining pinned event from Pit Wall
+    And I open my Driver Hub
+    Then the "Pinned Events" strip is not displayed on the Driver Hub
+
+  Scenario: Active pinned events are omitted when viewing a teammate's Driver Hub
+    Given two upcoming events are pinned
+    And I am signed in as "Alice"
+    When I view teammate "Bob"'s Driver Hub
+    Then the "Pinned Events" strip is not displayed on the Driver Hub
+
+  Scenario: Pinned Events strip renders cleanly on Driver Hub on mobile viewports without horizontal overflow
+    Given two upcoming events are pinned
+    And I am using a mobile viewport
+    And I am signed in as "Alice"
+    When I open my Driver Hub
+    Then the "Pinned Events" strip renders cleanly on mobile without horizontal overflow

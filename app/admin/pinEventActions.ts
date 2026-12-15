@@ -14,7 +14,11 @@ export type { PinEventActionResult, UnpinEventActionResult }
 
 function revalidatePinPaths(paths: readonly string[]): void {
   for (const path of paths) {
-    revalidatePath(path)
+    if (path === '/drivers') {
+      revalidatePath(path, 'layout')
+    } else {
+      revalidatePath(path)
+    }
   }
 }
 

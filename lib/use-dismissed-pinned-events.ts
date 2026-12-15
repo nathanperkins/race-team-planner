@@ -17,7 +17,8 @@ export interface UseDismissedPinnedEventsResult {
 
 /**
  * Client hook backed by `useSyncExternalStore` so SSR and initial hydration stay mismatch-free
- * while immediately reflecting per-browser pinned-event dismissals across Pit Wall and `/events`.
+ * while immediately reflecting per-browser pinned-event dismissals across Pit Wall, `/events`,
+ * and Driver Hub.
  */
 export function useDismissedPinnedEvents(): UseDismissedPinnedEventsResult {
   const dismissedIds = useSyncExternalStore(

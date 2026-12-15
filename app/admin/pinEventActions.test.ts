@@ -152,6 +152,7 @@ describe('pinEventActions', () => {
       expect(mockRevalidatePath).toHaveBeenCalledWith('/events')
       expect(mockRevalidatePath).toHaveBeenCalledWith('/events/evt_upcoming')
       expect(mockRevalidatePath).toHaveBeenCalledWith('/admin')
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/drivers', 'layout')
     })
 
     it('pins an upcoming event without a note (blank note collapses to null)', async () => {
@@ -210,6 +211,7 @@ describe('pinEventActions', () => {
         pinnedAt: originalPinnedAt.toISOString(),
         pinNote: 'Final stint spots open',
       })
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/drivers', 'layout')
     })
 
     it('handles unexpected database failures gracefully without leaking internals', async () => {
@@ -269,7 +271,7 @@ describe('pinEventActions', () => {
       expect(mockPrisma.event.update).not.toHaveBeenCalled()
     })
 
-    it('clears pinnedAt and pinNote and revalidates /, /events, /events/[id], and /admin', async () => {
+    it('clears pinnedAt and pinNote and revalidates /, /events, /events/[id], /admin, and /drivers layout', async () => {
       mockPrisma.event.findUnique.mockResolvedValueOnce({
         id: 'evt_pinned',
         endTime: new Date('2026-07-20T12:00:00.000Z'),
@@ -294,6 +296,7 @@ describe('pinEventActions', () => {
       expect(mockRevalidatePath).toHaveBeenCalledWith('/events')
       expect(mockRevalidatePath).toHaveBeenCalledWith('/events/evt_pinned')
       expect(mockRevalidatePath).toHaveBeenCalledWith('/admin')
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/drivers', 'layout')
     })
 
     it('handles unexpected database failures gracefully', async () => {

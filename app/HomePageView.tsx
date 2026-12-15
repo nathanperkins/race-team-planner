@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useMemo } from 'react'
+import { useId } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import {
@@ -13,12 +13,11 @@ import {
   Flag,
   MapPin,
   MessageSquare,
-  Pin,
   Trophy,
   Users,
-  X,
 } from 'lucide-react'
 import FormattedDate from '@/components/FormattedDate'
+import PinnedEventsStrip from '@/components/PinnedEventsStrip'
 import Tooltip from '@/components/Tooltip'
 import { getDriverInitials } from '@/lib/hall-of-fame-utils'
 import type {
@@ -31,7 +30,6 @@ import type {
   HomeViewerHofStanding,
 } from '@/lib/home-page-utils'
 import { formatTrophyDuration, type TrophyTier } from '@/lib/trophy-utils'
-import { useDismissedPinnedEvents } from '@/lib/use-dismissed-pinned-events'
 import styles from './home.module.css'
 
 const HERO_DATE_FORMAT: Intl.DateTimeFormatOptions = {
@@ -131,11 +129,6 @@ export default function HomePageView({
   recentHonors,
   hofStanding,
 }: HomePageViewProps) {
-  const { isDismissed, dismiss } = useDismissedPinnedEvents()
-  const visiblePinnedEvents = useMemo(
-    () => pinnedEvents.filter((event) => !isDismissed(event.eventId)),
-    [pinnedEvents, isDismissed]
-  )
   const nextCommunityEvent = openSignups[0] ?? null
   const driverHubHref = `/drivers/${encodeURIComponent(userId)}`
   const scheduledRegistrationsHref = `${driverHubHref}?tab=scheduled`
@@ -177,106 +170,7 @@ export default function HomePageView({
           </div>
         </header>
 
-        {visiblePinnedEvents.length > 0 && (
-          <section className={styles.pinnedSection} aria-label="Pinned Events">
-            <ul
-              className={visiblePinnedEvents.length === 1 ? styles.pinnedSingle : styles.pinnedGrid}
-            >
-              {visiblePinnedEvents.map((event) => (
-                <li
-                  key={event.eventId}
-                  className={`${styles.pinnedCard} ${
-                    visiblePinnedEvents.length === 1 ? styles.pinnedCardBanner : ''
-                  }`}
-                >
-                  <div className={styles.pinnedCardTopBar}>
-                    <div className={styles.pinnedBadgeGroup}>
-                      <span className={styles.pinnedBadge}>
-                        <Pin size={12} aria-hidden="true" />
-                        Pinned
-                      </span>{' '}
-                      <span
-                        className={`${styles.countdownPill} ${styles.pinnedCountdownPill} ${
-                          event.isLive
-                            ? styles.countdownPillLive
-                            : event.countdownLabel === 'Starting soon'
-                              ? styles.countdownPillSoon
-                              : ''
-                        }`}
-                      >
-                        {event.isLive && <span className={styles.liveDot} aria-hidden="true" />}
-                        {event.countdownLabel}
-                      </span>
-                      {event.ruleset && (
-                        <>
-                          {' '}
-                          <span
-                            className={`${styles.rulesetPill} ${getRulesetToneClass(event.ruleset.tone)}`}
-                            title={event.ruleset.summary}
-                          >
-                            {event.ruleset.shortLabel}
-                          </span>
-                        </>
-                      )}
-                      {event.isSignedUp && (
-                        <>
-                          {' '}
-                          <span className={`${styles.statusPill} ${styles.statusSignedUp}`}>
-                            Signed up
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      className={styles.pinnedDismissBtn}
-                      onClick={() => dismiss(event.eventId)}
-                      aria-label={`Dismiss ${event.eventName}`}
-                      title="Dismiss pinned event"
-                    >
-                      <X size={14} aria-hidden="true" />
-                      <span className={styles.pinnedDismissText}>Dismiss</span>
-                    </button>
-                  </div>
-
-                  <div className={styles.pinnedCardContent}>
-                    <div className={styles.pinnedCardBody}>
-                      <Link href={event.eventHref} className={styles.pinnedEventTitle}>
-                        {event.eventName}
-                      </Link>
-                      <div className={styles.pinnedMetaRow}>
-                        <span className={styles.pinnedMetaItem}>
-                          <MapPin size={13} className={styles.pinnedMetaIcon} aria-hidden="true" />
-                          <span>
-                            {event.track}
-                            {event.trackConfig ? ` — ${event.trackConfig}` : ''}
-                          </span>
-                        </span>
-                        <span className={styles.pinnedMetaItem}>
-                          <Clock size={13} className={styles.pinnedMetaIcon} aria-hidden="true" />
-                          <FormattedDate date={event.startTime} format={COMPACT_DATE_FORMAT} />
-                        </span>
-                        <span className={styles.pinnedMetaItem}>
-                          <Users size={13} className={styles.pinnedMetaIcon} aria-hidden="true" />
-                          <span>{event.driverCountLabel}</span>
-                        </span>
-                      </div>
-                      {event.pinNote && <p className={styles.pinnedNote}>{event.pinNote}</p>}
-                    </div>
-
-                    <div className={styles.pinnedCardFooter}>
-                      <Link href={event.eventHref} className={styles.pinnedDetailsLink}>
-                        Event Details
-                        <ArrowRight size={13} aria-hidden="true" />
-                      </Link>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <PinnedEventsStrip pinnedEvents={pinnedEvents} />
 
         <section className={styles.heroSection} aria-label="Next Up">
           {nextUp ? (

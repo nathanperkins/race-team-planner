@@ -4,6 +4,7 @@ import {
   type HallOfFameParticipationInput,
   selectPrimaryRacerStats,
 } from '@/lib/hall-of-fame-utils'
+import { buildHomePinnedEvents, type HomePinnedEventItem } from '@/lib/home-page-utils'
 import { getRollingCutoffDate } from '@/lib/results-timeframe-utils'
 import {
   buildDriverHubCompletedEntries,
@@ -36,6 +37,7 @@ export interface DriverHubData {
    */
   canEdit: boolean
   kpis: DriverHubKpiSummary
+  pinnedEvents: HomePinnedEventItem[]
   upcomingEntries: DriverHubUpcomingEntry[]
   completedEntries: DriverHubCompletedEntry[]
   backupSlotEntries: DriverHubCompletedEntry[]
@@ -85,6 +87,8 @@ export async function loadDriverHubData({
     return null
   }
 
+  const isOwnProfile = viewerUserId === targetUser.id
+  const canEdit = isOwnProfile
   const rollingOneYearCutoff = getRollingCutoffDate('1y', now)
   const driverResultWhere =
     targetUser.iracingCustomerId != null
@@ -97,6 +101,7 @@ export async function loadDriverHubData({
     rawParticipations,
     rawHofParticipations,
     aliasedCarClasses,
+    pinnedEventsRaw,
   ] = await Promise.all([
     prisma.registration.findMany({
       where: {
@@ -374,12 +379,50 @@ export async function loadDriverHubData({
           select: { name: true, shortName: true, alias: true },
         })
       : Promise.resolve([]),
+    isOwnProfile && typeof prisma.event?.findMany === 'function'
+      ? prisma.event.findMany({
+          where: {
+            pinnedAt: { not: null },
+            endTime: { gt: now },
+          },
+          orderBy: [{ startTime: 'asc' }, { pinnedAt: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            name: true,
+            track: true,
+            trackConfig: true,
+            startTime: true,
+            endTime: true,
+            pinnedAt: true,
+            pinNote: true,
+            sportingRuleset: true,
+            races: {
+              where: {
+                endTime: { gt: now },
+              },
+              orderBy: {
+                startTime: 'asc',
+              },
+              select: {
+                id: true,
+                startTime: true,
+                endTime: true,
+                registrations: {
+                  select: {
+                    id: true,
+                    userId: true,
+                    manualDriverId: true,
+                  },
+                },
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
   ])
 
   const driver = buildDriverHubIdentity(targetUser)
   const primaryStats = selectPrimaryRacerStats(targetUser.racerStats)
-  const isOwnProfile = viewerUserId === targetUser.id
-  const canEdit = isOwnProfile
 
   const carClassAliasLookup = buildCarClassAliasLookup(aliasedCarClasses ?? [])
 
@@ -414,6 +457,13 @@ export async function loadDriverHubData({
     now,
   })
 
+  const pinnedEvents = isOwnProfile
+    ? buildHomePinnedEvents(pinnedEventsRaw ?? [], {
+        viewerUserId: targetUser.id,
+        now,
+      })
+    : []
+
   const upcomingEntries = buildDriverHubUpcomingEntries(typedUpcomingRegs, {
     targetUserId: targetUser.id,
     driverCustomerId: targetUser.iracingCustomerId,
@@ -439,6 +489,7 @@ export async function loadDriverHubData({
     isOwnProfile,
     canEdit,
     kpis,
+    pinnedEvents,
     upcomingEntries,
     completedEntries,
     backupSlotEntries,

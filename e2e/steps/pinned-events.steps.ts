@@ -1003,3 +1003,101 @@ Then(
     expect(hasHorizontalOverflow).toBe(false)
   }
 )
+
+const DRIVER_HUB_SEEDED_USERS: Record<string, { id: string; displayName: string }> = {
+  alice: { id: 'user_alice', displayName: 'Mock Alice (AI)' },
+  bob: { id: 'user_bob', displayName: 'Mock Bob (Builder)' },
+}
+
+When('I dismiss the first pinned event from my Driver Hub', async ({ page, $testInfo }) => {
+  const state = getState($testInfo)
+  const [firstEvent, secondEvent] = state.browserPinnedEvents
+  expect(firstEvent).toBeTruthy()
+  expect(secondEvent).toBeTruthy()
+
+  state.browserDismissedEvent = firstEvent
+  state.browserRemainingEvent = secondEvent
+
+  const pinnedSection = page.getByRole('region', { name: 'Pinned Events' })
+  await expect(pinnedSection).toBeVisible()
+
+  const firstItem = pinnedSection.getByRole('listitem').first()
+  await expect(firstItem).toContainText(firstEvent.shortName)
+  await firstItem.getByRole('button', { name: /Dismiss/i }).click()
+})
+
+When('I dismiss the remaining pinned event from Pit Wall', async ({ page, $testInfo }) => {
+  const state = getState($testInfo)
+  const dismissed = state.browserDismissedEvent
+  const remaining = state.browserRemainingEvent
+  expect(dismissed).toBeTruthy()
+  expect(remaining).toBeTruthy()
+
+  await page.goto('/')
+  const pinnedSection = page.getByRole('region', { name: 'Pinned Events' })
+  await expect(pinnedSection).toBeVisible()
+  await expect(pinnedSection).not.toContainText(dismissed!.shortName)
+  await expect(pinnedSection).toContainText(remaining!.shortName)
+  await expect(pinnedSection.getByRole('listitem')).toHaveCount(1)
+  await pinnedSection
+    .getByRole('button', { name: new RegExp(`Dismiss.*${remaining!.shortName}`, 'i') })
+    .click()
+  await expect(pinnedSection).toHaveCount(0)
+})
+
+When("I view teammate {string}'s Driver Hub", async ({ page }, memberName: string) => {
+  const entry = DRIVER_HUB_SEEDED_USERS[memberName.trim().toLowerCase()]
+  if (!entry) {
+    throw new Error(`Unknown seeded teammate "${memberName}"`)
+  }
+  await page.goto(`/drivers/${entry.id}`)
+  await expect(
+    page.getByRole('heading', { name: `${entry.displayName}'s Driver Hub`, exact: true })
+  ).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Upcoming & Recent/ })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+})
+
+Then(
+  'the {string} strip appears above the {string} section on my Driver Hub',
+  async ({ page }, pinnedSectionName: string, upcomingSectionName: string) => {
+    const pinnedSection = page.getByRole('region', { name: pinnedSectionName })
+    const upcomingSection = page.getByRole('region', { name: upcomingSectionName })
+
+    await expect(pinnedSection).toBeVisible()
+    await expect(upcomingSection).toBeVisible()
+
+    const [pinnedBox, upcomingBox] = await Promise.all([
+      pinnedSection.boundingBox(),
+      upcomingSection.boundingBox(),
+    ])
+    expect(pinnedBox).not.toBeNull()
+    expect(upcomingBox).not.toBeNull()
+    expect(pinnedBox!.y + pinnedBox!.height).toBeLessThanOrEqual(upcomingBox!.y + 2)
+  }
+)
+
+Then(
+  'the dismissed pinned event is hidden from my Driver Hub while the other pinned event remains visible',
+  async ({ page, $testInfo }) => {
+    const state = getState($testInfo)
+    const dismissed = state.browserDismissedEvent!
+    const remaining = state.browserRemainingEvent!
+
+    const pinnedSection = page.getByRole('region', { name: 'Pinned Events' })
+    await expect(pinnedSection).toBeVisible()
+    await expect(pinnedSection).not.toContainText(dismissed.shortName)
+    await expect(pinnedSection).toContainText(remaining.shortName)
+    await expect(page.getByText(/Show dismissed/i)).toHaveCount(0)
+  }
+)
+
+Then(
+  'the {string} strip is not displayed on the Driver Hub',
+  async ({ page }, stripName: string) => {
+    await expect(page.getByRole('region', { name: stripName })).toHaveCount(0)
+    await expect(page.getByText(/Show dismissed/i)).toHaveCount(0)
+  }
+)
