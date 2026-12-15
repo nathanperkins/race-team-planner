@@ -175,6 +175,7 @@ export async function updateProfile(formData: FormData) {
     revalidatePath('/', 'layout')
     revalidatePath('/profile')
     revalidatePath('/roster')
+    revalidatePath(`/drivers/${session.user.id}`)
     if (isChangingId) {
       revalidatePath('/hall-of-fame')
       revalidatePath('/trophy-room')

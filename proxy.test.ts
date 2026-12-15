@@ -184,6 +184,51 @@ describe('proxy', () => {
     }
   })
 
+  it('protects /drivers/<id> across signed-out, stale session, onboarding tunnel, dotted IDs, and complete states', async () => {
+    const unauthReq = {
+      nextUrl: new URL('http://localhost/drivers/user_alice?tab=completed&timeframe=all'),
+      auth: null,
+    } as any
+    await handleProxy(unauthReq)
+    expect(mockRedirect).toHaveBeenCalledTimes(1)
+    const loginTarget = mockRedirect.mock.calls[0][0] as URL
+    expect(loginTarget.pathname).toBe('/login')
+    expect(loginTarget.searchParams.get('callbackUrl')).toBe(
+      '/drivers/user_alice?tab=completed&timeframe=all'
+    )
+
+    mockRedirect.mockClear()
+    const staleReq = {
+      nextUrl: new URL('http://localhost/drivers/user_alice'),
+      auth: { user: { name: 'Alice' } },
+    } as any
+    await handleProxy(staleReq)
+    expect((mockRedirect.mock.calls[0][0] as URL).toString()).toContain(
+      '/login?reason=stale_session'
+    )
+
+    mockRedirect.mockClear()
+    const dottedExpectationsReq = {
+      nextUrl: new URL('http://localhost/drivers/alice.smith'),
+      auth: { user: { id: 'user_alice', role: UserRole.USER } },
+    } as any
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.NO_EXPECTATIONS)
+    await handleProxy(dottedExpectationsReq)
+    expect(mockRedirect).toHaveBeenCalledWith(
+      expect.objectContaining({ pathname: '/expectations' })
+    )
+
+    mockRedirect.mockClear()
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.NO_CUSTOMER_ID)
+    await handleProxy(dottedExpectationsReq)
+    expect(mockRedirect).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/profile' }))
+
+    mockRedirect.mockClear()
+    vi.mocked(getOnboardingStatus).mockReturnValue(OnboardingStatus.COMPLETE)
+    expect(await handleProxy(dottedExpectationsReq)).toBeUndefined()
+    expect(mockRedirect).not.toHaveBeenCalled()
+  })
+
   it('protects / across signed-out, stale session, incomplete onboarding, and complete states', async () => {
     // Signed-out visitor redirects to /login without ?callbackUrl=/
     const unauthReq = {

@@ -136,6 +136,7 @@ describe('updateProfile', () => {
     })
     expect(callOrder).toEqual(['fetchDriverStats', 'user.update', 'syncUserStats'])
     expect(mockReconcileDriverLinksForUser).toHaveBeenCalledWith('user-1', 222222)
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/drivers/user-1')
     expect(mockRevalidatePath).toHaveBeenCalledWith('/hall-of-fame')
     expect(mockRevalidatePath).toHaveBeenCalledWith('/trophy-room')
     expect(mockUserUpdate).toHaveBeenCalledWith(
