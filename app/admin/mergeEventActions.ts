@@ -16,10 +16,12 @@ import {
   computeDiscordThreadPlan,
   mergeRaceSnapshots,
   resolveDiscordThreadSelections,
+  shouldRefreshDiscordThreadsAfterMerge,
   type MergeCarClassInput,
   type MergeEventInput,
 } from '@/lib/event-merge-utils'
 import { createLogger } from '@/lib/logger'
+import { resolveMergedEventPinState } from '@/lib/pinned-events'
 import prisma from '@/lib/prisma'
 import { runRaceResultsSync } from '@/lib/services/results-sync-service'
 import {
@@ -45,6 +47,8 @@ export interface MergeEventCandidate extends MergeEventInput {
   endTime: string
   externalId: string | null
   sportingRuleset?: string | null
+  pinnedAt?: string | null
+  pinNote?: string | null
   races: Array<{
     id: string
     startTime: string
@@ -133,6 +137,8 @@ export async function getMergeTargetEvents(
         endTime: true,
         externalId: true,
         sportingRuleset: true,
+        pinnedAt: true,
+        pinNote: true,
         discordTeamsThreadId: true,
         discordTeamThreads: true,
         carClasses: {
@@ -229,6 +235,8 @@ export async function getMergeTargetEvents(
         endTime: true,
         externalId: true,
         sportingRuleset: true,
+        pinnedAt: true,
+        pinNote: true,
         discordTeamsThreadId: true,
         discordTeamThreads: true,
         carClasses: {
@@ -290,6 +298,8 @@ export async function getMergeTargetEvents(
       endTime: sourceEvent.endTime.toISOString(),
       externalId: sourceEvent.externalId,
       sportingRuleset: sourceEvent.sportingRuleset ?? null,
+      pinnedAt: sourceEvent.pinnedAt ? sourceEvent.pinnedAt.toISOString() : null,
+      pinNote: sourceEvent.pinNote ?? null,
       discordTeamsThreadId: sourceEvent.discordTeamsThreadId,
       discordTeamThreads:
         Object.keys(combinedSourceThreads).length > 0
@@ -326,6 +336,8 @@ export async function getMergeTargetEvents(
         endTime: event.endTime.toISOString(),
         externalId: event.externalId,
         sportingRuleset: event.sportingRuleset ?? null,
+        pinnedAt: event.pinnedAt ? event.pinnedAt.toISOString() : null,
+        pinNote: event.pinNote ?? null,
         discordTeamsThreadId: event.discordTeamsThreadId,
         discordTeamThreads:
           Object.keys(combinedTargetThreads).length > 0
@@ -932,11 +944,23 @@ export async function mergeCustomEventIntoSyncedEvent(
         })
       }
 
-      // 6. Carry over Event-level Discord thread fields & sportingRuleset
+      // 6. Carry over Event-level Discord thread fields, sportingRuleset, & pin state
       const sportingRulesetChange = computeMergeSportingRulesetChange(
         sourceEvent.sportingRuleset,
         targetEvent.sportingRuleset
       )
+      const mergedPinState = resolveMergedEventPinState(
+        {
+          pinnedAt: sourceEvent.pinnedAt ?? null,
+          pinNote: sourceEvent.pinNote ?? null,
+        },
+        {
+          pinnedAt: targetEvent.pinnedAt ?? null,
+          pinNote: targetEvent.pinNote ?? null,
+        }
+      )
+      const shouldCarryOverPin =
+        (targetEvent.pinnedAt ?? null) === null && mergedPinState.pinnedAt !== null
       const mergedEventThreadId = threadResolution.keptEventThreadId
       const mergedEventMainMessageId =
         mergedEventThreadId === null
@@ -959,7 +983,8 @@ export async function mergeCustomEventIntoSyncedEvent(
         eventMainMessageIdChanged ||
         hasMergedTeamThreads ||
         targetEvent.discordTeamThreads !== null ||
-        sportingRulesetChange.shouldUpdateTarget
+        sportingRulesetChange.shouldUpdateTarget ||
+        shouldCarryOverPin
       ) {
         await tx.event.update({
           where: { id: targetEvent.id },
@@ -973,6 +998,12 @@ export async function mergeCustomEventIntoSyncedEvent(
               : {}),
             ...(sportingRulesetChange.shouldUpdateTarget
               ? { sportingRuleset: sportingRulesetChange.effectiveRuleset }
+              : {}),
+            ...(shouldCarryOverPin
+              ? {
+                  pinnedAt: mergedPinState.pinnedAt,
+                  pinNote: mergedPinState.pinNote,
+                }
               : {}),
           },
         })
@@ -1080,8 +1111,7 @@ export async function mergeCustomEventIntoSyncedEvent(
         reparentedResults,
         hasPastSyncedRaces,
         droppedThreads,
-        hasDiscordThreadsToRefresh:
-          Boolean(mergedEventThreadId) || hasMergedTeamThreads || droppedThreads.length > 0,
+        hasDiscordThreadsToRefresh: shouldRefreshDiscordThreadsAfterMerge(threadResolution),
         sportingRulesetChange,
       }
     })
@@ -1193,6 +1223,7 @@ export async function mergeCustomEventIntoSyncedEvent(
 
     const warning = warnings.length > 0 ? warnings.join(' ') : undefined
 
+    revalidatePath('/')
     revalidatePath('/events')
     revalidatePath(`/events/${sourceEventId}`)
     revalidatePath(`/events/${targetEventId}`)

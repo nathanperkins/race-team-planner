@@ -99,9 +99,15 @@ model Event {
   discordMainMessageId String?
   /// Deprecated: dual-written alongside RaceTeam.discordThreadId for zero-downtime expand-and-contract safety; will be dropped in a follow-up release.
   discordTeamThreads   Json?
+  /// Timestamp when an admin pinned this event for Pit Wall / Events visibility (null = unpinned)
+  pinnedAt             DateTime?
+  /// Optional short admin callout note displayed on pinned event cards (max 140 chars)
+  pinNote              String?
   races                Race[]
   carClasses           CarClass[]   @relation("CarClassToEvent")
   raceResults          RaceResult[]
+
+  @@index([pinnedAt, endTime])
 }
 
 model Race {

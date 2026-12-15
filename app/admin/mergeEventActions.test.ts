@@ -1440,5 +1440,117 @@ describe('mergeEventActions', () => {
       }
       expect(updateCallArg.data).not.toHaveProperty('sportingRuleset')
     })
+
+    it('carries over source pin state and note onto an unpinned synced target without triggering Discord notifications (#521)', async () => {
+      const sourcePinnedAt = new Date('2026-07-01T10:00:00Z')
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          pinnedAt: sourcePinnedAt,
+          pinNote: 'Need 2 more GT3 drivers',
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          pinnedAt: null,
+          pinNote: null,
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const result = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(result).toMatchObject({ success: true })
+      expect(mockPrisma.event.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'evt_tgt' },
+          data: expect.objectContaining({
+            pinnedAt: sourcePinnedAt,
+            pinNote: 'Need 2 more GT3 drivers',
+          }),
+        })
+      )
+      expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/')
+    })
+
+    it('preserves an already-pinned synced target event pin state and note during merge without triggering Discord notifications (#521)', async () => {
+      const sourcePinnedAt = new Date('2026-07-01T10:00:00Z')
+      const targetPinnedAt = new Date('2026-07-05T15:00:00Z')
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          pinnedAt: sourcePinnedAt,
+          pinNote: 'Manual event note',
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          pinnedAt: targetPinnedAt,
+          pinNote: 'Official synced target note',
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const result = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(result).toMatchObject({ success: true })
+      expect(mockPrisma.event.update).not.toHaveBeenCalled()
+      expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
+    })
+
+    it('omits pinnedAt and pinNote from event.update when an already-pinned target updates for another field (#521)', async () => {
+      const sourcePinnedAt = new Date('2026-07-01T10:00:00Z')
+      const targetPinnedAt = new Date('2026-07-05T15:00:00Z')
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          sportingRuleset: 'IMSA',
+          pinnedAt: sourcePinnedAt,
+          pinNote: 'Manual event note',
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          sportingRuleset: null,
+          pinnedAt: targetPinnedAt,
+          pinNote: 'Official synced target note',
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const result = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(result).toMatchObject({ success: true })
+      expect(mockPrisma.event.update).toHaveBeenCalledTimes(1)
+      const updateCallArg = vi.mocked(mockPrisma.event.update).mock.calls[0][0] as {
+        data: Record<string, unknown>
+      }
+      expect(updateCallArg.data).toMatchObject({ sportingRuleset: 'IMSA' })
+      expect(updateCallArg.data).not.toHaveProperty('pinnedAt')
+      expect(updateCallArg.data).not.toHaveProperty('pinNote')
+      expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
+    })
   })
 })

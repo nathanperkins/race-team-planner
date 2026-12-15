@@ -1291,4 +1291,128 @@ describe('mergeCustomEventIntoSyncedEvent PostgreSQL integration (#285)', () => 
     expect(updatedNecTarget.sportingRuleset).toBe('NEC')
     expect(updatedNecTarget.discordTeamsThreadId).toBe('manual-nec-thread')
   })
+
+  it('carries over pin state and note to an unpinned synced target and preserves an already-pinned target in PostgreSQL (#521)', async () => {
+    const gt3 = await testPrisma.carClass.create({
+      data: { externalId: 7801, name: 'GT3 Class', shortName: 'GT3' },
+    })
+
+    const sourcePinnedAt1 = new Date('2026-07-01T10:00:00.000Z')
+    const manualPinned1 = await testPrisma.event.create({
+      data: {
+        name: 'Manual Watkins Glen',
+        track: 'Watkins Glen',
+        startTime: new Date('2026-09-05T13:00:00Z'),
+        endTime: new Date('2026-09-05T19:00:00Z'),
+        externalId: null,
+        pinnedAt: sourcePinnedAt1,
+        pinNote: 'Signups close Aug 30 — need 2 GT3 drivers',
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            startTime: new Date('2026-09-05T13:00:00Z'),
+            endTime: new Date('2026-09-05T19:00:00Z'),
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const syncedUnpinnedTarget = await testPrisma.event.create({
+      data: {
+        name: 'Watkins Glen 6h',
+        track: 'Watkins Glen International',
+        startTime: new Date('2026-09-05T13:00:00Z'),
+        endTime: new Date('2026-09-05T19:00:00Z'),
+        externalId: 'ir-watkins-6h-521',
+        pinnedAt: null,
+        pinNote: null,
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            externalId: 'ir-watkins-6h-r1-521',
+            startTime: new Date('2026-09-05T13:00:00Z'),
+            endTime: new Date('2026-09-05T19:00:00Z'),
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const carryOverResult = await mergeCustomEventIntoSyncedEvent({
+      sourceEventId: manualPinned1.id,
+      targetEventId: syncedUnpinnedTarget.id,
+      raceMapping: { [manualPinned1.races[0].id]: syncedUnpinnedTarget.races[0].id },
+      carClassMapping: { [gt3.id]: gt3.id },
+    })
+
+    expect(carryOverResult).toMatchObject({ success: true })
+    expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
+
+    const carriedTarget = await testPrisma.event.findUniqueOrThrow({
+      where: { id: syncedUnpinnedTarget.id },
+    })
+    expect(carriedTarget.pinnedAt).toEqual(sourcePinnedAt1)
+    expect(carriedTarget.pinNote).toBe('Signups close Aug 30 — need 2 GT3 drivers')
+
+    // Case 2: Target is already pinned with its own note -> target pin & note are preserved untouched
+    const sourcePinnedAt2 = new Date('2026-07-02T10:00:00.000Z')
+    const targetPinnedAt2 = new Date('2026-07-06T16:30:00.000Z')
+    const manualPinned2 = await testPrisma.event.create({
+      data: {
+        name: 'Manual Petit Le Mans',
+        track: 'Road Atlanta',
+        startTime: new Date('2026-10-10T13:00:00Z'),
+        endTime: new Date('2026-10-10T23:00:00Z'),
+        externalId: null,
+        pinnedAt: sourcePinnedAt2,
+        pinNote: 'Manual placeholder note',
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            startTime: new Date('2026-10-10T13:00:00Z'),
+            endTime: new Date('2026-10-10T23:00:00Z'),
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const syncedPinnedTarget = await testPrisma.event.create({
+      data: {
+        name: 'Petit Le Mans 10h',
+        track: 'Michelin Raceway Road Atlanta',
+        startTime: new Date('2026-10-10T13:00:00Z'),
+        endTime: new Date('2026-10-10T23:00:00Z'),
+        externalId: 'ir-petit-le-mans-521',
+        pinnedAt: targetPinnedAt2,
+        pinNote: 'Official target pin note',
+        carClasses: { connect: [{ id: gt3.id }] },
+        races: {
+          create: {
+            externalId: 'ir-petit-le-mans-r1-521',
+            startTime: new Date('2026-10-10T13:00:00Z'),
+            endTime: new Date('2026-10-10T23:00:00Z'),
+          },
+        },
+      },
+      include: { races: true },
+    })
+
+    const preserveResult = await mergeCustomEventIntoSyncedEvent({
+      sourceEventId: manualPinned2.id,
+      targetEventId: syncedPinnedTarget.id,
+      raceMapping: { [manualPinned2.races[0].id]: syncedPinnedTarget.races[0].id },
+      carClassMapping: { [gt3.id]: gt3.id },
+    })
+
+    expect(preserveResult).toMatchObject({ success: true })
+    expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
+
+    const preservedTarget = await testPrisma.event.findUniqueOrThrow({
+      where: { id: syncedPinnedTarget.id },
+    })
+    expect(preservedTarget.pinnedAt).toEqual(targetPinnedAt2)
+    expect(preservedTarget.pinNote).toBe('Official target pin note')
+  })
 })
