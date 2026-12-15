@@ -381,7 +381,7 @@ describe('prisma/seed.ts Milestone 1.8 & 1.9 dev seed integration (#364, #419)',
       orderBy: { race: { startTime: 'desc' } },
     })
 
-    // Alice has all 4 active finalized outcome states plus null (Pending Sync) on completed races (NO_TEAM_FORMED collapsed into DNS in #445)
+    // Alice has all 4 finalized outcome states plus null (Pending Sync) on completed races
     const outcomeValues = new Set(aliceCompletedRegs.map((r) => r.resultOutcome))
     expect(outcomeValues).toEqual(
       new Set([

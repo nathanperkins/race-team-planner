@@ -1362,27 +1362,27 @@ describe('results-sync-service', () => {
       })
     })
 
-    it('refreshFinalizedOutcomesForEvent reconciles legacy NO_TEAM_FORMED registrations to DNS when no results exist (#445)', async () => {
+    it('refreshFinalizedOutcomesForEvent reconciles unfinalized null registrations to DNS when no results exist', async () => {
       vi.mocked(prisma.race.findMany).mockResolvedValueOnce([
-        { id: 'race-fin-legacy', eventId: 'evt-legacy' },
+        { id: 'race-fin-empty', eventId: 'evt-empty' },
       ] as never)
       vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([
         {
-          id: 'reg-legacy',
-          raceId: 'race-fin-legacy',
+          id: 'reg-unfinalized',
+          raceId: 'race-fin-empty',
           userId: 'user-alice',
-          resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+          resultOutcome: null,
           user: { iracingCustomerId: 1001 },
         },
       ] as never)
       vi.mocked(prisma.raceResult.findMany).mockResolvedValueOnce([] as never)
 
-      await refreshFinalizedOutcomesForEvent('evt-legacy')
+      await refreshFinalizedOutcomesForEvent('evt-empty')
 
       expect(prisma.registration.findMany).toHaveBeenCalledWith({
         where: {
           userId: { not: null },
-          raceId: { in: ['race-fin-legacy'] },
+          raceId: { in: ['race-fin-empty'] },
         },
         select: {
           id: true,
@@ -1397,7 +1397,7 @@ describe('results-sync-service', () => {
         },
       })
       expect(prisma.registration.updateMany).toHaveBeenCalledWith({
-        where: { id: { in: ['reg-legacy'] } },
+        where: { id: { in: ['reg-unfinalized'] } },
         data: { resultOutcome: RegistrationOutcome.DNS },
       })
     })
@@ -2233,7 +2233,7 @@ describe('results-sync-service', () => {
       ).toBe(false)
     })
 
-    it('computes all 4 active RegistrationOutcome variants with strict precedence and never writes NO_TEAM_FORMED (#445)', () => {
+    it('computes all 4 RegistrationOutcome variants with strict precedence', () => {
       const base = { raceId: 'race-1', eventId: 'ev-1' }
 
       // 1. VERIFIED takes top priority over SOLO_ENTRY / INSUFFICIENT
@@ -2301,7 +2301,7 @@ describe('results-sync-service', () => {
         })
       ).toBe(RegistrationOutcome.NO_SRG_TEAMMATE)
 
-      // 4. DNS when 0 results exist on the event (previously NO_TEAM_FORMED when < 2 users registered)
+      // 4. DNS when 0 results exist on the event
       expect(
         computeRegistrationOutcome({
           ...base,

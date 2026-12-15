@@ -6,11 +6,11 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-14">December 14, 2026</time>**
 
-[3 issues completed][Milestone 21] by **[Nathan]**.
+[4 issues completed][Milestone 21] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.11 introduces the **Pit Wall Home Page (`/`)** giving signed-in members an at-a-glance landing page with their Next Up race hero (countdown, sporting ruleset, assigned team & crew, Discord team thread, and iRacePlan link), personal upcoming schedule with overlap alerts, open community signups, and latest team honors paired with their Rolling 1-Year Hall of Fame standing, adds a **Playwright BDD (`playwright-bdd`) end-to-end test harness** so user-facing flows can be authored as plain-English Gherkin `.feature` files and executed in real Chromium against a seeded PostgreSQL database both locally and in GitHub Actions CI, and sorts **"New Events Discovered" Discord notifications** chronologically by iRacing week with clear week headers and orphan-safe chunking for multi-week rollouts.
+Version 1.11 introduces the **Pit Wall Home Page (`/`)** giving signed-in members an at-a-glance landing page with their Next Up race hero (countdown, sporting ruleset, assigned team & crew, Discord team thread, and iRacePlan link), personal upcoming schedule with overlap alerts, open community signups, and latest team honors paired with their Rolling 1-Year Hall of Fame standing, adds a **Playwright BDD (`playwright-bdd`) end-to-end test harness** so user-facing flows can be authored as plain-English Gherkin `.feature` files and executed in real Chromium against a seeded PostgreSQL database both locally and in GitHub Actions CI, sorts **"New Events Discovered" Discord notifications** chronologically by iRacing week with clear week headers and orphan-safe chunking for multi-week rollouts, and completes the **Maintenance Mode PostgreSQL cleanup** removing the deprecated `RegistrationOutcome.NO_TEAM_FORMED` enum value after backfilling legacy rows to `DNS`.
 
 ### Navigation & Home
 
@@ -19,6 +19,10 @@ Version 1.11 introduces the **Pit Wall Home Page (`/`)** giving signed-in member
 ### Discord Notifications
 
 - **Sort "New Events Discovered" Discord notifications by week with week separators** - Updated `buildNewEventEmbeds` in `lib/discord-utils.ts` to resolve each event's iRacing season/week via `getIracingSeasonInfo` from its earliest valid race time (falling back to `startTime`), sort events chronologically by week, earliest race time, and event name, display a `📅 **Week:**` line on detailed embeds (1–5 events), and group compact digests (>5 events) under bold week headers separated by blank lines with orphan-safe chunking (`(cont.)` headers) within Discord's 4,096-char description and 6,000-char total embed limits ([#500](https://github.com/nathanperkins/race-team-planner/issues/500) by [Nathan])
+
+### Registrations & Sync
+
+- **Remove deprecated `RegistrationOutcome.NO_TEAM_FORMED` PostgreSQL enum value** - Added an idempotent Maintenance Mode migration (`20261215010000_remove_no_team_formed_outcome`) that backfills any legacy `NO_TEAM_FORMED` registration rows to `DNS` and recreates the `RegistrationOutcome` enum without `NO_TEAM_FORMED` (scoped to `current_schema()`), and removed remaining legacy `NO_TEAM_FORMED` code paths, seed data, and test fixtures ([#447](https://github.com/nathanperkins/race-team-planner/issues/447) by [Nathan])
 
 ### Testing & CI
 

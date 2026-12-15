@@ -621,11 +621,7 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
       outcome = nonQualifyingMatchedEventIds.has(reg.race.eventId) ? 'DNS' : 'SOLO_RACE'
     } else if (reg.resultOutcome === RegistrationOutcome.NO_SRG_TEAMMATE) {
       outcome = nonQualifyingMatchedEventIds.has(reg.race.eventId) ? 'DNS' : 'NO_SRG_TEAMMATE'
-    } else if (
-      reg.resultOutcome === RegistrationOutcome.DNS ||
-      reg.resultOutcome === RegistrationOutcome.NO_TEAM_FORMED
-    ) {
-      // Collapse legacy NO_TEAM_FORMED rows into DNS ("Did Not Race") until #447 drops the enum value
+    } else if (reg.resultOutcome === RegistrationOutcome.DNS) {
       outcome = 'DNS'
     } else if (
       reg.race.resultsSyncStatus === ResultsSyncStatus.COMPLETE ||

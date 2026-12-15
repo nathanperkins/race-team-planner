@@ -382,7 +382,7 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
     expect(emptyTooltips).toContain('No completed registrations in this view to filter by outcome.')
   })
 
-  it('renders all 4 finalized outcomes + Pending Sync badges (collapsing legacy NO_TEAM_FORMED into Did Not Race), explanatory tooltips, and collapsed backup chip', () => {
+  it('renders all 4 finalized outcomes + Pending Sync badges, explanatory tooltips, and collapsed backup chip', () => {
     const pastEnd = new Date('2026-12-01T20:00:00Z')
     const pastStart = new Date('2026-12-01T14:00:00Z')
     const recentEnd = new Date('2026-12-08T08:00:00Z')
@@ -423,12 +423,6 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
           teamId: 'team-green',
           team: { id: 'team-green', name: 'Green', alias: 'Green' },
           resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
-        }),
-        makeReg({
-          id: 'reg-noteam',
-          raceId: 'r-noteam',
-          eventName: 'Brands Sprint',
-          resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
         }),
         makeReg({
           id: 'reg-dns',
@@ -549,7 +543,7 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
       />
     )
 
-    expect(screen.getByText('Showing 6 of 6')).toBeInTheDocument()
+    expect(screen.getByText('Showing 5 of 5')).toBeInTheDocument()
     expect(screen.getByText('1 backup timeslot collapsed')).toBeInTheDocument()
     expect(screen.getByText('+1 backup timeslot collapsed')).toBeInTheDocument()
 
@@ -557,11 +551,9 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
     expect(table.getByText('Verified Result')).toBeInTheDocument()
     expect(table.getByText('Solo Race')).toBeInTheDocument()
     expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
-    expect(table.queryByText('No Team Formed')).not.toBeInTheDocument()
-    expect(table.getAllByText('Did Not Race')).toHaveLength(2)
+    expect(table.getByText('Did Not Race')).toBeInTheDocument()
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Did Not Race' })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: /No Team Formed/i })).not.toBeInTheDocument()
 
     // Non-counting rows explain non-participation via tooltips (not separate inline text) AND show iRacing Result links
     expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
@@ -570,14 +562,14 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
       tooltips.filter((el) =>
         /Not counted toward SRG team participation/.test(el.textContent ?? '')
       )
-    ).toHaveLength(4)
+    ).toHaveLength(3)
     expect(
       tooltips.filter((el) =>
         /expressed interest on a synced event, but did not race in official iRacing results/.test(
           el.textContent ?? ''
         )
       )
-    ).toHaveLength(2)
+    ).toHaveLength(1)
     expect(
       tooltips.filter((el) =>
         /Not yet counted toward SRG team participation/.test(el.textContent ?? '')
@@ -588,12 +580,11 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
     expect(table.getByText('Red').closest('span')).not.toHaveAttribute('title')
     expect(table.getByText('Red').parentElement).not.toHaveAttribute('title')
 
-    // Filtering by Did Not Race matches BOTH DNS and legacy NO_TEAM_FORMED rows
+    // Filtering by Did Not Race matches DNS rows
     fireEvent.change(screen.getByLabelText('Outcome'), {
       target: { value: 'did-not-race' },
     })
-    expect(screen.getByText('Showing 2 of 6')).toBeInTheDocument()
-    expect(table.getByText('Brands Sprint')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1 of 5')).toBeInTheDocument()
     expect(table.getByText('Silverstone 3hr')).toBeInTheDocument()
     expect(table.queryByText('Bathurst 12hr')).not.toBeInTheDocument()
   })

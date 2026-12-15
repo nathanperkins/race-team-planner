@@ -381,7 +381,6 @@ enum ParticipationQualification {
 enum RegistrationOutcome {
   VERIFIED
   DNS
-  NO_TEAM_FORMED
   SOLO_RACE
   NO_SRG_TEAMMATE
 }

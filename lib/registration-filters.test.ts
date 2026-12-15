@@ -442,7 +442,7 @@ describe('mergeAndCollapseRegistrations', () => {
     expect(res.items[1].outcome).toBe('UPCOMING')
   })
 
-  it('maps all 4 finalized outcomes (collapsing legacy NO_TEAM_FORMED into DNS) plus Pending Sync and attaches non-qualifying iRacing result links', () => {
+  it('maps all 4 finalized outcomes plus Pending Sync and attaches non-qualifying iRacing result links', () => {
     const regs: RegistrationRecordInput[] = [
       makeReg({
         id: 'reg-solo',
@@ -457,12 +457,6 @@ describe('mergeAndCollapseRegistrations', () => {
         teamId: 'team-green',
         team: { id: 'team-green', name: 'APEX Green', alias: 'Green' },
         resultOutcome: RegistrationOutcome.NO_SRG_TEAMMATE,
-      }),
-      makeReg({
-        id: 'reg-no-team',
-        raceId: 'r-no-team',
-        eventId: 'evt-no-team',
-        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
       }),
       makeReg({
         id: 'reg-dns',
@@ -545,7 +539,6 @@ describe('mergeAndCollapseRegistrations', () => {
       iRacingResultUrl:
         'https://members-ng.iracing.com/web/racing/results-stats/results?subsessionid=3002',
     })
-    expect(byId.get('reg-reg-no-team')?.outcome).toBe('DNS')
     expect(byId.get('reg-reg-dns')?.outcome).toBe('DNS')
     expect(byId.get('reg-reg-pending')).toMatchObject({
       outcome: 'PENDING_SYNC',
@@ -579,19 +572,19 @@ describe('mergeAndCollapseRegistrations', () => {
     expect(res.items.map((i) => i.outcome)).toEqual(['PENDING_SYNC', 'DNS'])
   })
 
-  it('preserves both slots as DNS with collapsedBackupCount === 0 on an un-raced multi-slot event with legacy NO_TEAM_FORMED + DNS (#445)', () => {
+  it('preserves both slots as DNS with collapsedBackupCount === 0 on an un-raced multi-slot event with DNS + DNS', () => {
     const slot1 = makeReg({
-      id: 'reg-legacy-1',
-      raceId: 'r-legacy-1',
-      resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+      id: 'reg-dns-1',
+      raceId: 'r-dns-1',
+      resultOutcome: RegistrationOutcome.DNS,
     })
     const slot2 = makeReg({
-      id: 'reg-legacy-2',
-      raceId: 'r-legacy-2',
+      id: 'reg-dns-2',
+      raceId: 'r-dns-2',
       resultOutcome: RegistrationOutcome.DNS,
       race: {
         ...slot1.race,
-        id: 'r-legacy-2',
+        id: 'r-dns-2',
         startTime: new Date('2026-12-02T14:00:00Z'),
         endTime: new Date('2026-12-02T18:00:00Z'),
       },
@@ -604,7 +597,7 @@ describe('mergeAndCollapseRegistrations', () => {
     expect(res.items.map((i) => i.outcome)).toEqual(['DNS', 'DNS'])
   })
 
-  it('collapses an unused legacy NO_TEAM_FORMED backup slot into a sibling VERIFIED slot (#445)', () => {
+  it('collapses an unused EXHAUSTED DNS backup slot into a sibling VERIFIED slot', () => {
     const racedSlot = makeReg({
       id: 'reg-ver-slot',
       raceId: 'r-ver-slot',
@@ -612,13 +605,13 @@ describe('mergeAndCollapseRegistrations', () => {
       teamId: 'team-red',
       team: { id: 'team-red', name: 'Red Racing', alias: 'Red' },
     })
-    const backupLegacyNoTeamSlot = makeReg({
-      id: 'reg-backup-no-team',
-      raceId: 'r-backup-no-team',
-      resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+    const backupDnsSlot = makeReg({
+      id: 'reg-backup-dns',
+      raceId: 'r-backup-dns',
+      resultOutcome: RegistrationOutcome.DNS,
       race: {
         ...racedSlot.race,
-        id: 'r-backup-no-team',
+        id: 'r-backup-dns',
         startTime: new Date('2026-12-02T14:00:00Z'),
         endTime: new Date('2026-12-02T18:00:00Z'),
         resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
@@ -633,7 +626,7 @@ describe('mergeAndCollapseRegistrations', () => {
     })
 
     const res = mergeAndCollapseRegistrations(
-      [racedSlot, backupLegacyNoTeamSlot],
+      [racedSlot, backupDnsSlot],
       [verifiedParticipation],
       'desc',
       NOW
@@ -1234,7 +1227,7 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
         makeReg({
           id: 'r3b',
           raceId: 'race-3b',
-          resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+          resultOutcome: null,
           race: {
             id: 'race-3b',
             eventId: 'evt-3b',
@@ -1244,7 +1237,7 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
             resultsSyncStatus: ResultsSyncStatus.EXHAUSTED,
             event: {
               id: 'evt-3b',
-              name: 'Brands Legacy Sprint',
+              name: 'Brands Exhausted Sprint',
               track: 'Brands Hatch',
               trackConfig: null,
               discordTeamsThreadId: null,

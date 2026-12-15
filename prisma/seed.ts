@@ -2367,7 +2367,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
     })
   }
 
-  // 5l. Brands Hatch 2hr (DNS — single signup, sync exhausted; collapsed from NO_TEAM_FORMED in #445)
+  // 5l. Brands Hatch 2hr (DNS — single signup, sync exhausted)
   const brandsStart = dateWithTime(-2, 14, 0)
   const brandsEnd = new Date(brandsStart.getTime() + 2 * HOUR_MS)
 
