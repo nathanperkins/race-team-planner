@@ -4,13 +4,13 @@
 
 ## Goal
 
-Allow club admins to pin upcoming events (such as major iRacing Special Events or custom team endurance races) with an optional short callout note so they are prominently surfaced on both **Pit Wall (`/`)** and the **Events list (`/events`)** weeks in advance, while allowing each member to dismiss pinned callouts locally in their browser once acknowledged.
+Allow club admins to pin upcoming events (such as major iRacing Special Events or custom team endurance races) with an optional short callout note so they are prominently surfaced across **Pit Wall (`/`)**, the **Events list (`/events`)**, and a member's own **Driver Hub (`/drivers/<id>`)** weeks in advance, while allowing each member to dismiss pinned callouts locally in their browser once acknowledged.
 
 ## Non-Goals
 
 - **No separate "special event" classification**: Admins can pin any upcoming synced or manually created event without introducing a separate event category or flag.
 - **No Discord notifications on pin changes**: Pinning, editing a pin note, unpinning, or carrying over a pin during event merge is purely a web visibility feature and never posts, edits, or notifies Discord channels or threads.
-- **No cross-device dismissal sync or restore UI**: Dismissals are stored locally per browser and keyed strictly to the dismissed event, with no persistent "Show dismissed" link or banner on Pit Wall or Events; dismissed events remain accessible in their normal chronological week on `/events`.
+- **No cross-device dismissal sync or restore UI**: Dismissals are stored locally per browser and keyed strictly to the dismissed event, with no persistent "Show dismissed" link or banner on Pit Wall, Events, or Driver Hub; dismissed events remain accessible in their normal chronological week on `/events`.
 - **No destructive cleanup of past pins**: Completed events are automatically excluded from pinned displays without requiring admins or background jobs to clear stored pin metadata.
 
 ## Domain Rules & Invariants
@@ -21,7 +21,7 @@ Allow club admins to pin upcoming events (such as major iRacing Special Events o
    - Admins may optionally attach a short plain-text callout note (up to 140 characters, trimmed) when pinning or editing an existing pin, or leave the note blank for a lightweight pin.
 
 2. **Non-Destructive Auto-Hide After Completion**
-   - Once a pinned event has ended (past its final race end time), it is automatically hidden from the pinned sections on Pit Wall (`/`) and `/events`, from active `Pinned` badges in the weekly schedule, and from the active pinned events overview on `/admin`.
+   - Once a pinned event has ended (past its final race end time), it is automatically hidden from the pinned sections on Pit Wall (`/`), `/events`, and a member's own Driver Hub (`/drivers/<id>`), from active `Pinned` badges in the weekly schedule, and from the active pinned events overview on `/admin`.
    - Underlying pin metadata remains intact rather than being destructively cleared when an event completes.
 
 3. **Pit Wall (`/`) Pinned Events Strip**
@@ -42,24 +42,30 @@ Allow club admins to pin upcoming events (such as major iRacing Special Events o
    - **Filter Independence**: The **Pinned Events** section remains visible on `/events` regardless of active search, date range, car class, racer, registration, or eligibility filters.
    - **Chronological Schedule Completeness**: Pinned events also remain in their normal chronological week cards with a subtle `Pinned` badge while active, so weekly schedules never appear incomplete.
 
-5. **Per-Browser Dismissal**
-   - Dismissing a pinned event on either Pit Wall (`/`) or `/events` immediately hides that event from the pinned section on **both** Pit Wall and `/events` in that browser.
+5. **Driver Hub (`/drivers/<id>`) Pinned Events Strip**
+   - When viewing one's **own** Driver Hub on the **`Upcoming & Recent`** tab, display the same compact **Pinned Events** strip directly above **Upcoming Schedule** whenever one or more active, undismissed pinned events exist (see [Driver Hub](./registrations.md)).
+   - Reuse the same card layout and content as Pit Wall: single full-width banner vs. responsive multi-column desktop grid (stacking cleanly on mobile without horizontal overflow), `Pinned` badge, countdown, sporting ruleset badge when known, `Signed up` indicator when registered, track, viewer-timezone start time, signup count, optional admin pin note, direct Event Details link, and `Dismiss` control.
+   - Omit the strip completely when zero active pinned events exist or all active pins have been dismissed in the viewer's browser.
+   - Never display the strip on the **`Scheduled`** or **`Completed`** tabs, and never display it when viewing a read-only teammate Driver Hub.
+
+6. **Per-Browser Dismissal**
+   - Dismissing a pinned event on Pit Wall (`/`), `/events`, or one's own Driver Hub (`/drivers/<id>`) immediately hides that event from the pinned display across **all three surfaces** in that browser.
    - Dismissals are stored locally in the viewer's browser and keyed strictly to the dismissed event:
-     - Reloading or navigating between Pit Wall and `/events` preserves the dismissal.
+     - Reloading or navigating between Pit Wall, `/events`, and Driver Hub preserves the dismissal.
      - Unpinning and re-pinning the same event does not re-surface it in a browser that already dismissed it.
      - Dismissing one pinned event leaves other active pinned events visible.
-   - No leftover "Show dismissed" link or banner is displayed on either page.
-   - Dismissing a pinned event never hides the event from its normal chronological week on `/events`, from **Your Schedule**, or from **Open Signups**.
+   - No leftover "Show dismissed" link or banner is displayed on any surface.
+   - Dismissing a pinned event never hides the event from its normal chronological week on `/events`, from **Your Schedule**, from **Open Signups**, or from the member's own Driver Hub registrations.
    - Registered members continue seeing pinned events (with a `Signed up` / `Registered` badge) until they choose to dismiss them.
 
-6. **Admin Management Controls**
+7. **Admin Management Controls**
    - **Event Details**: Admins viewing Event Details for any upcoming event (synced or manual) see a `Pin` / `Pinned` control in the header toolbar to pin the event with an optional note, edit an existing pin note, or unpin the event. Non-admin members never see this control, and non-admin pin or unpin attempts are rejected.
    - **Admin Panel (`/admin`)**: The Event Management section includes a compact **Pinned Events** overview listing all currently active pinned events with their notes and quick actions to edit notes or unpin from one place.
 
-7. **Event Merge Pin Carryover & Zero Discord Side Effects**
+8. **Event Merge Pin Carryover & Zero Discord Side Effects**
    - When an admin merges a pinned manual custom event into an unpinned synced iRacing event, the pin state and optional pin note automatically carry over to the synced target event. If the synced target event is already pinned, the target event's existing pin state and note are preserved.
    - Pinning, editing a pin note, unpinning, and carrying over a pin during event merge never trigger Discord notifications or thread updates.
 
 ## Executable Acceptance Criteria
 
-See [e2e/features/pinned-events.feature](../../e2e/features/pinned-events.feature) for the executable BDD scenarios covering admin pinning with optional notes and zero Discord side effects, chronological Pit Wall display above Next Up, filter-independent `/events` Pinned Events display with weekly schedule `Pinned` badges, cross-page per-browser dismissal keyed by event, completion auto-hide, Admin Panel management, non-admin access restrictions, event merge pin carryover, and responsive mobile layout.
+See [e2e/features/pinned-events.feature](../../e2e/features/pinned-events.feature) for the executable BDD scenarios covering admin pinning with optional notes and zero Discord side effects, chronological Pit Wall display above Next Up, filter-independent `/events` Pinned Events display with weekly schedule `Pinned` badges, own Driver Hub `Upcoming & Recent` display with omission on `Scheduled`, `Completed`, and teammate hubs, cross-page per-browser dismissal across Pit Wall, Events, and Driver Hub keyed by event, completion auto-hide, Admin Panel management, non-admin access restrictions, event merge pin carryover, and responsive mobile layout.

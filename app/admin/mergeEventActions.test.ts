@@ -1479,6 +1479,7 @@ describe('mergeEventActions', () => {
       )
       expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
       expect(mockRevalidatePath).toHaveBeenCalledWith('/')
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/drivers', 'layout')
     })
 
     it('preserves an already-pinned synced target event pin state and note during merge without triggering Discord notifications (#521)', async () => {

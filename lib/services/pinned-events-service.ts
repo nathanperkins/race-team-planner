@@ -48,7 +48,7 @@ export type PinEventActionResult =
 export type UnpinEventActionResult = { success: true } | { success: false; error: string }
 
 function getPinRevalidationPaths(eventId: string): string[] {
-  return ['/', '/events', `/events/${eventId}`, '/admin']
+  return ['/', '/events', `/events/${eventId}`, '/admin', '/drivers']
 }
 
 /**

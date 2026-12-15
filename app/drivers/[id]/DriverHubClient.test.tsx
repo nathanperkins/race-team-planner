@@ -10,6 +10,11 @@ import {
   type DriverHubFilterState,
   type DriverHubUpcomingEntry,
 } from '@/lib/driver-hub-utils'
+import type { HomePinnedEventItem } from '@/lib/home-page-utils'
+import {
+  PINNED_EVENTS_DISMISSED_STORAGE_KEY,
+  resetDismissedPinnedEventsCacheForTests,
+} from '@/lib/pinned-events'
 import DriverHubClient from './DriverHubClient'
 
 const mockPush = vi.fn()
@@ -298,11 +303,38 @@ function makeHubData(overrides: Partial<DriverHubData> = {}): DriverHubData {
         href: '/trophy-room?timeframe=all&mine=1&type=dentistry',
       },
     },
+    pinnedEvents: [],
     upcomingEntries: [],
     completedEntries: [],
     backupSlotEntries: [],
     totalCollapsedBackupCount: 0,
     nowIso: NOW_ISO,
+    ...overrides,
+  }
+}
+
+function makePinnedEvent(overrides: Partial<HomePinnedEventItem> = {}): HomePinnedEventItem {
+  return {
+    eventId: 'evt-sebring',
+    eventHref: '/events?eventId=evt-sebring',
+    eventName: 'Sebring 12hr',
+    track: 'Sebring International Raceway',
+    trackConfig: 'International',
+    startTime: '2026-12-20T14:00:00.000Z',
+    endTime: '2026-12-21T02:00:00.000Z',
+    countdownLabel: 'In 5d 2h',
+    isLive: false,
+    driverCount: 6,
+    driverCountLabel: '6 drivers',
+    ruleset: {
+      code: 'IMSA',
+      label: 'IMSA Sporting Rules',
+      shortLabel: 'IMSA',
+      summary: 'IMSA multi-class rules',
+      tone: 'accent',
+    },
+    pinNote: 'Practice server opens Wednesday',
+    isSignedUp: true,
     ...overrides,
   }
 }
@@ -318,6 +350,8 @@ function makeInitialFilters(overrides: Partial<DriverHubFilterState> = {}): Driv
 describe('DriverHubClient', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    window.localStorage.removeItem(PINNED_EVENTS_DISMISSED_STORAGE_KEY)
+    resetDismissedPinnedEventsCacheForTests()
   })
 
   it('renders Driver Hub header identity, synced licenses, clickable KPI cards, valid non-nested Dentistry tooltip, and only 3 streamlined tabs', () => {
@@ -1068,5 +1102,171 @@ describe('DriverHubClient', () => {
     expect(screen.getByRole('button', { name: 'All-Time' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByLabelText('Search')).toHaveValue('Bathurst')
     expect(screen.getByText('Bathurst 2024')).toBeInTheDocument()
+  })
+
+  it('shows active Pinned Events strip above Upcoming Schedule on own Upcoming & Recent tab, switches 2-col grid to 1-card banner on dismissal, and omits strip when all dismissed', () => {
+    const sebringPin = makePinnedEvent({
+      eventId: 'evt-sebring',
+      eventHref: '/events?eventId=evt-sebring',
+      eventName: 'Sebring 12hr',
+      track: 'Sebring International Raceway',
+      trackConfig: 'International',
+      countdownLabel: 'In 5d 2h',
+      driverCount: 6,
+      driverCountLabel: '6 drivers',
+      pinNote: 'Practice server opens Wednesday',
+      isSignedUp: true,
+    })
+    const monzaPin = makePinnedEvent({
+      eventId: 'evt-monza',
+      eventHref: '/events?eventId=evt-monza',
+      eventName: 'Monza 24hr Special',
+      track: 'Autodromo Nazionale Monza',
+      trackConfig: null,
+      countdownLabel: 'In 12d 1h',
+      driverCount: 3,
+      driverCountLabel: '3 drivers',
+      ruleset: null,
+      pinNote: 'Need 2 more GT3 drivers',
+      isSignedUp: false,
+    })
+
+    const data = makeHubData({
+      isOwnProfile: true,
+      canEdit: true,
+      pinnedEvents: [sebringPin, monzaPin],
+      upcomingEntries: [makeUpcomingEntry()],
+    })
+
+    render(
+      <DriverHubClient
+        data={data}
+        initialFilters={makeInitialFilters({ tab: 'overview' })}
+        appBaseUrl="http://localhost:3000"
+      />
+    )
+
+    const pinnedRegion = screen.getByRole('region', { name: 'Pinned Events' })
+    const upcomingRegion = screen.getByRole('region', { name: 'Upcoming schedule' })
+
+    // Pinned Events sits directly above Upcoming Schedule inside Upcoming & Recent
+    expect(
+      pinnedRegion.compareDocumentPosition(upcomingRegion) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    // Zero nested interactive elements
+    expect(pinnedRegion.querySelector('a button, button a')).toBeNull()
+
+    // 2 active pins -> 2-column grid layout
+    const list = within(pinnedRegion).getByRole('list')
+    expect(list).toHaveAttribute('data-layout', 'grid')
+
+    const items = within(pinnedRegion).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+
+    expect(items[0]).toHaveTextContent('Pinned')
+    expect(items[0]).toHaveTextContent('Sebring 12hr')
+    expect(items[0]).toHaveTextContent('IMSA')
+    expect(items[0]).toHaveTextContent('Signed up')
+    expect(items[0]).toHaveTextContent('6 drivers')
+    expect(items[0]).toHaveTextContent('Practice server opens Wednesday')
+    expect(within(items[0]).getByRole('link', { name: /Event Details/i })).toHaveAttribute(
+      'href',
+      '/events?eventId=evt-sebring'
+    )
+
+    expect(items[1]).toHaveTextContent('Monza 24hr Special')
+    expect(items[1]).not.toHaveTextContent('Signed up')
+    expect(items[1]).toHaveTextContent('Need 2 more GT3 drivers')
+    expect(within(items[1]).getByRole('link', { name: /Event Details/i })).toHaveAttribute(
+      'href',
+      '/events?eventId=evt-monza'
+    )
+
+    // Dismiss first pinned event -> persists to shared localStorage and transitions to 1-card full-width banner
+    fireEvent.click(within(items[0]).getByRole('button', { name: /Dismiss Sebring 12hr/i }))
+
+    expect(
+      JSON.parse(window.localStorage.getItem(PINNED_EVENTS_DISMISSED_STORAGE_KEY) || '[]')
+    ).toEqual(['evt-sebring'])
+    expect(within(pinnedRegion).getByRole('list')).toHaveAttribute('data-layout', 'banner')
+    expect(within(pinnedRegion).getAllByRole('listitem')).toHaveLength(1)
+    expect(pinnedRegion).not.toHaveTextContent('Sebring 12hr')
+    expect(pinnedRegion).toHaveTextContent('Monza 24hr Special')
+    expect(upcomingRegion).toHaveTextContent('Sebring 12hr')
+
+    // Dismiss remaining pinned event -> omits Pinned Events strip cleanly with no "Show dismissed" UI
+    fireEvent.click(
+      within(pinnedRegion).getByRole('button', { name: /Dismiss Monza 24hr Special/i })
+    )
+
+    expect(screen.queryByRole('region', { name: 'Pinned Events' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Show dismissed/i)).not.toBeInTheDocument()
+  })
+
+  it('respects pinned events already dismissed on Pit Wall or Events via shared localStorage', () => {
+    window.localStorage.setItem(
+      PINNED_EVENTS_DISMISSED_STORAGE_KEY,
+      JSON.stringify(['evt-sebring'])
+    )
+    resetDismissedPinnedEventsCacheForTests()
+
+    const data = makeHubData({
+      isOwnProfile: true,
+      pinnedEvents: [
+        makePinnedEvent({ eventId: 'evt-sebring', eventName: 'Sebring 12hr' }),
+        makePinnedEvent({ eventId: 'evt-monza', eventName: 'Monza 24hr Special' }),
+      ],
+    })
+
+    render(
+      <DriverHubClient
+        data={data}
+        initialFilters={makeInitialFilters({ tab: 'overview' })}
+        appBaseUrl="http://localhost:3000"
+      />
+    )
+
+    const pinnedRegion = screen.getByRole('region', { name: 'Pinned Events' })
+    expect(within(pinnedRegion).getByRole('list')).toHaveAttribute('data-layout', 'banner')
+    expect(pinnedRegion).not.toHaveTextContent('Sebring 12hr')
+    expect(pinnedRegion).toHaveTextContent('Monza 24hr Special')
+  })
+
+  it('hides Pinned Events on Scheduled and Completed tabs and omits strip completely on teammate Driver Hubs', () => {
+    const pinned = [makePinnedEvent()]
+
+    const { rerender } = render(
+      <DriverHubClient
+        data={makeHubData({ isOwnProfile: true, canEdit: true, pinnedEvents: pinned })}
+        initialFilters={makeInitialFilters({ tab: 'overview' })}
+        appBaseUrl="http://localhost:3000"
+      />
+    )
+
+    // Visible on own Upcoming & Recent tab
+    expect(screen.getByRole('region', { name: 'Pinned Events' })).toBeInTheDocument()
+
+    // Switch to Scheduled tab -> hidden
+    fireEvent.click(screen.getByRole('tab', { name: /Scheduled/i }))
+    expect(screen.queryByRole('region', { name: 'Pinned Events' })).not.toBeInTheDocument()
+
+    // Switch to Completed tab -> hidden
+    fireEvent.click(screen.getByRole('tab', { name: /Completed/i }))
+    expect(screen.queryByRole('region', { name: 'Pinned Events' })).not.toBeInTheDocument()
+
+    // Back to Upcoming & Recent -> visible again
+    fireEvent.click(screen.getByRole('tab', { name: /Upcoming & Recent/i }))
+    expect(screen.getByRole('region', { name: 'Pinned Events' })).toBeInTheDocument()
+
+    // Read-only teammate Driver Hub -> omitted even if pinnedEvents is non-empty
+    rerender(
+      <DriverHubClient
+        data={makeHubData({ isOwnProfile: false, canEdit: false, pinnedEvents: pinned })}
+        initialFilters={makeInitialFilters({ tab: 'overview' })}
+        appBaseUrl="http://localhost:3000"
+      />
+    )
+    expect(screen.queryByRole('region', { name: 'Pinned Events' })).not.toBeInTheDocument()
   })
 })

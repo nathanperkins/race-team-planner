@@ -671,7 +671,7 @@ export function buildHomeOpenSignups(
 }
 
 /**
- * Builds chronologically ordered active pinned event view models for the Pit Wall strip.
+ * Builds chronologically ordered active pinned event view models for the Pit Wall and Driver Hub strips.
  * Excludes unpinned or completed events (`endTime <= now`), orders strictly by
  * `startTime ASC, pinnedAt ASC, id ASC`, deduplicates drivers across timeslots,
  * and computes countdown, ruleset badge, optional admin note, and viewer signup state.

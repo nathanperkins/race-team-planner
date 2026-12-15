@@ -88,6 +88,7 @@ function makeDriverHubData(overrides: Partial<DriverHubData> = {}): DriverHubDat
         href: '/trophy-room?timeframe=all&mine=1&type=dentistry',
       },
     },
+    pinnedEvents: [],
     upcomingEntries: [],
     completedEntries: [],
     backupSlotEntries: [],

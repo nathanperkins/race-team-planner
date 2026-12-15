@@ -13,6 +13,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react'
+import PinnedEventsStrip from '@/components/PinnedEventsStrip'
 import Tooltip from '@/components/Tooltip'
 import type { DriverHubData } from '@/lib/driver-hub-data'
 import {
@@ -438,6 +439,10 @@ export default function DriverHubClient({
           aria-labelledby="driver-hub-tab-overview"
           className={styles.tabPanel}
         >
+          {data.isOwnProfile && data.pinnedEvents.length > 0 && (
+            <PinnedEventsStrip pinnedEvents={data.pinnedEvents} />
+          )}
+
           <section className={styles.sectionBlock} aria-label="Upcoming schedule">
             <div className={styles.sectionHeader}>
               <div>

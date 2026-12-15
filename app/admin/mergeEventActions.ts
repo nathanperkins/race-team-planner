@@ -1229,6 +1229,7 @@ export async function mergeCustomEventIntoSyncedEvent(
     revalidatePath(`/events/${targetEventId}`)
     revalidatePath('/admin')
     revalidatePath('/roster')
+    revalidatePath('/drivers', 'layout')
     if (txResult.reparentedResults > 0 || resultsChanged) {
       revalidatePath('/hall-of-fame')
       revalidatePath('/trophy-room')

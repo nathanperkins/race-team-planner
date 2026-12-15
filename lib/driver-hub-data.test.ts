@@ -22,6 +22,9 @@ vi.mock('@/lib/prisma', () => ({
     carClass: {
       findMany: vi.fn(),
     },
+    event: {
+      findMany: vi.fn(),
+    },
   },
 }))
 
@@ -45,6 +48,7 @@ describe('loadDriverHubData', () => {
     expect(result).toBeNull()
     expect(prisma.registration.findMany).not.toHaveBeenCalled()
     expect(prisma.raceResultDriver.findMany).not.toHaveBeenCalled()
+    expect(prisma.event.findMany).not.toHaveBeenCalled()
   })
 
   it('splits upcoming/completed queries with O(1) teamMembers, slims HoF query without User/RacerStats joins, enforces non-PII selects and strict own-profile editability', async () => {
@@ -201,6 +205,7 @@ describe('loadDriverHubData', () => {
       ] as any)
 
     vi.mocked(prisma.carClass.findMany).mockResolvedValue([])
+    vi.mocked(prisma.event.findMany).mockResolvedValue([])
 
     const ownData = await loadDriverHubData({
       targetUserId: 'user-alice',
@@ -212,6 +217,7 @@ describe('loadDriverHubData', () => {
     expect(ownData).not.toBeNull()
     expect(ownData!.isOwnProfile).toBe(true)
     expect(ownData!.canEdit).toBe(true)
+    expect(ownData!.pinnedEvents).toEqual([])
     expect(ownData!.kpis.hallOfFame.rank).toBe(1)
     expect(ownData!.kpis.hallOfFame.verifiedRaceCount).toBe(1)
     expect(ownData!.kpis.podiums.total).toBe(1)
@@ -273,7 +279,8 @@ describe('loadDriverHubData', () => {
     })
     expect(hofQuery.select).not.toHaveProperty('user')
 
-    // Verify teammate (even an admin) receives strictly read-only canEdit: false
+    // Verify teammate (even an admin) receives strictly read-only canEdit: false and skips pinned events query
+    vi.mocked(prisma.event.findMany).mockClear()
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
     vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
     const teammateData = await loadDriverHubData({
@@ -283,6 +290,129 @@ describe('loadDriverHubData', () => {
     })
     expect(teammateData!.isOwnProfile).toBe(false)
     expect(teammateData!.canEdit).toBe(false)
+    expect(teammateData!.pinnedEvents).toEqual([])
+    expect(prisma.event.findMany).not.toHaveBeenCalled()
+  })
+
+  it('fetches and formats active pinned events in chronological order on own Driver Hub while skipping the query on teammate hubs', async () => {
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      id: 'user-alice',
+      name: 'Alice',
+      image: null,
+      iracingName: 'Alice Racer',
+      iracingCustomerId: 1001,
+      racerStats: [],
+    } as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([])
+
+    const monzaLater = {
+      id: 'evt-monza',
+      name: 'Monza 24hr Special',
+      track: 'Autodromo Nazionale Monza',
+      trackConfig: 'Grand Prix',
+      startTime: new Date('2026-12-28T13:00:00Z'),
+      endTime: new Date('2026-12-29T13:00:00Z'),
+      pinnedAt: new Date('2026-12-01T10:00:00Z'),
+      pinNote: 'Need 2 more GT3 drivers',
+      sportingRuleset: 'IMSA',
+      races: [
+        {
+          id: 'race-monza-1',
+          startTime: new Date('2026-12-28T13:00:00Z'),
+          endTime: new Date('2026-12-29T13:00:00Z'),
+          registrations: [{ id: 'reg-b1', userId: 'user-bob', manualDriverId: null }],
+        },
+      ],
+    }
+
+    const sebringSooner = {
+      id: 'evt-sebring',
+      name: 'Sebring 12hr',
+      track: 'Sebring International Raceway',
+      trackConfig: null,
+      startTime: new Date('2026-12-20T14:00:00Z'),
+      endTime: new Date('2026-12-21T02:00:00Z'),
+      pinnedAt: new Date('2026-12-10T10:00:00Z'),
+      pinNote: 'Practice server opens Wednesday',
+      sportingRuleset: null,
+      races: [
+        {
+          id: 'race-seb-1',
+          startTime: new Date('2026-12-20T14:00:00Z'),
+          endTime: new Date('2026-12-21T02:00:00Z'),
+          registrations: [
+            { id: 'reg-a1', userId: 'user-alice', manualDriverId: null },
+            { id: 'reg-b2', userId: 'user-bob', manualDriverId: null },
+          ],
+        },
+      ],
+    }
+
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([monzaLater, sebringSooner] as any)
+
+    const ownData = await loadDriverHubData({
+      targetUserId: 'user-alice',
+      viewerUserId: 'user-alice',
+      now: NOW,
+    })
+
+    expect(prisma.event.findMany).toHaveBeenCalledTimes(1)
+    const eventQueryArg = vi.mocked(prisma.event.findMany).mock.calls[0][0] as any
+    expect(eventQueryArg.where).toEqual({
+      pinnedAt: { not: null },
+      endTime: { gt: NOW },
+    })
+    expect(eventQueryArg.orderBy).toEqual([
+      { startTime: 'asc' },
+      { pinnedAt: 'asc' },
+      { id: 'asc' },
+    ])
+    // Ensure strictly non-PII selects (no user joins on registrations)
+    expect(eventQueryArg.select.races.select.registrations.select).toEqual({
+      id: true,
+      userId: true,
+      manualDriverId: true,
+    })
+
+    // Chronological order: Sebring first (Dec 20) even though Monza was pinned earlier (Dec 1)
+    expect(ownData!.pinnedEvents).toHaveLength(2)
+    expect(ownData!.pinnedEvents[0]).toMatchObject({
+      eventId: 'evt-sebring',
+      eventHref: '/events?eventId=evt-sebring',
+      eventName: 'Sebring 12hr',
+      track: 'Sebring International Raceway',
+      driverCount: 2,
+      driverCountLabel: '2 drivers',
+      pinNote: 'Practice server opens Wednesday',
+      isSignedUp: true,
+      ruleset: null,
+    })
+    expect(ownData!.pinnedEvents[1]).toMatchObject({
+      eventId: 'evt-monza',
+      eventHref: '/events?eventId=evt-monza',
+      eventName: 'Monza 24hr Special',
+      track: 'Autodromo Nazionale Monza',
+      trackConfig: 'Grand Prix',
+      driverCount: 1,
+      driverCountLabel: '1 driver',
+      pinNote: 'Need 2 more GT3 drivers',
+      isSignedUp: false,
+      ruleset: expect.objectContaining({ code: 'IMSA', shortLabel: 'IMSA' }),
+    })
+
+    // Teammate view must NOT query pinned events and must return []
+    vi.mocked(prisma.event.findMany).mockClear()
+    const teammateData = await loadDriverHubData({
+      targetUserId: 'user-alice',
+      viewerUserId: 'user-bob',
+      now: NOW,
+    })
+    expect(prisma.event.findMany).not.toHaveBeenCalled()
+    expect(teammateData!.pinnedEvents).toEqual([])
   })
 
   it('handles iracingCustomerId: null cleanly without custId: null filter on race results or upcoming teamMembers', async () => {
@@ -299,6 +429,7 @@ describe('loadDriverHubData', () => {
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
     vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
     vi.mocked(prisma.carClass.findMany).mockResolvedValue([])
+    vi.mocked(prisma.event.findMany).mockResolvedValue([])
 
     const data = await loadDriverHubData({
       targetUserId: 'user-no-cid',
