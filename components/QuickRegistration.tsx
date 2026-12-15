@@ -10,11 +10,12 @@ import { formatOverlapTimeRange, type OverlappingRaceInfo } from '@/lib/registra
 import { useTimeZone } from './TimeZoneProvider'
 import OverlapWarningBanner from './OverlapWarningBanner'
 import LoadingOverlay from './LoadingOverlay'
+import { getCarClassDisplayName, getCarClassHoverTitle } from '@/lib/car-class-utils'
 import PortalDropdown from './PortalDropdown'
 
 interface Props {
   raceId: string
-  carClasses: { id: string; name: string; shortName: string }[]
+  carClasses: { id: string; name: string; shortName: string; alias?: string | null }[]
   compact?: boolean
   onDropdownToggle?: (open: boolean) => void
   eventId?: string
@@ -214,9 +215,10 @@ export default function QuickRegistration({
               key={cc.id}
               type="button"
               className={styles.dropdownItem}
+              title={getCarClassHoverTitle(cc)}
               onClick={() => handleSelect(cc.id)}
             >
-              {cc.shortName || cc.name}
+              {getCarClassDisplayName(cc)}
             </button>
           ))}
         </PortalDropdown>

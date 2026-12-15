@@ -583,28 +583,36 @@ function MetallicHeroPlaque({
                 <div className={styles.heroCenterCol}>
                   <div className={`${styles.awardRow} ${styles.awardRowLeft}`}>
                     {item.podium && podiumMetal && podiumPillStyle && (
-                      <span
-                        className={styles.awardPill}
-                        style={podiumPillStyle}
-                        aria-label={formatPodiumAccessibleLabel(
-                          item.podium.finishPositionInClass,
-                          item.podium.carsInClass,
-                          item.podium.carClassName
-                        )}
+                      <Tooltip
+                        content={item.carClassHoverTitle ?? ''}
+                        disabled={!item.carClassHoverTitle}
+                        position="top"
+                        className={styles.classTooltipWrap}
                       >
                         <span
-                          className={styles.awardDot}
-                          style={{ backgroundColor: podiumMetal.bright }}
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {formatPodiumPillText(
+                          className={`${styles.awardPill} ${item.carClassHoverTitle ? styles.classTooltipTarget : ''}`}
+                          style={podiumPillStyle}
+                          tabIndex={item.carClassHoverTitle ? 0 : undefined}
+                          aria-label={formatPodiumAccessibleLabel(
                             item.podium.finishPositionInClass,
                             item.podium.carsInClass,
                             item.podium.carClassName
                           )}
+                        >
+                          <span
+                            className={styles.awardDot}
+                            style={{ backgroundColor: podiumMetal.bright }}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {formatPodiumPillText(
+                              item.podium.finishPositionInClass,
+                              item.podium.carsInClass,
+                              item.podium.carClassName
+                            )}
+                          </span>
                         </span>
-                      </span>
+                      </Tooltip>
                     )}
                     {item.dentistry && (
                       <Tooltip
@@ -768,28 +776,36 @@ function MetallicPlaqueCard({
   const awardBadges = (
     <div className={`${styles.awardRow} ${isWide ? styles.awardRowLeft : ''}`}>
       {item.podium && podiumMetal && podiumPillStyle && (
-        <span
-          className={styles.awardPill}
-          style={podiumPillStyle}
-          aria-label={formatPodiumAccessibleLabel(
-            item.podium.finishPositionInClass,
-            item.podium.carsInClass,
-            item.podium.carClassName
-          )}
+        <Tooltip
+          content={item.carClassHoverTitle ?? ''}
+          disabled={!item.carClassHoverTitle}
+          position="top"
+          className={styles.classTooltipWrap}
         >
           <span
-            className={styles.awardDot}
-            style={{ backgroundColor: podiumMetal.bright }}
-            aria-hidden="true"
-          />
-          <span>
-            {formatPodiumPillText(
+            className={`${styles.awardPill} ${item.carClassHoverTitle ? styles.classTooltipTarget : ''}`}
+            style={podiumPillStyle}
+            tabIndex={item.carClassHoverTitle ? 0 : undefined}
+            aria-label={formatPodiumAccessibleLabel(
               item.podium.finishPositionInClass,
               item.podium.carsInClass,
               item.podium.carClassName
             )}
+          >
+            <span
+              className={styles.awardDot}
+              style={{ backgroundColor: podiumMetal.bright }}
+              aria-hidden="true"
+            />
+            <span>
+              {formatPodiumPillText(
+                item.podium.finishPositionInClass,
+                item.podium.carsInClass,
+                item.podium.carClassName
+              )}
+            </span>
           </span>
-        </span>
+        </Tooltip>
       )}
       {item.dentistry && (
         <Tooltip
@@ -816,14 +832,25 @@ function MetallicPlaqueCard({
     <div className={`${styles.telemetryStrip} ${isWide ? styles.telemetryStripWide : ''}`}>
       <div className={styles.telemetryCell}>
         <div className={styles.telemetryLabel}>Class</div>
-        <div className={styles.telemetryVal} title={trimmedClass || 'Open'}>
-          <span
-            className={styles.telemetryDot}
-            style={{ backgroundColor: classAccent }}
-            aria-hidden="true"
-          />
-          <span className={styles.telemetryValText}>{trimmedClass || 'Open'}</span>
-        </div>
+        <Tooltip
+          content={item.carClassHoverTitle ?? ''}
+          disabled={!item.carClassHoverTitle}
+          position="top"
+          className={styles.telemetryClassTooltipWrap}
+        >
+          <div
+            className={`${styles.telemetryVal} ${item.carClassHoverTitle ? styles.classTooltipTarget : ''}`}
+            tabIndex={item.carClassHoverTitle ? 0 : undefined}
+            title={item.carClassHoverTitle ? undefined : trimmedClass || 'Open'}
+          >
+            <span
+              className={styles.telemetryDot}
+              style={{ backgroundColor: classAccent }}
+              aria-hidden="true"
+            />
+            <span className={styles.telemetryValText}>{trimmedClass || 'Open'}</span>
+          </div>
+        </Tooltip>
       </div>
       <div className={styles.telemetryCell}>
         <div className={styles.telemetryLabel}>Split SOF</div>

@@ -673,4 +673,80 @@ describe('URL serialization round-trip', () => {
       trophy: 'res_42',
     })
   })
+
+  it('matches aliased and original car class names in search and combines identical aliased labels in dropdown', () => {
+    const items = buildTrophyDisplayItems(
+      expandTrophyCards([
+        {
+          id: 'res-a',
+          subsessionId: 1001,
+          eventName: 'Daytona 24h',
+          trackName: 'Daytona',
+          carClassName: 'gt3',
+          carClassOriginalName: 'IMSA23',
+          carClassHoverTitle: 'IMSA23',
+          startTime: new Date('2026-01-20T12:00:00Z'),
+          raceDurationMins: 1440,
+          finishPositionInClass: 1,
+          carsInClass: 20,
+          strengthOfField: 2500,
+          incidents: 10,
+          isFinished: true,
+          isDisqualified: false,
+          drivers: [],
+        },
+        {
+          id: 'res-b',
+          subsessionId: 1002,
+          eventName: 'Spa 24h',
+          trackName: 'Spa',
+          carClassName: 'GT3',
+          carClassOriginalName: 'GT3 2025',
+          carClassHoverTitle: 'GT3 2025',
+          startTime: new Date('2026-07-20T12:00:00Z'),
+          raceDurationMins: 1440,
+          finishPositionInClass: 2,
+          carsInClass: 22,
+          strengthOfField: 2800,
+          incidents: 12,
+          isFinished: true,
+          isDisqualified: false,
+          drivers: [],
+        },
+      ]),
+      { paired: true }
+    )
+
+    const combined = applyTrophyDisplayItemFilters(items, {
+      mine: false,
+      type: 'all',
+      tier: 'all',
+      carClass: 'GT3',
+      search: '',
+    })
+    expect(combined.availableCarClasses).toEqual(['GT3'])
+    expect(combined.filteredItems).toHaveLength(2)
+
+    const byOriginal = applyTrophyDisplayItemFilters(items, {
+      mine: false,
+      type: 'all',
+      tier: 'all',
+      carClass: '',
+      search: 'IMSA23',
+    })
+    expect(byOriginal.filteredItems).toHaveLength(1)
+    expect(byOriginal.filteredItems[0].raceResultId).toBe('res-a')
+
+    // Backward-compatible ?class=IMSA23 bookmark resolves to combined canonical alias 'GT3'
+    const byOriginalBookmark = applyTrophyDisplayItemFilters(items, {
+      mine: false,
+      type: 'all',
+      tier: 'all',
+      carClass: 'IMSA23',
+      search: '',
+    })
+    expect(byOriginalBookmark.resolvedCarClass).toBe('GT3')
+    expect(byOriginalBookmark.dropdownCarClasses).toEqual(['GT3'])
+    expect(byOriginalBookmark.filteredItems).toHaveLength(2)
+  })
 })

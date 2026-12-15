@@ -536,7 +536,10 @@ export function matchesMyTrophies(
 }
 
 export function matchesTrophySearch(
-  card: Pick<TrophyCard, 'eventName' | 'trackName' | 'trackConfig'>,
+  card: Pick<
+    TrophyCard,
+    'eventName' | 'trackName' | 'trackConfig' | 'carClassName' | 'carClassOriginalName'
+  >,
   search: string
 ): boolean {
   const needle = search.trim().toLowerCase()
@@ -544,6 +547,10 @@ export function matchesTrophySearch(
 
   if (card.eventName.toLowerCase().includes(needle)) return true
   if (card.trackName.toLowerCase().includes(needle)) return true
+  if (card.carClassName && card.carClassName.toLowerCase().includes(needle)) return true
+  if (card.carClassOriginalName && card.carClassOriginalName.toLowerCase().includes(needle)) {
+    return true
+  }
 
   if (card.trackConfig) {
     if (card.trackConfig.toLowerCase().includes(needle)) return true
@@ -623,17 +630,25 @@ export interface AppliedTrophyDisplayItemsResult {
   hasActiveFilters: boolean
 }
 
-function resolveCarClassDropdown<T extends { carClassName: string }>(
-  itemsBeforeClass: readonly T[],
-  carClassFilter: string
-) {
+function resolveCarClassDropdown<
+  T extends { carClassName: string; carClassOriginalName?: string | null },
+>(itemsBeforeClass: readonly T[], carClassFilter: string) {
   const classByLower = new Map<string, string>()
+  const originalClassToCanonical = new Map<string, string>()
   for (const item of itemsBeforeClass) {
     const trimmed = item.carClassName.trim()
     if (!trimmed) continue
     const key = trimmed.toLowerCase()
+    const canonical = classByLower.get(key) ?? trimmed
     if (!classByLower.has(key)) {
-      classByLower.set(key, trimmed)
+      classByLower.set(key, canonical)
+    }
+    const trimmedOriginal = item.carClassOriginalName?.trim()
+    if (trimmedOriginal) {
+      const origKey = trimmedOriginal.toLowerCase()
+      if (!originalClassToCanonical.has(origKey)) {
+        originalClassToCanonical.set(origKey, canonical)
+      }
     }
   }
 
@@ -642,8 +657,9 @@ function resolveCarClassDropdown<T extends { carClassName: string }>(
   )
 
   const trimmedClass = carClassFilter.trim()
+  const lowerClass = trimmedClass.toLowerCase()
   const resolvedCarClass = trimmedClass
-    ? (classByLower.get(trimmedClass.toLowerCase()) ?? trimmedClass)
+    ? (classByLower.get(lowerClass) ?? originalClassToCanonical.get(lowerClass) ?? trimmedClass)
     : ''
 
   const dropdownCarClasses =

@@ -28,6 +28,7 @@ import type { CSSProperties } from 'react'
 import { AlertTriangle, Check, Globe, ShieldCheck, ShieldX, Timer, User, X } from 'lucide-react'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import Tooltip from '@/components/Tooltip'
+import { deduplicateCarClassBadges } from '@/lib/car-class-utils'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
@@ -284,11 +285,7 @@ export default function EventsClient({
       )
     }
 
-    const carClassNames = Array.from(
-      new Set(
-        event.carClasses.map((carClass) => carClass.shortName || carClass.name).filter(Boolean)
-      )
-    )
+    const carClassBadges = deduplicateCarClassBadges(event.carClasses)
 
     return (
       <button
@@ -363,10 +360,10 @@ export default function EventsClient({
           })}
         </div>
 
-        {(carClassNames.length > 0 || weekContext) && (
+        {(carClassBadges.length > 0 || weekContext) && (
           <div className={styles.subRow}>
             <div className={styles.subRowMeta}>
-              <EventClassPills classNames={carClassNames} />
+              <EventClassPills classBadges={carClassBadges} />
               {weekContext && (
                 <span
                   className={styles.weekContextPill}

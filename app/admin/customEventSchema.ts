@@ -10,6 +10,7 @@ export interface SyncedCarClassOption {
   id: string
   name: string
   shortName: string
+  alias?: string | null
   externalId: number
 }
 
@@ -170,7 +171,13 @@ export interface CustomEventData {
   skies?: number | null
   precipChance?: number | null
   sportingRuleset?: string | null
-  carClasses?: Array<{ id?: string; name?: string; shortName: string; externalId?: number }>
+  carClasses?: Array<{
+    id?: string
+    name?: string
+    shortName: string
+    alias?: string | null
+    externalId?: number
+  }>
   races?: Array<{
     id: string
     startTime: Date | string

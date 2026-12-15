@@ -414,13 +414,17 @@
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  overflow: hidden;
+  overflow: visible;
   flex: 0 1 auto;
   max-width: 100%;
   align-items: center;
   font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.classPillsClipped {
+  overflow: hidden;
 }
 
 .classPillsMeasure {

@@ -1,3 +1,9 @@
+import {
+  getCarClassDisplayName,
+  getCarClassHoverTitle,
+  resolveRaceResultCarClass,
+  type CarClassNameLike,
+} from '@/lib/car-class-utils'
 import { buildDiscordLink } from '@/lib/discord-utils'
 import { resolveRaceTeamThreads } from '@/lib/discord-thread-map'
 import {
@@ -63,6 +69,7 @@ export interface HomeRegistrationInput {
   carClass: {
     name: string
     shortName: string | null
+    alias?: string | null
   }
   team: {
     id: string
@@ -106,6 +113,7 @@ export interface HomeNextUpItem {
   countdownLabel: string
   isLive: boolean
   carClassName: string
+  carClassHoverTitle?: string
   ruleset: HomeRulesetBadge | null
   team: {
     id: string
@@ -126,6 +134,7 @@ export interface HomeScheduleItem {
   startTime: string
   endTime: string
   carClassName: string
+  carClassHoverTitle?: string
   isAssigned: boolean
   teamName: string | null
   statusLabel: 'Assigned team' | 'Open'
@@ -184,6 +193,7 @@ export interface HomeRecentHonorInput {
   trackName: string
   trackConfig?: string | null
   carClassName: string
+  carClass?: CarClassNameLike | null
   teamName?: string | null
   startTime: Date | string
   raceDurationMins: number | null | undefined
@@ -209,6 +219,7 @@ export interface HomeRecentHonorItem {
   trackName: string
   teamName: string | null
   carClassName: string
+  carClassHoverTitle?: string
   startTime: string
   finishStat: string
   primaryTier: TrophyTier
@@ -271,8 +282,12 @@ function resolveTeamDisplayName(team: { name: string; alias: string | null }): s
   return team.alias?.trim() || team.name.trim()
 }
 
-function resolveCarClassDisplayName(carClass: { name: string; shortName: string | null }): string {
-  return carClass.shortName?.trim() || carClass.name.trim()
+function resolveCarClassDisplayName(carClass: {
+  name: string
+  shortName: string | null
+  alias?: string | null
+}): string {
+  return getCarClassDisplayName(carClass)
 }
 
 function buildSafeDiscordThreadHref(
@@ -464,6 +479,9 @@ export function selectNextUpRegistration(
     countdownLabel,
     isLive,
     carClassName: resolveCarClassDisplayName(reg.carClass),
+    ...(getCarClassHoverTitle(reg.carClass)
+      ? { carClassHoverTitle: getCarClassHoverTitle(reg.carClass) }
+      : {}),
     ruleset: resolveHomeRulesetBadge(event.sportingRuleset),
     team: reg.team
       ? {
@@ -513,6 +531,7 @@ export function buildHomeScheduleItems(
     )
     const isAssigned = Boolean(reg.team)
     const teamName = reg.team ? resolveTeamDisplayName(reg.team) : null
+    const carClassHoverTitle = getCarClassHoverTitle(reg.carClass)
 
     return {
       registrationId: reg.id,
@@ -524,6 +543,7 @@ export function buildHomeScheduleItems(
       startTime: start.toISOString(),
       endTime: end.toISOString(),
       carClassName: resolveCarClassDisplayName(reg.carClass),
+      ...(carClassHoverTitle ? { carClassHoverTitle } : {}),
       isAssigned,
       teamName,
       statusLabel: isAssigned ? 'Assigned team' : 'Open',
@@ -633,17 +653,31 @@ export function buildHomeOpenSignups(
  */
 export function buildHomeRecentHonors(
   results: ReadonlyArray<HomeRecentHonorInput>,
-  options?: ExpandTrophyCardsOptions & { limit?: number }
+  options?: ExpandTrophyCardsOptions & {
+    limit?: number
+    carClassAliasLookup?: ReadonlyMap<string, CarClassNameLike>
+  }
 ): HomeRecentHonorItem[] {
   const limit = options?.limit ?? 3
-  const trophyInputs: TrophyRaceResultInput[] = results.map((result) => ({
-    ...result,
-    drivers: result.drivers.map((driver) => ({
-      custId: driver.custId,
-      displayName: driver.displayName ?? '',
-      user: driver.userId ? { id: driver.userId, name: null } : null,
-    })),
-  }))
+  const hoverTitleByResultId = new Map<string, string>()
+  const trophyInputs: TrophyRaceResultInput[] = results.map((result) => {
+    const resolvedClass = resolveRaceResultCarClass(
+      { carClass: result.carClass, carClassName: result.carClassName },
+      options?.carClassAliasLookup
+    )
+    if (resolvedClass.hoverTitle) {
+      hoverTitleByResultId.set(result.id, resolvedClass.hoverTitle)
+    }
+    return {
+      ...result,
+      carClassName: resolvedClass.displayName,
+      drivers: result.drivers.map((driver) => ({
+        custId: driver.custId,
+        displayName: driver.displayName ?? '',
+        user: driver.userId ? { id: driver.userId, name: null } : null,
+      })),
+    }
+  })
   const cards = expandTrophyCards(trophyInputs, {
     viewerUserId: options?.viewerUserId,
     viewerCustomerId: options?.viewerCustomerId,
@@ -666,6 +700,7 @@ export function buildHomeRecentHonors(
         label: `${formatTrophyTierLabel(item.dentistry.tier)} Dentistry`,
       })
     }
+    const carClassHoverTitle = hoverTitleByResultId.get(item.raceResultId)
 
     return {
       raceResultId: item.raceResultId,
@@ -674,6 +709,7 @@ export function buildHomeRecentHonors(
       trackName: item.trackName,
       teamName: item.teamName,
       carClassName: item.carClassName,
+      ...(carClassHoverTitle ? { carClassHoverTitle } : {}),
       startTime: item.startTime.toISOString(),
       finishStat: formatTrophyFinishStat(item.finishPositionInClass, item.carsInClass),
       primaryTier: item.primaryTier,

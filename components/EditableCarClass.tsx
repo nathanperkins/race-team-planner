@@ -2,18 +2,21 @@
 
 import { useState, useRef, useTransition } from 'react'
 import { updateRegistrationCarClass } from '@/app/actions'
+import { getCarClassDisplayName, getCarClassHoverTitle } from '@/lib/car-class-utils'
 import { Car, ChevronDown } from 'lucide-react'
 import styles from './EditableCarClass.module.css'
 import LoadingOverlay from './LoadingOverlay'
 import PortalDropdown from './PortalDropdown'
+import Tooltip from './Tooltip'
 import WarningDialog from './WarningDialog'
 
 interface Props {
   registrationId?: string
   currentCarClassId: string
   currentCarClassShortName: string
+  currentCarClassHoverTitle?: string | null
   placeholderLabel?: string
-  carClasses?: { id: string; name: string; shortName: string }[]
+  carClasses?: { id: string; name: string; shortName: string; alias?: string | null }[]
   className?: string
   readOnly?: boolean
   showLabel?: boolean
@@ -38,6 +41,7 @@ export default function EditableCarClass({
   registrationId,
   currentCarClassId,
   currentCarClassShortName,
+  currentCarClassHoverTitle,
   placeholderLabel,
   carClasses,
   className,
@@ -78,6 +82,13 @@ export default function EditableCarClass({
     })
   }
 
+  const matchedCurrentClass = carClasses?.find((cc) => cc.id === currentCarClassId)
+  const hoverTitle =
+    currentCarClassHoverTitle !== undefined
+      ? (currentCarClassHoverTitle ?? undefined)
+      : matchedCurrentClass
+        ? getCarClassHoverTitle(matchedCurrentClass)
+        : undefined
   const baseLabel = currentCarClassId ? currentCarClassShortName : (placeholderLabel ?? '-')
   const displayText = variant === 'full' ? 'Change' : showLabel ? `Class: ${baseLabel}` : baseLabel
   const isPlaceholder = !currentCarClassId
@@ -103,10 +114,15 @@ export default function EditableCarClass({
     }
     return (
       <div className={containerClassName}>
-        <p className={styles.displayOnly}>
-          {(variant === 'pill' || variant === 'icon' || variant === 'full') && <Car size={12} />}
-          {variant !== 'icon' && <span className={styles.pillText}>{displayText}</span>}
-        </p>
+        <Tooltip content={hoverTitle ?? ''} disabled={!hoverTitle || variant === 'full'}>
+          <p
+            className={styles.displayOnly}
+            tabIndex={hoverTitle && variant !== 'full' ? 0 : undefined}
+          >
+            {(variant === 'pill' || variant === 'icon' || variant === 'full') && <Car size={12} />}
+            {variant !== 'icon' && <span className={styles.pillText}>{displayText}</span>}
+          </p>
+        </Tooltip>
       </div>
     )
   }
@@ -118,20 +134,22 @@ export default function EditableCarClass({
     <>
       {isPending && <LoadingOverlay message="Updating car class..." />}
       <div className={containerClassName} ref={dropdownRef}>
-        <button
-          type="button"
-          className={`${styles.editButton} ${isOpen ? styles.active : ''} ${
-            isPlaceholder ? styles.placeholder : ''
-          }`}
-          onClick={() => setIsOpen((prev) => !prev)}
-          disabled={isPending}
-          title={displayText}
-          data-placeholder={isPlaceholder ? baseLabel : ''}
-        >
-          {(variant === 'pill' || variant === 'icon' || variant === 'full') && <Car size={12} />}
-          {variant !== 'icon' && <span className={styles.pillText}>{displayText}</span>}
-          {variant !== 'icon' && <ChevronDown size={12} className={styles.chevron} />}
-        </button>
+        <Tooltip content={hoverTitle ?? ''} disabled={!hoverTitle || variant === 'full' || isOpen}>
+          <button
+            type="button"
+            className={`${styles.editButton} ${isOpen ? styles.active : ''} ${
+              isPlaceholder ? styles.placeholder : ''
+            }`}
+            onClick={() => setIsOpen((prev) => !prev)}
+            disabled={isPending}
+            title={hoverTitle && variant !== 'full' ? undefined : displayText}
+            data-placeholder={isPlaceholder ? baseLabel : ''}
+          >
+            {(variant === 'pill' || variant === 'icon' || variant === 'full') && <Car size={12} />}
+            {variant !== 'icon' && <span className={styles.pillText}>{displayText}</span>}
+            {variant !== 'icon' && <ChevronDown size={12} className={styles.chevron} />}
+          </button>
+        </Tooltip>
 
         <PortalDropdown
           isOpen={isOpen}
@@ -147,13 +165,17 @@ export default function EditableCarClass({
         >
           {carClasses.map((cc) => {
             const isCurrent = cc.id === currentCarClassId
-            const label = cc.name === cc.shortName ? cc.name : `${cc.name} (${cc.shortName})`
+            const resolvedLabel = getCarClassDisplayName(cc)
+            const label =
+              cc.name.toLowerCase() === resolvedLabel.toLowerCase()
+                ? resolvedLabel
+                : `${cc.name} (${resolvedLabel})`
             return (
               <button
                 key={cc.id}
                 type="button"
                 className={`${styles.dropdownItem} ${isCurrent ? styles.active : ''}`}
-                onClick={() => handleSelect(cc.id, cc.shortName)}
+                onClick={() => handleSelect(cc.id, resolvedLabel)}
                 disabled={isPending || isCurrent}
                 aria-current={isCurrent ? 'true' : undefined}
               >

@@ -680,4 +680,98 @@ describe('EventClassPills component', () => {
     fireEvent.click(screen.getByText('GTP'))
     expect(wrapper).toHaveAttribute('data-dismissed', 'true')
   })
+
+  it('shows individual hover tooltips for aliased classBadges when all pills fit and omits tooltips on non-aliased pills', () => {
+    const { MockResizeObserver } = createResizeObserverMock()
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver
+
+    mockElementWidths({
+      slotWidth: () => 300,
+      pillWidths: { GT3: 32, P217: 38, GTP: 30 },
+    })
+
+    render(
+      <EventClassPills
+        classBadges={[
+          { label: 'GT3', hoverTitle: 'GT3 Class' },
+          { label: 'P217', hoverTitle: 'Dallara P217' },
+          { label: 'GTP' },
+        ]}
+      />
+    )
+
+    expect(screen.getByText('GT3')).toBeInTheDocument()
+    expect(screen.getByText('P217')).toBeInTheDocument()
+    expect(screen.getByText('GTP')).toBeInTheDocument()
+    expect(screen.queryByText(/^\+\d+$/)).not.toBeInTheDocument()
+
+    const tooltips = screen.getAllByRole('tooltip', { hidden: true })
+    expect(tooltips.map((t) => t.textContent)).toEqual(['GT3 Class', 'Dallara P217'])
+  })
+
+  it('includes original class names in the outer overflow tooltip without nested individual tooltips when +N is active', () => {
+    const { MockResizeObserver, instances } = createResizeObserverMock()
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver
+
+    let currentWidth = 110
+    mockElementWidths({
+      slotWidth: () => currentWidth,
+      pillWidths: { GT3: 32, P217: 38, GTP: 30 },
+    })
+
+    const { container } = render(
+      <EventClassPills
+        classBadges={[
+          { label: 'GT3', hoverTitle: 'GT3 Class' },
+          { label: 'P217', hoverTitle: 'Dallara P217' },
+          { label: 'GTP' },
+        ]}
+      />
+    )
+
+    // 32 + 8 + 38 + 30 = 108 <= 110 -> 2 visible + +1 hidden
+    expect(screen.getByText('GT3')).toBeInTheDocument()
+    expect(screen.getByText('P217')).toBeInTheDocument()
+    expect(screen.getByText('+1')).toBeInTheDocument()
+    expect(container.querySelector('[class*="classPillsClipped"]')).toBeInTheDocument()
+
+    // Single outer overflow tooltip only — no nested individual pill tooltips
+    const overflowTooltips = screen.getAllByRole('tooltip', { hidden: true })
+    expect(overflowTooltips).toHaveLength(1)
+    expect(overflowTooltips[0]).toHaveTextContent('GT3 (GT3 Class), P217 (Dallara P217), GTP')
+
+    // Widening removes overflow and restores individual aliased tooltips without clipping them
+    currentWidth = 300
+    act(() => {
+      instances[0]!.trigger(300)
+    })
+
+    expect(screen.queryByText(/^\+\d+$/)).not.toBeInTheDocument()
+    expect(container.querySelector('[class*="classPillsClipped"]')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('tooltip', { hidden: true }).map((t) => t.textContent)).toEqual([
+      'GT3 Class',
+      'Dallara P217',
+    ])
+  })
+
+  it('shows a single non-nested tooltip with label and original name when a single aliased pill overflows', () => {
+    const { MockResizeObserver } = createResizeObserverMock()
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver
+
+    mockElementWidths({
+      slotWidth: () => 120,
+      pillWidths: { 'Endurance GT3 Pro': 180 },
+    })
+
+    const { container } = render(
+      <EventClassPills
+        classBadges={[{ label: 'Endurance GT3 Pro', hoverTitle: 'IMSA23 — GT3 Class 2025' }]}
+      />
+    )
+
+    expect(container.querySelector('[class*="classPillTruncate"]')).toBeInTheDocument()
+    const tooltips = screen.getAllByRole('tooltip', { hidden: true })
+    expect(tooltips).toHaveLength(1)
+    expect(tooltips[0]).toHaveTextContent('Endurance GT3 Pro (IMSA23 — GT3 Class 2025)')
+  })
 })

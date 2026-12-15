@@ -336,13 +336,31 @@ function resolveClassPillsMetrics(
   }
 }
 
-interface EventClassPillsProps {
-  classNames: string[]
+export interface EventClassPillItem {
+  label: string
+  hoverTitle?: string
 }
 
-export default function EventClassPills({ classNames }: EventClassPillsProps) {
-  const classNamesKey = JSON.stringify(classNames)
-  const stableClassNames: string[] = useMemo(() => JSON.parse(classNamesKey), [classNamesKey])
+interface EventClassPillsProps {
+  classNames?: readonly string[]
+  classBadges?: readonly EventClassPillItem[]
+}
+
+export default function EventClassPills({ classNames, classBadges }: EventClassPillsProps) {
+  const badgesKey = JSON.stringify(
+    classBadges
+      ? classBadges.map((badge) => ({
+          label: badge.label,
+          ...(badge.hoverTitle ? { hoverTitle: badge.hoverTitle } : {}),
+        }))
+      : (classNames ?? []).map((label) => ({ label }))
+  )
+  const stableBadges: EventClassPillItem[] = useMemo(() => JSON.parse(badgesKey), [badgesKey])
+  const labelsKey = useMemo(
+    () => JSON.stringify(stableBadges.map((badge) => badge.label)),
+    [stableBadges]
+  )
+  const stableClassNames: string[] = useMemo(() => JSON.parse(labelsKey), [labelsKey])
 
   const slotRef = useRef<HTMLDivElement>(null)
   const pillsRef = useRef<HTMLDivElement>(null)
@@ -352,7 +370,7 @@ export default function EventClassPills({ classNames }: EventClassPillsProps) {
     visibleCount: number
     isSingleOverflow: boolean
   }>(() => ({
-    key: classNamesKey,
+    key: labelsKey,
     visibleCount: Math.min(stableClassNames.length, DEFAULT_INITIAL_VISIBLE_COUNT),
     isSingleOverflow: false,
   }))
@@ -373,18 +391,18 @@ export default function EventClassPills({ classNames }: EventClassPillsProps) {
 
       const next = computeClassPillsLayout({ availableWidth, ...metrics })
       setLayout((prev) =>
-        prev.key === classNamesKey &&
+        prev.key === labelsKey &&
         prev.visibleCount === next.visibleCount &&
         prev.isSingleOverflow === next.isSingleOverflow
           ? prev
           : {
-              key: classNamesKey,
+              key: labelsKey,
               visibleCount: next.visibleCount,
               isSingleOverflow: next.isSingleOverflow,
             }
       )
     },
-    [classNamesKey, stableClassNames]
+    [labelsKey, stableClassNames]
   )
 
   useIsomorphicLayoutEffect(() => {
@@ -417,56 +435,75 @@ export default function EventClassPills({ classNames }: EventClassPillsProps) {
       cancelled = true
       unobserve()
     }
-  }, [classNamesKey, stableClassNames, measureLayout])
+  }, [labelsKey, stableClassNames, measureLayout])
 
-  if (stableClassNames.length === 0) {
+  if (stableBadges.length === 0) {
     return null
   }
 
   const activeLayout =
-    layout.key === classNamesKey
+    layout.key === labelsKey
       ? layout
       : {
-          key: classNamesKey,
-          visibleCount: Math.min(stableClassNames.length, DEFAULT_INITIAL_VISIBLE_COUNT),
+          key: labelsKey,
+          visibleCount: Math.min(stableBadges.length, DEFAULT_INITIAL_VISIBLE_COUNT),
           isSingleOverflow: false,
         }
 
   const effectiveVisibleCount = Math.max(
     1,
-    Math.min(activeLayout.visibleCount, stableClassNames.length)
+    Math.min(activeLayout.visibleCount, stableBadges.length)
   )
-  const visibleClasses = stableClassNames.slice(0, effectiveVisibleCount)
-  const hiddenCount = stableClassNames.length - visibleClasses.length
+  const visibleBadges = stableBadges.slice(0, effectiveVisibleCount)
+  const hiddenCount = stableBadges.length - visibleBadges.length
   const isSingleOverflow = effectiveVisibleCount === 1 && activeLayout.isSingleOverflow
-  const shouldShowTooltip = hiddenCount > 0 || isSingleOverflow
-  const tooltipText = stableClassNames.join(', ')
+  const shouldShowOverflowTooltip = hiddenCount > 0 || isSingleOverflow
+  const overflowTooltipText = stableBadges
+    .map((badge) => (badge.hoverTitle ? `${badge.label} (${badge.hoverTitle})` : badge.label))
+    .join(', ')
 
   return (
     <div ref={slotRef} className={styles.classPillsSlot} data-testid="event-class-pills-slot">
       <Tooltip
-        content={tooltipText}
-        disabled={!shouldShowTooltip}
+        content={overflowTooltipText}
+        disabled={!shouldShowOverflowTooltip}
         multiline
         className={styles.classPillsTooltip}
       >
-        <div ref={pillsRef} className={styles.classPills}>
-          {visibleClasses.map((carClass, index) => (
-            <Fragment key={`${carClass}-${index}`}>
+        <div
+          ref={pillsRef}
+          className={`${styles.classPills}${
+            shouldShowOverflowTooltip ? ` ${styles.classPillsClipped}` : ''
+          }`}
+        >
+          {visibleBadges.map((badge, index) => {
+            const pillNode = (
               <span
                 className={`${styles.classPill}${
                   isSingleOverflow ? ` ${styles.classPillTruncate}` : ''
                 }`}
               >
-                {carClass}
+                {badge.label}
               </span>
-              {index < visibleClasses.length - 1 && (
-                <span className={styles.classPillSep} aria-hidden="true">
-                  ,
-                </span>
-              )}
-            </Fragment>
-          ))}
+            )
+
+            return (
+              <Fragment key={`${badge.label}-${index}`}>
+                {!shouldShowOverflowTooltip && badge.hoverTitle ? (
+                  <Tooltip content={badge.hoverTitle} multiline>
+                    {pillNode}
+                  </Tooltip>
+                ) : (
+                  pillNode
+                )}
+                {index < visibleBadges.length - 1 && (
+                  <span className={styles.classPillSep} aria-hidden="true">
+                    ,
+                  </span>
+                )}
+              </Fragment>
+            )
+          })}
           {hiddenCount > 0 && (
             <>
               <span className={styles.classPillMore} aria-hidden="true">

@@ -41,6 +41,9 @@ vi.mock('./TriggerReportButton', () => ({
   default: () => <div data-testid="trigger-report-btn" />,
 }))
 vi.mock('./TeamManagement', () => ({ default: () => <div data-testid="team-management" /> }))
+vi.mock('./CarClassManagement', () => ({
+  default: () => <div data-testid="car-class-management" />,
+}))
 vi.mock('./BackfillNicknamesButton', () => ({
   default: () => <div data-testid="backfill-nicknames-btn" />,
 }))

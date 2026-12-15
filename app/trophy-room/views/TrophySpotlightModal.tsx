@@ -455,12 +455,19 @@ export default function TrophySpotlightModal({
                 <div className={styles.telemetryCell}>
                   <dt className={styles.telemetryLabel}>Car Class</dt>
                   <dd className={styles.telemetryValue}>
-                    <span
-                      className={styles.classDot}
-                      style={{ backgroundColor: classAccent }}
-                      aria-hidden="true"
-                    />
-                    <span>{trimmedCarClass}</span>
+                    <Tooltip
+                      content={item.carClassHoverTitle ?? ''}
+                      disabled={!item.carClassHoverTitle}
+                    >
+                      <span tabIndex={item.carClassHoverTitle ? 0 : undefined}>
+                        <span
+                          className={styles.classDot}
+                          style={{ backgroundColor: classAccent }}
+                          aria-hidden="true"
+                        />{' '}
+                        <span>{trimmedCarClass}</span>
+                      </span>
+                    </Tooltip>
                   </dd>
                 </div>
               )}

@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
+import { buildCarClassAliasLookup, resolveRaceResultCarClass } from '@/lib/car-class-utils'
 import { getClubName } from '@/lib/config'
 import { UserRole } from '@/lib/generated/prisma/enums'
 import prisma from '@/lib/prisma'
@@ -65,7 +66,7 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
   const viewerTimeZone =
     parseTimeZoneCookie(cookieStore.get(TIMEZONE_COOKIE_NAME)?.value) ?? DEFAULT_TIMEZONE
 
-  const [currentUser, results] = await Promise.all([
+  const [currentUser, results, aliasedCarClasses] = await Promise.all([
     prisma.user?.findUnique
       ? prisma.user.findUnique({
           where: { id: userId },
@@ -89,6 +90,14 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
         trackName: true,
         trackConfig: true,
         carClassName: true,
+        carClass: {
+          select: {
+            id: true,
+            name: true,
+            shortName: true,
+            alias: true,
+          },
+        },
         startTime: true,
         raceDurationMins: true,
         lapsComplete: true,
@@ -116,6 +125,12 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       },
       orderBy: [{ startTime: 'desc' }, { subsessionId: 'desc' }, { id: 'asc' }],
     }),
+    typeof prisma.carClass?.findMany === 'function'
+      ? prisma.carClass.findMany({
+          where: { alias: { not: null } },
+          select: { name: true, shortName: true, alias: true },
+        })
+      : Promise.resolve([]),
   ])
 
   const viewerCustomerId =
@@ -123,36 +138,48 @@ export default async function TrophyRoomPage({ searchParams }: Props) {
       ? currentUser.iracingCustomerId
       : (session.user.iracingCustomerId ?? null)
 
+  const carClassAliasLookup = buildCarClassAliasLookup(aliasedCarClasses ?? [])
+
   // Exclude non-trophy races and pass sanitized driver userId so authenticated teammates
   // can link to registered drivers' completed races pages from the Inspect modal
   // (matching Hall of Fame and Team Roster).
   const serializedResults: SerializedTrophyRaceResult[] = results
     .filter((result) => Boolean(getPodiumTier(result) || getDentistryAward(result)))
-    .map((result) => ({
-      ...result,
-      eventId: sanitizeEventId(result.eventId),
-      viewerDrove: result.drivers.some(
-        (driver) =>
-          driver.userId === userId ||
-          (viewerCustomerId !== null && driver.custId === viewerCustomerId)
-      ),
-      drivers: result.drivers.map((driver) => {
-        const safeDriverUserId = sanitizeEventId(driver.userId)
-        return {
-          custId: driver.custId,
-          displayName: driver.displayName,
-          user:
-            driver.user || safeDriverUserId
-              ? {
-                  id: safeDriverUserId ?? undefined,
-                  name: driver.user?.name ?? null,
-                  image: sanitizeAvatarUrl(driver.user?.image),
-                }
-              : null,
-        }
-      }),
-      startTime: result.startTime.toISOString(),
-    }))
+    .map((result) => {
+      const { carClass, ...restResult } = result
+      const resolvedClass = resolveRaceResultCarClass(
+        { carClass, carClassName: result.carClassName },
+        carClassAliasLookup
+      )
+      return {
+        ...restResult,
+        carClassName: resolvedClass.displayName,
+        carClassOriginalName: resolvedClass.originalName,
+        ...(resolvedClass.hoverTitle ? { carClassHoverTitle: resolvedClass.hoverTitle } : {}),
+        eventId: sanitizeEventId(result.eventId),
+        viewerDrove: result.drivers.some(
+          (driver) =>
+            driver.userId === userId ||
+            (viewerCustomerId !== null && driver.custId === viewerCustomerId)
+        ),
+        drivers: result.drivers.map((driver) => {
+          const safeDriverUserId = sanitizeEventId(driver.userId)
+          return {
+            custId: driver.custId,
+            displayName: driver.displayName,
+            user:
+              driver.user || safeDriverUserId
+                ? {
+                    id: safeDriverUserId ?? undefined,
+                    name: driver.user?.name ?? null,
+                    image: sanitizeAvatarUrl(driver.user?.image),
+                  }
+                : null,
+          }
+        }),
+        startTime: result.startTime.toISOString(),
+      }
+    })
 
   return (
     <TrophyRoomClient

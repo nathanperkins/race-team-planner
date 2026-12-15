@@ -3,6 +3,7 @@ import { getClubName } from '@/lib/config'
 import prisma from '@/lib/prisma'
 import { notFound, redirect } from 'next/navigation'
 import { isValidRouteId } from '@/lib/validation'
+import { buildCarClassAliasLookup } from '@/lib/car-class-utils'
 import {
   mergeAndCollapseRegistrations,
   parseRegistrationsSearchParams,
@@ -100,7 +101,7 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
 
   const sortOrder = activeView === 'completed' ? 'desc' : 'asc'
 
-  const [registrations, rawParticipations] = await Promise.all([
+  const [registrations, rawParticipations, aliasedCarClasses] = await Promise.all([
     prisma.registration.findMany({
       where: whereClause,
       select: {
@@ -113,6 +114,7 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
             id: true,
             name: true,
             shortName: true,
+            alias: true,
           },
         },
         team: {
@@ -146,6 +148,7 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                     id: true,
                     name: true,
                     shortName: true,
+                    alias: true,
                   },
                 },
                 races: {
@@ -202,8 +205,10 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
                 },
                 carClass: {
                   select: {
+                    id: true,
                     shortName: true,
                     name: true,
+                    alias: true,
                   },
                 },
               },
@@ -215,6 +220,12 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
             },
           },
         }),
+    typeof prisma.carClass?.findMany === 'function'
+      ? prisma.carClass.findMany({
+          where: { alias: { not: null } },
+          select: { name: true, shortName: true, alias: true },
+        })
+      : Promise.resolve([]),
   ])
 
   // In default Upcoming & Recent view, if a completed registration in the past week belongs
@@ -275,8 +286,10 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
               },
               carClass: {
                 select: {
+                  id: true,
                   shortName: true,
                   name: true,
+                  alias: true,
                 },
               },
             },
@@ -293,11 +306,13 @@ export default async function UserRegistrationsPage({ params, searchParams }: Pr
     }
   }
 
+  const carClassAliasLookup = buildCarClassAliasLookup(aliasedCarClasses ?? [])
   const { items: rawItems, collapsedBackupCount } = mergeAndCollapseRegistrations(
     registrations,
     participations,
     sortOrder,
-    now
+    now,
+    carClassAliasLookup
   )
 
   const items =

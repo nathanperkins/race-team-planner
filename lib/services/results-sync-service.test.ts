@@ -62,6 +62,8 @@ vi.mock('@/lib/prisma', () => ({
     carClass: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
+      createMany: vi.fn(),
+      upsert: vi.fn(),
     },
     registration: {
       findMany: vi.fn(),
@@ -232,6 +234,12 @@ describe('results-sync-service', () => {
       { id: 'cc-gt3', externalId: 2708 },
     ] as never)
     vi.mocked(prisma.carClass.findUnique).mockResolvedValue(null as never)
+    vi.mocked(prisma.carClass.createMany).mockResolvedValue({ count: 1 } as never)
+    vi.mocked(prisma.carClass.upsert).mockImplementation((async (args: {
+      create: { externalId: number }
+    }) => ({
+      id: `cc-auto-${args.create.externalId}`,
+    })) as never)
     vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.registration.updateMany).mockResolvedValue({ count: 0 } as never)
     vi.mocked(prisma.raceResult.findUnique).mockResolvedValue(null as never)
@@ -1134,6 +1142,102 @@ describe('results-sync-service', () => {
           source: RaceResultSource.AUTO_SYNC,
         })
       ).rejects.toThrow(/Invalid subsession startTime/)
+    })
+
+    it('auto-creates missing CarClass rows atomically with createMany(skipDuplicates) + findUnique and updates caches after commit', async () => {
+      const carClassIdByExternalId = new Map<number, string>([[2708, 'cc-gt3']])
+      const carClassDisplayNameByExternalId = new Map<number, string>([[2708, 'GT3']])
+      vi.mocked(prisma.carClass.findUnique).mockResolvedValueOnce({
+        id: 'cc-imsa23',
+        name: 'IMSA23',
+        shortName: 'IMSA23',
+        alias: 'GT3',
+      } as never)
+
+      await upsertRaceResultFromSubsession({
+        subsession: makeSubsession(),
+        teamEntry: makeTeamEntry({
+          carClassId: 4011,
+          carClassName: 'IMSA23',
+          carClassShortName: null,
+        }),
+        source: RaceResultSource.BACKFILL,
+        carClassIdByExternalId,
+        carClassDisplayNameByExternalId,
+      })
+
+      expect(prisma.carClass.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            externalId: 4011,
+            name: 'IMSA23',
+            shortName: 'IMSA23',
+          },
+        ],
+        skipDuplicates: true,
+      })
+      expect(prisma.carClass.findUnique).toHaveBeenCalledWith({
+        where: { externalId: 4011 },
+        select: { id: true, name: true, shortName: true, alias: true },
+      })
+      expect(carClassIdByExternalId.get(4011)).toBe('cc-imsa23')
+      expect(carClassDisplayNameByExternalId.get(4011)).toBe('GT3')
+      expect(prisma.raceResult.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            carClassId: 'cc-imsa23',
+          }),
+        })
+      )
+    })
+
+    it('does not poison carClassIdByExternalId or carClassDisplayNameByExternalId when the transaction rolls back', async () => {
+      const carClassIdByExternalId = new Map<number, string>()
+      const carClassDisplayNameByExternalId = new Map<number, string>()
+      vi.mocked(prisma.carClass.findUnique).mockResolvedValueOnce({
+        id: 'cc-rolled-back',
+        name: 'IMSA23',
+        shortName: 'IMSA23',
+        alias: null,
+      } as never)
+      vi.mocked(prisma.raceResult.upsert).mockRejectedValueOnce(new Error('DB write failed'))
+
+      await expect(
+        upsertRaceResultFromSubsession({
+          subsession: makeSubsession(),
+          teamEntry: makeTeamEntry({
+            carClassId: 4098,
+            carClassName: 'IMSA23',
+            carClassShortName: null,
+          }),
+          source: RaceResultSource.BACKFILL,
+          carClassIdByExternalId,
+          carClassDisplayNameByExternalId,
+        })
+      ).rejects.toThrow('DB write failed')
+
+      expect(carClassIdByExternalId.has(4098)).toBe(false)
+      expect(carClassDisplayNameByExternalId.has(4098)).toBe(false)
+    })
+
+    it('skips auto-creating CarClass rows when carClassId is non-positive, exceeds 32-bit Postgres Int, or carClassName is blank', async () => {
+      await upsertRaceResultFromSubsession({
+        subsession: makeSubsession(),
+        teamEntry: makeTeamEntry({ carClassId: 0, carClassName: 'Unknown' }),
+        source: RaceResultSource.BACKFILL,
+      })
+      await upsertRaceResultFromSubsession({
+        subsession: makeSubsession(),
+        teamEntry: makeTeamEntry({ carClassId: 2_147_483_648, carClassName: 'OverflowClass' }),
+        source: RaceResultSource.BACKFILL,
+      })
+      await upsertRaceResultFromSubsession({
+        subsession: makeSubsession(),
+        teamEntry: makeTeamEntry({ carClassId: 4099, carClassName: '   ' }),
+        source: RaceResultSource.BACKFILL,
+      })
+
+      expect(prisma.carClass.createMany).not.toHaveBeenCalled()
     })
   })
 

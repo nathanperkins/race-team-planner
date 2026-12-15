@@ -1402,4 +1402,85 @@ describe('filterRegistrationItems & getRegistrationOutcomeMeta', () => {
     })
     expect(pendingMeta.tooltip).toContain('Not yet counted toward Apex team participation')
   })
+
+  it('resolves aliased classes and legacy unlinked RaceResult carClassNames, combines filter options, and exposes hover titles', () => {
+    const aliasLookup = new Map([['imsa23', { name: 'IMSA23', shortName: 'IMSA23', alias: 'GT3' }]])
+    const reg = makeReg({
+      id: 'reg-alias',
+      raceId: 'race-alias',
+      carClass: { id: 'cc-gt3-25', name: 'GT3 2025', shortName: 'GT3 25', alias: 'GT3' },
+      race: {
+        id: 'race-alias',
+        eventId: 'evt-alias',
+        startTime: new Date('2026-12-20T14:00:00Z'),
+        endTime: new Date('2026-12-20T18:00:00Z'),
+        teamsAssigned: false,
+        event: {
+          id: 'evt-alias',
+          name: 'Daytona 24h',
+          track: 'Daytona',
+          trackConfig: null,
+          discordTeamsThreadId: null,
+          carClasses: [],
+          races: [],
+          durationMins: 1440,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+        },
+      },
+    })
+    const legacyParticipation = makeParticipation({
+      id: 'p-legacy',
+      subsessionId: 9001,
+      raceId: null,
+      eventId: null,
+      carClass: null,
+      carClassName: 'IMSA23',
+      eventName: 'Sebring 12h 2023',
+      trackName: 'Sebring',
+    })
+
+    const merged = mergeAndCollapseRegistrations(
+      [reg],
+      [legacyParticipation],
+      'desc',
+      NOW,
+      aliasLookup
+    )
+
+    expect(merged.items).toHaveLength(2)
+    expect(merged.items.map((item) => [item.carClassName, item.carClassHoverTitle])).toEqual([
+      ['GT3', 'GT3 2025'],
+      ['GT3', 'IMSA23'],
+    ])
+
+    const filtered = filterRegistrationItems(merged.items, {
+      outcome: 'all',
+      q: '',
+      carClass: 'GT3',
+      team: '',
+    })
+    expect(filtered.availableCarClasses).toEqual(['GT3'])
+    expect(filtered.filteredItems).toHaveLength(2)
+
+    const searchByOriginal = filterRegistrationItems(merged.items, {
+      outcome: 'all',
+      q: 'IMSA23',
+      carClass: '',
+      team: '',
+    })
+    expect(searchByOriginal.filteredItems).toHaveLength(1)
+    expect(searchByOriginal.filteredItems[0].eventName).toBe('Sebring 12h 2023')
+
+    // Backward-compatible ?carClass=IMSA23 bookmark resolves to combined alias 'GT3'
+    const byOriginalBookmark = filterRegistrationItems(merged.items, {
+      outcome: 'all',
+      q: '',
+      carClass: 'IMSA23',
+      team: '',
+    })
+    expect(byOriginalBookmark.resolvedCarClass).toBe('GT3')
+    expect(byOriginalBookmark.filteredItems).toHaveLength(2)
+  })
 })

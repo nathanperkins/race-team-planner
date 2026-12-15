@@ -395,14 +395,24 @@ function MarqueeHeroBanner({
 
           <div className={styles.heroEyebrowRight}>
             {item.carClassName && (
-              <span className={styles.classBadge}>
+              <Tooltip
+                content={item.carClassHoverTitle ?? ''}
+                disabled={!item.carClassHoverTitle}
+                position="bottom"
+                className={styles.classTooltipWrap}
+              >
                 <span
-                  className={styles.classSwatch}
-                  style={{ backgroundColor: classHex }}
-                  aria-hidden="true"
-                />
-                {item.carClassName}
-              </span>
+                  className={`${styles.classBadge} ${item.carClassHoverTitle ? styles.classTooltipTarget : ''}`}
+                  tabIndex={item.carClassHoverTitle ? 0 : undefined}
+                >
+                  <span
+                    className={styles.classSwatch}
+                    style={{ backgroundColor: classHex }}
+                    aria-hidden="true"
+                  />
+                  {item.carClassName}
+                </span>
+              </Tooltip>
             )}
           </div>
         </header>
@@ -461,7 +471,19 @@ function MarqueeHeroBanner({
               <div className={styles.teleBox}>
                 <span className={styles.teleLabel}>FINISH</span>
                 <span className={`${styles.teleVal} ${styles.teleAccent}`}>{finishVal}</span>
-                <span className={styles.teleSub}>{item.carClassName || 'Class'}</span>
+                <Tooltip
+                  content={item.carClassHoverTitle ?? ''}
+                  disabled={!item.carClassHoverTitle}
+                  position="top"
+                  className={styles.classTooltipWrap}
+                >
+                  <span
+                    className={`${styles.teleSub} ${item.carClassHoverTitle ? styles.classTooltipTarget : ''}`}
+                    tabIndex={item.carClassHoverTitle ? 0 : undefined}
+                  >
+                    {item.carClassName || 'Class'}
+                  </span>
+                </Tooltip>
               </div>
               <div className={styles.teleBox}>
                 <span className={styles.teleLabel}>SPLIT SOF</span>
@@ -548,14 +570,24 @@ function TimelinePlaque({
               {item.isMarquee && <span className={styles.marqueeTag}>Special Event</span>}
               <AwardBadges item={item} />
               {item.carClassName && (
-                <span className={`${styles.classBadge} ${styles.classBadgeSm}`}>
+                <Tooltip
+                  content={item.carClassHoverTitle ?? ''}
+                  disabled={!item.carClassHoverTitle}
+                  position="bottom"
+                  className={styles.classTooltipWrap}
+                >
                   <span
-                    className={styles.classSwatch}
-                    style={{ backgroundColor: classHex }}
-                    aria-hidden="true"
-                  />
-                  {item.carClassName}
-                </span>
+                    className={`${styles.classBadge} ${styles.classBadgeSm} ${item.carClassHoverTitle ? styles.classTooltipTarget : ''}`}
+                    tabIndex={item.carClassHoverTitle ? 0 : undefined}
+                  >
+                    <span
+                      className={styles.classSwatch}
+                      style={{ backgroundColor: classHex }}
+                      aria-hidden="true"
+                    />
+                    {item.carClassName}
+                  </span>
+                </Tooltip>
               )}
               {durationLabel && <span className={styles.durationTag}>{durationLabel}</span>}
             </div>

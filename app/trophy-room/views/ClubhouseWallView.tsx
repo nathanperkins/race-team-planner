@@ -416,6 +416,11 @@ function ClubhouseHoverCard({
           {item.trackName}
           {durationText ? ` · ${durationText}` : ''}
         </div>
+        {item.carClassHoverTitle && (
+          <div className={styles.hoverCardClassNote}>
+            Class: {item.carClassName} ({item.carClassHoverTitle})
+          </div>
+        )}
         <div className={styles.hoverCardMetaRow}>
           {item.teamName && <span>{item.teamName}</span>}
           {item.strengthOfField > 0 && <span>· {item.strengthOfField.toLocaleString()} SoF</span>}

@@ -1,4 +1,5 @@
 import type { Prisma } from '@/lib/generated/prisma/client'
+import { buildCarClassAliasLookup, normalizeCarClassLookupKey } from './car-class-utils'
 import prisma from './prisma'
 
 export const EVENT_RACE_RESULT_SELECT = {
@@ -12,6 +13,14 @@ export const EVENT_RACE_RESULT_SELECT = {
   trackName: true,
   trackConfig: true,
   carClassName: true,
+  carClass: {
+    select: {
+      id: true,
+      name: true,
+      shortName: true,
+      alias: true,
+    },
+  },
   teamName: true,
   startTime: true,
   raceDurationMins: true,
@@ -44,8 +53,65 @@ export const EVENT_RACE_RESULT_SELECT = {
   },
 } satisfies Prisma.RaceResultSelect
 
+type LegacyRaceResultShape = {
+  carClassName: string
+  carClass: {
+    id: string
+    name: string
+    shortName: string
+    alias: string | null
+  } | null
+}
+
+/**
+ * Resolves configured aliases for legacy `RaceResult` rows where `carClassId` is `null`
+ * by matching `carClassName` against aliased `CarClass` rows. Only queries the database
+ * when at least one returned result has `carClass === null`.
+ */
+export async function attachLegacyRaceResultCarClassAliases<
+  TEvent extends { raceResults?: LegacyRaceResultShape[] },
+>(events: TEvent[]): Promise<TEvent[]> {
+  const hasLegacyResult = events.some((event) =>
+    event.raceResults?.some((rr) => rr.carClass === null)
+  )
+  if (!hasLegacyResult || typeof prisma.carClass?.findMany !== 'function') {
+    return events
+  }
+
+  const aliasedClasses = await prisma.carClass.findMany({
+    where: { alias: { not: null } },
+    select: { id: true, name: true, shortName: true, alias: true },
+  })
+  if (aliasedClasses.length === 0) {
+    return events
+  }
+
+  const aliasLookup = buildCarClassAliasLookup(aliasedClasses)
+  if (aliasLookup.size === 0) {
+    return events
+  }
+
+  return events.map((event) => {
+    if (!event.raceResults?.some((rr) => rr.carClass === null)) {
+      return event
+    }
+    return {
+      ...event,
+      raceResults: event.raceResults.map((rr) => {
+        if (rr.carClass !== null) return rr
+        const matched = aliasLookup.get(normalizeCarClassLookupKey(rr.carClassName))
+        if (!matched) return rr
+        return {
+          ...rr,
+          carClass: matched,
+        }
+      }),
+    }
+  })
+}
+
 export async function getEvent(eventId: string) {
-  return await prisma.event.findFirst({
+  const event = await prisma.event.findFirst({
     where: { id: eventId },
     include: {
       carClasses: true,
@@ -83,4 +149,8 @@ export async function getEvent(eventId: string) {
       },
     },
   })
+
+  if (!event) return null
+  const [enriched] = await attachLegacyRaceResultCarClassAliases([event])
+  return enriched
 }

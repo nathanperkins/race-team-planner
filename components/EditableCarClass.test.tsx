@@ -177,4 +177,34 @@ describe('EditableCarClass', () => {
     await user.click(currentOption)
     expect(updateRegistrationCarClass).not.toHaveBeenCalled()
   })
+
+  it('derives alias hover tooltip by default and suppresses it when currentCarClassHoverTitle is null', () => {
+    const aliasedClasses = [
+      { id: 'class-1', name: 'IMSA23', shortName: 'IMSA23', alias: 'GT3' },
+      { id: 'class-2', name: 'LMP2', shortName: 'LMP2', alias: null },
+    ]
+
+    const { rerender } = render(
+      <EditableCarClass
+        registrationId="reg-1"
+        currentCarClassId="class-1"
+        currentCarClassShortName="GT3"
+        carClasses={aliasedClasses}
+        readOnly
+      />
+    )
+    expect(screen.getByRole('tooltip')).toHaveTextContent('IMSA23')
+
+    rerender(
+      <EditableCarClass
+        registrationId="reg-1"
+        currentCarClassId="class-1"
+        currentCarClassShortName="GT3"
+        currentCarClassHoverTitle={null}
+        carClasses={aliasedClasses}
+        readOnly
+      />
+    )
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
 })

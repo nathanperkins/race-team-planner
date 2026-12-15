@@ -18,6 +18,7 @@ import {
   type IRacingRace,
   type IRacingTeamMember,
 } from '@/lib/iracing'
+import { getCarClassDisplayName } from '@/lib/car-class-utils'
 import { createLogger } from '@/lib/logger'
 import prisma from '@/lib/prisma'
 import {
@@ -310,7 +311,10 @@ async function syncCarClasses(externalCarClasses: readonly IRacingCarClass[]): P
   const uniqueByExternalId = new Map<number, IRacingCarClass>()
   for (const carClass of externalCarClasses) {
     uniqueByExternalId.set(carClass.carClassId, carClass)
-    carClassNameByExternalId.set(carClass.carClassId, carClass.name)
+    carClassNameByExternalId.set(
+      carClass.carClassId,
+      getCarClassDisplayName({ shortName: carClass.shortName, name: carClass.name })
+    )
   }
 
   if (uniqueByExternalId.size === 0) {
@@ -326,7 +330,7 @@ async function syncCarClasses(externalCarClasses: readonly IRacingCarClass[]): P
   const externalIds = Array.from(uniqueByExternalId.keys())
   const existingRows = await prisma.carClass.findMany({
     where: { externalId: { in: externalIds } },
-    select: { id: true, externalId: true, name: true, shortName: true },
+    select: { id: true, externalId: true, name: true, shortName: true, alias: true },
   })
   const existingByExternalId = new Map(existingRows.map((row) => [row.externalId, row]))
 
@@ -338,11 +342,21 @@ async function syncCarClasses(externalCarClasses: readonly IRacingCarClass[]): P
     const existing = existingByExternalId.get(carClass.carClassId)
     if (!existing) {
       toCreate.push(carClass)
-    } else if (existing.name === carClass.name && existing.shortName === carClass.shortName) {
-      carClassMap.set(carClass.carClassId, existing.id)
-      unchangedCount += 1
     } else {
-      toUpdate.push(carClass)
+      carClassNameByExternalId.set(
+        carClass.carClassId,
+        getCarClassDisplayName({
+          alias: existing.alias,
+          shortName: carClass.shortName,
+          name: carClass.name,
+        })
+      )
+      if (existing.name === carClass.name && existing.shortName === carClass.shortName) {
+        carClassMap.set(carClass.carClassId, existing.id)
+        unchangedCount += 1
+      } else {
+        toUpdate.push(carClass)
+      }
     }
   }
 
@@ -359,12 +373,22 @@ async function syncCarClasses(externalCarClasses: readonly IRacingCarClass[]): P
 
     const createdRows = await prisma.carClass.findMany({
       where: { externalId: { in: toCreate.map((c) => c.carClassId) } },
-      select: { id: true, externalId: true, name: true, shortName: true },
+      select: { id: true, externalId: true, name: true, shortName: true, alias: true },
     })
     const createdByExternalId = new Map(createdRows.map((row) => [row.externalId, row]))
 
     for (const carClass of toCreate) {
       const row = createdByExternalId.get(carClass.carClassId)
+      if (row) {
+        carClassNameByExternalId.set(
+          carClass.carClassId,
+          getCarClassDisplayName({
+            alias: row.alias,
+            shortName: carClass.shortName,
+            name: carClass.name,
+          })
+        )
+      }
       if (!row || row.name !== carClass.name || row.shortName !== carClass.shortName) {
         // Reconcile if concurrently inserted with stale fields or concurrently deleted
         toUpdate.push(carClass)
@@ -388,11 +412,22 @@ async function syncCarClasses(externalCarClasses: readonly IRacingCarClass[]): P
           name: carClass.name,
           shortName: carClass.shortName,
         },
-        select: { id: true, externalId: true },
+        select: { id: true, externalId: true, alias: true },
       })
     )
     for (const row of upserted) {
       carClassMap.set(row.externalId, row.id)
+      const incoming = uniqueByExternalId.get(row.externalId)
+      if (incoming) {
+        carClassNameByExternalId.set(
+          row.externalId,
+          getCarClassDisplayName({
+            alias: row.alias,
+            shortName: incoming.shortName,
+            name: incoming.name,
+          })
+        )
+      }
     }
   }
 
@@ -766,13 +801,17 @@ async function syncEvents(
         wasKnown = true
 
         if (isNewEvent && end > syncNow) {
-          const carClasses = Array.from(
-            new Set(
-              (event.carClassIds || [])
-                .map((id) => carClassNameByExternalId.get(id))
-                .filter((name): name is string => Boolean(name))
-            )
-          ).sort()
+          const seenClassKeys = new Set<string>()
+          const carClasses: string[] = []
+          for (const id of event.carClassIds || []) {
+            const label = carClassNameByExternalId.get(id)?.trim()
+            if (!label) continue
+            const key = label.toLowerCase()
+            if (seenClassKeys.has(key)) continue
+            seenClassKeys.add(key)
+            carClasses.push(label)
+          }
+          carClasses.sort((a, b) => a.localeCompare(b))
 
           const raceTimes = event.races
             .map((r) => new Date(r.startTime))

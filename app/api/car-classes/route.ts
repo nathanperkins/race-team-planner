@@ -22,6 +22,7 @@ export async function GET(request?: Request) {
         id: true,
         name: true,
         shortName: true,
+        alias: true,
         externalId: true,
       },
       orderBy: [{ shortName: 'asc' }, { name: 'asc' }],

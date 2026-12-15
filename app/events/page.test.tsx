@@ -33,6 +33,7 @@ vi.mock('@/lib/prisma', () => ({
     },
     carClass: {
       findMany: vi.fn(),
+      findUnique: vi.fn(),
     },
     event: {
       findMany: vi.fn(),
@@ -219,6 +220,79 @@ describe('EventsPage sorting integration', () => {
     expect(mockEventsClient).toHaveBeenCalledWith(
       expect.objectContaining({
         sort: 'registrations',
+      })
+    )
+  })
+
+  it('expands combined car class aliases to all matching IDs and searches carClass aliases', async () => {
+    const prisma = (await import('@/lib/prisma')).default
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-a', name: 'IMSA23', shortName: 'IMSA23', alias: 'GT3' },
+      { id: 'cc-b', name: 'GT3 2025', shortName: 'GT3 25', alias: 'GT3' },
+    ] as never)
+
+    const jsx = await EventsPage({
+      searchParams: Promise.resolve({ carClass: 'GT3', name: 'GT3' }),
+    })
+    render(jsx)
+
+    expect(prisma.event.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          carClasses: { some: { id: { in: ['cc-a', 'cc-b'] } } },
+          OR: expect.arrayContaining([
+            expect.objectContaining({
+              carClasses: {
+                some: {
+                  OR: expect.arrayContaining([{ alias: { contains: 'GT3', mode: 'insensitive' } }]),
+                },
+              },
+            }),
+          ]),
+        }),
+      })
+    )
+    expect(mockEventFilters).toHaveBeenCalledWith(
+      expect.objectContaining({
+        currentFilters: expect.objectContaining({
+          carClass: 'cc-a',
+        }),
+      })
+    )
+  })
+
+  it('resolves rolled-off carClass ID bookmarks to sibling combined classes via DB lookup', async () => {
+    const prisma = (await import('@/lib/prisma')).default
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-gt3-2025', name: 'GT3 2025', shortName: 'GT3 25', alias: 'GT3' },
+    ] as never)
+    vi.mocked(prisma.carClass.findUnique).mockResolvedValueOnce({
+      name: 'IMSA23',
+      shortName: 'IMSA23',
+      alias: 'GT3',
+    } as never)
+
+    const jsx = await EventsPage({
+      searchParams: Promise.resolve({ carClass: 'cc-imsa23-retired' }),
+    })
+    render(jsx)
+
+    expect(prisma.carClass.findUnique).toHaveBeenCalledWith({
+      where: { id: 'cc-imsa23-retired' },
+      select: { name: true, shortName: true, alias: true },
+    })
+    expect(prisma.event.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          carClasses: { some: { id: 'cc-gt3-2025' } },
+        }),
+      })
+    )
+    expect(mockEventFilters).toHaveBeenCalledWith(
+      expect.objectContaining({
+        currentFilters: expect.objectContaining({
+          carClass: 'cc-gt3-2025',
+        }),
       })
     )
   })

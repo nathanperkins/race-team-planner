@@ -4,6 +4,7 @@ import { useId } from 'react'
 import { ExternalLink, Trophy } from 'lucide-react'
 import Tooltip from '@/components/Tooltip'
 import { useTimeZone } from '@/components/TimeZoneProvider'
+import { resolveRaceResultCarClass, type CarClassNameLike } from '@/lib/car-class-utils'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import {
   DENTISTRY_AWARD_EXPLANATION,
@@ -42,6 +43,8 @@ export interface EventRaceResultItem {
   trackName: string
   trackConfig?: string | null
   carClassName: string
+  carClass?: (CarClassNameLike & { id?: string }) | null
+  carClassHoverTitle?: string
   teamName: string
   startTime: Date | string
   raceDurationMins?: number | null
@@ -154,6 +157,13 @@ export default function EventRaceResults({ raceResults }: EventRaceResultsProps)
             }
           })
 
+          const resolvedClass = resolveRaceResultCarClass({
+            carClass: result.carClass,
+            carClassName: result.carClassName,
+          })
+          const displayCarClassName = resolvedClass.displayName
+          const carClassHoverTitle = result.carClassHoverTitle ?? resolvedClass.hoverTitle
+
           return (
             <article
               key={result.id}
@@ -164,7 +174,14 @@ export default function EventRaceResults({ raceResults }: EventRaceResultsProps)
                 <div className={styles.teamBlock}>
                   <div className={styles.teamTitleRow}>
                     <h3 className={styles.teamName}>{result.teamName}</h3>
-                    <span className={styles.classTag}>{result.carClassName}</span>
+                    <Tooltip content={carClassHoverTitle ?? ''} disabled={!carClassHoverTitle}>
+                      <span
+                        className={styles.classTag}
+                        tabIndex={carClassHoverTitle ? 0 : undefined}
+                      >
+                        {displayCarClassName}
+                      </span>
+                    </Tooltip>
                   </div>
                   <div className={styles.metaSubline} suppressHydrationWarning>
                     {formatRaceDateTime(result.startTime, timeZone)}
@@ -189,14 +206,14 @@ export default function EventRaceResults({ raceResults }: EventRaceResultsProps)
                       aria-label={formatPodiumAccessibleLabel(
                         result.finishPositionInClass,
                         result.carsInClass,
-                        result.carClassName
+                        displayCarClassName
                       )}
                     >
                       <span aria-hidden="true">{PODIUM_MEDAL[podiumTier]}</span>
                       {formatPodiumBadge(
                         result.finishPositionInClass,
                         result.carsInClass,
-                        result.carClassName
+                        displayCarClassName
                       )}
                     </span>
                   )}

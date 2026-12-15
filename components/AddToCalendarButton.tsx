@@ -29,7 +29,7 @@ interface AddToCalendarButtonProps {
   tempValue?: number | null
   tempUnits?: number | null
   relHumidity?: number | null
-  carClasses?: Array<{ name: string; shortName?: string | null }>
+  carClasses?: Array<{ name: string; shortName?: string | null; alias?: string | null }>
   /**
    * When provided, rendered as the trigger button content instead of the
    * default CalendarPlus icon. Use to make an existing pill the trigger.

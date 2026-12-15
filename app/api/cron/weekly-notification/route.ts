@@ -5,6 +5,7 @@ import { createLogger } from '@/lib/logger'
 import { flushTelemetry } from '@/lib/telemetry'
 import { verifyCronAuthorization } from '@/lib/cron-auth'
 import { getMaintenanceState } from '@/lib/maintenance'
+import { getCarClassDisplayName } from '@/lib/car-class-utils'
 
 const logger = createLogger('api-cron-weekly-notification')
 
@@ -67,7 +68,7 @@ export async function GET(request: NextRequest) {
                     },
                   },
                 },
-                carClass: { select: { name: true } },
+                carClass: { select: { name: true, shortName: true, alias: true } },
                 manualDriver: { select: { name: true, image: true } },
               },
             },
@@ -94,7 +95,15 @@ export async function GET(request: NextRequest) {
       // but Registrations definitely have classes.
       // Let's prefer Event.carClasses if available, or fall back to registered classes.
 
-      const registeredClasses = new Set<string>()
+      const registeredClassesByLower = new Map<string, string>()
+      const addClassLabel = (label: string) => {
+        const trimmed = label.trim()
+        if (!trimmed) return
+        const key = trimmed.toLowerCase()
+        if (!registeredClassesByLower.has(key)) {
+          registeredClassesByLower.set(key, trimmed)
+        }
+      }
       // Map user name to object to deduplicate by name but keep info
       const registeredUserMap = new Map<string, { name: string; discordId?: string }>()
       const raceTimes: Date[] = []
@@ -102,7 +111,7 @@ export async function GET(request: NextRequest) {
       event.races.forEach((race) => {
         raceTimes.push(race.startTime)
         race.registrations.forEach((reg) => {
-          registeredClasses.add(reg.carClass.name)
+          addClassLabel(getCarClassDisplayName(reg.carClass))
           if (reg.user?.name) {
             const discordId = reg.user.accounts[0]?.providerAccountId
             registeredUserMap.set(reg.user.name, { name: reg.user.name, discordId })
@@ -113,7 +122,7 @@ export async function GET(request: NextRequest) {
       })
 
       // Also mix in event.carClasses
-      event.carClasses.forEach((cc) => registeredClasses.add(cc.name))
+      event.carClasses.forEach((cc) => addClassLabel(getCarClassDisplayName(cc)))
 
       return {
         name: event.name,
@@ -123,7 +132,7 @@ export async function GET(request: NextRequest) {
         raceTimes: raceTimes,
         tempValue: event.tempValue,
         precipChance: event.precipChance,
-        carClasses: Array.from(registeredClasses).sort(),
+        carClasses: Array.from(registeredClassesByLower.values()).sort(),
         registeredUsers: Array.from(registeredUserMap.values()),
         eventUrl: `${baseUrl}/events?eventId=${event.id}`,
       }

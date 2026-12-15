@@ -482,9 +482,21 @@
 }
 
 /* Sits above the full-card trigger overlay so hover/focus triggers Tooltip */
-.dentistryTooltipWrap {
+.dentistryTooltipWrap,
+.classTooltipWrap {
   position: relative;
   z-index: 3;
+  pointer-events: auto;
+}
+
+.classTooltipTarget {
+  cursor: help;
+}
+
+.classTooltipTarget:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .dualTag {

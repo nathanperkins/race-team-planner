@@ -18,6 +18,7 @@ import {
   type IRacingTeamResultEntry,
 } from '@/lib/iracing'
 import { sendRaceResultNotification } from '@/lib/discord'
+import { getCarClassDisplayName } from '@/lib/car-class-utils'
 import { createLogger } from '@/lib/logger'
 import prisma from '@/lib/prisma'
 import { DENTISTRY_THRESHOLDS, getPodiumTier } from '@/lib/trophy-utils'
@@ -64,6 +65,7 @@ export const REAL_TEAM_WHERE: Prisma.TeamWhereInput = {
 
 const MS_PER_MINUTE = 60 * 1000
 const MS_PER_HOUR = 60 * MS_PER_MINUTE
+const MAX_PG_INT32 = 2_147_483_647
 
 const GENERIC_TRACK_TOKENS = new Set([
   'road',
@@ -250,6 +252,8 @@ export interface UpsertRaceResultInput {
   userIdByCustId?: ReadonlyMap<number, string>
   /** Optional preloaded map of CarClass.externalId -> CarClass.id when `carClass` is omitted. */
   carClassIdByExternalId?: ReadonlyMap<number, string>
+  /** Optional preloaded map of CarClass.externalId -> display name updated after commit on auto-create. */
+  carClassDisplayNameByExternalId?: Map<number, string>
   /** Optional PrismaClient override for integration tests. */
   db?: PrismaClient
 }
@@ -666,6 +670,7 @@ export async function upsertRaceResultFromSubsession(
     qualificationReason,
     userIdByCustId,
     carClassIdByExternalId,
+    carClassDisplayNameByExternalId,
     db = prisma,
   } = input
 
@@ -709,7 +714,14 @@ export async function upsertRaceResultFromSubsession(
   }
   const dedupedDrivers = Array.from(driverMap.values())
 
-  return db.$transaction(async (tx) => {
+  const isValidExternalCarClassId =
+    Number.isSafeInteger(teamEntry.carClassId) &&
+    teamEntry.carClassId > 0 &&
+    teamEntry.carClassId <= MAX_PG_INT32
+
+  const txResult = await db.$transaction(async (tx) => {
+    let autoCreatedCarClass: { externalId: number; id: string; displayName: string } | null = null
+
     const existing = await tx.raceResult.findUnique({
       where: {
         subsessionId_iracingTeamId: {
@@ -752,12 +764,54 @@ export async function upsertRaceResultFromSubsession(
         carClassIdByExternalId.get(teamEntry.carClassId) ?? existing?.carClassId ?? null
     } else if (existing?.carClassId) {
       resolvedCarClassId = existing.carClassId
-    } else {
+    } else if (isValidExternalCarClassId) {
       const dbCarClass = await tx.carClass.findUnique({
         where: { externalId: teamEntry.carClassId },
         select: { id: true },
       })
       resolvedCarClassId = dbCarClass?.id ?? null
+    } else {
+      resolvedCarClassId = null
+    }
+
+    if (
+      !resolvedCarClassId &&
+      carClass === undefined &&
+      isValidExternalCarClassId &&
+      typeof teamEntry.carClassName === 'string' &&
+      teamEntry.carClassName.trim().length > 0 &&
+      typeof tx.carClass?.createMany === 'function' &&
+      typeof tx.carClass?.findUnique === 'function'
+    ) {
+      const trimmedClassName = teamEntry.carClassName.trim()
+      const trimmedShortName = teamEntry.carClassShortName?.trim() || trimmedClassName
+      await tx.carClass.createMany({
+        data: [
+          {
+            externalId: teamEntry.carClassId,
+            name: trimmedClassName,
+            shortName: trimmedShortName,
+          },
+        ],
+        skipDuplicates: true,
+      })
+      const persistedCarClass = await tx.carClass.findUnique({
+        where: { externalId: teamEntry.carClassId },
+        select: { id: true, name: true, shortName: true, alias: true },
+      })
+      if (persistedCarClass) {
+        resolvedCarClassId = persistedCarClass.id
+        autoCreatedCarClass = {
+          externalId: teamEntry.carClassId,
+          id: persistedCarClass.id,
+          displayName:
+            getCarClassDisplayName({
+              alias: persistedCarClass.alias,
+              shortName: persistedCarClass.shortName,
+              name: persistedCarClass.name ?? trimmedClassName,
+            }) || trimmedClassName,
+        }
+      }
     }
 
     const resolvedRaceId = race !== undefined ? (race?.id ?? null) : (existing?.raceId ?? null)
@@ -882,11 +936,38 @@ export async function upsertRaceResultFromSubsession(
     }
 
     return {
-      raceResult,
-      created,
-      driversCount: dedupedDrivers.length,
+      output: {
+        raceResult,
+        created,
+        driversCount: dedupedDrivers.length,
+      },
+      autoCreatedCarClass,
     }
   })
+
+  if (txResult.autoCreatedCarClass) {
+    if (
+      carClassIdByExternalId &&
+      typeof (carClassIdByExternalId as Map<number, string>).set === 'function'
+    ) {
+      ;(carClassIdByExternalId as Map<number, string>).set(
+        txResult.autoCreatedCarClass.externalId,
+        txResult.autoCreatedCarClass.id
+      )
+    }
+    if (
+      carClassDisplayNameByExternalId &&
+      txResult.autoCreatedCarClass.displayName &&
+      typeof carClassDisplayNameByExternalId.set === 'function'
+    ) {
+      carClassDisplayNameByExternalId.set(
+        txResult.autoCreatedCarClass.externalId,
+        txResult.autoCreatedCarClass.displayName
+      )
+    }
+  }
+
+  return txResult.output
 }
 
 type PrismaDbOrTx = Pick<
@@ -2471,7 +2552,7 @@ async function executeRaceResultsSync(
           })
         : Promise.resolve([]),
       db.carClass.findMany({
-        select: { id: true, externalId: true },
+        select: { id: true, externalId: true, name: true, shortName: true, alias: true },
       }),
     ])
 
@@ -2501,6 +2582,19 @@ async function executeRaceResultsSync(
     }
 
     const carClassIdByExternalId = new Map(carClasses.map((cc) => [cc.externalId, cc.id]))
+    const carClassDisplayNameByExternalId = new Map<number, string>()
+    for (const cc of carClasses) {
+      if (typeof cc.name === 'string' || typeof cc.alias === 'string') {
+        const displayName = getCarClassDisplayName({
+          alias: cc.alias,
+          shortName: cc.shortName,
+          name: cc.name ?? '',
+        })
+        if (displayName) {
+          carClassDisplayNameByExternalId.set(cc.externalId, displayName)
+        }
+      }
+    }
 
     if (registeredTeamsByIracingId.size === 0 && activeRaces.length === 0) {
       const durationMs = Math.round(performance.now() - syncStart)
@@ -2679,6 +2773,7 @@ async function executeRaceResultsSync(
           qualificationReason: qualification.qualificationReason,
           userIdByCustId,
           carClassIdByExternalId,
+          carClassDisplayNameByExternalId,
           db,
         })
 
@@ -2714,7 +2809,9 @@ async function executeRaceResultsSync(
               eventName: upsertRes.raceResult.eventName,
               trackName: upsertRes.raceResult.trackName,
               trackConfig: upsertRes.raceResult.trackConfig,
-              carClassName: upsertRes.raceResult.carClassName,
+              carClassName:
+                carClassDisplayNameByExternalId.get(teamEntry.carClassId) ||
+                upsertRes.raceResult.carClassName,
               teamName: upsertRes.raceResult.teamName,
               subsessionId: upsertRes.raceResult.subsessionId,
               startTime: upsertRes.raceResult.startTime,

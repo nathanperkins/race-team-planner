@@ -1,3 +1,5 @@
+import { deduplicateCarClassNames } from '@/lib/car-class-utils'
+
 export interface CalendarEventInput {
   uid: string
   title: string
@@ -16,7 +18,7 @@ export interface CalendarDescriptionInput {
   tempValue?: number | null
   tempUnits?: number | null
   relHumidity?: number | null
-  carClasses?: Array<{ name: string; shortName?: string | null }>
+  carClasses?: Array<{ name: string; shortName?: string | null; alias?: string | null }>
   appUrl: string
   discordUrl?: string | null
   timeZone?: string
@@ -59,8 +61,10 @@ export function buildCalendarDescription(input: CalendarDescriptionInput): strin
   if (meta.length > 0) lines.push(meta.join(' | '))
 
   if (input.carClasses && input.carClasses.length > 0) {
-    const names = input.carClasses.map((c) => c.shortName || c.name).join(', ')
-    lines.push(`Classes: ${names}`)
+    const names = deduplicateCarClassNames(input.carClasses).join(', ')
+    if (names) {
+      lines.push(`Classes: ${names}`)
+    }
   }
 
   lines.push('')

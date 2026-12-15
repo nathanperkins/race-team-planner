@@ -1,4 +1,5 @@
 import pRetry, { AbortError } from 'p-retry'
+import { getCarClassDisplayName } from '@/lib/car-class-utils'
 import { appTitle, appLocale, appTimeZone } from './config'
 import {
   NewEventNotificationData,
@@ -2039,7 +2040,7 @@ export async function refreshAllTeamThreads(
       name: string
       alias: string | null
       iracePlanUrl?: string | null
-      carClass: { name: string; shortName?: string | null } | null
+      carClass: { name: string; shortName?: string | null; alias?: string | null } | null
       registrations: Array<{
         id: string
         user: {
@@ -2089,9 +2090,7 @@ export async function refreshAllTeamThreads(
     const teamAlias = team ? team.alias : fallbackTeam!.alias
     const raceStartTime = team?.raceStartTime ?? primaryRace.startTime
     const carClassName =
-      team?.carClass?.shortName?.trim() ||
-      team?.carClass?.name ||
-      options?.fallbackCarClassByTeamId?.[teamId]
+      getCarClassDisplayName(team?.carClass) || options?.fallbackCarClassByTeamId?.[teamId]
     const memberNames = team
       ? team.registrations.map((reg) => reg.user?.name || reg.manualDriver?.name || 'Unknown')
       : []

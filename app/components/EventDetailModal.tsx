@@ -46,6 +46,7 @@ import AddToCalendarButton from '@/components/AddToCalendarButton'
 import Tooltip from '@/components/Tooltip'
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import TimeZoneSelector from '@/components/TimeZoneSelector'
+import { deduplicateCarClassBadges } from '@/lib/car-class-utils'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import { resolveRaceTeamThreads } from '@/lib/discord-thread-map'
 import type { OverlappingRaceInfo } from '@/lib/registration-utils'
@@ -544,10 +545,19 @@ export default function EventDetailModal({
             {event.carClasses.length > 0 && (
               <div className={styles.carClassSection}>
                 <div className={styles.carClassList}>
-                  {event.carClasses.map((cc) => (
-                    <span key={cc.id} className={styles.carClassTag}>
-                      <Car size={14} /> {cc.shortName || cc.name}
-                    </span>
+                  {deduplicateCarClassBadges(event.carClasses).map((badge) => (
+                    <Tooltip
+                      key={badge.label}
+                      content={badge.hoverTitle ?? ''}
+                      disabled={!badge.hoverTitle}
+                    >
+                      <span
+                        className={styles.carClassTag}
+                        tabIndex={badge.hoverTitle ? 0 : undefined}
+                      >
+                        <Car size={14} /> {badge.label}
+                      </span>
+                    </Tooltip>
                   ))}
                 </div>
               </div>
@@ -613,6 +623,7 @@ export default function EventDetailModal({
                       id: cc.id,
                       name: cc.name,
                       shortName: cc.shortName,
+                      alias: cc.alias,
                     }))}
                     onDropdownToggle={(open) => handleDropdownToggle(race.id, open)}
                     discordGuildId={discordGuildId}
