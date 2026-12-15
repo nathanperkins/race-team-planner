@@ -24,6 +24,7 @@ gh stack rebase && gh stack push            # Cascade-rebase stack onto main and
 - **Proactive Versioning & Changelog**: Manage version numbers and `CHANGELOG.md` continuously as work lands so the branch is always release-ready without a separate finalize-changelog PR:
   - On the first PR targeting a new milestone version, bump `package.json` and `package-lock.json` to that milestone version and add its section to `CHANGELOG.md` **already finalized as if releasing the same day** (current day's release date, issue count + milestone link, and `### Highlights`).
   - On every feature/fix PR in the milestone, add a concise bullet to `CHANGELOG.md` and keep the release date, issue count, and `### Highlights` up to date (keep security-related entries high-level without disclosing vulnerability details, and omit fixes to unreleased features).
+  - **Keep entries short and user-facing**: each bullet is a bold title + 1–2 short sentences + issue link + `by [Nathan]` — no file paths, function names, migration IDs, env/Terraform details, or test counts (those belong in the PR). `### Highlights` is one intro line plus at most ~5 brief bullets, never a long paragraph.
   - At release time, simply cut the release branch/tag directly if the date and count are already current.
 - Release conventions: release branches are named `v1.x`, tags are annotated `v1.x.y`, and releases are published via `gh release create`.
 
