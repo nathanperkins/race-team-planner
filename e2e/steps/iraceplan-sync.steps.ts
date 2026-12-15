@@ -55,15 +55,29 @@ Given(
 )
 
 Given(
-  'iRacePlan returns multiple conflicting team plannings matching that same team, timeslot window, and track',
+  'iRacePlan returns multiple conflicting team plannings that remain ambiguous for that team, timeslot window, track, and event name',
   async () => {
     pending()
   }
 )
 
-Given('the iRacePlan integration is unconfigured or unavailable', async () => {
+Given('the iRacePlan integration is not configured', async () => {
   pending()
 })
+
+Given(
+  'an upcoming race team slot with an existing strategy link and another slot without a link',
+  async () => {
+    pending()
+  }
+)
+
+Given(
+  'the iRacePlan integration is configured but the external service fails or is rate-limited',
+  async () => {
+    pending()
+  }
+)
 
 Given(
   'completed past race team slots including missing links and an existing manually entered link',
@@ -80,6 +94,10 @@ Given(
 )
 
 Given('iRacePlan auto-sync is enabled for upcoming teams', async () => {
+  pending()
+})
+
+Given('iRacePlan auto-sync is disabled for upcoming teams', async () => {
   pending()
 })
 
@@ -129,7 +147,18 @@ Then('the race team slot remains without a strategy link', async () => {
   pending()
 })
 
-Then('the sync completes gracefully without error', async () => {
+Then('the sync completes as a clean silent no-op with no errors or alerts', async () => {
+  pending()
+})
+
+Then(
+  'the sync failure is visibly recorded for admin sync status, manual sync feedback, and sustained failure alerting',
+  async () => {
+    pending()
+  }
+)
+
+Then('event sync and results sync are not aborted', async () => {
   pending()
 })
 
@@ -155,10 +184,10 @@ Then(
   }
 )
 
-Then('I can enter and save a manual iRacePlan strategy link', async () => {
+Then('I do not see the iRacePlan auto-sync callout', async () => {
   pending()
 })
 
-Then('the auto-sync callout is hidden when iRacePlan auto-sync is disabled', async () => {
+Then('I can enter and save a manual iRacePlan strategy link', async () => {
   pending()
 })

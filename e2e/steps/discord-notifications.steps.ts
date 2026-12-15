@@ -913,3 +913,41 @@ Then(
     expect(fieldByName.get('⚠️ iRacing Team Invites Needed')).toContain('**Core Endurance Team**')
   }
 )
+
+const PENDING_IRACEPLAN_IMPLEMENTATION = 'Pending implementation (#417)'
+
+function pendingIracePlan(): never {
+  throw new Error(PENDING_IRACEPLAN_IMPLEMENTATION)
+}
+
+Given('an upcoming race team slot with an existing Discord team thread', async () => {
+  pendingIracePlan()
+})
+
+When(
+  'its iRacePlan strategy link is added, updated, or cleared by an admin or auto-sync',
+  async () => {
+    pendingIracePlan()
+  }
+)
+
+Then(
+  'the team thread overview and action buttons are refreshed to reflect the current strategy link',
+  async () => {
+    pendingIracePlan()
+  }
+)
+
+Then(
+  'a silent strategy link change notification message without everyone or here pings is posted in the team thread',
+  async () => {
+    pendingIracePlan()
+  }
+)
+
+Then(
+  'unchanged repeat syncs and historical past-race backfills post no team thread notification',
+  async () => {
+    pendingIracePlan()
+  }
+)

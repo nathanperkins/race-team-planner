@@ -34,17 +34,26 @@ Feature: iRacePlan strategy link auto-sync
   @fixme
   Scenario: Ambiguous matches skip auto-linking instead of guessing the wrong strategy plan
     Given an upcoming race team slot without an iRacePlan strategy link
-    And iRacePlan returns multiple conflicting team plannings matching that same team, timeslot window, and track
+    And iRacePlan returns multiple conflicting team plannings that remain ambiguous for that team, timeslot window, track, and event name
     When iRacePlan strategy link sync runs for upcoming races
     Then the race team slot remains without a strategy link
     And no Discord team thread refresh or discovery message is queued
 
   @fixme
-  Scenario: Sync fails soft when iRacePlan integration is unconfigured or unavailable
+  Scenario: Unconfigured iRacePlan integration performs a clean silent no-op
     Given an upcoming race team slot without an iRacePlan strategy link
-    And the iRacePlan integration is unconfigured or unavailable
+    And the iRacePlan integration is not configured
     When iRacePlan strategy link sync runs for upcoming races
-    Then the sync completes gracefully without error
+    Then the sync completes as a clean silent no-op with no errors or alerts
+    And no race team strategy links are modified
+
+  @fixme
+  Scenario: External iRacePlan API failure is visibly reported to admins without blocking other syncs or modifying links
+    Given an upcoming race team slot with an existing strategy link and another slot without a link
+    And the iRacePlan integration is configured but the external service fails or is rate-limited
+    When iRacePlan strategy link sync runs for upcoming races
+    Then the sync failure is visibly recorded for admin sync status, manual sync feedback, and sustained failure alerting
+    And event sync and results sync are not aborted
     And no race team strategy links are modified
 
   @fixme
@@ -57,10 +66,17 @@ Feature: iRacePlan strategy link auto-sync
     And zero Discord team thread updates or discovery messages are queued
 
   @fixme
-  Scenario: Admin can still enter a strategy link manually and sees the auto-sync callout only when enabled
+  Scenario: Admin editing a strategy link sees the auto-sync callout when iRacePlan auto-sync is enabled
     Given I am signed in as "Alice"
     And iRacePlan auto-sync is enabled for upcoming teams
     When I open the team strategy link editor on an upcoming event
     Then I see the iRacePlan auto-sync callout explaining that links sync automatically and manual entries are preserved
     And I can enter and save a manual iRacePlan strategy link
-    And the auto-sync callout is hidden when iRacePlan auto-sync is disabled
+
+  @fixme
+  Scenario: Admin editing a strategy link does not see the auto-sync callout when iRacePlan auto-sync is disabled
+    Given I am signed in as "Alice"
+    And iRacePlan auto-sync is disabled for upcoming teams
+    When I open the team strategy link editor on an upcoming event
+    Then I do not see the iRacePlan auto-sync callout
+    And I can enter and save a manual iRacePlan strategy link
