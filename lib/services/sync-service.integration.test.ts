@@ -280,6 +280,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
         endTime: '2027-01-18T00:00:00.000Z',
         track: 'Daytona International Speedway',
         trackConfig: 'Road Course',
+        iracingTrackId: 192,
         description: 'Annual 24-hour endurance race at Daytona',
         carClassIds: [101, 102],
         licenseGroup: 4,
@@ -336,6 +337,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
         endTime: '2027-03-21T16:00:00.000Z',
         track: 'Sebring International Raceway',
         trackConfig: 'International',
+        iracingTrackId: 95,
         description: '12 hours of Sebring',
         carClassIds: [101, 103],
         licenseGroup: 4,
@@ -491,6 +493,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
     })
     expect(dbDaytona.carClasses.map((c) => c.externalId)).toEqual([101, 102])
     expect(dbDaytona.races.map((r) => r.externalId)).toEqual(['race-d1', 'race-d2', 'race-d3'])
+    expect(dbDaytona.iracingTrackId).toBe(192)
     expect(dbDaytona.relHumidity).toBeNull()
     expect(dbDaytona.skies).toBeNull()
 
@@ -503,6 +506,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
     })
     expect(dbSebring.carClasses.map((c) => c.externalId)).toEqual([101, 103])
     expect(dbSebring.races.map((r) => r.externalId)).toEqual(['race-s1', 'race-s2'])
+    expect(dbSebring.iracingTrackId).toBe(95)
 
     const [dbAlice, dbBob, dbCharlie, dbUnlinked] = await Promise.all([
       testPrisma.user.findUniqueOrThrow({
@@ -683,6 +687,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
         endTime: '2027-07-11T12:00:00.000Z',
         track: 'Circuit de Spa-Francorchamps',
         trackConfig: 'Grand Prix Pits',
+        iracingTrackId: 163,
         description: '24 Hours of Spa',
         carClassIds: [101],
         durationMins: 1440,
@@ -809,6 +814,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
       where: { externalId: 'ir-spa-24' },
       include: { carClasses: true, races: true },
     })
+    expect(dbSpa.iracingTrackId).toBe(163)
     expect(dbSpa.carClasses.map((c) => c.externalId)).toEqual([101])
     expect(dbSpa.races.map((r) => r.externalId)).toEqual(['race-spa-1'])
 

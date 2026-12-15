@@ -1055,6 +1055,380 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
     expect(prisma.race.upsert).not.toHaveBeenCalled()
   })
 
+  it('persists iracingTrackId on create/update and triggers metadata change when backfilled from null (skipping when unchanged)', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([{ carClassId: 1, name: 'GT3', shortName: 'GT3' }])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+      { id: 'cc-gt3', externalId: 1, name: 'GT3', shortName: 'GT3' },
+    ] as never)
+
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      // New event with valid iracingTrackId
+      {
+        externalId: 'ir_444_5123_w1',
+        name: 'Daytona 24h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: 192,
+        description: 'Endurance',
+        carClassIds: [1],
+        races: [{ externalId: 'r-daytona', startTime: futureStart, endTime: futureEnd }],
+      },
+      // Existing event missing iracingTrackId -> should trigger upsert
+      {
+        externalId: 'ir_444_5123_w2',
+        name: 'Sebring 12h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Sebring International Raceway',
+        trackConfig: 'International',
+        iracingTrackId: 95,
+        description: 'Endurance',
+        carClassIds: [1],
+        races: [{ externalId: 'r-sebring', startTime: futureStart, endTime: futureEnd }],
+      },
+      // Existing event already matching iracingTrackId -> should skip DB write
+      {
+        externalId: 'ir_444_5123_w3',
+        name: 'Spa 24h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Circuit de Spa-Francorchamps',
+        trackConfig: 'Grand Prix Pits',
+        iracingTrackId: 163,
+        description: 'Endurance',
+        carClassIds: [1],
+        races: [{ externalId: 'r-spa', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'db-sebring',
+        externalId: 'ir_444_5123_w2',
+        name: 'Sebring 12h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Sebring International Raceway',
+        trackConfig: 'International',
+        iracingTrackId: null,
+        description: 'Endurance',
+        licenseGroup: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        seriesId: null,
+        seasonId: null,
+        sportingRuleset: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            externalId: 'r-sebring',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-sebring',
+          },
+        ],
+      },
+      {
+        id: 'db-spa',
+        externalId: 'ir_444_5123_w3',
+        name: 'Spa 24h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Circuit de Spa-Francorchamps',
+        trackConfig: 'Grand Prix Pits',
+        iracingTrackId: 163,
+        description: 'Endurance',
+        licenseGroup: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        seriesId: null,
+        seasonId: null,
+        sportingRuleset: null,
+        carClasses: [{ id: 'cc-gt3' }],
+        races: [
+          {
+            externalId: 'r-spa',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-spa',
+          },
+        ],
+      },
+    ] as never)
+
+    vi.mocked(prisma.event.upsert).mockImplementation((async (args: {
+      where: { externalId: string }
+    }) => ({ id: `db-${args.where.externalId}` })) as never)
+    vi.mocked(prisma.race.upsert).mockResolvedValue({} as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    expect(prisma.event.upsert).toHaveBeenCalledTimes(2)
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ir_444_5123_w1' },
+        create: expect.objectContaining({ iracingTrackId: 192 }),
+        update: expect.objectContaining({ iracingTrackId: 192 }),
+      })
+    )
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ir_444_5123_w2' },
+        create: expect.objectContaining({ iracingTrackId: 95 }),
+        update: expect.objectContaining({ iracingTrackId: 95 }),
+      })
+    )
+  })
+
+  it('preserves existing iracingTrackId when incoming schedule omits it and rejects invalid/non-positive track_id safely', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      // Existing event where incoming schedule omits iracingTrackId, while tempValue changes
+      {
+        externalId: 'ir_444_5123_w10',
+        name: 'Monza 6h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Autodromo Nazionale Monza',
+        trackConfig: 'Grand Prix',
+        iracingTrackId: null,
+        tempValue: 76,
+        description: 'Endurance',
+        carClassIds: [],
+        races: [{ externalId: 'r-monza', startTime: futureStart, endTime: futureEnd }],
+      },
+      // Existing event where only invalid track_id is provided -> should NOT overwrite or trigger update
+      {
+        externalId: 'ir_444_5123_w11',
+        name: 'Watkins 6h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Watkins Glen International',
+        trackConfig: 'Boot',
+        iracingTrackId: -99,
+        description: 'Endurance',
+        carClassIds: [],
+        races: [{ externalId: 'r-wg', startTime: futureStart, endTime: futureEnd }],
+      },
+      // New event with invalid zero/overflowing track_id -> should omit iracingTrackId on create/update
+      {
+        externalId: 'ir_444_5123_w12',
+        name: 'Invalid Track Event',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Mystery Track',
+        iracingTrackId: 2_147_483_648,
+        description: 'Endurance',
+        carClassIds: [],
+        races: [],
+      },
+    ])
+
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'db-monza',
+        externalId: 'ir_444_5123_w10',
+        name: 'Monza 6h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Autodromo Nazionale Monza',
+        trackConfig: 'Grand Prix',
+        iracingTrackId: 239,
+        tempValue: 70,
+        description: 'Endurance',
+        licenseGroup: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        seriesId: null,
+        seasonId: null,
+        sportingRuleset: null,
+        carClasses: [],
+        races: [
+          {
+            externalId: 'r-monza',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-monza',
+          },
+        ],
+      },
+      {
+        id: 'db-wg',
+        externalId: 'ir_444_5123_w11',
+        name: 'Watkins 6h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Watkins Glen International',
+        trackConfig: 'Boot',
+        iracingTrackId: 433,
+        tempValue: null,
+        description: 'Endurance',
+        licenseGroup: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        seriesId: null,
+        seasonId: null,
+        sportingRuleset: null,
+        carClasses: [],
+        races: [
+          {
+            externalId: 'r-wg',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-wg',
+          },
+        ],
+      },
+    ] as never)
+
+    vi.mocked(prisma.event.upsert).mockImplementation((async (args: {
+      where: { externalId: string }
+    }) => ({ id: `db-${args.where.externalId}` })) as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    // Watkins (unchanged except invalid -99 track_id) is skipped completely!
+    expect(prisma.event.upsert).toHaveBeenCalledTimes(2)
+
+    const monzaCall = vi
+      .mocked(prisma.event.upsert)
+      .mock.calls.find((call) => call[0].where.externalId === 'ir_444_5123_w10')
+    expect(monzaCall).toBeDefined()
+    expect(monzaCall?.[0].update).not.toHaveProperty('iracingTrackId')
+    expect(monzaCall?.[0].create).not.toHaveProperty('iracingTrackId')
+
+    const invalidCall = vi
+      .mocked(prisma.event.upsert)
+      .mock.calls.find((call) => call[0].where.externalId === 'ir_444_5123_w12')
+    expect(invalidCall).toBeDefined()
+    expect(invalidCall?.[0].update).not.toHaveProperty('iracingTrackId')
+    expect(invalidCall?.[0].create).not.toHaveProperty('iracingTrackId')
+  })
+
+  it('updates an already-populated iracingTrackId when changed (191 -> 192) and preserves it across duplicate externalId entries in the same batch', async () => {
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      // Existing event whose track_id changed from Oval (191) to Road Course (192)
+      {
+        externalId: 'ir_444_5123_w20',
+        name: 'Daytona 24h',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: 192,
+        description: 'Endurance',
+        carClassIds: [],
+        races: [{ externalId: 'r-daytona-20', startTime: futureStart, endTime: futureEnd }],
+      },
+      // Duplicate externalId in same batch: 1st sets iracingTrackId=192, 2nd omits it (same metadata & race)
+      {
+        externalId: 'ir_444_5123_w21',
+        name: 'Daytona Duplicate Batch',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: 192,
+        description: 'Endurance',
+        carClassIds: [],
+        races: [{ externalId: 'r-dup-1', startTime: futureStart, endTime: futureEnd }],
+      },
+      {
+        externalId: 'ir_444_5123_w21',
+        name: 'Daytona Duplicate Batch',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: null,
+        description: 'Endurance',
+        carClassIds: [],
+        races: [{ externalId: 'r-dup-1', startTime: futureStart, endTime: futureEnd }],
+      },
+    ])
+
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      {
+        id: 'db-daytona-20',
+        externalId: 'ir_444_5123_w20',
+        name: 'Daytona 24h',
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: 191,
+        description: 'Endurance',
+        licenseGroup: null,
+        tempValue: null,
+        tempUnits: null,
+        relHumidity: null,
+        skies: null,
+        precipChance: null,
+        durationMins: null,
+        raceWeekNum: null,
+        seriesId: null,
+        seasonId: null,
+        sportingRuleset: null,
+        carClasses: [],
+        races: [
+          {
+            externalId: 'r-daytona-20',
+            startTime: new Date(futureStart),
+            endTime: new Date(futureEnd),
+            eventId: 'db-daytona-20',
+          },
+        ],
+      },
+    ] as never)
+
+    vi.mocked(prisma.event.upsert).mockImplementation((async (args: {
+      where: { externalId: string }
+    }) => ({ id: `db-${args.where.externalId}` })) as never)
+    vi.mocked(prisma.race.upsert).mockResolvedValue({} as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result.success).toBe(true)
+    // w20 updated once (191 -> 192); w21 upserted once on 1st entry, skipped as unchanged on 2nd entry
+    expect(prisma.event.upsert).toHaveBeenCalledTimes(2)
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ir_444_5123_w20' },
+        update: expect.objectContaining({ iracingTrackId: 192 }),
+      })
+    )
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ir_444_5123_w21' },
+        create: expect.objectContaining({ iracingTrackId: 192 }),
+        update: expect.objectContaining({ iracingTrackId: 192 }),
+      })
+    )
+  })
+
   it('bounds concurrent event upserts to SYNC_DB_CONCURRENCY while serializing duplicate externalIds', async () => {
     const events = Array.from({ length: 10 }, (_, i) => ({
       externalId: `ev-${i}`,

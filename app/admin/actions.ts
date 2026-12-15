@@ -507,13 +507,17 @@ export async function updateCustomEvent(prevState: State, formData: FormData): P
     // Verify event is editable (not synced)
     const existingEvent = await prisma.event.findUnique({
       where: { id: eventId },
-      select: { externalId: true },
+      select: { externalId: true, track: true, trackConfig: true },
     })
 
     if (!existingEvent) return { message: 'Event not found.' }
     if (existingEvent.externalId) {
       return { message: 'Cannot edit synced events. These are managed automatically.' }
     }
+
+    const trackChanged =
+      existingEvent.track !== data.track ||
+      (existingEvent.trackConfig ?? null) !== (data.trackConfig ?? null)
 
     // Calculate end time based on duration (default to 1 hour if not provided)
     const duration = data.durationMins ? data.durationMins : 60
@@ -535,6 +539,7 @@ export async function updateCustomEvent(prevState: State, formData: FormData): P
           name: data.name,
           track: data.track,
           trackConfig: data.trackConfig,
+          ...(trackChanged ? { iracingTrackId: null } : {}),
           description: data.description,
           durationMins: data.durationMins,
           licenseGroup: data.licenseGroup,
