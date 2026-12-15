@@ -1086,7 +1086,7 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
     expect(screen.queryByText('Older Unrelated Event')).not.toBeInTheDocument()
   })
 
-  it('renders both DNS and legacy NO_TEAM_FORMED rows uniformly as Did Not Race with consistent tooltip and matches both under outcome=did-not-race (#445)', async () => {
+  it('renders both explicit DNS and EXHAUSTED null-outcome rows uniformly as Did Not Race with consistent tooltip and matches both under outcome=did-not-race', async () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
     const { RegistrationOutcome, ResultsSyncStatus } = await import('@/lib/generated/prisma/enums')
@@ -1128,15 +1128,15 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
         },
       },
       {
-        id: 'reg-legacy-no-team',
-        raceId: 'race-legacy-no-team',
+        id: 'reg-exhausted-dns',
+        raceId: 'race-exhausted-dns',
         carClassId: 'cc-gt3',
         teamId: null,
-        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+        resultOutcome: null,
         carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3' },
         team: null,
         race: {
-          id: 'race-legacy-no-team',
+          id: 'race-exhausted-dns',
           eventId: 'evt-brands',
           startTime: new Date('2026-11-27T14:00:00Z'),
           endTime: new Date('2026-11-27T16:00:00Z'),
@@ -1197,14 +1197,12 @@ describe('Verified iRacing race participations on Completed Registrations (#343)
     render(jsx)
 
     expect(screen.getByRole('option', { name: 'Did Not Race' })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: /No Team Formed/i })).not.toBeInTheDocument()
     expect(screen.getByText('Showing 2 of 3')).toBeInTheDocument()
 
     const table = within(screen.getByRole('table'))
     expect(table.getByText('Silverstone 3hr')).toBeInTheDocument()
     expect(table.getByText('Brands Hatch 2hr')).toBeInTheDocument()
     expect(table.queryByText('Suzuka 2hr')).not.toBeInTheDocument()
-    expect(table.queryByText('No Team Formed')).not.toBeInTheDocument()
     expect(table.getAllByText('Did Not Race')).toHaveLength(2)
 
     const tooltips = table.getAllByRole('tooltip')

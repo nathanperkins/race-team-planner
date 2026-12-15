@@ -544,9 +544,8 @@ export interface OutcomeRaceResultRef {
  * Computes the authoritative `RegistrationOutcome` for a single user registration
  * when its race is finalized (`COMPLETE` or `EXHAUSTED` with no fetch errors).
  *
- * Returns one of the 4 active finalized outcomes (`VERIFIED`, `SOLO_RACE`,
- * `NO_SRG_TEAMMATE`, `DNS`). Deprecated `NO_TEAM_FORMED` is no longer written
- * (#445; enum removal tracked in #447).
+ * Returns one of the 4 finalized outcomes (`VERIFIED`, `SOLO_RACE`,
+ * `NO_SRG_TEAMMATE`, `DNS`).
  */
 export function computeRegistrationOutcome(params: {
   raceId: string

@@ -72,7 +72,7 @@ export default async function RosterPage({ searchParams }: Props) {
     },
   })
 
-  // Process counts and sort (strictly counting qualifying SRG team finishes, excluding DNS/No Team Formed/non-qualifying/backups)
+  // Process counts and sort (strictly counting qualifying SRG team finishes, excluding DNS/non-qualifying/backups)
   const now = new Date()
   const users = usersData.map((user) => {
     const completedRegistrations = user.registrations.filter((r) => r.race.endTime <= now)

@@ -428,8 +428,8 @@ export interface QualifyingParticipationCountInput {
 
 /**
  * Counts qualifying SRG team race finishes for `/roster`, strictly excluding
- * non-qualifying results (`SOLO_RACE`, `NO_SRG_TEAMMATE`), non-races (`DNS`,
- * `NO_TEAM_FORMED`), unfinalized `Pending Sync` registrations, and collapsed backup
+ * non-qualifying results (`SOLO_RACE`, `NO_SRG_TEAMMATE`), non-races (`DNS`),
+ * unfinalized `Pending Sync` registrations, and collapsed backup
  * timeslots while deduplicating matched registrations and counting standalone/imported
  * qualifying results.
  */

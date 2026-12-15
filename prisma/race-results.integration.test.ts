@@ -6,6 +6,7 @@
  *
  * Run with: npm run db:test && npm run test:integration
  */
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -631,7 +632,7 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     })
     expect(sweepLog.source).toBe(SyncSource.RESULTS_SWEEP)
 
-    // Verify Registration.resultOutcome defaults to null and accepts all 5 enum variants
+    // Verify Registration.resultOutcome defaults to null and accepts all 4 enum variants
     const user = await testPrisma.user.create({
       data: { email: 'outcome@example.com', name: 'Outcome Driver', iracingCustomerId: 881001 },
     })
@@ -666,7 +667,6 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     for (const outcome of [
       RegistrationOutcome.VERIFIED,
       RegistrationOutcome.DNS,
-      RegistrationOutcome.NO_TEAM_FORMED,
       RegistrationOutcome.SOLO_RACE,
       RegistrationOutcome.NO_SRG_TEAMMATE,
     ]) {
@@ -676,6 +676,31 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
       })
       expect(updatedReg.resultOutcome).toBe(outcome)
     }
+
+    // Verify PostgreSQL RegistrationOutcome enum has exactly the 4 active values
+    const pgEnumRows = await testPrisma.$queryRaw<Array<{ enumlabel: string }>>`
+      SELECT e.enumlabel
+      FROM pg_enum e
+      JOIN pg_type t ON e.enumtypid = t.oid
+      JOIN pg_namespace n ON n.oid = t.typnamespace
+      WHERE n.nspname = current_schema()
+        AND t.typname = 'RegistrationOutcome'
+      ORDER BY e.enumsortorder
+    `
+    expect(pgEnumRows.map((row) => row.enumlabel)).toEqual([
+      'VERIFIED',
+      'DNS',
+      'SOLO_RACE',
+      'NO_SRG_TEAMMATE',
+    ])
+
+    // Verify enum-removal migration SQL is safely idempotent if re-executed
+    const removeOutcomeMigrationPath = path.resolve(
+      process.cwd(),
+      'prisma/migrations/20261215010000_remove_no_team_formed_outcome/migration.sql'
+    )
+    const removeOutcomeMigrationSql = readFileSync(removeOutcomeMigrationPath, 'utf8')
+    await expect(testPrisma.$executeRawUnsafe(removeOutcomeMigrationSql)).resolves.toBeDefined()
 
     // Verify migration SQL backfills Team.isManualPlaceholder safely & idempotently
     const migrationPath = path.resolve(
@@ -723,5 +748,94 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     expect(officialAfter.isManualPlaceholder).toBe(false)
     expect(manualAfter.isManualPlaceholder).toBe(true)
     expect(posAfter.isManualPlaceholder).toBe(false)
+  })
+
+  it('backfills populated NO_TEAM_FORMED rows to DNS and swaps RegistrationOutcome enum idempotently in an isolated schema (#447)', async () => {
+    const removeOutcomeMigrationPath = path.resolve(
+      process.cwd(),
+      'prisma/migrations/20261215010000_remove_no_team_formed_outcome/migration.sql'
+    )
+    const removeOutcomeMigrationSql = readFileSync(removeOutcomeMigrationPath, 'utf8')
+    const tmpSchema = `test_issue_447_${randomUUID().replace(/-/g, '')}`
+
+    await testPrisma.$executeRawUnsafe(`CREATE SCHEMA "${tmpSchema}"`)
+    try {
+      await testPrisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${tmpSchema}"`)
+
+        await tx.$executeRawUnsafe(`
+          CREATE TYPE "RegistrationOutcome" AS ENUM (
+            'VERIFIED',
+            'DNS',
+            'NO_TEAM_FORMED',
+            'SOLO_RACE',
+            'NO_SRG_TEAMMATE'
+          )
+        `)
+        await tx.$executeRawUnsafe(`
+          CREATE TABLE "Registration" (
+            "id" TEXT PRIMARY KEY,
+            "resultOutcome" "RegistrationOutcome"
+          )
+        `)
+        await tx.$executeRawUnsafe(`
+          INSERT INTO "Registration" ("id", "resultOutcome") VALUES
+            ('reg-no-team', 'NO_TEAM_FORMED'),
+            ('reg-verified', 'VERIFIED'),
+            ('reg-dns', 'DNS'),
+            ('reg-solo', 'SOLO_RACE'),
+            ('reg-no-mate', 'NO_SRG_TEAMMATE'),
+            ('reg-null', NULL)
+        `)
+
+        // 1st execution: backfills NO_TEAM_FORMED -> DNS and drops the deprecated enum value
+        await tx.$executeRawUnsafe(removeOutcomeMigrationSql)
+
+        const rowsAfter = await tx.$queryRawUnsafe<
+          Array<{ id: string; resultOutcome: string | null }>
+        >(`SELECT "id", "resultOutcome"::text AS "resultOutcome" FROM "Registration"`)
+        expect(Object.fromEntries(rowsAfter.map((r) => [r.id, r.resultOutcome]))).toEqual({
+          'reg-no-team': 'DNS',
+          'reg-verified': 'VERIFIED',
+          'reg-dns': 'DNS',
+          'reg-solo': 'SOLO_RACE',
+          'reg-no-mate': 'NO_SRG_TEAMMATE',
+          'reg-null': null,
+        })
+
+        const enumRows = await tx.$queryRaw<Array<{ enumlabel: string }>>`
+          SELECT e.enumlabel
+          FROM pg_enum e
+          JOIN pg_type t ON e.enumtypid = t.oid
+          JOIN pg_namespace n ON n.oid = t.typnamespace
+          WHERE n.nspname = ${tmpSchema}
+            AND t.typname = 'RegistrationOutcome'
+          ORDER BY e.enumsortorder
+        `
+        expect(enumRows.map((row) => row.enumlabel)).toEqual([
+          'VERIFIED',
+          'DNS',
+          'SOLO_RACE',
+          'NO_SRG_TEAMMATE',
+        ])
+
+        // 2nd execution: safely idempotent no-op once NO_TEAM_FORMED has been removed
+        await expect(tx.$executeRawUnsafe(removeOutcomeMigrationSql)).resolves.toBeDefined()
+
+        const rowsAfterRerun = await tx.$queryRawUnsafe<
+          Array<{ id: string; resultOutcome: string | null }>
+        >(`SELECT "id", "resultOutcome"::text AS "resultOutcome" FROM "Registration"`)
+        expect(Object.fromEntries(rowsAfterRerun.map((r) => [r.id, r.resultOutcome]))).toEqual({
+          'reg-no-team': 'DNS',
+          'reg-verified': 'VERIFIED',
+          'reg-dns': 'DNS',
+          'reg-solo': 'SOLO_RACE',
+          'reg-no-mate': 'NO_SRG_TEAMMATE',
+          'reg-null': null,
+        })
+      })
+    } finally {
+      await testPrisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${tmpSchema}" CASCADE`)
+    }
   })
 })

@@ -448,7 +448,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       }),
     ])
 
-    // Event 2: Manual event (seriesId: null) with ONLY 1 distinct user who didn't race -> DNS (collapsed from NO_TEAM_FORMED in #445)
+    // Event 2: Manual event (seriesId: null) with ONLY 1 distinct user who didn't race -> DNS
     const lonelyStart = new Date('2026-06-20T10:00:00Z')
     const lonelyEnd = new Date('2026-06-20T14:00:00Z')
     const lonelyEvent = await testPrisma.event.create({
@@ -1051,7 +1051,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
       },
     })
 
-    // 3. Single-signup exhausted event with legacy NO_TEAM_FORMED resultOutcome (must reconcile to DNS per #445)
+    // 3. Single-signup exhausted event with null resultOutcome (must reconcile to DNS)
     const noTeamEvent = await testPrisma.event.create({
       data: {
         name: 'Brands Lonely Event',
@@ -1075,7 +1075,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
         raceId: noTeamRace.id,
         carClassId: carClass.id,
         teamId: null,
-        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+        resultOutcome: null,
       },
     })
 
@@ -1196,7 +1196,7 @@ describe('results-sync-service real PostgreSQL integration (#341, #406)', () => 
     expect(
       (await testPrisma.registration.findUniqueOrThrow({ where: { id: regCharlieNoTeam.id } }))
         .resultOutcome
-    ).toBe(RegistrationOutcome.NO_TEAM_FORMED)
+    ).toBeNull()
     expect(
       (await testPrisma.raceResult.findUniqueOrThrow({ where: { id: rrPecSoloReclassify.id } }))
         .qualificationReason

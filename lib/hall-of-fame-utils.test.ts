@@ -701,11 +701,6 @@ describe('countCompletedEvents', () => {
       { raceId: 'race-1-backup', eventId: 'evt-1', resultOutcome: RegistrationOutcome.VERIFIED },
       // Non-qualifying & non-race outcomes must be excluded
       { raceId: 'race-dns', eventId: 'evt-dns', resultOutcome: RegistrationOutcome.DNS },
-      {
-        raceId: 'race-noteam',
-        eventId: 'evt-noteam',
-        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
-      },
       { raceId: 'race-solo', eventId: 'evt-solo', resultOutcome: RegistrationOutcome.SOLO_RACE },
       {
         raceId: 'race-nomate',

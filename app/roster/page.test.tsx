@@ -48,7 +48,7 @@ vi.mock('./RosterSortControls', () => ({
 }))
 
 describe('RosterPage', () => {
-  it('displays iRacing customer ID, strictly counts qualifying SRG team finishes (excluding DNS/No Team Formed/non-qualifying/backups), and links upcoming & completed pills in grid view', async () => {
+  it('displays iRacing customer ID, strictly counts qualifying SRG team finishes (excluding DNS/non-qualifying/backups), and links upcoming & completed pills in grid view', async () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
@@ -86,11 +86,6 @@ describe('RosterPage', () => {
             raceId: 'race-dns',
             resultOutcome: RegistrationOutcome.DNS,
             race: { endTime: new Date('2020-02-01T00:00:00Z'), eventId: 'evt-dns' },
-          },
-          {
-            raceId: 'race-no-team',
-            resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
-            race: { endTime: new Date('2020-02-02T00:00:00Z'), eventId: 'evt-no-team' },
           },
           {
             raceId: 'race-solo',
@@ -138,7 +133,7 @@ describe('RosterPage', () => {
     const upcomingLink = screen.getByRole('link', { name: /1\s*upcoming/i })
     expect(upcomingLink).toHaveAttribute('href', '/users/u1/registrations?filter=upcoming')
 
-    // Strictly 3 qualifying SRG team finishes (race-past-1 + standalone + unregistered; excludes backup/DNS/No Team Formed/Solo/No SRG Teammate/Pending)
+    // Strictly 3 qualifying SRG team finishes (race-past-1 + standalone + unregistered; excludes backup/DNS/Solo/No SRG Teammate/Pending)
     const completedLink = screen.getByRole('link', { name: /3\s*completed/i })
     expect(completedLink).toHaveAttribute('href', '/users/u1/registrations?filter=completed')
 

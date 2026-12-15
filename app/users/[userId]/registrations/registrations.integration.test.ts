@@ -502,7 +502,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
       ],
     })
 
-    // 6. Brands Hatch 2hr (legacy NO_TEAM_FORMED DB row — must render & filter uniformly as Did Not Race per #445)
+    // 6. Brands Hatch 2hr (EXHAUSTED race with null resultOutcome — must render & filter uniformly as Did Not Race)
     const brandsEvent = await testPrisma.event.create({
       data: {
         name: 'Brands Hatch 2hr',
@@ -526,7 +526,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
         userId: alice.id,
         raceId: brandsRace.id,
         carClassId: gt3.id,
-        resultOutcome: RegistrationOutcome.NO_TEAM_FORMED,
+        resultOutcome: null,
       },
     })
 
@@ -641,15 +641,13 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(table.getAllByText('Bathurst 12hr')).toHaveLength(1)
     expect(table.getAllByText('Watkins Glen 6hr')).toHaveLength(1)
 
-    // All 4 finalized UI outcomes + Pending Sync present (legacy NO_TEAM_FORMED renders uniformly as Did Not Race)
+    // All 4 finalized UI outcomes + Pending Sync present (EXHAUSTED null-outcome renders uniformly as Did Not Race)
     expect(table.getAllByText('Verified Result')).toHaveLength(3)
     expect(table.getByText('Solo Race')).toBeInTheDocument()
     expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
-    expect(table.queryByText('No Team Formed')).not.toBeInTheDocument()
     expect(table.getAllByText('Did Not Race')).toHaveLength(2)
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Did Not Race' })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: /No Team Formed/i })).not.toBeInTheDocument()
 
     // Non-counting statuses expose participation callout in tooltips (no separate text) + non-qualifying iRacing links
     expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
@@ -687,7 +685,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(screen.queryByText('Bathurst 12hr')).not.toBeInTheDocument()
     nonQualView.unmount()
 
-    // Outcome filtering via URL query param against real DB: did-not-race matches both DNS and legacy NO_TEAM_FORMED
+    // Outcome filtering via URL query param against real DB: did-not-race matches both explicit DNS and EXHAUSTED null-outcome
     const dnrJsx = await UserRegistrationsPage({
       params: Promise.resolve({ userId: alice.id }),
       searchParams: Promise.resolve({ filter: 'completed', outcome: 'did-not-race' }),
@@ -709,7 +707,7 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     render(jsx)
 
     // Alice: 3 qualifying SRG team finishes (Bathurst, Watkins Glen swap, Standalone Import)
-    //        and 1 upcoming (Sebring). Excludes backup slot, Solo, No SRG Teammate, Did Not Race, No Team Formed, Pending Sync.
+    //        and 1 upcoming (Sebring). Excludes backup slot, Solo, No SRG Teammate, Did Not Race, Pending Sync.
     // Bob:   1 qualifying SRG team finish (Bathurst), 0 upcoming (excludes Silverstone Did Not Race).
     const upcomingLinks = screen.getAllByRole('link', { name: /upcoming/i })
     const completedLinks = screen.getAllByRole('link', { name: /completed/i })
@@ -861,7 +859,6 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     expect(table.getAllByText('Verified Result')).toHaveLength(10)
     expect(table.getByText('Solo Race')).toBeInTheDocument()
     expect(table.getByText('No SRG Teammate')).toBeInTheDocument()
-    expect(table.queryByText('No Team Formed')).not.toBeInTheDocument()
     expect(table.getAllByText('Did Not Race')).toHaveLength(2)
     expect(table.getByText('Pending Sync')).toBeInTheDocument()
     expect(table.queryByText('Not counted toward SRG team participation')).not.toBeInTheDocument()
