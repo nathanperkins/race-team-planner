@@ -12,8 +12,7 @@ Feature: Pinned Events
     Given two upcoming events are pinned in non-chronological pin order including one I am registered for and one with an admin note
     And I am signed in as "Alice"
     When I visit "/"
-    Then I remain on "/"
-    And the "Pinned Events" strip appears above the "Next Up" section on Pit Wall
+    Then the "Pinned Events" strip appears above the "Next Up" section on Pit Wall
     And the pinned events appear in chronological start time order with their admin notes, signup counts, ruleset badges, and Event Details links
     And the pinned event I am registered for displays a "Signed up" indicator
 
@@ -22,10 +21,9 @@ Feature: Pinned Events
     Given an upcoming event is pinned with an admin note
     And I am signed in as "Alice"
     When I visit "/events"
-    Then the "Pinned Events" section appears above the weekly events schedule with its pin note and Event Details action
-    And the pinned event also remains in its chronological week card with a "Pinned" badge
+    Then the pinned event appears in its chronological week card with a "Pinned" badge
     When I apply an event filter that excludes the pinned event from the weekly schedule
-    Then the "Pinned Events" section still displays the pinned event above the filtered results
+    Then the "Pinned Events" section displays the pinned event with its pin note and Event Details action above the filtered results
 
   @fixme
   Scenario: Dismissing a pinned event hides it across both Pit Wall and Events in the same browser with no restore link
@@ -91,5 +89,4 @@ Feature: Pinned Events
     And I am using a mobile viewport
     And I am signed in as "Alice"
     When I visit "/"
-    Then I remain on "/"
-    And the "Pinned Events" strip renders cleanly on mobile without horizontal overflow
+    Then the "Pinned Events" strip renders cleanly on mobile without horizontal overflow

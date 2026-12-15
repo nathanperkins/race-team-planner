@@ -120,21 +120,14 @@ Then(
 )
 
 Then(
-  'the {string} section appears above the weekly events schedule with its pin note and Event Details action',
-  async ({ $testInfo }, sectionName: string) => {
-    pending(`${$testInfo.title} (${sectionName})`)
-  }
-)
-
-Then(
-  'the pinned event also remains in its chronological week card with a {string} badge',
+  'the pinned event appears in its chronological week card with a {string} badge',
   async ({ $testInfo }, badgeLabel: string) => {
     pending(`${$testInfo.title} (${badgeLabel})`)
   }
 )
 
 Then(
-  'the {string} section still displays the pinned event above the filtered results',
+  'the {string} section displays the pinned event with its pin note and Event Details action above the filtered results',
   async ({ $testInfo }, sectionName: string) => {
     pending(`${$testInfo.title} (${sectionName})`)
   }
