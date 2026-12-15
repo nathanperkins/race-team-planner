@@ -13,13 +13,13 @@ Feature: My Registrations page
   Scenario: Legacy signups URL redirects to the member's registrations page
     Given I am signed in as "Alice"
     When I visit "/users/user_alice/signups"
-    Then I am redirected to "/users/user_alice/registrations"
-    And I see the heading "My Registrations"
+    Then I am redirected to "/drivers/user_alice"
+    And I see the heading "Driver Hub"
 
   Scenario: Default Upcoming & Recent view shows upcoming signups, overlap warnings, inline controls, and recent 7-day outcomes
     Given I am signed in as "Alice"
     When I visit my registrations page
-    Then I see the heading "My Registrations"
+    Then I see the heading "Driver Hub"
     And the "Upcoming & Recent" timeframe preset is active
     And the registration summary count matches the visible registration rows
     And the registration row for "[MOCK] Sebring 12hr" shows a schedule overlap warning and locked team assignment controls
@@ -62,13 +62,13 @@ Feature: My Registrations page
   Scenario: Regular member views another member's registrations page in read-only mode
     Given I am signed in as "Bob"
     When I visit "/users/user_alice/registrations?filter=upcoming"
-    Then I see the heading "Mock Alice (AI)'s Registrations"
+    Then I see the heading "Mock Alice (AI)'s Driver Hub"
     And the registration list is read-only without edit, drop, or calendar actions
 
   Scenario: Member with no registrations sees the empty state and disabled filter dropdowns
     Given I am signed in as a member with no upcoming signups
     When I visit my registrations page
-    Then I see the heading "My Registrations"
+    Then I see the heading "Driver Hub"
     And I see the empty registrations message "No registrations found for E2E No Signups Member."
     And the outcome, car class, and team registration filters are disabled
 
