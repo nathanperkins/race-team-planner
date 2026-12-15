@@ -16,13 +16,13 @@ function getRegistrationRow(page: Page, eventName: string): Locator {
 }
 
 When('I visit my registrations page', async ({ page }) => {
-  const myRegLink = page.locator('a[href^="/users/"][href$="/registrations"]').first()
-  await expect(myRegLink).toBeAttached()
-  const href = await myRegLink.getAttribute('href')
-  expect(href).toMatch(/^\/users\/[^/]+\/registrations$/)
+  const driverHubLink = page.locator('aside nav a[href^="/drivers/"]').first()
+  await expect(driverHubLink).toBeAttached()
+  const href = await driverHubLink.getAttribute('href')
+  expect(href).toMatch(/^\/drivers\/[^/]+$/)
 
   await page.goto(href!)
-  await expect(page.getByRole('heading', { name: 'My Registrations', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Driver Hub', exact: true })).toBeVisible()
 })
 
 When('I select the {string} timeframe preset', async ({ page }, presetLabel: string) => {
@@ -274,7 +274,7 @@ Then(
       'true'
     )
     if (expectedFilter === null) {
-      await expect(page).toHaveURL(/\/registrations$/)
+      await expect(page).toHaveURL(/(?:\/registrations|\/drivers\/[^/?#]+)$/)
     } else {
       await expect(page).toHaveURL(new RegExp(`\\?filter=${escapeRegExp(expectedFilter)}$`))
     }
@@ -329,7 +329,7 @@ Then('the outcome, car class, and team registration filters are disabled', async
 })
 
 Then('the registrations page is visible without horizontal overflow', async ({ page }) => {
-  await expect(page.getByRole('heading', { name: 'My Registrations', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Driver Hub', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Registration filters' })).toBeVisible()
   await expect(page.locator('tbody tr').first()).toBeVisible()
 

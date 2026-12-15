@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -23,7 +23,7 @@ vi.mock('next/image', () => ({
 
 const completeSession = {
   user: {
-    id: 'user-1',
+    id: 'user_1',
     name: 'Test User',
     role: 'USER',
     expectationsVersion: 1,
@@ -32,8 +32,18 @@ const completeSession = {
   expires: '2027-01-01T00:00:00Z',
 }
 
-function setup() {
-  vi.mocked(usePathname).mockReturnValue('/events')
+const adminSession = {
+  ...completeSession,
+  user: {
+    ...completeSession.user,
+    id: 'admin_1',
+    name: 'Admin User',
+    role: 'ADMIN',
+  },
+}
+
+function setup(pathname = '/events') {
+  vi.mocked(usePathname).mockReturnValue(pathname)
   vi.mocked(useSession).mockReturnValue({ data: null, status: 'unauthenticated', update: vi.fn() })
 }
 
@@ -41,6 +51,296 @@ const mobileUA =
   'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36'
 const desktopUA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36'
+
+describe('Sidebar grouped navigation (#528)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('organizes navigation into Racing, Community, and Info groups in exact order with optional external links', () => {
+    setup('/')
+    render(
+      <Sidebar
+        session={completeSession as any}
+        userGuideUrl="https://www.youtube.com/watch?v=example"
+        feedbackUrl="https://example.com/feedback"
+      />
+    )
+
+    const nav = screen.getByRole('navigation')
+    const groups = within(nav).getAllByRole('group')
+    expect(groups).toHaveLength(3)
+
+    const racingGroup = within(nav).getByRole('group', { name: 'Racing' })
+    const communityGroup = within(nav).getByRole('group', { name: 'Community' })
+    const infoGroup = within(nav).getByRole('group', { name: 'Info' })
+
+    expect(groups).toEqual([racingGroup, communityGroup, infoGroup])
+
+    const racingLinks = within(racingGroup).getAllByRole('link')
+    expect(racingLinks.map((el) => [el.textContent?.trim(), el.getAttribute('href')])).toEqual([
+      ['Home', '/'],
+      ['Events', '/events'],
+      ['Driver Hub', '/drivers/user_1'],
+    ])
+
+    const communityLinks = within(communityGroup).getAllByRole('link')
+    expect(communityLinks.map((el) => [el.textContent?.trim(), el.getAttribute('href')])).toEqual([
+      ['Roster', '/roster'],
+      ['Hall of Fame', '/hall-of-fame'],
+      ['Trophy Room', '/trophy-room'],
+    ])
+
+    const infoLinks = within(infoGroup).getAllByRole('link')
+    expect(infoLinks.map((el) => [el.textContent?.trim(), el.getAttribute('href')])).toEqual([
+      ['Team Expectations', '/expectations'],
+      ['User Guide', 'https://www.youtube.com/watch?v=example'],
+      ['Changelog', '/changelog'],
+      ['Feedback', 'https://example.com/feedback'],
+    ])
+
+    const userGuideLink = within(infoGroup).getByRole('link', { name: 'User Guide' })
+    expect(userGuideLink).toHaveAttribute('target', '_blank')
+    expect(userGuideLink).toHaveAttribute('rel', 'noopener noreferrer')
+
+    const feedbackLink = within(infoGroup).getByRole('link', { name: 'Feedback' })
+    expect(feedbackLink).toHaveAttribute('target', '_blank')
+    expect(feedbackLink).toHaveAttribute('rel', 'noopener noreferrer')
+
+    expect(screen.queryByRole('link', { name: 'My Registrations' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Report Feedback / Bugs' })).not.toBeInTheDocument()
+  })
+
+  it('omits optional User Guide and Feedback links from Info group when unconfigured', () => {
+    setup('/events')
+    render(<Sidebar session={completeSession as any} />)
+
+    const infoGroup = within(screen.getByRole('navigation')).getByRole('group', { name: 'Info' })
+    const infoLinks = within(infoGroup).getAllByRole('link')
+    expect(infoLinks.map((el) => el.textContent?.trim())).toEqual([
+      'Team Expectations',
+      'Changelog',
+    ])
+    expect(screen.queryByRole('link', { name: 'User Guide' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Feedback' })).not.toBeInTheDocument()
+  })
+
+  it('preserves exact pinned footer order for standard drivers (Profile -> Sign Out, no Admin Panel)', () => {
+    setup('/')
+    const { container } = render(<Sidebar session={completeSession as any} />)
+
+    const footer = container.querySelector('nav + div')
+    expect(footer).not.toBeNull()
+
+    const interactiveItems = Array.from(footer!.querySelectorAll('a, button')).map((el) => ({
+      tag: el.tagName.toLowerCase(),
+      text: el.textContent?.trim(),
+      href: el.getAttribute('href'),
+    }))
+
+    expect(interactiveItems).toEqual([
+      { tag: 'a', text: 'Test User', href: '/profile' },
+      { tag: 'button', text: 'Sign Out', href: null },
+    ])
+    expect(screen.getByRole('button', { name: 'Sign Out' })).toHaveAttribute('type', 'button')
+    expect(screen.queryByRole('link', { name: 'Admin Panel' })).not.toBeInTheDocument()
+  })
+
+  it('preserves exact pinned footer order for admins (Profile -> Admin Panel -> Sign Out)', () => {
+    setup('/')
+    const { container } = render(<Sidebar session={adminSession as any} />)
+
+    const footer = container.querySelector('nav + div')
+    expect(footer).not.toBeNull()
+
+    const interactiveItems = Array.from(footer!.querySelectorAll('a, button')).map((el) => ({
+      tag: el.tagName.toLowerCase(),
+      text: el.textContent?.trim(),
+      href: el.getAttribute('href'),
+    }))
+
+    expect(interactiveItems).toEqual([
+      { tag: 'a', text: 'Admin User', href: '/profile' },
+      { tag: 'a', text: 'Admin Panel', href: '/admin' },
+      { tag: 'button', text: 'Sign Out', href: null },
+    ])
+  })
+
+  it('invokes onLinkClick on internal and external navigation links', () => {
+    setup('/')
+    const onLinkClick = vi.fn()
+    render(
+      <Sidebar
+        session={completeSession as any}
+        onLinkClick={onLinkClick}
+        userGuideUrl="https://www.youtube.com/watch?v=example"
+        feedbackUrl="https://example.com/feedback"
+      />
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: 'Driver Hub' }))
+    fireEvent.click(screen.getByRole('link', { name: 'User Guide' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Feedback' }))
+    expect(onLinkClick).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('Sidebar segment-boundary active-route highlighting', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('highlights Home only on / and never on sub-routes', () => {
+    setup('/')
+    const { unmount } = render(<Sidebar session={completeSession as any} />)
+
+    expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Events' })).not.toHaveAttribute('aria-current')
+    unmount()
+
+    setup('/events')
+    render(<Sidebar session={completeSession as any} />)
+
+    expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('highlights Driver Hub on own /drivers/user_1 and nested/trailing-slash paths, but NOT on /drivers/user_12 or /drivers/user_2', () => {
+    setup('/drivers/user_1')
+    const { unmount: unmountExact } = render(<Sidebar session={completeSession as any} />)
+    expect(screen.getByRole('link', { name: 'Driver Hub' })).toHaveAttribute('aria-current', 'page')
+    unmountExact()
+
+    setup('/drivers/user_1/')
+    const { unmount: unmountTrailingSlash } = render(<Sidebar session={completeSession as any} />)
+    expect(screen.getByRole('link', { name: 'Driver Hub' })).toHaveAttribute('aria-current', 'page')
+    unmountTrailingSlash()
+
+    setup('/drivers/user_1/history')
+    const { unmount: unmountNested } = render(<Sidebar session={completeSession as any} />)
+    expect(screen.getByRole('link', { name: 'Driver Hub' })).toHaveAttribute('aria-current', 'page')
+    unmountNested()
+
+    // Segment-boundary prefix collision: /drivers/user_12 must NOT match /drivers/user_1
+    setup('/drivers/user_12')
+    const { unmount: unmountPrefixCollision } = render(<Sidebar session={completeSession as any} />)
+    expect(screen.getByRole('link', { name: 'Driver Hub' })).not.toHaveAttribute('aria-current')
+    unmountPrefixCollision()
+
+    // Another member's hub must NOT match
+    setup('/drivers/user_2')
+    render(<Sidebar session={completeSession as any} />)
+    expect(screen.getByRole('link', { name: 'Driver Hub' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('handles trailing slashes and URL-encoded user IDs safely', () => {
+    setup('/events/')
+    const { unmount: unmountEventsSlash } = render(<Sidebar session={completeSession as any} />)
+    expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page')
+    unmountEventsSlash()
+
+    const encodedSession = {
+      ...completeSession,
+      user: { ...completeSession.user, id: 'user+1' },
+    }
+    setup('/drivers/user%2B1')
+    const { unmount: unmountEncoded } = render(<Sidebar session={encodedSession as any} />)
+    const driverHubLink = screen.getByRole('link', { name: 'Driver Hub' })
+    expect(driverHubLink).toHaveAttribute('href', '/drivers/user%2B1')
+    expect(driverHubLink).toHaveAttribute('aria-current', 'page')
+    unmountEncoded()
+
+    setup('/drivers/user%2B12')
+    render(<Sidebar session={encodedSession as any} />)
+    expect(screen.getByRole('link', { name: 'Driver Hub' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('highlights footer Profile and Admin Panel routes with segment-boundary safety', () => {
+    setup('/profile')
+    const { unmount: unmountProfile } = render(<Sidebar session={adminSession as any} />)
+    expect(screen.getByRole('link', { name: 'Admin User' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Admin Panel' })).not.toHaveAttribute('aria-current')
+    unmountProfile()
+
+    setup('/admin')
+    const { unmount: unmountAdmin } = render(<Sidebar session={adminSession as any} />)
+    expect(screen.getByRole('link', { name: 'Admin Panel' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    )
+    expect(screen.getByRole('link', { name: 'Admin User' })).not.toHaveAttribute('aria-current')
+    unmountAdmin()
+
+    setup('/admin-tools')
+    render(<Sidebar session={adminSession as any} />)
+    expect(screen.getByRole('link', { name: 'Admin Panel' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('does not falsely match sibling path prefixes like /events-archive for /events', () => {
+    setup('/events-archive')
+    render(<Sidebar session={completeSession as any} />)
+    expect(screen.getByRole('link', { name: 'Events' })).not.toHaveAttribute('aria-current')
+  })
+})
+
+describe('Sidebar onboarding mode', () => {
+  it('shows the Account Setup checklist without grouped navigation during incomplete onboarding and ignores clicks on disabled step', () => {
+    setup('/expectations')
+    const onLinkClick = vi.fn()
+    render(
+      <Sidebar
+        onLinkClick={onLinkClick}
+        session={
+          {
+            ...completeSession,
+            user: { ...completeSession.user, expectationsVersion: 0 },
+          } as any
+        }
+      />
+    )
+
+    const nav = screen.getByRole('navigation')
+    expect(within(nav).getByText('Account Setup')).toBeInTheDocument()
+    const expectationsStep = within(nav).getByRole('link', { name: '1. Team Expectations' })
+    const profileStep = within(nav).getByRole('link', { name: '2. Set Up Your Profile' })
+    expect(expectationsStep).toHaveAttribute('aria-current', 'page')
+    expect(profileStep).toHaveAttribute('aria-disabled', 'true')
+
+    fireEvent.click(profileStep)
+    expect(onLinkClick).not.toHaveBeenCalled()
+
+    fireEvent.click(expectationsStep)
+    expect(onLinkClick).toHaveBeenCalledTimes(1)
+
+    expect(within(nav).queryByRole('group')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Home' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Driver Hub' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Hall of Fame' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Trophy Room' })).not.toBeInTheDocument()
+
+    // Pinned footer remains accessible so the user can still sign out
+    expect(screen.getByRole('button', { name: 'Sign Out' })).toBeInTheDocument()
+  })
+
+  it('hides grouped links for admins during incomplete onboarding while keeping Admin Panel in footer', () => {
+    setup('/profile')
+    render(
+      <Sidebar
+        session={
+          {
+            ...adminSession,
+            user: { ...adminSession.user, iracingCustomerId: null },
+          } as any
+        }
+      />
+    )
+
+    const nav = screen.getByRole('navigation')
+    expect(within(nav).queryByRole('group')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Driver Hub' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Admin Panel' })).toBeInTheDocument()
+  })
+})
 
 describe('Sidebar discord:// external links', () => {
   afterEach(() => {
@@ -56,7 +356,7 @@ describe('Sidebar discord:// external links', () => {
         feedbackUrl="discord://-/channels/guild-1/channel-1"
       />
     )
-    expect(screen.getByRole('link', { name: 'Report Feedback / Bugs' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Feedback' })).toHaveAttribute(
       'href',
       'discord://-/channels/guild-1/channel-1'
     )
@@ -71,7 +371,7 @@ describe('Sidebar discord:// external links', () => {
         feedbackUrl="discord://-/channels/guild-1/channel-1"
       />
     )
-    expect(screen.getByRole('link', { name: 'Report Feedback / Bugs' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Feedback' })).toHaveAttribute(
       'href',
       'https://discord.com/channels/guild-1/channel-1'
     )
@@ -86,7 +386,7 @@ describe('Sidebar discord:// external links', () => {
         feedbackUrl="discord://discord.com/channels/guild-1/channel-1"
       />
     )
-    expect(screen.getByRole('link', { name: 'Report Feedback / Bugs' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Feedback' })).toHaveAttribute(
       'href',
       'https://discord.com/channels/guild-1/channel-1'
     )
@@ -95,184 +395,10 @@ describe('Sidebar discord:// external links', () => {
   it('leaves non-discord URLs unchanged', () => {
     setup()
     render(<Sidebar session={completeSession as any} feedbackUrl="https://example.com/feedback" />)
-    expect(screen.getByRole('link', { name: 'Report Feedback / Bugs' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Feedback' })).toHaveAttribute(
       'href',
       'https://example.com/feedback'
     )
-  })
-})
-
-describe('Sidebar User Guide link', () => {
-  it('shows User Guide link when userGuideUrl is provided', () => {
-    setup()
-    render(
-      <Sidebar
-        session={completeSession as any}
-        userGuideUrl="https://www.youtube.com/watch?v=example"
-      />
-    )
-    const link = screen.getByRole('link', { name: 'User Guide' })
-    expect(link).toBeInTheDocument()
-    expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=example')
-    expect(link).toHaveAttribute('target', '_blank')
-  })
-
-  it('does not show User Guide link when userGuideUrl is not provided', () => {
-    setup()
-    render(<Sidebar session={completeSession as any} />)
-    expect(screen.queryByRole('link', { name: 'User Guide' })).not.toBeInTheDocument()
-  })
-
-  it('User Guide link appears after Team Expectations and before Changelog', () => {
-    setup()
-    render(
-      <Sidebar
-        session={completeSession as any}
-        userGuideUrl="https://www.youtube.com/watch?v=example"
-      />
-    )
-    const links = screen.getAllByRole('link').map((el) => el.textContent)
-    const expectationsIdx = links.indexOf('Team Expectations')
-    const userGuideIdx = links.indexOf('User Guide')
-    const changelogIdx = links.indexOf('Changelog')
-    expect(expectationsIdx).toBeGreaterThanOrEqual(0)
-    expect(userGuideIdx).toBeGreaterThan(expectationsIdx)
-    expect(changelogIdx).toBeGreaterThan(userGuideIdx)
-  })
-})
-
-describe('Sidebar Hall of Fame and Trophy Room links', () => {
-  const adminSession = {
-    ...completeSession,
-    user: {
-      ...completeSession.user,
-      id: 'admin-1',
-      name: 'Admin User',
-      role: 'ADMIN',
-    },
-  }
-
-  afterEach(() => {
-    window.localStorage.clear()
-  })
-
-  it('renders Hall of Fame and Trophy Room (without Preview badge) directly below Hall of Fame for regular users and admins', () => {
-    for (const session of [completeSession, adminSession]) {
-      setup()
-      const { unmount } = render(<Sidebar session={session as any} />)
-
-      const hofLink = screen.getByRole('link', { name: 'Hall of Fame' })
-      const trophyLink = screen.getByRole('link', { name: 'Trophy Room' })
-      expect(hofLink).toBeInTheDocument()
-      expect(hofLink).toHaveAttribute('href', '/hall-of-fame')
-      expect(hofLink).not.toHaveTextContent(/preview/i)
-      expect(hofLink.querySelector('svg')).toBeNull()
-
-      expect(trophyLink).toBeInTheDocument()
-      expect(trophyLink).toHaveAttribute('href', '/trophy-room')
-      expect(trophyLink).toHaveTextContent('Trophy Room')
-      expect(trophyLink).not.toHaveTextContent(/preview/i)
-      expect(trophyLink.querySelector('svg')).toBeNull()
-
-      const hrefs = screen.getAllByRole('link').map((el) => el.getAttribute('href'))
-      const rosterIdx = hrefs.indexOf('/roster')
-      const hofIdx = hrefs.indexOf('/hall-of-fame')
-      const trophyIdx = hrefs.indexOf('/trophy-room')
-      const expectationsIdx = hrefs.indexOf('/expectations')
-
-      expect(rosterIdx).toBeGreaterThanOrEqual(0)
-      expect(hofIdx).toBe(rosterIdx + 1)
-      expect(trophyIdx).toBe(hofIdx + 1)
-      expect(expectationsIdx).toBeGreaterThan(trophyIdx)
-      unmount()
-    }
-  })
-
-  it('hides Hall of Fame and Trophy Room links during incomplete onboarding for regular users and admins', () => {
-    setup()
-    const { unmount } = render(
-      <Sidebar
-        session={
-          {
-            ...completeSession,
-            user: { ...completeSession.user, iracingCustomerId: null },
-          } as any
-        }
-      />
-    )
-    expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
-    unmount()
-
-    render(
-      <Sidebar
-        session={
-          {
-            ...adminSession,
-            user: { ...adminSession.user, iracingCustomerId: null },
-          } as any
-        }
-      />
-    )
-
-    expect(screen.queryByRole('link', { name: /hall of fame/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /trophy room/i })).not.toBeInTheDocument()
-  })
-})
-
-describe('Sidebar Home navigation link', () => {
-  it('renders Home directly above Events and marks Home active only on /', () => {
-    vi.mocked(usePathname).mockReturnValue('/')
-    vi.mocked(useSession).mockReturnValue({
-      data: null,
-      status: 'unauthenticated',
-      update: vi.fn(),
-    })
-
-    const { unmount } = render(<Sidebar session={completeSession as any} />)
-
-    const homeLink = screen.getByRole('link', { name: 'Home' })
-    const eventsLink = screen.getByRole('link', { name: 'Events' })
-
-    expect(homeLink).toHaveAttribute('href', '/')
-    expect(homeLink).toHaveAttribute('aria-current', 'page')
-    expect(eventsLink).not.toHaveAttribute('aria-current')
-
-    const labels = screen.getAllByRole('link').map((el) => el.textContent?.trim())
-    const homeIdx = labels.indexOf('Home')
-    const eventsIdx = labels.indexOf('Events')
-    expect(homeIdx).toBe(0)
-    expect(eventsIdx).toBe(homeIdx + 1)
-    unmount()
-
-    // On /events, Events is active and Home is NOT active
-    vi.mocked(usePathname).mockReturnValue('/events')
-    render(<Sidebar session={completeSession as any} />)
-
-    expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
-    expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page')
-  })
-
-  it('hides Home link during incomplete onboarding', () => {
-    vi.mocked(usePathname).mockReturnValue('/expectations')
-    vi.mocked(useSession).mockReturnValue({
-      data: null,
-      status: 'unauthenticated',
-      update: vi.fn(),
-    })
-
-    render(
-      <Sidebar
-        session={
-          {
-            ...completeSession,
-            user: { ...completeSession.user, expectationsVersion: 0 },
-          } as any
-        }
-      />
-    )
-
-    expect(screen.queryByRole('link', { name: 'Home' })).not.toBeInTheDocument()
   })
 })
 

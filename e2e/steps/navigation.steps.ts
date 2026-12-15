@@ -4,18 +4,12 @@ import { escapeRegExp } from './helpers'
 
 const { When, Then } = createBdd()
 
-const PENDING_IMPLEMENTATION = 'Pending implementation (#528)'
-
-function pending(detail?: string): never {
-  throw new Error(detail ? `${PENDING_IMPLEMENTATION}: ${detail}` : PENDING_IMPLEMENTATION)
-}
-
 interface ActiveSessionUser {
   id: string
   name: string
 }
 
-const OPTIONAL_BASELINE_NAV_LINKS = new Set(['User Guide', 'Report Feedback / Bugs'])
+const expectedRedirectQuery = new WeakMap<Page, string>()
 
 async function getActiveSessionUser(page: Page): Promise<ActiveSessionUser> {
   const user = await page.evaluate(async () => {
@@ -47,12 +41,20 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
     .toBe(true)
 }
 
-async function getNavLinkLabels(page: Page): Promise<string[]> {
-  const nav = page.locator('aside nav')
-  await expect(nav).toBeVisible()
-  return nav
+async function getNavLinkLabels(container: Locator): Promise<string[]> {
+  return container
     .getByRole('link')
     .evaluateAll((links) => links.map((link) => link.textContent?.trim() ?? ''))
+}
+
+async function getNavGroupNames(nav: Locator): Promise<string[]> {
+  return nav.getByRole('group').evaluateAll((groups) =>
+    groups.map((group) => {
+      const labelledBy = group.getAttribute('aria-labelledby')
+      const labelEl = labelledBy ? document.getElementById(labelledBy) : null
+      return labelEl?.textContent?.trim() ?? ''
+    })
+  )
 }
 
 function getSidebarFooter(page: Page): Locator {
@@ -86,6 +88,19 @@ async function clickNavLinkAndWaitForNavigation(link: Locator, page: Page): Prom
   }
 }
 
+async function expectOnOwnDriverHub(page: Page, expectedQuery?: string): Promise<void> {
+  const user = await getActiveSessionUser(page)
+  const expectedPath = `/drivers/${encodeURIComponent(user.id)}`
+  const pattern = expectedQuery
+    ? new RegExp(
+        `^https?:\\/\\/[^/]+${escapeRegExp(expectedPath)}\\?${escapeRegExp(expectedQuery)}(?:#.*)?$`
+      )
+    : new RegExp(`^https?:\\/\\/[^/]+${escapeRegExp(expectedPath)}(?:\\?[^#]*)?(?:#.*)?$`)
+
+  await expect(page).toHaveURL(pattern)
+  await expect(page.getByRole('heading', { name: 'Driver Hub', exact: true })).toBeVisible()
+}
+
 When('I visit the sign-in page', async ({ page }) => {
   await page.goto('/login')
   await expect(page.getByRole('heading', { name: 'Sign In', exact: true })).toBeVisible()
@@ -114,6 +129,7 @@ Then(
     const nav = page.locator('aside nav')
     await expect(nav).toBeVisible()
     await expect(nav).toContainText('Account Setup')
+    await expect(nav.getByRole('group')).toHaveCount(0)
 
     const expectationsStep = nav.getByRole('link', { name: '1. Team Expectations', exact: true })
     const profileStep = nav.getByRole('link', { name: '2. Set Up Your Profile', exact: true })
@@ -126,52 +142,85 @@ Then(
     await expect(profileStep).toHaveAttribute('href', '/profile')
     await expect(profileStep).toHaveAttribute('aria-disabled', 'true')
 
-    const navLabels = await getNavLinkLabels(page)
+    const navLabels = await getNavLinkLabels(nav)
     expect(navLabels).toEqual(['1. Team Expectations', '2. Set Up Your Profile'])
     await expectNoHorizontalOverflow(page)
   }
 )
 
 Then(
-  'the sidebar displays the primary navigation links {string}, {string}, {string}, {string}, {string}, {string}, {string}, and {string} in order',
+  'the sidebar displays the {string} navigation group with links {string}, {string}, and {string} in order',
+  async ({ page }, groupName: string, firstLink: string, secondLink: string, thirdLink: string) => {
+    const nav = page.locator('aside nav')
+    await expect(nav).toBeVisible()
+    expect(await getNavGroupNames(nav)).toEqual(['Racing', 'Community', 'Info'])
+
+    const group = nav.getByRole('group', { name: groupName, exact: true })
+    await expect(group).toBeVisible()
+
+    const labels = await getNavLinkLabels(group)
+    expect(labels).toEqual([firstLink, secondLink, thirdLink])
+
+    if (groupName === 'Racing' && thirdLink === 'Driver Hub') {
+      const user = await getActiveSessionUser(page)
+      await expect(group.getByRole('link', { name: 'Driver Hub', exact: true })).toHaveAttribute(
+        'href',
+        `/drivers/${encodeURIComponent(user.id)}`
+      )
+    }
+
+    await expectNoHorizontalOverflow(page)
+  }
+)
+
+Then(
+  'the sidebar displays the {string} navigation group with {string} and {string} in order alongside optional {string} and {string} links when configured',
   async (
     { page },
-    link1: string,
-    link2: string,
-    link3: string,
-    link4: string,
-    link5: string,
-    link6: string,
-    link7: string,
-    link8: string
+    groupName: string,
+    firstLink: string,
+    secondLink: string,
+    optionalFirst: string,
+    optionalSecond: string
   ) => {
-    const expectedCoreLinks = [link1, link2, link3, link4, link5, link6, link7, link8]
     const nav = page.locator('aside nav')
-    const allLabels = await getNavLinkLabels(page)
-    const coreLabels = allLabels.filter((label) => !OPTIONAL_BASELINE_NAV_LINKS.has(label))
+    await expect(nav).toBeVisible()
+    expect(await getNavGroupNames(nav)).toEqual(['Racing', 'Community', 'Info'])
 
-    expect(coreLabels).toEqual(expectedCoreLinks)
+    const group = nav.getByRole('group', { name: groupName, exact: true })
+    await expect(group).toBeVisible()
 
-    // Optional external links appear in their defined slots whenever configured.
-    const expectationsIdx = allLabels.indexOf('Team Expectations')
-    const changelogIdx = allLabels.indexOf('Changelog')
-    const userGuideIdx = allLabels.indexOf('User Guide')
-    if (userGuideIdx !== -1) {
-      expect(userGuideIdx).toBeGreaterThan(expectationsIdx)
-      expect(userGuideIdx).toBeLessThan(changelogIdx)
-      await expect(nav.getByRole('link', { name: 'User Guide', exact: true })).toHaveAttribute(
+    const optionalSet = new Set([optionalFirst, optionalSecond])
+    const allLabels = await getNavLinkLabels(group)
+    const coreLabels = allLabels.filter((label) => !optionalSet.has(label))
+    expect(coreLabels).toEqual([firstLink, secondLink])
+
+    const firstIdx = allLabels.indexOf(firstLink)
+    const secondIdx = allLabels.indexOf(secondLink)
+
+    const optFirstIdx = allLabels.indexOf(optionalFirst)
+    if (optFirstIdx !== -1) {
+      expect(optFirstIdx).toBeGreaterThan(firstIdx)
+      expect(optFirstIdx).toBeLessThan(secondIdx)
+      await expect(group.getByRole('link', { name: optionalFirst, exact: true })).toHaveAttribute(
         'target',
         '_blank'
       )
     }
 
-    const feedbackIdx = allLabels.indexOf('Report Feedback / Bugs')
-    if (feedbackIdx !== -1) {
-      expect(feedbackIdx).toBeGreaterThan(changelogIdx)
-      await expect(
-        nav.getByRole('link', { name: 'Report Feedback / Bugs', exact: true })
-      ).toHaveAttribute('target', '_blank')
+    const optSecondIdx = allLabels.indexOf(optionalSecond)
+    if (optSecondIdx !== -1) {
+      expect(optSecondIdx).toBeGreaterThan(secondIdx)
+      await expect(group.getByRole('link', { name: optionalSecond, exact: true })).toHaveAttribute(
+        'target',
+        '_blank'
+      )
     }
+
+    await expect(nav.getByRole('link', { name: 'My Registrations', exact: true })).toHaveCount(0)
+    await expect(
+      nav.getByRole('link', { name: 'Report Feedback / Bugs', exact: true })
+    ).toHaveCount(0)
 
     await expectNoHorizontalOverflow(page)
   }
@@ -235,24 +284,67 @@ Then('I am on the Events page', async ({ page }) => {
   await expect(page.locator('main').first()).toBeVisible()
 })
 
-Then('I am on my personal registrations page', async ({ page }) => {
-  const user = await getActiveSessionUser(page)
-  const expectedPattern = new RegExp(
-    `^https?:\\/\\/[^/]+\\/users\\/${escapeRegExp(user.id)}\\/registrations(?:\\?[^#]*)?(?:#.*)?$`
-  )
-  await expect(page).toHaveURL(expectedPattern)
-  await expect(page.getByRole('heading', { name: 'My Registrations', exact: true })).toBeVisible()
+Then('I am on my Driver Hub', async ({ page }) => {
+  await expectOnOwnDriverHub(page)
 })
 
-When("I visit another member's registrations page", async ({ page }) => {
+async function openLegacyLinkAndVerifyPermanentRedirect(
+  page: Page,
+  legacyUrl: string,
+  expectedLocationPattern: RegExp,
+  expectedQuery: string
+): Promise<void> {
+  expectedRedirectQuery.set(page, expectedQuery)
+  const finalResponse = await page.goto(legacyUrl, { waitUntil: 'domcontentloaded' })
+  const initialRequest = finalResponse?.request().redirectedFrom()
+  expect(initialRequest, `Expected ${legacyUrl} to issue an HTTP redirect`).toBeTruthy()
+  const redirectResponse = await initialRequest!.response()
+  expect(redirectResponse?.status()).toBe(308)
+  expect(redirectResponse?.headers()['location']).toMatch(expectedLocationPattern)
+}
+
+When('I open my legacy registrations link', async ({ page }) => {
+  const user = await getActiveSessionUser(page)
+  const encodedId = encodeURIComponent(user.id)
+  const legacyUrl = `/users/${encodedId}/registrations?filter=upcoming`
+
+  await openLegacyLinkAndVerifyPermanentRedirect(
+    page,
+    legacyUrl,
+    new RegExp(`/drivers/${escapeRegExp(encodedId)}\\?filter=upcoming$`),
+    'filter=upcoming'
+  )
+})
+
+When('I open my legacy signups link', async ({ page }) => {
+  const user = await getActiveSessionUser(page)
+  const encodedId = encodeURIComponent(user.id)
+  const legacyUrl = `/users/${encodedId}/signups?filter=all`
+
+  await openLegacyLinkAndVerifyPermanentRedirect(
+    page,
+    legacyUrl,
+    new RegExp(`/drivers/${escapeRegExp(encodedId)}\\?filter=all$`),
+    'filter=all'
+  )
+})
+
+Then('I am redirected to my Driver Hub', async ({ page }) => {
+  const query = expectedRedirectQuery.get(page)
+  expectedRedirectQuery.delete(page)
+  await expectOnOwnDriverHub(page, query)
+})
+
+When("I open another member's Driver Hub", async ({ page }) => {
   const user = await getActiveSessionUser(page)
   const otherUserId = user.id === 'user_alice' ? 'user_bob' : 'user_alice'
-  await page.goto(`/users/${otherUserId}/registrations`)
+  await page.goto(`/drivers/${encodeURIComponent(otherUserId)}`)
   await expect(page).toHaveURL(
     new RegExp(
-      `^https?:\\/\\/[^/]+\\/users\\/${escapeRegExp(otherUserId)}\\/registrations(?:\\?[^#]*)?(?:#.*)?$`
+      `^https?:\\/\\/[^/]+\\/drivers\\/${escapeRegExp(encodeURIComponent(otherUserId))}(?:\\?[^#]*)?(?:#.*)?$`
     )
   )
+  await expect(page.getByRole('heading', { name: /'s Driver Hub$/ })).toBeVisible()
 })
 
 When('I sign out from the sidebar footer', async ({ page }) => {
@@ -358,64 +450,32 @@ When('I select {string} from the mobile navigation drawer', async ({ page }, lin
   await clickNavLinkAndWaitForNavigation(link, page)
 })
 
-// Planned Issue #528 steps (covered by @fixme scenarios until grouped sidebar navigation ships)
-
-Then(
-  'the sidebar displays the {string} navigation group with links {string}, {string}, and {string} in order',
-  async (
-    { $testInfo },
-    groupName: string,
-    firstLink: string,
-    secondLink: string,
-    thirdLink: string
-  ) => {
-    pending(
-      `${$testInfo.title}: grouped sidebar section "${groupName}" (${firstLink}, ${secondLink}, ${thirdLink})`
-    )
-  }
-)
-
-Then(
-  'the sidebar displays the {string} navigation group with {string} and {string} in order alongside optional {string} and {string} links when configured',
-  async (
-    { $testInfo },
-    groupName: string,
-    firstLink: string,
-    secondLink: string,
-    optionalFirst: string,
-    optionalSecond: string
-  ) => {
-    pending(
-      `${$testInfo.title}: grouped sidebar section "${groupName}" (${firstLink}, ${secondLink}; optional: ${optionalFirst}, ${optionalSecond})`
-    )
-  }
-)
-
-Then('I am on my Driver Hub', async ({ $testInfo }) => {
-  pending(`${$testInfo.title}: canonical /drivers/<id> Driver Hub navigation`)
-})
-
-When('I open my legacy registrations link', async ({ $testInfo }) => {
-  pending(`${$testInfo.title}: legacy /users/<id>/registrations redirect to Driver Hub`)
-})
-
-When('I open my legacy signups link', async ({ $testInfo }) => {
-  pending(`${$testInfo.title}: legacy /users/<id>/signups redirect to Driver Hub`)
-})
-
-Then('I am redirected to my Driver Hub', async ({ $testInfo }) => {
-  pending(`${$testInfo.title}: redirect to canonical /drivers/<id> Driver Hub`)
-})
-
-When("I open another member's Driver Hub", async ({ $testInfo }) => {
-  pending(`${$testInfo.title}: viewing another member's canonical /drivers/<other-id> Driver Hub`)
-})
-
 Then(
   'the mobile navigation drawer displays the {string}, {string}, and {string} groups with {string} without horizontal overflow',
-  async ({ $testInfo }, group1: string, group2: string, group3: string, hubLabel: string) => {
-    pending(
-      `${$testInfo.title}: grouped mobile drawer (${group1}, ${group2}, ${group3}) with "${hubLabel}"`
+  async ({ page }, group1: string, group2: string, group3: string, hubLabel: string) => {
+    const sidebar = page.locator('aside')
+    await expect(sidebar).toBeInViewport({ ratio: 0.9 })
+
+    const nav = sidebar.locator('nav')
+    const groups = nav.getByRole('group')
+    await expect(groups).toHaveCount(3)
+    expect(await getNavGroupNames(nav)).toEqual([group1, group2, group3])
+
+    const g1 = nav.getByRole('group', { name: group1, exact: true })
+    const g2 = nav.getByRole('group', { name: group2, exact: true })
+    const g3 = nav.getByRole('group', { name: group3, exact: true })
+    await expect(g1).toBeVisible()
+    await expect(g2).toBeVisible()
+    await expect(g3).toBeVisible()
+
+    expect(await getNavLinkLabels(g1)).toEqual(['Home', 'Events', hubLabel])
+    expect(await getNavLinkLabels(g2)).toEqual(['Roster', 'Hall of Fame', 'Trophy Room'])
+
+    const infoCore = (await getNavLinkLabels(g3)).filter(
+      (label) => label !== 'User Guide' && label !== 'Feedback'
     )
+    expect(infoCore).toEqual(['Team Expectations', 'Changelog'])
+
+    await expectNoHorizontalOverflow(page)
   }
 )

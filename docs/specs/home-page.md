@@ -8,8 +8,7 @@ Give signed-in members a focused **Home** landing page at `/` that immediately s
 
 ## Non-Goals
 
-- **No inline registration mutations on Home**: Members do not sign up, edit registrations, or drop from races directly on `/`. All signup and roster changes stay on Event Details and My Registrations.
-- **No sidebar section grouping yet**: Keep the primary navigation flat and only add `Home` above `Events`. Sidebar section grouping remains scoped to the Driver Hub work (#446).
+- **No inline registration mutations on Home**: Members do not sign up, edit registrations, or drop from races directly on `/`. All signup and roster changes stay on Event Details and the Driver Hub.
 
 ## Domain Rules & Invariants
 
@@ -19,7 +18,7 @@ Give signed-in members a focused **Home** landing page at `/` that immediately s
    - Signed-in members who have not completed onboarding are redirected into the onboarding tunnel (`/expectations` when Team Expectations have not yet been accepted, or `/profile` when their iRacing Customer ID has not yet been set) and cannot bypass onboarding via `/`.
 
 2. **Sidebar Navigation**
-   - Add a `Home` navigation link targeting `/` directly above `Events` in the flat sidebar.
+   - `Home` targets `/` directly above `Events` at the top of the **Racing** navigation group (see [Sidebar & Application Navigation](./navigation.md)).
    - Highlight `Home` as the active navigation item only when the member is on `/`, never when viewing `/events` or other sub-routes.
 
 3. **Next Up Hero**

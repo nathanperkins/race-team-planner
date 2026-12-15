@@ -1,5 +1,6 @@
 'use client'
 
+import { useId } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import styles from './sidebar.module.css'
@@ -52,7 +53,11 @@ function SidebarButton({
   className?: string
 }) {
   return (
-    <button onClick={onClick} className={`${styles.link} ${styles.sidebarButton} ${className}`}>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`${styles.link} ${styles.sidebarButton} ${className}`}
+    >
       {children}
     </button>
   )
@@ -81,6 +86,25 @@ function ExternalNavLink({
   )
 }
 
+function NavGroup({
+  id,
+  label,
+  children,
+}: {
+  id: string
+  label: string
+  children: React.ReactNode
+}) {
+  return (
+    <div role="group" aria-labelledby={id} className={styles.navGroup}>
+      <div id={id} className={styles.navGroupLabel}>
+        {label}
+      </div>
+      <div className={styles.navGroupLinks}>{children}</div>
+    </div>
+  )
+}
+
 interface SidebarProps {
   onLinkClick?: () => void
   session?: Session | null
@@ -105,9 +129,9 @@ export default function Sidebar({
   const userId = session.user.id
 
   const checkActive = (path: string) => {
-    if (path === '/' && pathname === '/') return true
-    if (path !== '/' && pathname.startsWith(path)) return true
-    return false
+    if (!pathname) return false
+    if (path === '/') return pathname === '/'
+    return pathname === path || pathname.startsWith(`${path}/`)
   }
 
   return (
@@ -158,61 +182,68 @@ function MainSection({
   feedbackUrl?: string
   userGuideUrl?: string
 }) {
+  const idPrefix = useId()
+  const driverHubHref = `/drivers/${encodeURIComponent(userId)}`
+
   return (
     <>
-      <NavLink href="/" label="Home" isActive={checkActive('/')} onClick={onLinkClick} />
-      <NavLink
-        href="/events"
-        label="Events"
-        isActive={checkActive('/events')}
-        onClick={onLinkClick}
-      />
-      <NavLink
-        href={`/users/${userId}/registrations`}
-        label="My Registrations"
-        isActive={checkActive(`/users/${userId}`)}
-        onClick={onLinkClick}
-      />
-      <NavLink
-        href="/roster"
-        label="Roster"
-        isActive={checkActive('/roster')}
-        onClick={onLinkClick}
-      />
-      <NavLink
-        href="/hall-of-fame"
-        label="Hall of Fame"
-        isActive={checkActive('/hall-of-fame')}
-        onClick={onLinkClick}
-      />
-      <NavLink
-        href="/trophy-room"
-        label="Trophy Room"
-        isActive={checkActive('/trophy-room')}
-        onClick={onLinkClick}
-      />
+      <NavGroup id={`${idPrefix}-racing`} label="Racing">
+        <NavLink href="/" label="Home" isActive={checkActive('/')} onClick={onLinkClick} />
+        <NavLink
+          href="/events"
+          label="Events"
+          isActive={checkActive('/events')}
+          onClick={onLinkClick}
+        />
+        <NavLink
+          href={driverHubHref}
+          label="Driver Hub"
+          isActive={checkActive(driverHubHref)}
+          onClick={onLinkClick}
+        />
+      </NavGroup>
 
-      <div className={styles.navDivider} />
+      <NavGroup id={`${idPrefix}-community`} label="Community">
+        <NavLink
+          href="/roster"
+          label="Roster"
+          isActive={checkActive('/roster')}
+          onClick={onLinkClick}
+        />
+        <NavLink
+          href="/hall-of-fame"
+          label="Hall of Fame"
+          isActive={checkActive('/hall-of-fame')}
+          onClick={onLinkClick}
+        />
+        <NavLink
+          href="/trophy-room"
+          label="Trophy Room"
+          isActive={checkActive('/trophy-room')}
+          onClick={onLinkClick}
+        />
+      </NavGroup>
 
-      <NavLink
-        href="/expectations"
-        label="Team Expectations"
-        isActive={checkActive('/expectations')}
-        onClick={onLinkClick}
-      />
-      {userGuideUrl && (
-        <ExternalNavLink href={userGuideUrl} label="User Guide" onClick={onLinkClick} />
-      )}
-      <NavLink
-        href="/changelog"
-        label="Changelog"
-        isActive={checkActive('/changelog')}
-        onClick={onLinkClick}
-      />
-
-      {feedbackUrl && (
-        <ExternalNavLink href={feedbackUrl} label="Report Feedback / Bugs" onClick={onLinkClick} />
-      )}
+      <NavGroup id={`${idPrefix}-info`} label="Info">
+        <NavLink
+          href="/expectations"
+          label="Team Expectations"
+          isActive={checkActive('/expectations')}
+          onClick={onLinkClick}
+        />
+        {userGuideUrl && (
+          <ExternalNavLink href={userGuideUrl} label="User Guide" onClick={onLinkClick} />
+        )}
+        <NavLink
+          href="/changelog"
+          label="Changelog"
+          isActive={checkActive('/changelog')}
+          onClick={onLinkClick}
+        />
+        {feedbackUrl && (
+          <ExternalNavLink href={feedbackUrl} label="Feedback" onClick={onLinkClick} />
+        )}
+      </NavGroup>
     </>
   )
 }

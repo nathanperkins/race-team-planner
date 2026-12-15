@@ -39,7 +39,11 @@ vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
   redirect: vi.fn(),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => '/users/alice/registrations',
+  usePathname: () => '/drivers/alice',
+}))
+
+vi.mock('next/headers', () => ({
+  headers: vi.fn(async () => new Headers()),
 }))
 
 vi.mock('@/lib/auth', () => ({
@@ -83,7 +87,7 @@ vi.mock('@/app/roster/RosterSortControls', () => ({
   default: () => React.createElement('div', { 'data-testid': 'roster-sort-controls' }),
 }))
 
-import UserRegistrationsPage from './page'
+import DriverHubPage from '@/app/drivers/[id]/page'
 import RosterPage from '@/app/roster/page'
 
 let testPrisma: PrismaClient
@@ -628,8 +632,8 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
   it('renders non-qualifying results, all finalized outcomes, Pending Sync, and collapses backup timeslots in real PostgreSQL', async () => {
     const { alice } = await seedScenario()
 
-    const jsx = await UserRegistrationsPage({
-      params: Promise.resolve({ userId: alice.id }),
+    const jsx = await DriverHubPage({
+      params: Promise.resolve({ id: alice.id }),
       searchParams: Promise.resolve({ filter: 'completed' }),
     })
     const { unmount } = render(jsx)
@@ -671,8 +675,8 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     unmount()
 
     // Outcome filtering via URL query param against real DB: non-qualifying
-    const filteredJsx = await UserRegistrationsPage({
-      params: Promise.resolve({ userId: alice.id }),
+    const filteredJsx = await DriverHubPage({
+      params: Promise.resolve({ id: alice.id }),
       searchParams: Promise.resolve({ filter: 'completed', outcome: 'non-qualifying' }),
     })
     const nonQualView = render(filteredJsx)
@@ -684,8 +688,8 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     nonQualView.unmount()
 
     // Outcome filtering via URL query param against real DB: did-not-race matches both explicit DNS and EXHAUSTED null-outcome
-    const dnrJsx = await UserRegistrationsPage({
-      params: Promise.resolve({ userId: alice.id }),
+    const dnrJsx = await DriverHubPage({
+      params: Promise.resolve({ id: alice.id }),
       searchParams: Promise.resolve({ filter: 'completed', outcome: 'did-not-race' }),
     })
     render(dnrJsx)
@@ -811,8 +815,8 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
       },
     })
 
-    const jsx = await UserRegistrationsPage({
-      params: Promise.resolve({ userId: alice.id }),
+    const jsx = await DriverHubPage({
+      params: Promise.resolve({ id: alice.id }),
       searchParams: Promise.resolve({ filter: 'completed' }),
     })
     render(jsx)
@@ -830,8 +834,8 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     await seedDatabase(testPrisma)
 
     // 1. Default Upcoming & Recent view shows 3 upcoming + 5 recent completed states
-    const recentJsx = await UserRegistrationsPage({
-      params: Promise.resolve({ userId: SEED_IDS.users.alice }),
+    const recentJsx = await DriverHubPage({
+      params: Promise.resolve({ id: SEED_IDS.users.alice }),
       searchParams: Promise.resolve({}),
     })
     const recentView = render(recentJsx)
@@ -844,8 +848,8 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     recentView.unmount()
 
     // 2. Completed view renders all 15 items, backup collapse, and all 4 active outcome states + Pending Sync
-    const completedJsx = await UserRegistrationsPage({
-      params: Promise.resolve({ userId: SEED_IDS.users.alice }),
+    const completedJsx = await DriverHubPage({
+      params: Promise.resolve({ id: SEED_IDS.users.alice }),
       searchParams: Promise.resolve({ filter: 'completed' }),
     })
     const completedView = render(completedJsx)
@@ -875,8 +879,8 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     completedView.unmount()
 
     // 3. Outcome filter: non-qualifying
-    const nonQualJsx = await UserRegistrationsPage({
-      params: Promise.resolve({ userId: SEED_IDS.users.alice }),
+    const nonQualJsx = await DriverHubPage({
+      params: Promise.resolve({ id: SEED_IDS.users.alice }),
       searchParams: Promise.resolve({ filter: 'completed', outcome: 'non-qualifying' }),
     })
     const nonQualView = render(nonQualJsx)
@@ -886,8 +890,8 @@ describe('My Registrations & Roster real PostgreSQL integration (#407)', () => {
     nonQualView.unmount()
 
     // 3b. Outcome filter: did-not-race
-    const dnrSeedJsx = await UserRegistrationsPage({
-      params: Promise.resolve({ userId: SEED_IDS.users.alice }),
+    const dnrSeedJsx = await DriverHubPage({
+      params: Promise.resolve({ id: SEED_IDS.users.alice }),
       searchParams: Promise.resolve({ filter: 'completed', outcome: 'did-not-race' }),
     })
     const dnrSeedView = render(dnrSeedJsx)
