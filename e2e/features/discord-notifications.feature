@@ -60,3 +60,11 @@ Feature: Discord notifications
     Then the registration embed lists same-class drivers and How to Sign Up instructions
     And the roster change embed summarizes the drop with prior team and remaining timeslots
     And the onboarding embed includes the member's iRacing ID and an admin callout for missing required team invites
+
+  @fixme
+  Scenario: Team thread refreshes and posts a silent notification when an upcoming strategy link is added, updated, or cleared
+    Given an upcoming race team slot with an existing Discord team thread
+    When its iRacePlan strategy link is added, updated, or cleared by an admin or auto-sync
+    Then the team thread overview and action buttons are refreshed to reflect the current strategy link
+    And a silent strategy link change notification message without everyone or here pings is posted in the team thread
+    And unchanged repeat syncs and historical past-race backfills post no team thread notification
