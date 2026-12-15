@@ -148,70 +148,89 @@ Then(
   }
 )
 
+const EXPECTED_NAV_GROUPS = ['Racing', 'Community', 'App']
+
+async function expectNavGroupLinks(
+  page: Page,
+  groupName: string,
+  expectedLinks: string[]
+): Promise<void> {
+  const nav = page.locator('aside nav')
+  await expect(nav).toBeVisible()
+  expect(await getNavGroupNames(nav)).toEqual(EXPECTED_NAV_GROUPS)
+
+  const group = nav.getByRole('group', { name: groupName, exact: true })
+  await expect(group).toBeVisible()
+  expect(await getNavLinkLabels(group)).toEqual(expectedLinks)
+
+  if (groupName === 'Racing' && expectedLinks.includes('Driver Hub')) {
+    const user = await getActiveSessionUser(page)
+    await expect(group.getByRole('link', { name: 'Driver Hub', exact: true })).toHaveAttribute(
+      'href',
+      `/drivers/${encodeURIComponent(user.id)}`
+    )
+  }
+
+  await expectNoHorizontalOverflow(page)
+}
+
 Then(
   'the sidebar displays the {string} navigation group with links {string}, {string}, and {string} in order',
   async ({ page }, groupName: string, firstLink: string, secondLink: string, thirdLink: string) => {
-    const nav = page.locator('aside nav')
-    await expect(nav).toBeVisible()
-    expect(await getNavGroupNames(nav)).toEqual(['Racing', 'Community', 'Info'])
-
-    const group = nav.getByRole('group', { name: groupName, exact: true })
-    await expect(group).toBeVisible()
-
-    const labels = await getNavLinkLabels(group)
-    expect(labels).toEqual([firstLink, secondLink, thirdLink])
-
-    if (groupName === 'Racing' && thirdLink === 'Driver Hub') {
-      const user = await getActiveSessionUser(page)
-      await expect(group.getByRole('link', { name: 'Driver Hub', exact: true })).toHaveAttribute(
-        'href',
-        `/drivers/${encodeURIComponent(user.id)}`
-      )
-    }
-
-    await expectNoHorizontalOverflow(page)
+    await expectNavGroupLinks(page, groupName, [firstLink, secondLink, thirdLink])
   }
 )
 
 Then(
-  'the sidebar displays the {string} navigation group with {string} and {string} in order alongside optional {string} and {string} links when configured',
+  'the sidebar displays the {string} navigation group with links {string}, {string}, {string}, and {string} in order',
   async (
     { page },
     groupName: string,
     firstLink: string,
     secondLink: string,
-    optionalFirst: string,
-    optionalSecond: string
+    thirdLink: string,
+    fourthLink: string
+  ) => {
+    await expectNavGroupLinks(page, groupName, [firstLink, secondLink, thirdLink, fourthLink])
+  }
+)
+
+Then(
+  'the sidebar displays the {string} navigation group with {string} between optional {string} and {string} links when configured',
+  async (
+    { page },
+    groupName: string,
+    coreLink: string,
+    optionalBefore: string,
+    optionalAfter: string
   ) => {
     const nav = page.locator('aside nav')
     await expect(nav).toBeVisible()
-    expect(await getNavGroupNames(nav)).toEqual(['Racing', 'Community', 'Info'])
+    expect(await getNavGroupNames(nav)).toEqual(EXPECTED_NAV_GROUPS)
 
     const group = nav.getByRole('group', { name: groupName, exact: true })
     await expect(group).toBeVisible()
 
-    const optionalSet = new Set([optionalFirst, optionalSecond])
+    const optionalSet = new Set([optionalBefore, optionalAfter])
     const allLabels = await getNavLinkLabels(group)
     const coreLabels = allLabels.filter((label) => !optionalSet.has(label))
-    expect(coreLabels).toEqual([firstLink, secondLink])
+    expect(coreLabels).toEqual([coreLink])
 
-    const firstIdx = allLabels.indexOf(firstLink)
-    const secondIdx = allLabels.indexOf(secondLink)
+    const coreIdx = allLabels.indexOf(coreLink)
 
-    const optFirstIdx = allLabels.indexOf(optionalFirst)
-    if (optFirstIdx !== -1) {
-      expect(optFirstIdx).toBeGreaterThan(firstIdx)
-      expect(optFirstIdx).toBeLessThan(secondIdx)
-      await expect(group.getByRole('link', { name: optionalFirst, exact: true })).toHaveAttribute(
+    const beforeIdx = allLabels.indexOf(optionalBefore)
+    if (beforeIdx !== -1) {
+      expect(beforeIdx).toBeLessThan(coreIdx)
+      await expect(group.getByRole('link', { name: optionalBefore, exact: true })).toHaveAttribute(
         'target',
         '_blank'
       )
     }
 
-    const optSecondIdx = allLabels.indexOf(optionalSecond)
-    if (optSecondIdx !== -1) {
-      expect(optSecondIdx).toBeGreaterThan(secondIdx)
-      await expect(group.getByRole('link', { name: optionalSecond, exact: true })).toHaveAttribute(
+    const afterIdx = allLabels.indexOf(optionalAfter)
+    if (afterIdx !== -1) {
+      expect(afterIdx).toBeGreaterThan(coreIdx)
+      await expect(group.getByRole('link', { name: optionalAfter, exact: true })).toHaveAttribute(
         'target',
         '_blank'
       )
@@ -469,12 +488,17 @@ Then(
     await expect(g3).toBeVisible()
 
     expect(await getNavLinkLabels(g1)).toEqual(['Home', 'Events', hubLabel])
-    expect(await getNavLinkLabels(g2)).toEqual(['Roster', 'Hall of Fame', 'Trophy Room'])
+    expect(await getNavLinkLabels(g2)).toEqual([
+      'Roster',
+      'Hall of Fame',
+      'Trophy Room',
+      'Team Expectations',
+    ])
 
-    const infoCore = (await getNavLinkLabels(g3)).filter(
+    const appCore = (await getNavLinkLabels(g3)).filter(
       (label) => label !== 'User Guide' && label !== 'Feedback'
     )
-    expect(infoCore).toEqual(['Team Expectations', 'Changelog'])
+    expect(appCore).toEqual(['Changelog'])
 
     await expectNoHorizontalOverflow(page)
   }

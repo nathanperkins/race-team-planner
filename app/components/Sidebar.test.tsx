@@ -57,7 +57,7 @@ describe('Sidebar grouped navigation (#528)', () => {
     vi.restoreAllMocks()
   })
 
-  it('organizes navigation into Racing, Community, and Info groups in exact order with optional external links', () => {
+  it('organizes navigation into Racing, Community, and App groups in exact order with optional external links', () => {
     setup('/')
     render(
       <Sidebar
@@ -73,9 +73,10 @@ describe('Sidebar grouped navigation (#528)', () => {
 
     const racingGroup = within(nav).getByRole('group', { name: 'Racing' })
     const communityGroup = within(nav).getByRole('group', { name: 'Community' })
-    const infoGroup = within(nav).getByRole('group', { name: 'Info' })
+    const appGroup = within(nav).getByRole('group', { name: 'App' })
 
-    expect(groups).toEqual([racingGroup, communityGroup, infoGroup])
+    expect(groups).toEqual([racingGroup, communityGroup, appGroup])
+    expect(within(nav).queryByRole('group', { name: 'Info' })).not.toBeInTheDocument()
 
     const racingLinks = within(racingGroup).getAllByRole('link')
     expect(racingLinks.map((el) => [el.textContent?.trim(), el.getAttribute('href')])).toEqual([
@@ -89,21 +90,21 @@ describe('Sidebar grouped navigation (#528)', () => {
       ['Roster', '/roster'],
       ['Hall of Fame', '/hall-of-fame'],
       ['Trophy Room', '/trophy-room'],
+      ['Team Expectations', '/expectations'],
     ])
 
-    const infoLinks = within(infoGroup).getAllByRole('link')
-    expect(infoLinks.map((el) => [el.textContent?.trim(), el.getAttribute('href')])).toEqual([
-      ['Team Expectations', '/expectations'],
+    const appLinks = within(appGroup).getAllByRole('link')
+    expect(appLinks.map((el) => [el.textContent?.trim(), el.getAttribute('href')])).toEqual([
       ['User Guide', 'https://www.youtube.com/watch?v=example'],
       ['Changelog', '/changelog'],
       ['Feedback', 'https://example.com/feedback'],
     ])
 
-    const userGuideLink = within(infoGroup).getByRole('link', { name: 'User Guide' })
+    const userGuideLink = within(appGroup).getByRole('link', { name: 'User Guide' })
     expect(userGuideLink).toHaveAttribute('target', '_blank')
     expect(userGuideLink).toHaveAttribute('rel', 'noopener noreferrer')
 
-    const feedbackLink = within(infoGroup).getByRole('link', { name: 'Feedback' })
+    const feedbackLink = within(appGroup).getByRole('link', { name: 'Feedback' })
     expect(feedbackLink).toHaveAttribute('target', '_blank')
     expect(feedbackLink).toHaveAttribute('rel', 'noopener noreferrer')
 
@@ -111,16 +112,13 @@ describe('Sidebar grouped navigation (#528)', () => {
     expect(screen.queryByRole('link', { name: 'Report Feedback / Bugs' })).not.toBeInTheDocument()
   })
 
-  it('omits optional User Guide and Feedback links from Info group when unconfigured', () => {
+  it('omits optional User Guide and Feedback links from App group when unconfigured', () => {
     setup('/events')
     render(<Sidebar session={completeSession as any} />)
 
-    const infoGroup = within(screen.getByRole('navigation')).getByRole('group', { name: 'Info' })
-    const infoLinks = within(infoGroup).getAllByRole('link')
-    expect(infoLinks.map((el) => el.textContent?.trim())).toEqual([
-      'Team Expectations',
-      'Changelog',
-    ])
+    const appGroup = within(screen.getByRole('navigation')).getByRole('group', { name: 'App' })
+    const appLinks = within(appGroup).getAllByRole('link')
+    expect(appLinks.map((el) => el.textContent?.trim())).toEqual(['Changelog'])
     expect(screen.queryByRole('link', { name: 'User Guide' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Feedback' })).not.toBeInTheDocument()
   })
@@ -182,6 +180,125 @@ describe('Sidebar grouped navigation (#528)', () => {
     fireEvent.click(screen.getByRole('link', { name: 'User Guide' }))
     fireEvent.click(screen.getByRole('link', { name: 'Feedback' }))
     expect(onLinkClick).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('Sidebar navigation icons (#539)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** The decorative icon rendered before an item's label, identified by its lucide class. */
+  function leadingIconName(el: HTMLElement) {
+    const icon = el.firstElementChild
+    expect(icon?.tagName.toLowerCase()).toBe('svg')
+    expect(icon).toHaveAttribute('aria-hidden', 'true')
+    return Array.from(icon!.classList).find((c) => c.startsWith('lucide-'))
+  }
+
+  it('shows a recognizable decorative icon before every destination without changing accessible names', () => {
+    setup('/')
+    render(
+      <Sidebar
+        session={adminSession as any}
+        userGuideUrl="https://www.youtube.com/watch?v=example"
+        feedbackUrl="https://example.com/feedback"
+      />
+    )
+
+    const expected: Array<[string, string]> = [
+      ['Home', 'lucide-house'],
+      ['Events', 'lucide-calendar'],
+      ['Driver Hub', 'lucide-flag'],
+      ['Roster', 'lucide-users'],
+      ['Hall of Fame', 'lucide-award'],
+      ['Trophy Room', 'lucide-trophy'],
+      ['Team Expectations', 'lucide-file-text'],
+      ['User Guide', 'lucide-book-open'],
+      ['Changelog', 'lucide-rotate-ccw-clock'],
+      ['Feedback', 'lucide-message-square'],
+      ['Admin Panel', 'lucide-shield-check'],
+    ]
+    for (const [name, iconClass] of expected) {
+      const link = screen.getByRole('link', { name })
+      expect(leadingIconName(link), name).toBe(iconClass)
+    }
+
+    expect(leadingIconName(screen.getByRole('button', { name: 'Sign Out' }))).toBe('lucide-log-out')
+
+    // Without an avatar, Profile falls back to a generic user icon.
+    const profileLink = screen.getByRole('link', { name: /Admin User/ })
+    expect(profileLink.querySelector('svg.lucide-user-round')).toHaveAttribute(
+      'aria-hidden',
+      'true'
+    )
+  })
+
+  it('keeps the avatar instead of an icon on Profile when the member has an image', () => {
+    setup('/')
+    render(
+      <Sidebar
+        session={
+          {
+            ...completeSession,
+            user: { ...completeSession.user, image: 'https://cdn.example.com/a.png' },
+          } as any
+        }
+      />
+    )
+
+    const profileLink = screen.getByRole('link', { name: /Test User/ })
+    expect(within(profileLink).getByRole('img', { name: 'Test User' })).toBeInTheDocument()
+    expect(profileLink.querySelector('svg')).toBeNull()
+  })
+
+  it('marks external links with a decorative trailing indicator and a new-tab description', () => {
+    setup('/')
+    render(
+      <Sidebar
+        session={completeSession as any}
+        userGuideUrl="https://www.youtube.com/watch?v=example"
+        feedbackUrl="https://example.com/feedback"
+      />
+    )
+
+    for (const name of ['User Guide', 'Feedback']) {
+      const link = screen.getByRole('link', { name })
+      expect(link).toHaveAccessibleDescription('Opens in a new tab')
+      const trailing = link.lastElementChild
+      expect(trailing?.tagName.toLowerCase()).toBe('svg')
+      expect(trailing).toHaveAttribute('aria-hidden', 'true')
+      expect(trailing).toHaveClass('lucide-external-link')
+    }
+
+    const changelog = screen.getByRole('link', { name: 'Changelog' })
+    expect(changelog).not.toHaveAttribute('aria-describedby')
+    expect(changelog.querySelectorAll('svg')).toHaveLength(1)
+  })
+
+  it('omits the new-tab description element when no external links are configured', () => {
+    setup('/')
+    render(<Sidebar session={completeSession as any} />)
+
+    expect(screen.queryByText('Opens in a new tab')).not.toBeInTheDocument()
+  })
+
+  it('shows icons on onboarding checklist steps', () => {
+    setup('/expectations')
+    render(
+      <Sidebar
+        session={
+          { ...completeSession, user: { ...completeSession.user, expectationsVersion: 0 } } as any
+        }
+      />
+    )
+
+    expect(leadingIconName(screen.getByRole('link', { name: '1. Team Expectations' }))).toBe(
+      'lucide-file-text'
+    )
+    expect(leadingIconName(screen.getByRole('link', { name: '2. Set Up Your Profile' }))).toBe(
+      'lucide-user-pen'
+    )
   })
 })
 
