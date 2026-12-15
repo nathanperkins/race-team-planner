@@ -760,6 +760,7 @@ export async function registerForRace(
     revalidatePath('/events')
     revalidatePath(`/events/${race.eventId}`)
     revalidatePath(`/users/${session.user.id}/registrations`)
+    revalidatePath(`/drivers/${session.user.id}`)
     return overlappingRaces.length > 0
       ? { message: 'Success', overlappingRaces }
       : { message: 'Success' }
@@ -1127,6 +1128,9 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
       revalidatePath(`/events/${registration.race.eventId}`)
     }
     revalidatePath(`/users/${registration.userId}/registrations`)
+    if (registration.userId) {
+      revalidatePath(`/drivers/${registration.userId}`)
+    }
   } catch (e) {
     logger.error({ err: e }, 'Delete registration error')
     throw new Error('Failed to delete registration')
@@ -1232,6 +1236,9 @@ export async function updateRegistrationCarClass(prevState: State, formData: For
 
     revalidatePath(`/events/${registration.race.eventId}`)
     revalidatePath(`/users/${registration.userId}/registrations`)
+    if (registration.userId) {
+      revalidatePath(`/drivers/${registration.userId}`)
+    }
 
     await postCarClassChangeNotification(registration, carClassId, session.user.name)
 
@@ -1392,6 +1399,9 @@ export async function updateRegistrationRaceTime(prevState: State, formData: For
     revalidatePath(`/events/${registration.race.eventId}`)
     revalidatePath(`/events/${targetRace.eventId}`)
     revalidatePath(`/users/${registration.userId}/registrations`)
+    if (registration.userId) {
+      revalidatePath(`/drivers/${registration.userId}`)
+    }
 
     return { message: 'Success', timestamp: Date.now() }
   } catch (e) {
