@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type TestInfo } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
 import {
   cleanupE2eUsers,
@@ -20,8 +20,10 @@ const HOME_DASHBOARD_REGIONS = [
 ] as const
 
 const clickedTrophyIds = new WeakMap<Page, string>()
+const dbMutatedTests = new WeakSet<TestInfo>()
 
-After(async () => {
+After(async ({ $testInfo }) => {
+  if (!dbMutatedTests.has($testInfo)) return
   try {
     await restoreE2eDatabaseState()
   } finally {
@@ -29,21 +31,28 @@ After(async () => {
   }
 })
 
-Given('I am signed in as an unonboarded member', async ({ context, page }) => {
+Given('I am signed in as an unonboarded member', async ({ context, page, $testInfo }) => {
+  dbMutatedTests.add($testInfo)
   const userId = await ensureUnonboardedE2eUser()
   await signInByUserId(context, page, userId)
 })
 
-Given('I am signed in as a member with no upcoming signups', async ({ context, page }) => {
-  const userId = await ensureNoSignupsE2eUser()
-  await signInByUserId(context, page, userId)
-})
+Given(
+  'I am signed in as a member with no upcoming signups',
+  async ({ context, page, $testInfo }) => {
+    dbMutatedTests.add($testInfo)
+    const userId = await ensureNoSignupsE2eUser()
+    await signInByUserId(context, page, userId)
+  }
+)
 
-Given('there are no upcoming community events scheduled', async () => {
+Given('there are no upcoming community events scheduled', async ({ $testInfo }) => {
+  dbMutatedTests.add($testInfo)
   await temporarilyHideUpcomingEvents()
 })
 
-Given('there are no verified team trophies recorded', async () => {
+Given('there are no verified team trophies recorded', async ({ $testInfo }) => {
+  dbMutatedTests.add($testInfo)
   await temporarilyHideVerifiedTeamTrophies()
 })
 

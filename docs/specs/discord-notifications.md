@@ -1,0 +1,48 @@
+# Discord Notifications
+
+**Status:** Shipped (v1.11)
+
+## Goal
+
+Keep the racing community informed and coordinated in Discord with timely, readable, noise-free notifications covering newly discovered events, event and team preparation threads, weekly weekend schedules, verified team race results, member registrations, roster updates, and new member onboarding.
+
+## Non-Goals
+
+- **No push-notification spam**: Automated channel announcements and thread updates are posted silently without `@everyone` or `@here` pings so members are never flooded by background syncs or routine signups.
+- **No duplicate race results in discussion threads**: Post-race result announcements belong exclusively in the main notifications channel and are never mirrored into event or team preparation threads.
+- **No manual Discord thread management required for routine updates**: Event and team threads are updated in place when rosters, car classes, strategy links, or sporting pit rules change rather than spawning duplicate threads for the same event or team slot.
+
+## Domain Rules & Invariants
+
+1. **New Events Discovered**
+   - **Chronological Week Ordering**: Newly discovered events are ordered chronologically by iRacing season and race week (derived from the earliest valid race start time, falling back to the event start time when no valid race times are present), then by earliest race time, then alphabetically by event name. Cross-season and cross-year transitions (such as Season 4 Week 13 into the following year's Season 1 Week 1) sort in true calendar order.
+   - **Detailed Mode (1–5 events)**: Produces one detailed embed per event in sorted order, showing the event title linking to the event page, iRacing `Week` label when known, track (and configuration when present), duration and weather when available, up to 6 chronological race timeslots (with an overflow count when more exist), and alphabetically sorted car classes. Single-event announcements also include a `"View Event"` link button.
+   - **Compact Digest Mode (more than 5 events)**: Collapses larger rollouts (such as full-season drops) into a week-grouped compact digest under bold iRacing week headers separated by blank lines, listing each event's clickable title, track, earliest race time, duration when known, and sorted car classes.
+   - **Orphan-Safe Chunking & Discord Limits**: Large multi-week digests split cleanly across continuation embeds (`(cont.)`) without leaving any orphaned week header at the end of an embed. Every week header stays paired with at least its first event line, any week spanning an embed boundary repeats its header with `(cont.)`, and every embed remains safely within Discord's 4,096-character description limit and 6,000-character combined embed limit.
+   - **Resilience to Unusual or Invalid Dates**: Events predating the iRacing season calendar anchor omit the `Week` label in detailed mode and group under `Other` in compact digests; events with missing or invalid dates group under `Unscheduled` at the end of the list without crashing or emitting `NaN` timestamps.
+
+2. **Event Threads, Team Threads & Pit Rules**
+   - **Event Discussion Thread**: Each event maintains a pinned starter overview summarizing track, weather when known, sporting pit rules summary when known (omitted when the ruleset is unknown or unset), all race timeslots, sorted car classes, and per-timeslot team rosters (including average Strength of Field, assigned drivers, team thread links when available, and unassigned drivers grouped by class). Long rosters split cleanly into continuation embeds (`(cont.)`).
+   - **Team Preparation Thread**: Each assigned team in a race timeslot receives a dedicated thread (labeled with the team's alias when set, otherwise its official name) displaying team name, car class, race start time, assigned crew (or a notice when no drivers remain registered), track and weather when known, and sporting pit rules summary whenever the event's sporting ruleset is known (including confirmed Global / Default pit rules as well as series-specific rulesets such as IMSA, NEC, or DTM; omitted when unknown or unset).
+   - **Strategy Plan & Navigation Links**: When a team slot has a valid `https://` iRacePlan strategy URL configured, the team thread includes both a `Strategy Plan` field (`Open in iRacePlan`) and an `"Open iRacePlan"` action button alongside a `"View Main Event Thread"` button when linked. Invalid or non-iRacePlan URLs are ignored and never rendered.
+   - **Roster Change Summaries**: Driver additions, moves between teams, unassignments, team car class changes, and race drops post a concise `Roster Changes` summary embed silently to the event thread and to each affected team's thread, noting the race timeslot, the actor, and—for drops—the driver's car class, prior team, and any remaining timeslot registrations.
+
+3. **Weekly Schedule Summary**
+   - Summarizes upcoming events starting in the next 7 days in the main notifications channel (skipped during maintenance mode or when no upcoming events exist).
+   - Displays one embed per upcoming event with a link to the event page, track, weather (`Unknown` when unavailable), chronologically sorted race timeslots, alphabetically sorted car classes, and alphabetically sorted registered drivers (mentioning linked Discord accounts, or showing a friendly prompt inviting the first driver when no one has registered yet).
+   - Respects Discord's per-message embed count limits by batching into multiple silent messages when needed.
+
+4. **Race Results Announcements**
+   - Posted silently and exclusively to the main notifications channel for newly synced, participation-eligible verified team results.
+   - Highlights the team name, event name, track (and configuration), car class, split Strength of Field, race duration when known, class finish, overall finish, laps completed, total incidents, and alphabetically sorted drivers (gracefully summarizing overflow with `...and N more`). DNF and Disqualified runs surface their status and reason clearly without awarding trophies.
+   - **Honors & Clean-Driving Recognition**: Finished, non-disqualified runs highlight earned **Podium Trophies** (1st–3rd in class, with matching gold/silver/bronze styling) and **Dentistry Awards** (clean driving: Gold ≤ 2x/hr, Silver ≤ 3x/hr, Bronze ≤ 4x/hr, with race duration rounded up to the nearest 5 minutes), displaying both badges together on dual-award races along with the clean-driving incident rate and summary.
+   - **Action Links**: Includes validated link buttons for the official **iRacing Result**, **View Event** when linked to a planner event, and **View Trophy Room** (deep-linking to the earned award only when the result qualified for a Podium or Dentistry award).
+
+5. **Registration & Onboarding Notifications**
+   - **Race Registration**: When a member registers for a race timeslot, posts a silent announcement in the main notifications channel showing the driver, event, track, race time, car class, current racers signed up in the same class, concise `"How to Sign Up"` instructions (with an optional User Guide link), and `"View Event"` / `"View Thread"` buttons, while also posting a concise confirmation in the event discussion thread.
+   - **Class Changes & Drops**: Changing car class or dropping from a timeslot posts structured `Roster Changes` notices to the relevant event and team threads while keeping thread overviews up to date.
+   - **Member Onboarding**: Posted once silently to the main notifications channel when a member completes onboarding by linking their iRacing Customer ID, displaying their Discord mention (or name), iRacing Customer ID, optional iRacing name, roster link, and—whenever the member is missing required iRacing team memberships—an admin callout listing the teams needing iRacing team invites.
+
+## Executable Acceptance Criteria
+
+See [e2e/features/discord-notifications.feature](../../e2e/features/discord-notifications.feature) for the executable pure-Node BDD scenarios covering new event announcements (detailed, compact digest, orphan-safe chunking, and cross-year/date-edge resilience), event and team thread overviews with sporting pit rules and validated strategy links, verified race result awards, weekly schedule summaries, and registration/onboarding notifications.
