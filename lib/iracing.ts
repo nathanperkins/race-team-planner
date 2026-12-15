@@ -1104,6 +1104,12 @@ export function transformSeasonsToEvents(
       const weekStart = new Date(week.start_date)
 
       if (weekEnd > now && weekStart <= thirtyDaysFromNow) {
+        const normalizedRawWeekNum =
+          typeof week.race_week_num === 'number' &&
+          Number.isInteger(week.race_week_num) &&
+          week.race_week_num >= 0
+            ? week.race_week_num
+            : 0
         const races: IRacingRace[] = []
 
         if (week.race_time_descriptors) {
@@ -1118,7 +1124,7 @@ export function transformSeasonsToEvents(
                 const sessionDurationMinutes =
                   descriptor.session_minutes || week.race_time_limit || 60
                 const end = new Date(start.getTime() + sessionDurationMinutes * 60000)
-                const externalId = `ir_${season.series_id}_${season.season_id}_w${week.race_week_num}_s${i}`
+                const externalId = `ir_${season.series_id}_${season.season_id}_w${normalizedRawWeekNum}_s${i}`
                 races.push({
                   externalId,
                   startTime: start.toISOString(),
@@ -1178,7 +1184,7 @@ export function transformSeasonsToEvents(
         const iracingTrackId = parseIRacingTrackId(week.track?.track_id)
 
         events.push({
-          externalId: `ir_${season.series_id}_${season.season_id}_w${week.race_week_num}`,
+          externalId: `ir_${season.series_id}_${season.season_id}_w${normalizedRawWeekNum}`,
           name:
             week.race_week_num == null || week.race_week_num === 0
               ? name

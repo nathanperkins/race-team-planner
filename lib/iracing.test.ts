@@ -179,12 +179,14 @@ describe('transformSeasonsToEvents', () => {
     it('maps 0-based iRacing race_week_num to 1-based raceWeekNum (e.g., biweekly Week 3)', () => {
       const week0 = makeWeek({ race_week_num: 0 })
       const week2 = makeWeek({ race_week_num: 2 })
-      const season = makeSeason({ schedules: [week0, week2] })
+      const season = makeSeason({ series_id: 1, season_id: 100, schedules: [week0, week2] })
       const events = transformSeasonsToEvents([season], NOW)
 
       expect(events).toHaveLength(2)
       expect(events[0].raceWeekNum).toBe(1)
+      expect(events[0].externalId).toBe('ir_1_100_w0')
       expect(events[1].raceWeekNum).toBe(3)
+      expect(events[1].externalId).toBe('ir_1_100_w2')
     })
 
     it('leaves raceWeekNum undefined when race_week_num is missing or invalid', () => {
@@ -197,6 +199,27 @@ describe('transformSeasonsToEvents', () => {
       expect(events[0].name).toBe('Endurance Series')
       expect(events[0].raceWeekNum).toBeUndefined()
       expect(events[1].raceWeekNum).toBeUndefined()
+    })
+
+    it('normalizes null, undefined, and negative race_week_num to w0 in event and race externalIds', () => {
+      const nullWeek = makeWeek({ race_week_num: null })
+      const undefinedWeek = makeWeek({ race_week_num: undefined })
+      const negativeWeek = makeWeek({ race_week_num: -1 })
+      const season = makeSeason({
+        series_id: 573,
+        season_id: 6819,
+        schedules: [nullWeek, undefinedWeek, negativeWeek],
+      })
+      const events = transformSeasonsToEvents([season], NOW)
+
+      expect(events).toHaveLength(3)
+      for (const event of events) {
+        expect(event.externalId).toBe('ir_573_6819_w0')
+        expect(event.races.map((r) => r.externalId)).toEqual([
+          'ir_573_6819_w0_s0',
+          'ir_573_6819_w0_s1',
+        ])
+      }
     })
   })
 
