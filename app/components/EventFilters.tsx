@@ -1,14 +1,18 @@
 'use client'
 
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
-import { useCallback, useState, useRef, useEffect } from 'react'
+import { useCallback, useState, useRef, useEffect, useMemo } from 'react'
 import { Filter, ChevronDown, ChevronUp, X } from 'lucide-react'
 import Tooltip from '@/components/Tooltip'
+import {
+  buildGroupedCarClassFilterOptions,
+  resolveCarClassFilterSelection,
+} from '@/lib/car-class-utils'
 import { DEFAULT_EVENT_SORT, EVENT_SORT_OPTIONS, parseEventSort } from '@/lib/event-sort'
 import styles from './EventFilters.module.css'
 
 interface EventFiltersProps {
-  carClasses: { id: string; name: string; shortName: string }[]
+  carClasses: { id: string; name: string; shortName: string; alias?: string | null }[]
   racers: { id: string; name: string | null }[]
   currentFilters: {
     registrations?: string
@@ -29,6 +33,14 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
   const [nameFilter, setNameFilter] = useState(currentFilters.name || '')
   const [isExpanded, setIsExpanded] = useState(false)
   const currentSort = parseEventSort(currentFilters.sort)
+  const groupedCarClasses = useMemo(
+    () => buildGroupedCarClassFilterOptions(carClasses),
+    [carClasses]
+  )
+  const selectedCarClassValue = useMemo(
+    () => resolveCarClassFilterSelection(carClasses, currentFilters.carClass).selectedValue,
+    [carClasses, currentFilters.carClass]
+  )
 
   const createQueryString = useCallback(
     (name: string, value: string) => {
@@ -158,20 +170,22 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
           </Tooltip>
           <Tooltip
             content="No car classes available to filter."
-            disabled={carClasses.length > 0}
+            disabled={groupedCarClasses.length > 0}
             className={styles.controlTooltip}
           >
             <select
               id="carClass"
               className={styles.filterSelect}
-              value={currentFilters.carClass || ''}
-              disabled={carClasses.length === 0}
+              value={selectedCarClassValue}
+              disabled={groupedCarClasses.length === 0}
               onChange={(e) => handleFilterChange('carClass', e.target.value)}
             >
-              <option value="">{carClasses.length === 0 ? 'No Classes' : 'All Classes'}</option>
-              {carClasses.map((cc) => (
-                <option key={cc.id} value={cc.id}>
-                  {cc.shortName || cc.name}
+              <option value="">
+                {groupedCarClasses.length === 0 ? 'No Classes' : 'All Classes'}
+              </option>
+              {groupedCarClasses.map((option) => (
+                <option key={option.value} value={option.value} title={option.hoverTitle}>
+                  {option.label}
                 </option>
               ))}
             </select>

@@ -30,6 +30,7 @@ import {
   resolveRaceTeamThreads,
   setRaceTeamThreads,
 } from '@/lib/discord-thread-map'
+import { deduplicateCarClassNames, getCarClassDisplayName } from '@/lib/car-class-utils'
 import {
   buildRosterChangesFromTeamChangeDetails,
   buildTeamChangeDetails,
@@ -67,7 +68,7 @@ export type EventThreadRaceTeam = {
   discordMainMessageId?: string | null
   iracePlanUrl?: string | null
   team: { id: string; name: string; alias?: string | null }
-  carClass: { id?: string; name: string; shortName?: string | null }
+  carClass: { id?: string; name: string; shortName?: string | null; alias?: string | null }
 }
 
 export type EventThreadRegistration = {
@@ -78,7 +79,7 @@ export type EventThreadRegistration = {
   userId?: string | null
   manualDriverId?: string | null
   team: { id: string; name: string; alias?: string | null } | null
-  carClass: { id?: string; name: string; shortName?: string | null }
+  carClass: { id?: string; name: string; shortName?: string | null; alias?: string | null }
   user: {
     name?: string | null
     accounts?: Array<{ provider?: string; providerAccountId: string }>
@@ -103,7 +104,7 @@ type RegistrationRow = {
   manualDriverId: string | null
   raceId: string
   team: { id: string; name: string; alias: string | null } | null
-  carClass: { id: string; name: string; shortName: string | null }
+  carClass: { id: string; name: string; shortName: string | null; alias?: string | null }
   user: {
     name: string | null
     accounts: Array<{ providerAccountId: string }>
@@ -120,7 +121,7 @@ type RaceAssignmentRegistration = {
   userId: string | null
   manualDriverId: string | null
   team: { id: string; name: string; alias: string | null } | null
-  carClass: { id: string; name: string; shortName: string | null }
+  carClass: { id: string; name: string; shortName: string | null; alias?: string | null }
   user: {
     name: string | null
     accounts: Array<{ providerAccountId: string }>
@@ -147,7 +148,7 @@ export type RaceAssignmentData = {
       discordTeamsThreadId: string | null
       discordMainMessageId?: string | null
       discordTeamThreads: Prisma.JsonValue | null
-      carClasses: Array<{ name: string }>
+      carClasses: Array<{ name: string; shortName?: string | null; alias?: string | null }>
       customCarClasses: string[]
     }
   }
@@ -193,7 +194,7 @@ const raceTeamThreadSelect = {
   discordMainMessageId: true,
   iracePlanUrl: true,
   team: { select: { id: true, name: true, alias: true } },
-  carClass: { select: { id: true, name: true, shortName: true } },
+  carClass: { select: { id: true, name: true, shortName: true, alias: true } },
 } as const
 
 /**
@@ -234,7 +235,7 @@ function buildTeamsFromRegistrations(
   // Seed canonical RaceTeam slots first so empty team slots are represented and
   // canonical carClass is always authoritative over individual registrations.
   for (const raceTeam of raceTeams ?? []) {
-    const canonicalClassName = raceTeam.carClass?.shortName || raceTeam.carClass?.name || undefined
+    const canonicalClassName = getCarClassDisplayName(raceTeam.carClass) || undefined
     teamsMap.set(raceTeam.teamId, {
       name: raceTeam.team.alias || raceTeam.team.name,
       alias: raceTeam.team.alias ?? null,
@@ -246,7 +247,7 @@ function buildTeamsFromRegistrations(
 
   registrations.forEach((reg) => {
     const driverName = reg.user?.name || reg.manualDriver?.name || 'Driver'
-    const regCarClassName = reg.carClass?.shortName || reg.carClass?.name || ''
+    const regCarClassName = getCarClassDisplayName(reg.carClass)
     const discordId = getDiscordAccountId(reg.user?.accounts)
     const rating = getPreferredRating(reg.user?.racerStats) ?? reg.manualDriver?.irating ?? 0
     const resolvedTeamId = reg.teamId ?? reg.team?.id ?? null
@@ -254,8 +255,7 @@ function buildTeamsFromRegistrations(
     if (resolvedTeamId && (reg.team || raceTeamByTeamId.has(resolvedTeamId))) {
       const canonicalRaceTeam = raceTeamByTeamId.get(resolvedTeamId)
       const teamInfo = canonicalRaceTeam?.team ?? reg.team!
-      const canonicalClassName =
-        canonicalRaceTeam?.carClass?.shortName || canonicalRaceTeam?.carClass?.name || undefined
+      const canonicalClassName = getCarClassDisplayName(canonicalRaceTeam?.carClass) || undefined
 
       const existing = teamsMap.get(resolvedTeamId) || {
         name: teamInfo.alias || teamInfo.name,
@@ -355,7 +355,7 @@ export async function refreshEventDiscussionThread(options: {
       discordTeamsThreadId?: string | null
       discordMainMessageId?: string | null
       discordTeamThreads?: Prisma.JsonValue | null
-      carClasses: Array<{ name: string }>
+      carClasses: Array<{ name: string; shortName?: string | null; alias?: string | null }>
       customCarClasses: string[]
     }
     races: EventThreadRaceInput[]
@@ -383,7 +383,7 @@ export async function refreshEventDiscussionThread(options: {
           discordTeamsThreadId: true,
           discordMainMessageId: true,
           discordTeamThreads: true,
-          carClasses: { select: { name: true } },
+          carClasses: { select: { name: true, shortName: true, alias: true } },
           customCarClasses: true,
         },
       }),
@@ -400,7 +400,7 @@ export async function refreshEventDiscussionThread(options: {
               id: true,
               teamId: true,
               team: { select: { id: true, name: true, alias: true } },
-              carClass: { select: { name: true, shortName: true } },
+              carClass: { select: { name: true, shortName: true, alias: true } },
               user: {
                 select: {
                   name: true,
@@ -461,10 +461,10 @@ export async function refreshEventDiscussionThread(options: {
       : previousThreadId === storedEventThreadId
         ? storedMainMessageId
         : null
-  const carClasses = [
-    ...(eventData?.carClasses.map((cc) => cc.name) ?? []),
-    ...(eventData?.customCarClasses ?? []),
-  ]
+  const carClasses = deduplicateCarClassNames([
+    ...(eventData?.carClasses ?? []),
+    ...(eventData?.customCarClasses ?? []).map((name) => ({ name })),
+  ])
   const timeslots = buildEventTimeslots(allRaces, eventData?.discordTeamThreads, guildId)
   const resolvedSportingRuleset =
     options.sportingRuleset !== undefined ? options.sportingRuleset : eventData?.sportingRuleset
@@ -541,7 +541,7 @@ export async function refreshEventDiscussionThread(options: {
 export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssignmentData> {
   const registrationInclude = {
     team: { select: { name: true, alias: true, id: true } },
-    carClass: { select: { id: true, name: true, shortName: true } },
+    carClass: { select: { id: true, name: true, shortName: true, alias: true } },
     user: {
       select: {
         name: true,
@@ -578,7 +578,7 @@ export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssign
           discordTeamsThreadId: true,
           discordMainMessageId: true,
           discordTeamThreads: true,
-          carClasses: { select: { name: true } },
+          carClasses: { select: { name: true, shortName: true, alias: true } },
           customCarClasses: true,
         },
       },
@@ -701,7 +701,7 @@ export async function sendTeamsAssignmentNotificationWithData(
         teamId: reg.teamId ?? reg.team?.id ?? null,
         driverName,
         carClassId: reg.carClass.id,
-        carClassName: reg.carClass.shortName || reg.carClass.name,
+        carClassName: getCarClassDisplayName(reg.carClass),
       }
     })
 
@@ -796,9 +796,7 @@ export async function sendTeamsAssignmentNotificationWithData(
         const teamRecord = canonicalRaceTeam?.team ?? allTeamsById.get(teamId)
         if (!teamRecord) return
         const canonicalOrLastKnownCarClass =
-          canonicalRaceTeam?.carClass?.shortName ||
-          canonicalRaceTeam?.carClass?.name ||
-          snapshotCarClassByTeamId[teamId]
+          getCarClassDisplayName(canonicalRaceTeam?.carClass) || snapshotCarClassByTeamId[teamId]
         const existingMainMessageId =
           canonicalRaceTeam?.discordThreadId === existingThreadId
             ? (canonicalRaceTeam.discordMainMessageId ?? null)
@@ -1025,10 +1023,10 @@ export async function sendTeamsAssignmentNotificationWithData(
     )
 
     // Combine car classes from relations and custom car classes
-    const carClasses = [
-      ...event.carClasses.map((carClass) => carClass.name),
-      ...event.customCarClasses,
-    ]
+    const carClasses = deduplicateCarClassNames([
+      ...event.carClasses,
+      ...event.customCarClasses.map((name) => ({ name })),
+    ])
 
     // 1. Create or update the event thread with team composition
     const threadResult = await createOrUpdateEventThread({
@@ -1218,7 +1216,7 @@ export async function refreshMergedEventDiscordThreads(
       discordTeamsThreadId: true,
       discordMainMessageId: true,
       discordTeamThreads: true,
-      carClasses: { select: { name: true } },
+      carClasses: { select: { name: true, shortName: true, alias: true } },
       customCarClasses: true,
       races: {
         orderBy: { startTime: 'asc' },
@@ -1234,7 +1232,7 @@ export async function refreshMergedEventDiscordThreads(
               id: true,
               teamId: true,
               team: { select: { id: true, name: true, alias: true } },
-              carClass: { select: { name: true, shortName: true } },
+              carClass: { select: { name: true, shortName: true, alias: true } },
               user: {
                 select: {
                   name: true,
@@ -1364,8 +1362,7 @@ export async function refreshMergedEventDiscordThreads(
           const teamName = teamAlias || teamOfficialName
           const carClassName =
             activeTeam?.carClassName ||
-            canonicalRaceTeam?.carClass?.shortName ||
-            canonicalRaceTeam?.carClass?.name ||
+            getCarClassDisplayName(canonicalRaceTeam?.carClass) ||
             snapshotCarClassByTeamId[teamId]
           const memberNames = activeTeam ? activeTeam.members.map((m) => m.name) : []
           const memberDiscordIds = activeTeam
@@ -1757,7 +1754,7 @@ export async function refreshAllEventDiscordThreads(
         discordTeamsThreadId: true,
         discordMainMessageId: true,
         discordTeamThreads: true,
-        carClasses: { select: { name: true } },
+        carClasses: { select: { name: true, shortName: true, alias: true } },
         customCarClasses: true,
         races: {
           orderBy: { startTime: 'asc' },
@@ -1773,7 +1770,7 @@ export async function refreshAllEventDiscordThreads(
                 id: true,
                 teamId: true,
                 team: { select: { id: true, name: true, alias: true } },
-                carClass: { select: { name: true, shortName: true } },
+                carClass: { select: { name: true, shortName: true, alias: true } },
                 user: {
                   select: {
                     name: true,
@@ -2030,8 +2027,7 @@ export async function refreshAllEventDiscordThreads(
 
           const carClassName =
             target.activeTeam?.carClassName ||
-            target.canonicalRaceTeam?.carClass?.shortName ||
-            target.canonicalRaceTeam?.carClass?.name ||
+            getCarClassDisplayName(target.canonicalRaceTeam?.carClass) ||
             target.snapshotCarClass
           const memberNames = target.activeTeam ? target.activeTeam.members.map((m) => m.name) : []
           const canonicalThreadId = target.canonicalRaceTeam?.discordThreadId?.trim() || null

@@ -16,6 +16,7 @@ import {
   Users,
 } from 'lucide-react'
 import FormattedDate from '@/components/FormattedDate'
+import Tooltip from '@/components/Tooltip'
 import { getDriverInitials } from '@/lib/hall-of-fame-utils'
 import type {
   HomeNextUpItem,
@@ -157,7 +158,17 @@ export default function HomePageView({
                 </div>
                 <div className={styles.heroClassGroup}>
                   <span className={styles.heroClassLabel}>Class</span>{' '}
-                  <span className={styles.classChip}>{nextUp.carClassName}</span>
+                  <Tooltip
+                    content={nextUp.carClassHoverTitle ?? ''}
+                    disabled={!nextUp.carClassHoverTitle}
+                  >
+                    <span
+                      className={styles.classChip}
+                      tabIndex={nextUp.carClassHoverTitle ? 0 : undefined}
+                    >
+                      {nextUp.carClassName}
+                    </span>
+                  </Tooltip>
                 </div>
               </div>
 
@@ -372,7 +383,17 @@ export default function HomePageView({
                       {item.eventName}
                     </Link>{' '}
                     <div className={styles.itemMeta}>
-                      <span className={styles.classChip}>{item.carClassName}</span>{' '}
+                      <Tooltip
+                        content={item.carClassHoverTitle ?? ''}
+                        disabled={!item.carClassHoverTitle}
+                      >
+                        <span
+                          className={styles.classChip}
+                          tabIndex={item.carClassHoverTitle ? 0 : undefined}
+                        >
+                          {item.carClassName}
+                        </span>
+                      </Tooltip>{' '}
                       <FormattedDate date={item.startTime} format={COMPACT_DATE_FORMAT} />
                     </div>{' '}
                     <div className={styles.badgeRow}>
@@ -509,7 +530,14 @@ export default function HomePageView({
                           <div className={styles.honorEventName}>{honor.eventName}</div>{' '}
                           <div className={styles.honorSubline}>
                             {honor.teamName ? `${honor.teamName} · ` : ''}
-                            {honor.carClassName}
+                            <Tooltip
+                              content={honor.carClassHoverTitle ?? ''}
+                              disabled={!honor.carClassHoverTitle}
+                            >
+                              <span tabIndex={honor.carClassHoverTitle ? 0 : undefined}>
+                                {honor.carClassName}
+                              </span>
+                            </Tooltip>
                           </div>
                         </div>
                       </div>{' '}

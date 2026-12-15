@@ -9,7 +9,11 @@ import EventsClient from '../components/EventsClient'
 import type { Prisma } from '@/lib/generated/prisma/client'
 import { getLicenseLevelFromName, getLicenseForGroup, isLicenseEligible } from '@/lib/utils'
 import { isValidRouteId } from '@/lib/validation'
-import { EVENT_RACE_RESULT_SELECT, getEvent } from '@/lib/queries'
+import {
+  EVENT_RACE_RESULT_SELECT,
+  attachLegacyRaceResultCarClassAliases,
+  getEvent,
+} from '@/lib/queries'
 import {
   DEFAULT_TIMEZONE,
   TIMEZONE_COOKIE_NAME,
@@ -21,6 +25,11 @@ import {
 import styles from './events.module.css'
 import { getIracingSeasonInfo } from '@/lib/season-utils'
 import { DEFAULT_EVENT_SORT, parseEventSort, sortWeekGroups } from '@/lib/event-sort'
+import {
+  deduplicateCarClassNames,
+  getCarClassDisplayName,
+  resolveCarClassFilterSelection,
+} from '@/lib/car-class-utils'
 
 type RawSearchParam = string | string[] | undefined
 
@@ -250,6 +259,17 @@ export default async function EventsPage({ searchParams }: PageProps) {
       where.OR = [
         { name: { contains: searchName, mode: 'insensitive' } },
         { track: { contains: searchName, mode: 'insensitive' } },
+        {
+          carClasses: {
+            some: {
+              OR: [
+                { alias: { contains: searchName, mode: 'insensitive' } },
+                { shortName: { contains: searchName, mode: 'insensitive' } },
+                { name: { contains: searchName, mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
       ]
     }
   }
@@ -264,12 +284,58 @@ export default async function EventsPage({ searchParams }: PageProps) {
     orderBy: { shortName: 'asc' },
   })
 
-  // Finally add car class filter to events query
+  // Finally add car class filter to events query (expanding combined aliases to all matching IDs)
+  let resolvedCarClassParam = params.carClass
   if (params.carClass) {
-    where.carClasses = {
-      some: {
-        id: params.carClass,
-      },
+    const availableClasses = await carClassesPromise
+    let selection = resolveCarClassFilterSelection(availableClasses, params.carClass)
+    if (
+      selection.carClassIds.length === 0 &&
+      isValidRouteId(params.carClass) &&
+      typeof prisma.carClass?.findUnique === 'function'
+    ) {
+      const dbClass = await prisma.carClass.findUnique({
+        where: { id: params.carClass },
+        select: { name: true, shortName: true, alias: true },
+      })
+      if (dbClass) {
+        const displayName = getCarClassDisplayName(dbClass)
+        if (displayName) {
+          selection = resolveCarClassFilterSelection(availableClasses, displayName)
+        }
+      }
+    }
+
+    if (selection.carClassIds.length > 1) {
+      where.carClasses = {
+        some: {
+          id: { in: selection.carClassIds },
+        },
+      }
+      resolvedCarClassParam = selection.selectedValue
+    } else if (selection.carClassIds.length === 1) {
+      where.carClasses = {
+        some: {
+          id: selection.carClassIds[0],
+        },
+      }
+      resolvedCarClassParam = selection.selectedValue
+    } else if (isValidRouteId(params.carClass)) {
+      where.carClasses = {
+        some: {
+          id: params.carClass,
+        },
+      }
+    } else {
+      where.carClasses = {
+        some: {
+          OR: [
+            { alias: { equals: params.carClass, mode: 'insensitive' } },
+            { shortName: { equals: params.carClass, mode: 'insensitive' } },
+            { name: { equals: params.carClass, mode: 'insensitive' } },
+          ],
+        },
+      }
     }
   }
 
@@ -326,6 +392,8 @@ export default async function EventsPage({ searchParams }: PageProps) {
     })
   }
 
+  events = await attachLegacyRaceResultCarClassAliases(events)
+
   // Group events by Season Info
   // We use a Map to group by a unique key (S{Year}Q{Quarter}W{Week})
   // But we want to preserve the order based on time.
@@ -357,7 +425,6 @@ export default async function EventsPage({ searchParams }: PageProps) {
     week.events.push(event)
     week.meta.events++
     week.meta.tracks.add(event.track)
-    event.carClasses.forEach((cc) => week.meta.classes.add(cc.shortName))
   })
 
   const weeks = sortWeekGroups(Array.from(weekMap.values()), activeSort)
@@ -368,7 +435,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
     meta: {
       events: week.meta.events,
       tracks: Array.from(week.meta.tracks),
-      classes: Array.from(week.meta.classes),
+      classes: deduplicateCarClassNames(week.events.flatMap((event) => event.carClasses)),
     },
   }))
 
@@ -426,7 +493,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
     session.user.role === 'ADMIN'
       ? prisma.carClass.findMany({
           where: { externalId: { gte: 0 } },
-          select: { id: true, name: true, shortName: true, externalId: true },
+          select: { id: true, name: true, shortName: true, alias: true, externalId: true },
           orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
         })
       : Promise.resolve([])
@@ -451,6 +518,11 @@ export default async function EventsPage({ searchParams }: PageProps) {
     userRegisteredRacesPromise,
   ])
 
+  const filterParams = {
+    ...params,
+    carClass: resolvedCarClassParam,
+  }
+
   return (
     <main className={styles.main}>
       <div className={styles.topRow}>
@@ -461,7 +533,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
         <TimeZoneSelector />
       </div>
 
-      <EventFilters carClasses={carClasses} racers={racers} currentFilters={params} />
+      <EventFilters carClasses={carClasses} racers={racers} currentFilters={filterParams} />
 
       <EventsClient
         weeks={serializedWeeks}

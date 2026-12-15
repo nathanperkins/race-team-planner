@@ -4,6 +4,7 @@ import Image from 'next/image'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, Plus, Search } from 'lucide-react'
 import { adminRegisterDriver } from '@/app/actions'
+import { getCarClassDisplayName } from '@/lib/car-class-utils'
 import styles from './AdminDriverSearch.module.css'
 import LoadingOverlay from './LoadingOverlay'
 import PortalDropdown from './PortalDropdown'
@@ -24,6 +25,7 @@ interface CarClassOption {
   id: string
   name: string
   shortName: string
+  alias?: string | null
 }
 
 interface Props {
@@ -41,7 +43,7 @@ interface Props {
       id: string
       userId: string | null
       manualDriverId: string | null
-      carClass: { id: string; name: string; shortName: string }
+      carClass: { id: string; name: string; shortName: string; alias?: string | null }
       team?: { id: string; name: string } | null
       manualDriver?: { id: string; name: string; irating: number; image: string | null } | null
       user?: {
@@ -118,6 +120,7 @@ export default function AdminDriverSearch({
   const filteredCarClasses = (carClasses ?? []).filter((cc) => {
     if (!trimmedClassQuery) return true
     return (
+      (cc.alias?.toLowerCase().includes(trimmedClassQuery) ?? false) ||
       cc.shortName.toLowerCase().includes(trimmedClassQuery) ||
       cc.name.toLowerCase().includes(trimmedClassQuery)
     )
@@ -268,7 +271,7 @@ export default function AdminDriverSearch({
                   <div className={styles.noResults}>No car classes match your search</div>
                 ) : (
                   filteredCarClasses.map((cc) => {
-                    const shortLabel = cc.shortName || cc.name
+                    const shortLabel = getCarClassDisplayName(cc)
                     const showFullName = Boolean(cc.name && cc.name !== shortLabel)
                     return (
                       <button

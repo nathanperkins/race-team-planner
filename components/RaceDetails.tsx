@@ -68,6 +68,7 @@ import {
   mergeServerRegistrationsIntoBaseline,
   type TeamModalBaseline,
 } from '@/lib/team-modal-unsaved-changes'
+import { getCarClassDisplayName, getCarClassHoverTitle } from '@/lib/car-class-utils'
 import { isSafeIRacePlanUrl, validateIRacePlanUrl } from '@/lib/iraceplan-utils'
 
 const logger = createLogger('RaceDetails')
@@ -89,6 +90,7 @@ export interface RaceTeamSlot {
     id: string
     name: string
     shortName: string
+    alias?: string | null
   }
 }
 
@@ -106,6 +108,7 @@ export interface RaceWithRegistrations {
       id: string
       name: string
       shortName: string
+      alias?: string | null
     }
     userId: string | null
     manualDriverId?: string | null
@@ -126,7 +129,7 @@ export interface RaceWithRegistrations {
       name: string | null
       image: string | null
       iracingCustomerId?: number | null
-      racerStats: Array<{
+      racerStats?: Array<{
         category: string
         categoryId: number
         irating: number
@@ -177,7 +180,7 @@ interface Props {
   race: RaceWithRegistrations
   userId: string
   isAdmin?: boolean
-  carClasses: { id: string; name: string; shortName: string }[]
+  carClasses: { id: string; name: string; shortName: string; alias?: string | null }[]
   teams: Array<{
     id: string
     name: string
@@ -1232,6 +1235,7 @@ export default function RaceDetails({
                   id: carClass.id,
                   name: carClass.name,
                   shortName: carClass.shortName,
+                  alias: carClass.alias,
                 },
                 teamId,
                 team: teamId ? { id: teamId, name: teamName || 'Team' } : null,
@@ -1615,6 +1619,7 @@ export default function RaceDetails({
                   id: carClass.id,
                   name: carClass.name,
                   shortName: carClass.shortName,
+                  alias: carClass.alias,
                 },
                 teamId: nextTeamId,
                 team: nextTeamId ? { id: nextTeamId, name: nextTeamName || 'Team' } : null,
@@ -2273,6 +2278,7 @@ export default function RaceDetails({
               id: carClass.id,
               name: carClass.name,
               shortName: carClass.shortName,
+              alias: carClass.alias,
             },
             teamId,
             team: teamId ? { id: teamId, name: teamName || 'Team' } : null,
@@ -2305,6 +2311,7 @@ export default function RaceDetails({
           id: carClass.id,
           name: carClass.name,
           shortName: carClass.shortName,
+          alias: carClass.alias,
         },
         userId: isManual ? null : driver.id,
         manualDriverId: isManual ? driver.id : null,
@@ -2420,14 +2427,14 @@ export default function RaceDetails({
       driverName: reg.user?.name || reg.manualDriver?.name || 'Driver',
       teamId: reg.teamId ?? reg.team?.id ?? null,
       teamName: reg.team?.alias || reg.team?.name,
-      carClassName: reg.carClass.shortName || reg.carClass.name,
+      carClassName: getCarClassDisplayName(reg.carClass),
     }))
     const pendingRecords = pendingRegistrations.map((reg) => ({
       id: reg.id,
       driverName: reg.user?.name || reg.manualDriver?.name || 'Driver',
       teamId: reg.teamId ?? reg.team?.id ?? null,
       teamName: reg.team?.alias || reg.team?.name,
-      carClassName: reg.carClass.shortName || reg.carClass.name,
+      carClassName: getCarClassDisplayName(reg.carClass),
     }))
     const assignedTeamIds = new Set(
       pendingRecords.map((reg) => reg.teamId).filter((id): id is string => Boolean(id))
@@ -2575,7 +2582,8 @@ export default function RaceDetails({
                 <EditableCarClass
                   registrationId={reg.id}
                   currentCarClassId={reg.carClass.id}
-                  currentCarClassShortName={reg.carClass.shortName || reg.carClass.name}
+                  currentCarClassShortName={getCarClassDisplayName(reg.carClass)}
+                  currentCarClassHoverTitle={getCarClassHoverTitle(reg.carClass)}
                   carClasses={carClasses}
                   deferSubmit
                   onChange={(classId) =>
@@ -2746,9 +2754,15 @@ export default function RaceDetails({
           ? persistedRaceTeam.carClass
           : (overrideCarClass ?? teamRegistrations[0]?.carClass ?? persistedRaceTeam?.carClass)
       const teamCarClassId = canonicalCarClass?.id ?? overrideClassId
-      const teamCarClassLabel = canonicalCarClass?.shortName || canonicalCarClass?.name
+      const teamCarClassLabel = getCarClassDisplayName(canonicalCarClass)
+      const teamCarClassHoverTitle = getCarClassHoverTitle(canonicalCarClass)
       const unassignedLabel = options?.unassignedLabel
       const unassignedClassId = options?.unassignedClassId
+      const unassignedClassHoverTitle = unassignedClassId
+        ? getCarClassHoverTitle(
+            teamRegistrations[0]?.carClass ?? carClasses.find((cc) => cc.id === unassignedClassId)
+          )
+        : undefined
       const dropTargetKey = unassignedClassId ? `unassigned:${unassignedClassId}` : teamId
 
       return (
@@ -2889,7 +2903,14 @@ export default function RaceDetails({
                     </div>
                   )
                 ) : (
-                  <span>{unassignedLabel ?? getTeamLabel(teamId)}</span>
+                  <Tooltip
+                    content={unassignedClassHoverTitle ?? ''}
+                    disabled={!unassignedClassHoverTitle}
+                  >
+                    <span tabIndex={unassignedClassHoverTitle ? 0 : undefined}>
+                      {unassignedLabel ?? getTeamLabel(teamId)}
+                    </span>
+                  </Tooltip>
                 )}
               </div>
               {teamId !== 'unassigned' && (
@@ -2898,6 +2919,7 @@ export default function RaceDetails({
                     registrationId={`${teamId}-header`}
                     currentCarClassId={teamCarClassId ?? ''}
                     currentCarClassShortName={teamCarClassLabel || ''}
+                    currentCarClassHoverTitle={teamCarClassHoverTitle}
                     placeholderLabel="-"
                     carClasses={carClasses}
                     deferSubmit
@@ -3311,27 +3333,14 @@ export default function RaceDetails({
           const leftClass = carClasses.find((cc) => cc.id === leftClassId)
           const rightClass = carClasses.find((cc) => cc.id === rightClassId)
           const leftLabel =
-            leftRegs[0]?.carClass.shortName ||
-            leftRegs[0]?.carClass.name ||
-            leftClass?.shortName ||
-            leftClass?.name ||
-            leftClassId
+            getCarClassDisplayName(leftRegs[0]?.carClass ?? leftClass) || leftClassId
           const rightLabel =
-            rightRegs[0]?.carClass.shortName ||
-            rightRegs[0]?.carClass.name ||
-            rightClass?.shortName ||
-            rightClass?.name ||
-            rightClassId
+            getCarClassDisplayName(rightRegs[0]?.carClass ?? rightClass) || rightClassId
           return leftLabel.localeCompare(rightLabel)
         })
         .map(([classId, regs]) => {
           const cc = carClasses.find((entry) => entry.id === classId)
-          const label =
-            regs[0]?.carClass.shortName ||
-            regs[0]?.carClass.name ||
-            cc?.shortName ||
-            cc?.name ||
-            classId
+          const label = getCarClassDisplayName(regs[0]?.carClass ?? cc) || classId
           return renderTeamTile(teamId, regs, {
             unassignedLabel: `Unassigned - ${label}`,
             unassignedClassId: classId,
@@ -3349,6 +3358,7 @@ export default function RaceDetails({
       const filteredHiddenClasses = hiddenUnassignedCarClasses.filter((cc) => {
         if (!trimmedQuery) return true
         return (
+          (cc.alias?.toLowerCase().includes(trimmedQuery) ?? false) ||
           cc.shortName.toLowerCase().includes(trimmedQuery) ||
           cc.name.toLowerCase().includes(trimmedQuery)
         )
@@ -3404,7 +3414,7 @@ export default function RaceDetails({
                 <div className={styles.unassignedClassEmpty}>No car classes match your search</div>
               ) : (
                 filteredHiddenClasses.map((cc) => {
-                  const shortLabel = cc.shortName || cc.name
+                  const shortLabel = getCarClassDisplayName(cc)
                   const showFullName = Boolean(cc.name && cc.name !== shortLabel)
                   return (
                     <button
@@ -3606,10 +3616,12 @@ export default function RaceDetails({
                       <EditableCarClass
                         registrationId={currentUserRegistration.id}
                         currentCarClassId={currentUserRegistration.carClass.id}
-                        currentCarClassShortName={
-                          currentUserRegistration.carClass.shortName ||
-                          currentUserRegistration.carClass.name
-                        }
+                        currentCarClassShortName={getCarClassDisplayName(
+                          currentUserRegistration.carClass
+                        )}
+                        currentCarClassHoverTitle={getCarClassHoverTitle(
+                          currentUserRegistration.carClass
+                        )}
                         carClasses={carClasses}
                         variant="full"
                         showLabel={false}
@@ -3682,10 +3694,12 @@ export default function RaceDetails({
                     <EditableCarClass
                       registrationId={currentUserRegistration.id}
                       currentCarClassId={currentUserRegistration.carClass.id}
-                      currentCarClassShortName={
-                        currentUserRegistration.carClass.shortName ||
-                        currentUserRegistration.carClass.name
-                      }
+                      currentCarClassShortName={getCarClassDisplayName(
+                        currentUserRegistration.carClass
+                      )}
+                      currentCarClassHoverTitle={getCarClassHoverTitle(
+                        currentUserRegistration.carClass
+                      )}
                       carClasses={carClasses}
                       variant="full"
                       showLabel={false}

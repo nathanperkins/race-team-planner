@@ -4,6 +4,13 @@ import {
   RegistrationOutcome,
   ResultsSyncStatus,
 } from '@/lib/generated/prisma/enums'
+import {
+  getCarClassDisplayName,
+  getCarClassHoverTitle,
+  getCarClassOriginalName,
+  resolveRaceResultCarClass,
+  type CarClassNameLike,
+} from '@/lib/car-class-utils'
 import { buildIRacingResultUrl } from '@/lib/hall-of-fame-utils'
 
 export type RegistrationsViewFilter = 'recent' | 'upcoming' | 'completed' | 'all'
@@ -41,6 +48,7 @@ export interface RegistrationRecordInput {
     id: string
     name: string
     shortName: string
+    alias?: string | null
   }
   team: {
     id: string
@@ -60,7 +68,7 @@ export interface RegistrationRecordInput {
       track: string
       trackConfig: string | null
       discordTeamsThreadId: string | null
-      carClasses: Array<{ id: string; name: string; shortName: string }>
+      carClasses: Array<{ id: string; name: string; shortName: string; alias?: string | null }>
       races: Array<{ id: string; startTime: Date | string }>
       durationMins: number | null
       tempValue: number | null
@@ -96,8 +104,10 @@ export interface ResultParticipationInput {
       alias: string | null
     } | null
     carClass: {
+      id?: string
       shortName: string
       name: string
+      alias?: string | null
     } | null
   }
 }
@@ -120,6 +130,8 @@ export interface ResolvedRegistrationItem<
   trackName: string
   trackConfig: string | null
   carClassName: string
+  carClassOriginalName?: string
+  carClassHoverTitle?: string
   teamDisplayName: string
   /** Canonical team filter key (null for unassigned or solo entries). */
   teamFilterValue: string | null
@@ -293,7 +305,8 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
   registrations: readonly TReg[],
   participations: readonly ResultParticipationInput[],
   sortOrder: 'asc' | 'desc',
-  now: Date = new Date()
+  now: Date = new Date(),
+  carClassAliasLookup?: ReadonlyMap<string, CarClassNameLike>
 ): MergeRegistrationsResult<TReg> {
   const nowMs = now.getTime()
 
@@ -535,6 +548,7 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
 
     if (!completed) {
       const teamName = reg.team ? reg.team.alias || reg.team.name : 'Team Unassigned'
+      const carClassHoverTitle = getCarClassHoverTitle(reg.carClass)
       items.push({
         kind: 'registration',
         key: `reg-${reg.id}`,
@@ -544,7 +558,9 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
         eventName: reg.race.event.name,
         trackName: reg.race.event.track,
         trackConfig: reg.race.event.trackConfig,
-        carClassName: reg.carClass.shortName || reg.carClass.name,
+        carClassName: getCarClassDisplayName(reg.carClass),
+        carClassOriginalName: getCarClassOriginalName(reg.carClass),
+        ...(carClassHoverTitle ? { carClassHoverTitle } : {}),
         teamDisplayName: teamName,
         teamFilterValue: reg.team ? teamName : null,
         iRacingResultUrl: null,
@@ -573,8 +589,20 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
           ? 'SOLO_RACE'
           : 'NO_SRG_TEAMMATE'
       const teamInfo = getTeamDisplayFromResult(rr, reg)
-      const carClassName =
-        rr.carClass?.shortName || rr.carClassName || reg.carClass.shortName || reg.carClass.name
+      const resolvedResultClass = resolveRaceResultCarClass(
+        { carClass: rr.carClass, carClassName: rr.carClassName },
+        carClassAliasLookup
+      )
+      const hasResultClass = Boolean(resolvedResultClass.displayName)
+      const carClassName = hasResultClass
+        ? resolvedResultClass.displayName
+        : getCarClassDisplayName(reg.carClass)
+      const carClassOriginalName = hasResultClass
+        ? resolvedResultClass.originalName
+        : getCarClassOriginalName(reg.carClass)
+      const carClassHoverTitle = hasResultClass
+        ? resolvedResultClass.hoverTitle
+        : getCarClassHoverTitle(reg.carClass)
 
       const backupTimes = canAttachBackups(reg.race.eventId, outcome)
         ? (collapsedTimesByEventId.get(reg.race.eventId) ?? [])
@@ -595,6 +623,8 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
         trackName: reg.race.event.track,
         trackConfig: reg.race.event.trackConfig,
         carClassName,
+        carClassOriginalName,
+        ...(carClassHoverTitle ? { carClassHoverTitle } : {}),
         teamDisplayName: teamInfo.displayName,
         teamFilterValue: teamInfo.filterValue,
         iRacingResultUrl: buildIRacingResultUrl(rr.subsessionId),
@@ -640,6 +670,8 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
       attachedBackupsToEventIds.add(reg.race.eventId)
     }
 
+    const carClassHoverTitle = getCarClassHoverTitle(reg.carClass)
+
     items.push({
       kind: 'registration',
       key: `reg-${reg.id}`,
@@ -649,7 +681,9 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
       eventName: reg.race.event.name,
       trackName: reg.race.event.track,
       trackConfig: reg.race.event.trackConfig,
-      carClassName: reg.carClass.shortName || reg.carClass.name,
+      carClassName: getCarClassDisplayName(reg.carClass),
+      carClassOriginalName: getCarClassOriginalName(reg.carClass),
+      ...(carClassHoverTitle ? { carClassHoverTitle } : {}),
       teamDisplayName: teamName,
       teamFilterValue: reg.team ? teamName : null,
       iRacingResultUrl: null,
@@ -680,6 +714,10 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
         : 'NO_SRG_TEAMMATE'
 
     const teamInfo = getTeamDisplayFromResult(rr, null)
+    const resolvedResultClass = resolveRaceResultCarClass(
+      { carClass: rr.carClass, carClassName: rr.carClassName },
+      carClassAliasLookup
+    )
     const backupTimes =
       rr.eventId && canAttachBackups(rr.eventId, outcome)
         ? (collapsedTimesByEventId.get(rr.eventId) ?? [])
@@ -697,7 +735,11 @@ export function mergeAndCollapseRegistrations<TReg extends RegistrationRecordInp
       eventName: rr.eventName,
       trackName: rr.trackName,
       trackConfig: rr.trackConfig,
-      carClassName: rr.carClass?.shortName || rr.carClassName,
+      carClassName: resolvedResultClass.displayName,
+      carClassOriginalName: resolvedResultClass.originalName,
+      ...(resolvedResultClass.hoverTitle
+        ? { carClassHoverTitle: resolvedResultClass.hoverTitle }
+        : {}),
       teamDisplayName: teamInfo.displayName,
       teamFilterValue: teamInfo.filterValue,
       iRacingResultUrl: buildIRacingResultUrl(rr.subsessionId),
@@ -753,9 +795,11 @@ export function filterRegistrationItems<TReg extends RegistrationRecordInput>(
   filteredItems: ResolvedRegistrationItem<TReg>[]
   availableCarClasses: string[]
   availableTeams: string[]
+  resolvedCarClass: string
   completedItemCount: number
 } {
-  const carClassSet = new Set<string>()
+  const carClassByLower = new Map<string, string>()
+  const originalClassToCanonical = new Map<string, string>()
   const teamSet = new Set<string>()
   let completedItemCount = 0
 
@@ -763,33 +807,55 @@ export function filterRegistrationItems<TReg extends RegistrationRecordInput>(
     if (item.outcome !== 'UPCOMING') {
       completedItemCount += 1
     }
-    if (item.carClassName) {
-      carClassSet.add(item.carClassName)
+    const trimmedClass = item.carClassName.trim()
+    if (trimmedClass) {
+      const key = trimmedClass.toLowerCase()
+      const canonical = carClassByLower.get(key) ?? trimmedClass
+      if (!carClassByLower.has(key)) {
+        carClassByLower.set(key, canonical)
+      }
+      const trimmedOriginal = item.carClassOriginalName?.trim()
+      if (trimmedOriginal) {
+        const origKey = trimmedOriginal.toLowerCase()
+        if (!originalClassToCanonical.has(origKey)) {
+          originalClassToCanonical.set(origKey, canonical)
+        }
+      }
     }
     if (item.teamFilterValue) {
       teamSet.add(item.teamFilterValue)
     }
   }
 
-  const availableCarClasses = Array.from(carClassSet).sort((a, b) => a.localeCompare(b))
+  const availableCarClasses = Array.from(carClassByLower.values()).sort((a, b) =>
+    a.localeCompare(b)
+  )
   const availableTeams = Array.from(teamSet).sort((a, b) => a.localeCompare(b))
 
   const searchNeedle = filters.q.trim().toLowerCase()
-  const targetCarClass = filters.carClass.trim().toLowerCase()
+  const rawCarClass = filters.carClass.trim()
+  const rawCarClassLower = rawCarClass.toLowerCase()
+  const resolvedCarClass = rawCarClass
+    ? (carClassByLower.get(rawCarClassLower) ??
+      originalClassToCanonical.get(rawCarClassLower) ??
+      rawCarClass)
+    : ''
+  const targetCarClass = resolvedCarClass.toLowerCase()
   const targetTeam = filters.team.trim().toLowerCase()
 
   const filteredItems = items.filter((item) => {
     if (!matchesOutcomeFilter(item.outcome, filters.outcome)) {
       return false
     }
-    if (targetCarClass && item.carClassName.toLowerCase() !== targetCarClass) {
+    if (targetCarClass && item.carClassName.trim().toLowerCase() !== targetCarClass) {
       return false
     }
     if (targetTeam && (item.teamFilterValue ?? '').toLowerCase() !== targetTeam) {
       return false
     }
     if (searchNeedle) {
-      const haystack = `${item.eventName} ${item.trackName} ${item.trackConfig ?? ''}`.toLowerCase()
+      const haystack =
+        `${item.eventName} ${item.trackName} ${item.trackConfig ?? ''} ${item.carClassName} ${item.carClassOriginalName ?? ''}`.toLowerCase()
       if (!haystack.includes(searchNeedle)) {
         return false
       }
@@ -801,6 +867,7 @@ export function filterRegistrationItems<TReg extends RegistrationRecordInput>(
     filteredItems,
     availableCarClasses,
     availableTeams,
+    resolvedCarClass,
     completedItemCount,
   }
 }

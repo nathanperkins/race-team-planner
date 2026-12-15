@@ -47,7 +47,7 @@ describe('GET /api/car-classes', () => {
     expect(res.status).toBe(200)
     expect(mockCarClassFindMany).toHaveBeenCalledWith({
       where: undefined,
-      select: { id: true, name: true, shortName: true, externalId: true },
+      select: { id: true, name: true, shortName: true, alias: true, externalId: true },
       orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
     })
     expect(body).toHaveLength(2)
@@ -57,7 +57,7 @@ describe('GET /api/car-classes', () => {
   it('filters to synced car classes (externalId >= 0) when syncedOnly=true', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'u1' } })
     mockCarClassFindMany.mockResolvedValue([
-      { id: 'cc-1', name: 'GT3 Class', shortName: 'GT3', externalId: 4011 },
+      { id: 'cc-1', name: 'GT3 Class', shortName: 'GT3', alias: null, externalId: 4011 },
     ])
 
     const res = await GET(new Request('http://localhost/api/car-classes?syncedOnly=true'))
@@ -66,9 +66,11 @@ describe('GET /api/car-classes', () => {
     expect(res.status).toBe(200)
     expect(mockCarClassFindMany).toHaveBeenCalledWith({
       where: { externalId: { gte: 0 } },
-      select: { id: true, name: true, shortName: true, externalId: true },
+      select: { id: true, name: true, shortName: true, alias: true, externalId: true },
       orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
     })
-    expect(body).toEqual([{ id: 'cc-1', name: 'GT3 Class', shortName: 'GT3', externalId: 4011 }])
+    expect(body).toEqual([
+      { id: 'cc-1', name: 'GT3 Class', shortName: 'GT3', alias: null, externalId: 4011 },
+    ])
   })
 })

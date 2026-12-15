@@ -6,6 +6,7 @@ import type { Prisma } from '@/lib/generated/prisma/client'
 import prisma from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { createLogger } from '@/lib/logger'
+import { deduplicateCarClassNames } from '@/lib/car-class-utils'
 import {
   importCustomEventsBatchSchema,
   type ImportCustomEventSubmission,
@@ -681,7 +682,7 @@ export async function triggerWeeklyReportAction() {
                     },
                   },
                 },
-                carClass: { select: { name: true } },
+                carClass: { select: { name: true, shortName: true, alias: true } },
                 manualDriver: { select: { name: true, image: true } },
               },
             },
@@ -701,14 +702,18 @@ export async function triggerWeeklyReportAction() {
     const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
 
     const formattedEvents = events.map((event) => {
-      const registeredClasses = new Set<string>()
+      const registeredClasses: Array<{
+        name: string
+        shortName?: string | null
+        alias?: string | null
+      }> = []
       const registeredUserMap = new Map<string, { name: string; discordId?: string }>()
       const raceTimes: Date[] = []
 
       event.races.forEach((race) => {
         raceTimes.push(race.startTime)
         race.registrations.forEach((reg) => {
-          registeredClasses.add(reg.carClass.name)
+          registeredClasses.push(reg.carClass)
           if (reg.user?.name) {
             const discordId = reg.user.accounts[0]?.providerAccountId
             registeredUserMap.set(reg.user.name, { name: reg.user.name, discordId })
@@ -718,7 +723,7 @@ export async function triggerWeeklyReportAction() {
         })
       })
 
-      event.carClasses.forEach((cc) => registeredClasses.add(cc.name))
+      event.carClasses.forEach((cc) => registeredClasses.push(cc))
 
       return {
         name: event.name,
@@ -728,7 +733,7 @@ export async function triggerWeeklyReportAction() {
         raceTimes: raceTimes,
         tempValue: event.tempValue,
         precipChance: event.precipChance,
-        carClasses: Array.from(registeredClasses).sort(),
+        carClasses: deduplicateCarClassNames(registeredClasses).sort((a, b) => a.localeCompare(b)),
         registeredUsers: Array.from(registeredUserMap.values()),
         eventUrl: `${baseUrl}/events?eventId=${event.id}`,
       }

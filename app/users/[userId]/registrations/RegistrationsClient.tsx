@@ -189,6 +189,7 @@ export default function RegistrationsClient({
     filteredItems: rawFilteredItems,
     availableCarClasses,
     availableTeams,
+    resolvedCarClass,
     completedItemCount,
   } = useMemo(
     () =>
@@ -201,13 +202,7 @@ export default function RegistrationsClient({
     [items, activeOutcome, searchInput, rawCarClass, rawTeam]
   )
 
-  const activeCarClass = useMemo(() => {
-    if (!rawCarClass) return ''
-    return (
-      availableCarClasses.find((cc) => cc.toLowerCase() === rawCarClass.toLowerCase()) ??
-      rawCarClass
-    )
-  }, [availableCarClasses, rawCarClass])
+  const activeCarClass = resolvedCarClass
 
   const activeTeam = useMemo(() => {
     if (!rawTeam) return ''
@@ -619,7 +614,18 @@ export default function RegistrationsClient({
                           </div>
                         </td>
                         <td className={styles.td} data-label="Car Class">
-                          <div className={styles.classPill}>{item.carClassName}</div>
+                          <Tooltip
+                            content={item.carClassHoverTitle ?? ''}
+                            disabled={!item.carClassHoverTitle}
+                            position="bottom"
+                          >
+                            <div
+                              className={styles.classPill}
+                              tabIndex={item.carClassHoverTitle ? 0 : undefined}
+                            >
+                              {item.carClassName}
+                            </div>
+                          </Tooltip>
                         </td>
                         <td className={styles.td} data-label="Team">
                           <span className={styles.teamPill}>{item.teamDisplayName}</span>
@@ -777,18 +783,31 @@ export default function RegistrationsClient({
                       </td>
                       <td className={styles.td} data-label="Car Class">
                         <Tooltip
-                          content="Teams Assigned, contact an admin to change"
+                          content={
+                            item.carClassHoverTitle
+                              ? `${item.carClassHoverTitle} — Teams Assigned, contact an admin to change`
+                              : 'Teams Assigned, contact an admin to change'
+                          }
                           position="bottom"
+                          multiline={Boolean(item.carClassHoverTitle)}
                           disabled={!lockedByTeams || raceCompleted}
                           className={
                             lockedByTeams && !raceCompleted ? styles.lockedPillWrap : undefined
                           }
                         >
-                          <div className={styles.classPill}>
+                          <div
+                            className={styles.classPill}
+                            tabIndex={lockedByTeams && !raceCompleted ? 0 : undefined}
+                          >
                             <EditableCarClass
                               registrationId={reg.id}
                               currentCarClassId={reg.carClass.id}
                               currentCarClassShortName={item.carClassName}
+                              currentCarClassHoverTitle={
+                                lockedByTeams && !raceCompleted
+                                  ? null
+                                  : (item.carClassHoverTitle ?? null)
+                              }
                               carClasses={reg.race.event.carClasses}
                               readOnly={readOnly}
                               showLabel={false}

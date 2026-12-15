@@ -8,6 +8,7 @@ import ManualEventsList, { type AdminManualEventItem } from './ManualEventsList'
 import SyncButton from '@/app/components/SyncButton'
 import TriggerReportButton from './TriggerReportButton'
 import TeamManagement from './TeamManagement'
+import CarClassManagement from './CarClassManagement'
 import BackfillNicknamesButton from './BackfillNicknamesButton'
 import ImportRaceResultButton from './ImportRaceResultButton'
 import MaintenanceModeControl from './MaintenanceModeControl'
@@ -23,7 +24,7 @@ export default async function AdminPage() {
   const [availableCarClasses, rawManualEvents, maintenanceState] = await Promise.all([
     prisma.carClass.findMany({
       where: { externalId: { gte: 0 } },
-      select: { id: true, name: true, shortName: true, externalId: true },
+      select: { id: true, name: true, shortName: true, alias: true, externalId: true },
       orderBy: [{ shortName: 'asc' }, { name: 'asc' }],
     }),
     prisma.event.findMany({
@@ -31,7 +32,7 @@ export default async function AdminPage() {
       orderBy: { startTime: 'asc' },
       include: {
         carClasses: {
-          select: { id: true, name: true, shortName: true, externalId: true },
+          select: { id: true, name: true, shortName: true, alias: true, externalId: true },
           orderBy: { name: 'asc' },
         },
         races: {
@@ -109,6 +110,17 @@ export default async function AdminPage() {
           Add teams by iRacing Team ID. Team names are automatically fetched from the iRacing API.
         </p>
         <TeamManagement />
+      </section>
+
+      <section id="car-classes" className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <h2 className={styles.sectionTitle}>Car Class Management</h2>
+        </div>
+        <p className={styles.description}>
+          Assign display aliases to standardize iRacing car class names or combine legacy/duplicate
+          classes across events, filters, registrations, and the Trophy Room.
+        </p>
+        <CarClassManagement />
       </section>
 
       <section className={styles.section}>

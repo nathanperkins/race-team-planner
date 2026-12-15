@@ -59,6 +59,8 @@ export interface TrophyRaceResultInput {
   trackName: string
   trackConfig?: string | null
   carClassName: string
+  carClassOriginalName?: string | null
+  carClassHoverTitle?: string | null
   teamName?: string | null
   startTime: Date | string
   raceDurationMins: number | null | undefined
@@ -98,6 +100,8 @@ export interface TrophyCardBase {
   trackName: string
   trackConfig: string | null
   carClassName: string
+  carClassOriginalName?: string | null
+  carClassHoverTitle?: string | null
   startTime: Date
   seasonLabel: string
   strengthOfField: number
@@ -144,6 +148,8 @@ export interface TrophyDisplayItem {
   trackName: string
   trackConfig: string | null
   carClassName: string
+  carClassOriginalName?: string | null
+  carClassHoverTitle?: string | null
   startTime: Date
   seasonLabel: string
   strengthOfField: number
@@ -709,6 +715,8 @@ export function expandTrophyCards(
       trackName: result.trackName,
       trackConfig: result.trackConfig?.trim() ? result.trackConfig.trim() : null,
       carClassName: result.carClassName,
+      ...(result.carClassOriginalName ? { carClassOriginalName: result.carClassOriginalName } : {}),
+      ...(result.carClassHoverTitle ? { carClassHoverTitle: result.carClassHoverTitle } : {}),
       startTime,
       seasonLabel: getIracingSeasonLabel(startTime),
       strengthOfField: result.strengthOfField,
@@ -786,6 +794,8 @@ function createDisplayItemFromCard(card: TrophyCard, itemId: string): TrophyDisp
     trackName: card.trackName,
     trackConfig: card.trackConfig,
     carClassName: card.carClassName,
+    ...(card.carClassOriginalName ? { carClassOriginalName: card.carClassOriginalName } : {}),
+    ...(card.carClassHoverTitle ? { carClassHoverTitle: card.carClassHoverTitle } : {}),
     startTime: card.startTime,
     seasonLabel: card.seasonLabel,
     strengthOfField: card.strengthOfField,

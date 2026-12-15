@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
+import { buildCarClassAliasLookup } from '@/lib/car-class-utils'
 import { getClubName } from '@/lib/config'
 import { getRollingCutoffDate, type HallOfFameParticipationInput } from '@/lib/hall-of-fame-utils'
 import {
@@ -43,6 +44,7 @@ export default async function HomePage() {
     upcomingEvents,
     honorCandidates,
     rollingParticipations,
+    aliasedCarClasses,
   ] = await Promise.all([
     headers(),
     prisma.registration.findMany({
@@ -65,6 +67,7 @@ export default async function HomePage() {
           select: {
             name: true,
             shortName: true,
+            alias: true,
           },
         },
         team: {
@@ -200,6 +203,12 @@ export default async function HomePage() {
         },
       },
     }),
+    typeof prisma.carClass?.findMany === 'function'
+      ? prisma.carClass.findMany({
+          where: { alias: { not: null } },
+          select: { name: true, shortName: true, alias: true },
+        })
+      : Promise.resolve([]),
   ])
 
   const userAgent = requestHeaders.get('user-agent') ?? ''
@@ -224,6 +233,13 @@ export default async function HomePage() {
             trackName: true,
             trackConfig: true,
             carClassName: true,
+            carClass: {
+              select: {
+                name: true,
+                shortName: true,
+                alias: true,
+              },
+            },
             startTime: true,
             raceDurationMins: true,
             finishPositionInClass: true,
@@ -246,6 +262,7 @@ export default async function HomePage() {
   const orderedHonors: HomeRecentHonorInput[] = topHonorIds
     .map((id) => honorsById.get(id))
     .filter((row): row is NonNullable<typeof row> => Boolean(row))
+  const carClassAliasLookup = buildCarClassAliasLookup(aliasedCarClasses ?? [])
 
   const nextUp = selectNextUpRegistration(viewerRegistrations, {
     viewerUserId: userId,
@@ -269,6 +286,7 @@ export default async function HomePage() {
     viewerUserId: userId,
     viewerCustomerId,
     limit: RECENT_HONORS_LIMIT,
+    carClassAliasLookup,
   })
 
   const participations: HallOfFameParticipationInput[] = rollingParticipations

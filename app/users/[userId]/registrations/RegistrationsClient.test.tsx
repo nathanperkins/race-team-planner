@@ -30,8 +30,22 @@ vi.mock('@/components/DropRegistrationButton', () => ({
   default: () => <button data-testid="drop-registration-button">Drop</button>,
 }))
 vi.mock('@/components/EditableCarClass', () => ({
-  default: ({ currentCarClassShortName }: { currentCarClassShortName: string }) => (
-    <span data-testid="editable-car-class">{currentCarClassShortName}</span>
+  default: ({
+    currentCarClassShortName,
+    currentCarClassHoverTitle,
+  }: {
+    currentCarClassShortName: string
+    currentCarClassHoverTitle?: string | null
+  }) => (
+    <span
+      data-testid="editable-car-class"
+      data-hover-title={
+        currentCarClassHoverTitle === null ? '__null__' : (currentCarClassHoverTitle ?? '')
+      }
+    >
+      {currentCarClassShortName}
+      {currentCarClassHoverTitle ? <span role="tooltip">{currentCarClassHoverTitle}</span> : null}
+    </span>
   ),
 }))
 vi.mock('@/components/EditableRaceTime', () => ({
@@ -798,5 +812,105 @@ describe('RegistrationsClient interactive URL-synced filter bar & badges', () =>
     expect(screen.getByLabelText('Team')).toHaveValue('Red')
     expect(screen.getAllByRole('option', { name: /gt3/i })).toHaveLength(1)
     expect(screen.getAllByRole('option', { name: /red/i })).toHaveLength(1)
+  })
+
+  it('renders a single combined tooltip without duplicate/nested EditableCarClass tooltip on locked aliased registrations, and passes hover title when unlocked', () => {
+    const merged = mergeAndCollapseRegistrations(
+      [
+        makeReg({
+          id: 'reg-locked',
+          raceId: 'r-locked',
+          eventName: 'Daytona 24h',
+          startTime: new Date('2026-12-20T14:00:00Z'),
+          endTime: new Date('2026-12-21T14:00:00Z'),
+          carClass: { id: 'cc-imsa23', name: 'IMSA23', shortName: 'IMSA23', alias: 'GT3' },
+          race: {
+            id: 'r-locked',
+            eventId: 'evt-locked',
+            startTime: new Date('2026-12-20T14:00:00Z'),
+            endTime: new Date('2026-12-21T14:00:00Z'),
+            teamsAssigned: true,
+            event: {
+              id: 'evt-locked',
+              name: 'Daytona 24h',
+              track: 'Daytona',
+              trackConfig: null,
+              discordTeamsThreadId: null,
+              carClasses: [],
+              races: [],
+              durationMins: 1440,
+              tempValue: null,
+              tempUnits: null,
+              relHumidity: null,
+            },
+          },
+        }),
+        makeReg({
+          id: 'reg-unlocked',
+          raceId: 'r-unlocked',
+          eventName: 'Spa 24h',
+          startTime: new Date('2026-12-22T14:00:00Z'),
+          endTime: new Date('2026-12-23T14:00:00Z'),
+          carClass: { id: 'cc-gt3-25', name: 'GT3 2025', shortName: 'GT3 25', alias: 'GT3' },
+          race: {
+            id: 'r-unlocked',
+            eventId: 'evt-unlocked',
+            startTime: new Date('2026-12-22T14:00:00Z'),
+            endTime: new Date('2026-12-23T14:00:00Z'),
+            teamsAssigned: false,
+            event: {
+              id: 'evt-unlocked',
+              name: 'Spa 24h',
+              track: 'Spa',
+              trackConfig: null,
+              discordTeamsThreadId: null,
+              carClasses: [],
+              races: [],
+              durationMins: 1440,
+              tempValue: null,
+              tempUnits: null,
+              relHumidity: null,
+            },
+          },
+        }),
+      ],
+      [],
+      'asc',
+      NOW
+    )
+
+    render(
+      <RegistrationsClient
+        userId="user-1"
+        userName="Alice"
+        canEdit={true}
+        appBaseUrl="http://localhost:3000"
+        initialFilters={{ view: 'upcoming', outcome: 'all', q: '', carClass: 'IMSA23', team: '' }}
+        items={merged.items}
+        collapsedBackupCount={0}
+        upcomingRaceWindows={[]}
+        nowIso={NOW.toISOString()}
+      />
+    )
+
+    // Backward-compatible ?carClass=IMSA23 resolves to canonical alias 'GT3' matching both rows
+    expect(screen.getByLabelText('Car Class')).toHaveValue('GT3')
+    expect(screen.getByText('Showing 2 of 2')).toBeInTheDocument()
+
+    const rows = screen.getAllByRole('row').slice(1)
+    const lockedClassCell = within(rows[0]).getAllByRole('cell')[2]
+    const lockedEditable = within(lockedClassCell).getByTestId('editable-car-class')
+    // Explicitly passed null so EditableCarClass does not render a second nested Tooltip
+    expect(lockedEditable).toHaveAttribute('data-hover-title', '__null__')
+    expect(within(lockedClassCell).getAllByRole('tooltip')).toHaveLength(1)
+    expect(within(lockedClassCell).getByRole('tooltip')).toHaveTextContent(
+      'IMSA23 — Teams Assigned, contact an admin to change'
+    )
+
+    const unlockedClassCell = within(rows[1]).getAllByRole('cell')[2]
+    const unlockedEditable = within(unlockedClassCell).getByTestId('editable-car-class')
+    expect(unlockedEditable).toHaveAttribute('data-hover-title', 'GT3 2025')
+    expect(within(unlockedClassCell).getAllByRole('tooltip')).toHaveLength(1)
+    expect(within(unlockedClassCell).getByRole('tooltip')).toHaveTextContent('GT3 2025')
   })
 })

@@ -669,4 +669,70 @@ describe('resolveViewerHallOfFameStanding', () => {
       periodLabel: 'Last 1 Year',
     })
   })
+
+  it('resolves car class aliases and hover titles on Next Up, Schedule, and Recent Honors (including legacy unlinked results)', () => {
+    const aliasedReg = makeRegistration({
+      id: 'reg-alias',
+      carClass: { name: 'Dallara P217', shortName: 'P217', alias: 'LMP2' },
+    })
+
+    const nextUp = selectNextUpRegistration([aliasedReg], {
+      viewerUserId: 'user-alice',
+      now: NOW,
+    })
+    expect(nextUp?.carClassName).toBe('LMP2')
+    expect(nextUp?.carClassHoverTitle).toBe('Dallara P217')
+
+    const schedule = buildHomeScheduleItems([aliasedReg], { now: NOW })
+    expect(schedule[0]?.carClassName).toBe('LMP2')
+    expect(schedule[0]?.carClassHoverTitle).toBe('Dallara P217')
+
+    const aliasLookup = new Map([['imsa23', { name: 'IMSA23', shortName: 'IMSA23', alias: 'GT3' }]])
+    const honors = buildHomeRecentHonors(
+      [
+        {
+          id: 'rr-linked',
+          subsessionId: 99001,
+          eventName: 'Spa 24h',
+          trackName: 'Spa',
+          carClassName: 'GT3 2025',
+          carClass: { name: 'GT3 2025', shortName: 'GT3 25', alias: 'GT3' },
+          teamName: 'SRG Blue',
+          startTime: '2026-05-10T12:00:00.000Z',
+          raceDurationMins: 1440,
+          finishPositionInClass: 1,
+          carsInClass: 20,
+          strengthOfField: 2400,
+          incidents: 8,
+          isFinished: true,
+          isDisqualified: false,
+          drivers: [{ userId: 'user-alice', custId: 1001 }],
+        },
+        {
+          id: 'rr-legacy',
+          subsessionId: 99002,
+          eventName: 'Sebring 12h',
+          trackName: 'Sebring',
+          startTime: '2026-05-09T12:00:00.000Z',
+          carClassName: 'IMSA23',
+          carClass: null,
+          teamName: 'SRG Red',
+          raceDurationMins: 720,
+          finishPositionInClass: 2,
+          carsInClass: 18,
+          strengthOfField: 2200,
+          incidents: 6,
+          isFinished: true,
+          isDisqualified: false,
+          drivers: [{ userId: 'user-alice', custId: 1001 }],
+        },
+      ],
+      { carClassAliasLookup: aliasLookup }
+    )
+
+    expect(honors.map((h) => [h.raceResultId, h.carClassName, h.carClassHoverTitle])).toEqual([
+      ['rr-linked', 'GT3', 'GT3 2025'],
+      ['rr-legacy', 'GT3', 'IMSA23'],
+    ])
+  })
 })

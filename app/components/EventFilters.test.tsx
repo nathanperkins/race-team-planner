@@ -145,4 +145,26 @@ describe('EventFilters', () => {
     expect(sortSelect.value).toBe('date')
     expect(screen.queryByRole('button', { name: /Clear Filters/i })).not.toBeInTheDocument()
   })
+
+  it('combines car classes sharing an alias into a single option and resolves member IDs or alias labels', () => {
+    render(
+      <EventFilters
+        carClasses={[
+          { id: 'cc-b', name: 'GT3 2025', shortName: 'GT3 25', alias: 'GT3' },
+          { id: 'cc-a', name: 'IMSA23', shortName: 'IMSA23', alias: 'gt3' },
+          { id: 'cc-c', name: 'Dallara P217', shortName: 'LMP2', alias: null },
+        ]}
+        racers={[]}
+        currentFilters={{ carClass: 'cc-b' }}
+      />
+    )
+
+    const carClassSelect = screen.getByLabelText('Car Class') as HTMLSelectElement
+    expect(Array.from(carClassSelect.options).map((o) => [o.value, o.textContent])).toEqual([
+      ['', 'All Classes'],
+      ['cc-a', 'GT3'],
+      ['cc-c', 'LMP2'],
+    ])
+    expect(carClassSelect.value).toBe('cc-a')
+  })
 })

@@ -25,6 +25,7 @@ import {
   isPlainRecord,
   resolveRaceTeamThreads,
 } from '@/lib/discord-thread-map'
+import { getCarClassDisplayName } from '@/lib/car-class-utils'
 import { validateIRacePlanUrl } from '@/lib/iraceplan-utils'
 import { isValidRouteId } from '@/lib/validation'
 import {
@@ -152,6 +153,7 @@ async function getOtherRegisteredDriversForRace(
           select: {
             name: true,
             shortName: true,
+            alias: true,
           },
         },
         user: {
@@ -177,7 +179,7 @@ async function getOtherRegisteredDriversForRace(
     .map((reg) => {
       const name = reg.user?.name || reg.manualDriver?.name || ''
       if (!name) return null
-      const carClassName = reg.carClass?.shortName?.trim() || reg.carClass?.name?.trim() || ''
+      const carClassName = getCarClassDisplayName(reg.carClass)
       if (!carClassName) return null
       const discordId = reg.user?.accounts?.[0]?.providerAccountId
       return {
@@ -721,7 +723,7 @@ export async function registerForRace(
         const otherRegisteredDrivers = getOtherRegisteredDriversForRace(raceId, registration.id)
         const carClass = prisma.carClass.findUniqueOrThrow({
           where: { id: carClassId },
-          select: { name: true, shortName: true },
+          select: { name: true, shortName: true, alias: true },
         })
 
         const [resolvedDrivers, resolvedCarClass] = await Promise.all([
@@ -734,7 +736,7 @@ export async function registerForRace(
           eventName: race.event.name,
           raceStartTime: race.startTime,
           carClassId,
-          carClassName: resolvedCarClass.shortName?.trim() || resolvedCarClass.name,
+          carClassName: getCarClassDisplayName(resolvedCarClass),
           eventUrl: `${baseUrl}/events?eventId=${race.event.id}`,
           discordUser: discordAccount?.providerAccountId
             ? {
@@ -794,7 +796,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
         team: { select: { id: true, name: true, alias: true } },
         user: { select: { name: true } },
         manualDriver: { select: { name: true } },
-        carClass: { select: { name: true, shortName: true } },
+        carClass: { select: { name: true, shortName: true, alias: true } },
         race: {
           select: {
             id: true,
@@ -884,10 +886,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
               .filter((r) => r.userId === registration.userId && r.id !== registrationId).length
           : 0
 
-        const carClassName =
-          registration.carClass?.shortName?.trim() ||
-          registration.carClass?.name?.trim() ||
-          undefined
+        const carClassName = getCarClassDisplayName(registration.carClass) || undefined
 
         const teamThreadIds = Object.keys(teamThreads)
         const teamsPromise =
@@ -945,7 +944,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                   discordMainMessageId: true,
                   iracePlanUrl: true,
                   team: { select: { id: true, name: true, alias: true } },
-                  carClass: { select: { id: true, name: true, shortName: true } },
+                  carClass: { select: { id: true, name: true, shortName: true, alias: true } },
                 },
               },
               registrations: {
@@ -968,7 +967,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                       alias: true,
                     },
                   },
-                  carClass: { select: { name: true, shortName: true } },
+                  carClass: { select: { name: true, shortName: true, alias: true } },
                 },
               },
               event: {
@@ -983,7 +982,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                   discordTeamsThreadId: true,
                   discordMainMessageId: true,
                   discordTeamThreads: true,
-                  carClasses: { select: { name: true } },
+                  carClasses: { select: { name: true, shortName: true, alias: true } },
                   customCarClasses: true,
                 },
               },
@@ -1283,8 +1282,8 @@ async function postCarClassChangeNotification(
         {
           type: 'teamClassChanged',
           teamName,
-          fromClass: oldCarClass.name,
-          toClass: newCarClass.name,
+          fromClass: getCarClassDisplayName(oldCarClass),
+          toClass: getCarClassDisplayName(newCarClass),
           drivers: [driverName],
         },
       ],
@@ -1806,7 +1805,7 @@ async function processRegistrationEdits(
         team: { select: { id: true, name: true, alias: true } },
         user: { select: { name: true } },
         manualDriver: { select: { name: true } },
-        carClass: { select: { id: true, name: true, shortName: true } },
+        carClass: { select: { id: true, name: true, shortName: true, alias: true } },
       },
     })
     droppedRegistrations = (rowsToDrop ?? []).map((row) => ({
@@ -1817,7 +1816,7 @@ async function processRegistrationEdits(
       teamName: row.team?.alias || row.team?.name || null,
       driverName: row.user?.name || row.manualDriver?.name || 'Driver',
       carClassId: row.carClass?.id,
-      carClassName: row.carClass?.shortName?.trim() || row.carClass?.name?.trim() || undefined,
+      carClassName: getCarClassDisplayName(row.carClass) || undefined,
     }))
   }
 
@@ -2414,7 +2413,7 @@ interface RaceWithTeamsRegistrationInput {
   id: string
   teamId?: string | null
   team?: { id: string; name: string; alias?: string | null } | null
-  carClass: { name: string; shortName?: string | null }
+  carClass: { name: string; shortName?: string | null; alias?: string | null }
   user?: {
     name?: string | null
     image?: string | null
@@ -2430,7 +2429,7 @@ interface RaceWithTeamsRaceTeamInput {
   discordThreadId?: string | null
   iracePlanUrl?: string | null
   team: { id: string; name: string; alias?: string | null }
-  carClass: { name: string; shortName?: string | null }
+  carClass: { name: string; shortName?: string | null; alias?: string | null }
 }
 
 interface RaceWithTeamsInput {
@@ -2446,7 +2445,7 @@ interface RaceWithTeamsInput {
     tempValue?: number | null
     precipChance?: number | null
     sportingRuleset?: string | null
-    carClasses: Array<{ name: string }>
+    carClasses: Array<{ name: string; shortName?: string | null; alias?: string | null }>
     customCarClasses: string[]
   }
 }
@@ -2456,7 +2455,7 @@ interface RaceTeamSummary {
   name: string
   alias: string | null
   iracePlanUrl?: string | null
-  carClass: { name: string; shortName?: string | null } | null
+  carClass: { name: string; shortName?: string | null; alias?: string | null } | null
   registrations: Array<{
     id: string
     user: {
@@ -2479,7 +2478,7 @@ interface RaceWithTeamsOutput {
     tempValue: number | null
     precipChance: number | null
     sportingRuleset?: string | null
-    carClasses: Array<{ name: string }>
+    carClasses: Array<{ name: string; shortName?: string | null; alias?: string | null }>
     customCarClasses: string[]
   }
   teams: RaceTeamSummary[]
@@ -2585,7 +2584,7 @@ export async function updateRaceTeamIRacePlanUrl(input: {
         discordThreadId: true,
         discordMainMessageId: true,
         team: { select: { id: true, name: true, alias: true } },
-        carClass: { select: { id: true, name: true, shortName: true } },
+        carClass: { select: { id: true, name: true, shortName: true, alias: true } },
         race: {
           select: {
             id: true,
@@ -2691,7 +2690,7 @@ export async function updateRaceTeamIRacePlanUrl(input: {
           ...(event.sportingRuleset !== undefined
             ? { sportingRuleset: event.sportingRuleset }
             : {}),
-          carClassName: raceTeam.carClass.shortName || raceTeam.carClass.name,
+          carClassName: getCarClassDisplayName(raceTeam.carClass),
           members: memberNames,
           actorName: session.user.name || 'Admin',
         })
@@ -2988,7 +2987,7 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
           eventName: registration.race.event.name,
           raceStartTime: registration.race.startTime,
           carClassId: registration.carClassId || carClassId,
-          carClassName: registration.carClass.shortName?.trim() || registration.carClass.name,
+          carClassName: getCarClassDisplayName(registration.carClass),
           eventUrl: `${baseUrl}/events?eventId=${registration.race.event.id}`,
           discordUser: discordAccount?.providerAccountId
             ? {

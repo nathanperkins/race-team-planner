@@ -179,7 +179,7 @@ function makeEvent(
     licenseGroup?: number | null
     durationMins?: number | null
     races?: ReturnType<typeof makeRace>[]
-    carClasses?: Array<{ id: string; name: string; shortName: string }>
+    carClasses?: Array<{ id: string; name: string; shortName: string; alias?: string | null }>
     startTime?: Date
     endTime?: Date
   } = {}
@@ -207,8 +207,10 @@ function makeEvent(
     carClasses: fields.carClasses
       ? fields.carClasses.map((cc, idx) => ({
           ...cc,
+          alias: cc.alias ?? null,
           externalId: idx + 1,
           createdAt: new Date(),
+          updatedAt: new Date(),
         }))
       : [
           {
@@ -216,7 +218,9 @@ function makeEvent(
             externalId: 1,
             name: 'IMSA23',
             shortName: 'IMSA23',
+            alias: null,
             createdAt: new Date(),
+            updatedAt: new Date(),
           },
         ],
     races: (fields.races ?? [makeRace()]) as unknown as EventWithRaces['races'],
@@ -1078,6 +1082,38 @@ describe('EventsClient car class truncation tooltip (issue #222)', () => {
     } finally {
       rectSpy.mockRestore()
     }
+  })
+
+  it('deduplicates combined aliased classes on event cards and shows original full class names in hover tooltip', () => {
+    const weeks = [
+      makeWeek({
+        events: [
+          makeEvent({
+            carClasses: [
+              { id: 'c1', name: 'IMSA23', shortName: 'IMSA23', alias: 'GT3' },
+              { id: 'c2', name: 'GT3 2025', shortName: 'GT3 25', alias: 'GT3' },
+              { id: 'c3', name: 'Dallara P217', shortName: 'P217', alias: 'LMP2' },
+            ],
+          }),
+        ],
+      }),
+    ]
+
+    render(
+      <EventsClient
+        weeks={weeks}
+        isAdmin={false}
+        userId="user-1"
+        userLicenseLevel={null}
+        teams={[]}
+      />
+    )
+
+    expect(screen.getAllByText('GT3')).toHaveLength(1)
+    expect(screen.getByText('LMP2')).toBeInTheDocument()
+    const tooltips = screen.getAllByRole('tooltip', { hidden: true }).map((t) => t.textContent)
+    expect(tooltips).toContain('IMSA23 — GT3 2025')
+    expect(tooltips).toContain('Dallara P217')
   })
 })
 
