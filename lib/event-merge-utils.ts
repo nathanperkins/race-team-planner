@@ -5,6 +5,8 @@ import {
   setRaceTeamThreads,
   type NormalizedTeamsSnapshot,
 } from './discord-thread-map'
+import { resolveRaceWeekNum, resolveSeriesId } from './event-sync-matching'
+import { normalizeTrackText } from './track-id-backfill'
 
 export interface MergeRegistrationInput {
   id: string
@@ -867,4 +869,86 @@ export function shouldRefreshDiscordThreadsAfterMerge(
     resolution.droppedEventThreads.length > 0 ||
     resolution.droppedTeamThreads.length > 0
   )
+}
+
+export interface SyncedEventDuplicateCandidate {
+  id: string
+  name: string
+  track: string
+  trackConfig?: string | null
+  startTime: string | Date
+  endTime: string | Date
+  externalId: string | null
+  seriesId?: number | null
+  raceWeekNum?: number | null
+}
+
+const DUPLICATE_SYNCED_EVENT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000
+
+function normalizeDuplicateEventName(value: string | null | undefined): string {
+  if (typeof value !== 'string') return ''
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+/**
+ * Flags synced events (`externalId !== null`) that are likely duplicates caused by
+ * iRacing republishing a season/series or two synced events representing the same race.
+ * Events are flagged when they share the same normalized `track`, sit within 3 days
+ * (or overlap), AND share either `(seriesId, normalizedRaceWeekNum)` or normalized `name`.
+ */
+export function identifyLikelyDuplicateSyncedEventIds(
+  events: readonly SyncedEventDuplicateCandidate[]
+): Set<string> {
+  const normalized = events
+    .filter((ev) => typeof ev.externalId === 'string' && ev.externalId.trim().length > 0)
+    .map((ev) => {
+      const startMs = new Date(ev.startTime).getTime()
+      const endMs = Math.max(startMs, new Date(ev.endTime).getTime())
+      return {
+        id: ev.id,
+        startMs,
+        endMs,
+        seriesId: resolveSeriesId({ seriesId: ev.seriesId ?? null, externalId: ev.externalId }),
+        week: resolveRaceWeekNum({
+          raceWeekNum: ev.raceWeekNum ?? null,
+          externalId: ev.externalId,
+        }),
+        normName: normalizeDuplicateEventName(ev.name),
+        normTrack: normalizeTrackText(ev.track),
+      }
+    })
+    .filter((entry) => Number.isFinite(entry.startMs) && Number.isFinite(entry.endMs))
+
+  const flagged = new Set<string>()
+  for (let i = 0; i < normalized.length; i++) {
+    const a = normalized[i]
+    for (let j = i + 1; j < normalized.length; j++) {
+      const b = normalized[j]
+      if (a.id === b.id) continue
+
+      const withinWindow =
+        a.startMs <= b.endMs + DUPLICATE_SYNCED_EVENT_WINDOW_MS &&
+        b.startMs <= a.endMs + DUPLICATE_SYNCED_EVENT_WINDOW_MS
+      if (!withinWindow) continue
+
+      const sameNormalizedTrack = a.normTrack.length > 0 && a.normTrack === b.normTrack
+      if (!sameNormalizedTrack) continue
+
+      const matchesBySeriesWeek =
+        a.seriesId !== null &&
+        b.seriesId !== null &&
+        a.seriesId === b.seriesId &&
+        a.week !== null &&
+        b.week !== null &&
+        a.week === b.week
+      const matchesByName = a.normName.length > 0 && a.normName === b.normName
+
+      if (matchesBySeriesWeek || matchesByName) {
+        flagged.add(a.id)
+        flagged.add(b.id)
+      }
+    }
+  }
+
+  return flagged
 }

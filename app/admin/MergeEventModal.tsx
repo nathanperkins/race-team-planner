@@ -37,6 +37,7 @@ import styles from './MergeEventModal.module.css'
 interface MergeEventModalProps {
   sourceEventId: string
   sourceEventName: string
+  allowSyncedSource?: boolean
   onClose: () => void
   onMerged: (result: MergeEventSuccessResult) => void
 }
@@ -93,6 +94,7 @@ const EMPTY_SELECTION: MergeSelectionState = {
 export default function MergeEventModal({
   sourceEventId,
   sourceEventName,
+  allowSyncedSource = false,
   onClose,
   onMerged,
 }: MergeEventModalProps) {
@@ -125,7 +127,10 @@ export default function MergeEventModal({
   useEffect(() => {
     let cancelled = false
 
-    void getMergeTargetEvents(sourceEventId, { showAll })
+    void getMergeTargetEvents(sourceEventId, {
+      showAll,
+      ...(allowSyncedSource ? { allowSyncedSource: true } : {}),
+    })
       .then((res) => {
         if (cancelled) return
         if (!res.success) {
@@ -198,7 +203,7 @@ export default function MergeEventModal({
     return () => {
       cancelled = true
     }
-  }, [sourceEventId, showAll])
+  }, [sourceEventId, showAll, allowSyncedSource])
 
   // Escape key closes WarningDialog first, then modal (when not actively merging)
   useEffect(() => {
@@ -268,9 +273,10 @@ export default function MergeEventModal({
     if (!sourceEvent || !selectedTarget) return null
     return computeMergeSportingRulesetChange(
       sourceEvent.sportingRuleset,
-      selectedTarget.sportingRuleset
+      selectedTarget.sportingRuleset,
+      { allowSyncedSource }
     )
-  }, [sourceEvent, selectedTarget])
+  }, [sourceEvent, selectedTarget, allowSyncedSource])
 
   const threadPlan = useMemo(() => {
     if (!sourceEvent || !selectedTarget) return null
@@ -396,6 +402,7 @@ export default function MergeEventModal({
       const result = await mergeCustomEventIntoSyncedEvent({
         sourceEventId: sourceEvent.id,
         targetEventId: selectedTarget.id,
+        ...(allowSyncedSource ? { allowSyncedSource: true } : {}),
         raceMapping,
         carClassMapping,
         ...(threadPlan?.eventThread.isCollision && effectiveKeptEventThreadId
@@ -426,7 +433,15 @@ export default function MergeEventModal({
 
   return (
     <>
-      {isMerging && <LoadingOverlay message="Merging event into synced iRacing event..." />}
+      {isMerging && (
+        <LoadingOverlay
+          message={
+            allowSyncedSource
+              ? 'Merging duplicate synced event...'
+              : 'Merging event into synced iRacing event...'
+          }
+        />
+      )}
       <div className={styles.backdrop} ref={modalRef} onClick={handleBackdropClick}>
         <div
           className={styles.modal}
@@ -437,12 +452,23 @@ export default function MergeEventModal({
           <div className={styles.header}>
             <div className={styles.titleGroup}>
               <h2 id="merge-event-modal-title" className={styles.title}>
-                <GitMerge size={20} /> Merge into Synced Event
+                <GitMerge size={20} aria-hidden="true" />{' '}
+                {allowSyncedSource ? 'Merge Duplicate Synced Event' : 'Merge into Synced Event'}
               </h2>
               <p className={styles.subtitle}>
-                Move registrations, team assignments, and Discord threads from{' '}
-                <strong>{sourceEvent?.name ?? sourceEventName}</strong> into an official synced
-                iRacing event.
+                {allowSyncedSource ? (
+                  <>
+                    Consolidate registrations, team assignments, and Discord threads from duplicate
+                    synced event <strong>{sourceEvent?.name ?? sourceEventName}</strong> into the
+                    surviving synced iRacing event.
+                  </>
+                ) : (
+                  <>
+                    Move registrations, team assignments, and Discord threads from{' '}
+                    <strong>{sourceEvent?.name ?? sourceEventName}</strong> into an official synced
+                    iRacing event.
+                  </>
+                )}
               </p>
             </div>
             <button
@@ -452,7 +478,7 @@ export default function MergeEventModal({
               aria-label="Close merge modal"
               disabled={isMerging}
             >
-              <X size={22} />
+              <X size={22} aria-hidden="true" />
             </button>
           </div>
 
@@ -470,10 +496,14 @@ export default function MergeEventModal({
                 <div
                   className={styles.sourceEventBanner}
                   role="region"
-                  aria-label="Manual event details"
+                  aria-label={
+                    allowSyncedSource ? 'Duplicate synced event details' : 'Manual event details'
+                  }
                 >
                   <div className={styles.sourceEventBannerTop}>
-                    <span className={styles.sourceEventKicker}>Manual Event</span>
+                    <span className={styles.sourceEventKicker}>
+                      {allowSyncedSource ? 'Duplicate Synced Event' : 'Manual Event'}
+                    </span>
                     <span className={styles.sourceEventMetaItem}>
                       <Clock size={14} aria-hidden="true" />
                       {sourceEvent.races.length}{' '}
@@ -498,8 +528,30 @@ export default function MergeEventModal({
                         Ruleset: {getSportingRulesetInfo(sourceEvent.sportingRuleset).label}
                       </span>
                     )}
+                    {allowSyncedSource && sourceEvent.seasonId != null && (
+                      <span className={styles.sourceEventMetaItem}>
+                        Season #{sourceEvent.seasonId}
+                      </span>
+                    )}
+                    {allowSyncedSource && sourceEvent.externalId && (
+                      <code className={styles.externalIdPill}>{sourceEvent.externalId}</code>
+                    )}
                   </div>
                 </div>
+
+                {allowSyncedSource && (
+                  <div className={styles.calloutWarning} role="note">
+                    <div className={styles.syncedSourceWarningHeader}>
+                      <AlertTriangle size={15} aria-hidden="true" />
+                      <span>Merge the older duplicate into the active season</span>
+                    </div>
+                    <span>
+                      Verify you are merging the replaced or older duplicate into the current/newer
+                      season ID — deleting an active season ID will cause the next iRacing sync to
+                      recreate it.
+                    </span>
+                  </div>
+                )}
 
                 {/* 1. Target Synced Event Selector */}
                 <div className={styles.section}>
@@ -531,8 +583,10 @@ export default function MergeEventModal({
                         <div className={styles.emptyWindowMessage}>
                           <Info size={16} aria-hidden="true" className={styles.emptyWindowIcon} />
                           <p className={styles.emptyWindowText}>
-                            No synced iRacing events were found within ±3 days of this manual event.
-                            Check <strong>Show all events</strong> to search across all dates.
+                            No {allowSyncedSource ? 'other ' : ''}synced iRacing events were found
+                            within ±3 days of this{' '}
+                            {allowSyncedSource ? 'synced event' : 'manual event'}. Check{' '}
+                            <strong>Show all events</strong> to search across all dates.
                           </p>
                         </div>
                         <button
@@ -546,7 +600,8 @@ export default function MergeEventModal({
                       </div>
                     ) : (
                       <p className={styles.sectionHint}>
-                        No synced iRacing events found. Try running a sync.
+                        No {allowSyncedSource ? 'other ' : ''}synced iRacing events found. Try
+                        running a sync.
                       </p>
                     )
                   ) : (
@@ -568,10 +623,19 @@ export default function MergeEventModal({
                             target.endTime,
                             timeZone
                           )
+                          const seasonSuffix =
+                            allowSyncedSource && (target.seasonId != null || target.externalId)
+                              ? ` • ${[
+                                  target.seasonId != null ? `Season #${target.seasonId}` : null,
+                                  target.externalId ?? null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' / ')}`
+                              : ''
                           return (
                             <option key={target.id} value={target.id}>
                               {target.name} — {trackLabel} • {dateLabel} ({target.races.length}{' '}
-                              {target.races.length === 1 ? 'timeslot' : 'timeslots'})
+                              {target.races.length === 1 ? 'timeslot' : 'timeslots'}){seasonSuffix}
                             </option>
                           )
                         })}
@@ -579,9 +643,34 @@ export default function MergeEventModal({
 
                       <p className={styles.sectionHint}>
                         {showAll
-                          ? `Showing all ${targets.length} synced ${targets.length === 1 ? 'event' : 'events'}, ordered closest by date.`
-                          : 'Showing synced events within ±3 days of this manual event.'}
+                          ? `Showing all ${targets.length} synced ${targets.length === 1 ? 'event' : 'events'}${allowSyncedSource ? '.' : ', ordered closest by date.'}`
+                          : allowSyncedSource
+                            ? 'Showing synced events within ±3 days (same series and newer seasons sorted first).'
+                            : 'Showing synced events within ±3 days of this manual event.'}
                       </p>
+
+                      {allowSyncedSource &&
+                        selectedTarget &&
+                        sourceEvent.seriesId != null &&
+                        selectedTarget.seriesId === sourceEvent.seriesId &&
+                        sourceEvent.seasonId != null &&
+                        selectedTarget.seasonId != null &&
+                        selectedTarget.seasonId < sourceEvent.seasonId && (
+                          <div className={styles.calloutWarning} role="alert">
+                            <div className={styles.syncedSourceWarningHeader}>
+                              <AlertTriangle size={15} aria-hidden="true" />
+                              <span>
+                                Target Season #{selectedTarget.seasonId} is older than source Season
+                                #{sourceEvent.seasonId}
+                              </span>
+                            </div>
+                            <span>
+                              Merging a newer season into an older replaced season will delete the
+                              active season ID and cause the next iRacing sync to recreate it.
+                              Double-check which season is currently active.
+                            </span>
+                          </div>
+                        )}
 
                       {targetHasMissingStructure && (
                         <div className={styles.error} role="alert">
@@ -600,13 +689,17 @@ export default function MergeEventModal({
                       <div className={styles.sectionHeader}>
                         <h3 className={styles.sectionTitle}>2. Map Timeslots</h3>
                         <span className={styles.sectionHint}>
-                          Multiple manual timeslots can map to the same synced timeslot.
+                          {allowSyncedSource
+                            ? 'Multiple source timeslots can map to the same target timeslot.'
+                            : 'Multiple manual timeslots can map to the same synced timeslot.'}
                         </span>
                       </div>
 
                       {sourceEvent.races.length === 0 ? (
                         <p className={styles.sectionHint}>
-                          This manual event has no race timeslots to map.
+                          {allowSyncedSource
+                            ? 'This synced event has no race timeslots to map.'
+                            : 'This manual event has no race timeslots to map.'}
                         </p>
                       ) : (
                         <div className={styles.mappingList}>
@@ -674,13 +767,17 @@ export default function MergeEventModal({
                       <div className={styles.sectionHeader}>
                         <h3 className={styles.sectionTitle}>3. Map Car Classes</h3>
                         <span className={styles.sectionHint}>
-                          Every manual class must map to a class on the synced event.
+                          {allowSyncedSource
+                            ? 'Every source class must map to a class on the target event.'
+                            : 'Every manual class must map to a class on the synced event.'}
                         </span>
                       </div>
 
                       {sourceEvent.carClasses.length === 0 ? (
                         <p className={styles.sectionHint}>
-                          This manual event has no car classes to map.
+                          {allowSyncedSource
+                            ? 'This synced event has no car classes to map.'
+                            : 'This manual event has no car classes to map.'}
                         </p>
                       ) : (
                         <div className={styles.mappingList}>
@@ -792,12 +889,20 @@ export default function MergeEventModal({
                                       opt.threadId === threadPlan.eventThread.defaultKeptThreadId
                                     const labelText =
                                       opt.origin === 'source'
-                                        ? 'Keep manual event thread'
-                                        : 'Keep synced event thread'
+                                        ? allowSyncedSource
+                                          ? 'Keep source synced event thread'
+                                          : 'Keep manual event thread'
+                                        : allowSyncedSource
+                                          ? 'Keep target synced event thread'
+                                          : 'Keep synced event thread'
                                     const eventLabel =
                                       opt.origin === 'source'
-                                        ? sourceEvent.name
-                                        : selectedTarget.name
+                                        ? allowSyncedSource && sourceEvent.seasonId != null
+                                          ? `${sourceEvent.name} (Season #${sourceEvent.seasonId})`
+                                          : sourceEvent.name
+                                        : allowSyncedSource && selectedTarget.seasonId != null
+                                          ? `${selectedTarget.name} (Season #${selectedTarget.seasonId})`
+                                          : selectedTarget.name
                                     return (
                                       <div
                                         key={opt.threadId}
@@ -834,7 +939,13 @@ export default function MergeEventModal({
                                           discordGuildId,
                                           opt.threadId,
                                           `Open ${
-                                            opt.origin === 'source' ? 'manual' : 'synced'
+                                            opt.origin === 'source'
+                                              ? allowSyncedSource
+                                                ? 'source synced'
+                                                : 'manual'
+                                              : allowSyncedSource
+                                                ? 'target synced'
+                                                : 'synced'
                                           } event discussion thread in Discord`
                                         )}
                                       </div>
@@ -848,17 +959,29 @@ export default function MergeEventModal({
                               threadPlan.eventThread.options.length === 1 && (
                                 <div className={styles.calloutInfo}>
                                   <div className={styles.calloutTitle}>
-                                    <Info size={16} />{' '}
+                                    <Info size={16} aria-hidden="true" />{' '}
                                     {threadPlan.eventThread.options[0].origin === 'source'
-                                      ? 'Discord discussion thread will carry over'
-                                      : 'Synced Discord discussion thread will be preserved'}
+                                      ? allowSyncedSource
+                                        ? 'Source Discord discussion thread will carry over'
+                                        : 'Discord discussion thread will carry over'
+                                      : allowSyncedSource
+                                        ? 'Target Discord discussion thread will be preserved'
+                                        : 'Synced Discord discussion thread will be preserved'}
                                   </div>
                                   <div className={styles.threadNonCollidingRow}>
                                     <span className={styles.threadNonCollidingInfo}>
                                       <span>
                                         {threadPlan.eventThread.options[0].origin === 'source'
-                                          ? `${sourceEvent.name} discussion thread`
-                                          : `${selectedTarget.name} discussion thread`}
+                                          ? `${
+                                              allowSyncedSource && sourceEvent.seasonId != null
+                                                ? `${sourceEvent.name} (Season #${sourceEvent.seasonId})`
+                                                : sourceEvent.name
+                                            } discussion thread`
+                                          : `${
+                                              allowSyncedSource && selectedTarget.seasonId != null
+                                                ? `${selectedTarget.name} (Season #${selectedTarget.seasonId})`
+                                                : selectedTarget.name
+                                            } discussion thread`}
                                       </span>
                                       <span
                                         className={
@@ -924,17 +1047,34 @@ export default function MergeEventModal({
                                             opt.threadId === group.defaultKeptThreadId
                                           const labelText =
                                             opt.origin === 'source'
-                                              ? 'Keep manual team thread'
-                                              : 'Keep synced team thread'
+                                              ? allowSyncedSource
+                                                ? 'Keep source synced team thread'
+                                                : 'Keep manual team thread'
+                                              : allowSyncedSource
+                                                ? 'Keep target synced team thread'
+                                                : 'Keep synced team thread'
+                                          const sourceTeamOrigin =
+                                            allowSyncedSource && sourceEvent.seasonId != null
+                                              ? `${sourceEvent.name} (Season #${sourceEvent.seasonId})`
+                                              : sourceEvent.name
+                                          const targetTeamOrigin =
+                                            allowSyncedSource && selectedTarget.seasonId != null
+                                              ? `${selectedTarget.name} (Season #${selectedTarget.seasonId})`
+                                              : selectedTarget.name
                                           const originDetail =
                                             opt.origin === 'source'
                                               ? sourceOptionCount > 1 && opt.sourceRaceStartTime
-                                                ? formatRaceDateTime(
+                                                ? `${formatRaceDateTime(
                                                     opt.sourceRaceStartTime,
                                                     timeZone
-                                                  )
-                                                : sourceEvent.name
-                                              : selectedTarget.name
+                                                  )}${
+                                                    allowSyncedSource &&
+                                                    sourceEvent.seasonId != null
+                                                      ? ` • Season #${sourceEvent.seasonId}`
+                                                      : ''
+                                                  }`
+                                                : sourceTeamOrigin
+                                              : targetTeamOrigin
 
                                           return (
                                             <div
@@ -980,7 +1120,13 @@ export default function MergeEventModal({
                                                 discordGuildId,
                                                 opt.threadId,
                                                 `Open ${
-                                                  opt.origin === 'source' ? 'manual' : 'synced'
+                                                  opt.origin === 'source'
+                                                    ? allowSyncedSource
+                                                      ? 'source synced'
+                                                      : 'manual'
+                                                    : allowSyncedSource
+                                                      ? 'target synced'
+                                                      : 'synced'
                                                 } thread for ${teamLabel} in Discord`
                                               )}
                                             </div>
@@ -1102,15 +1248,15 @@ export default function MergeEventModal({
                         {preview.duplicateConflicts.length > 0 && (
                           <div className={styles.calloutWarning}>
                             <div className={styles.calloutTitle}>
-                              <AlertTriangle size={16} />
+                              <AlertTriangle size={16} aria-hidden="true" />
                               {preview.duplicateConflicts.length} duplicate driver{' '}
                               {preview.duplicateConflicts.length === 1 ? 'conflict' : 'conflicts'}{' '}
                               will be merged non-destructively
                             </div>
                             <span>
                               Existing target registrations keep their team assignment when present;
-                              otherwise they inherit the manual team &amp; mapped class, and
-                              distinct notes are combined:
+                              otherwise they inherit the {allowSyncedSource ? 'source' : 'manual'}{' '}
+                              team &amp; mapped class, and distinct notes are combined:
                             </span>
                             <ul className={styles.conflictList}>
                               {preview.duplicateConflicts.map((conflict, idx) => (
@@ -1118,7 +1264,9 @@ export default function MergeEventModal({
                                   <strong>{conflict.driverName}</strong> (
                                   {conflict.conflictType === 'source-target'
                                     ? 'already registered on target timeslot'
-                                    : 'registered in multiple manual timeslots mapped together'}
+                                    : allowSyncedSource
+                                      ? 'registered in multiple source timeslots mapped together'
+                                      : 'registered in multiple manual timeslots mapped together'}
                                   )
                                 </li>
                               ))}
@@ -1134,9 +1282,9 @@ export default function MergeEventModal({
                           >
                             <div className={styles.calloutTitle}>
                               {droppedThreadCount > 0 ? (
-                                <AlertTriangle size={16} />
+                                <AlertTriangle size={16} aria-hidden="true" />
                               ) : (
-                                <Info size={16} />
+                                <Info size={16} aria-hidden="true" />
                               )}{' '}
                               Discord thread updates
                             </div>
@@ -1147,16 +1295,32 @@ export default function MergeEventModal({
                                     (opt) => opt.threadId === effectiveKeptEventThreadId
                                   )
                                   const keptIsSource = keptOpt?.origin === 'source'
+                                  const sourceThreadLabel =
+                                    allowSyncedSource && sourceEvent.seasonId != null
+                                      ? `${sourceEvent.name} (Season #${sourceEvent.seasonId})`
+                                      : sourceEvent.name
+                                  const targetThreadLabel =
+                                    allowSyncedSource && selectedTarget.seasonId != null
+                                      ? `${selectedTarget.name} (Season #${selectedTarget.seasonId})`
+                                      : selectedTarget.name
                                   return (
                                     <li>
                                       <strong>Event discussion thread:</strong>{' '}
                                       {threadPlan.eventThread.isCollision
                                         ? keptIsSource
-                                          ? `Keep manual thread (${sourceEvent.name}) and rename; silently redirect & close synced thread.`
-                                          : `Keep synced thread (${selectedTarget.name}); silently redirect & close manual thread.`
+                                          ? allowSyncedSource
+                                            ? `Keep source thread (${sourceThreadLabel}) and rename; silently redirect & close target thread (${targetThreadLabel}).`
+                                            : `Keep manual thread (${sourceThreadLabel}) and rename; silently redirect & close synced thread.`
+                                          : allowSyncedSource
+                                            ? `Keep target thread (${targetThreadLabel}); silently redirect & close source thread (${sourceThreadLabel}).`
+                                            : `Keep synced thread (${targetThreadLabel}); silently redirect & close manual thread.`
                                         : keptIsSource
-                                          ? `Carry over manual thread (${sourceEvent.name}) and rename.`
-                                          : `Preserve & refresh synced thread (${selectedTarget.name}).`}
+                                          ? allowSyncedSource
+                                            ? `Carry over source thread (${sourceThreadLabel}) and rename.`
+                                            : `Carry over manual thread (${sourceThreadLabel}) and rename.`
+                                          : allowSyncedSource
+                                            ? `Preserve & refresh target thread (${targetThreadLabel}).`
+                                            : `Preserve & refresh synced thread (${targetThreadLabel}).`}
                                     </li>
                                   )
                                 })()}
@@ -1171,15 +1335,15 @@ export default function MergeEventModal({
                                     <strong>{teamLabel}:</strong>{' '}
                                     {group.isCollision
                                       ? keptIsSource
-                                        ? `Keep manual team thread and rename; silently redirect & close ${droppedInGroup} unselected ${
+                                        ? `Keep ${allowSyncedSource ? 'source' : 'manual'} team thread and rename; silently redirect & close ${droppedInGroup} unselected ${
                                             droppedInGroup === 1 ? 'thread' : 'threads'
                                           }.`
-                                        : `Keep synced team thread; silently redirect & close ${droppedInGroup} unselected ${
+                                        : `Keep ${allowSyncedSource ? 'target' : 'synced'} team thread; silently redirect & close ${droppedInGroup} unselected ${
                                             droppedInGroup === 1 ? 'thread' : 'threads'
                                           }.`
                                       : keptIsSource
-                                        ? 'Carry over manual team thread and rename.'
-                                        : 'Preserve & refresh synced team thread.'}
+                                        ? `Carry over ${allowSyncedSource ? 'source' : 'manual'} team thread and rename.`
+                                        : `Preserve & refresh ${allowSyncedSource ? 'target' : 'synced'} team thread.`}
                                   </li>
                                 )
                               })}
@@ -1196,7 +1360,7 @@ export default function MergeEventModal({
                         {preview.orphanCustomCarClasses.length > 0 && (
                           <div className={styles.calloutInfo}>
                             <div className={styles.calloutTitle}>
-                              <Info size={16} /> Custom car class cleanup
+                              <Info size={16} aria-hidden="true" /> Custom car class cleanup
                             </div>
                             <span>
                               Custom classes{' '}
@@ -1235,7 +1399,7 @@ export default function MergeEventModal({
                     onClick={() => setConfirmOpen(true)}
                     disabled={!canSubmit}
                   >
-                    <GitMerge size={16} />
+                    <GitMerge size={16} aria-hidden="true" />
                     Merge Event
                   </button>
                 </div>
@@ -1247,7 +1411,11 @@ export default function MergeEventModal({
 
       <WarningDialog
         isOpen={confirmOpen}
-        title="Merge & Delete Manual Event?"
+        title={
+          allowSyncedSource
+            ? 'Merge & Delete Duplicate Synced Event?'
+            : 'Merge & Delete Manual Event?'
+        }
         message={
           selectedTarget && preview ? (
             <>
@@ -1261,15 +1429,25 @@ export default function MergeEventModal({
                 </>
               ) : null}{' '}
               into <strong>{selectedTarget.name}</strong>
+              {allowSyncedSource && selectedTarget.seasonId != null
+                ? ` (Season #${selectedTarget.seasonId})`
+                : ''}
               {droppedThreadCount > 0 ? (
                 <>
                   , redirect &amp; close <strong>{droppedThreadCount}</strong> dropped Discord{' '}
                   {droppedThreadCount === 1 ? 'thread' : 'threads'}
                 </>
               ) : null}
-              , then permanently delete the manual event{' '}
-              <strong>{sourceEvent?.name ?? sourceEventName}</strong>. This action cannot be undone.
+              , then permanently delete the{' '}
+              {allowSyncedSource ? 'duplicate synced event' : 'manual event'}{' '}
+              <strong>{sourceEvent?.name ?? sourceEventName}</strong>
+              {allowSyncedSource && sourceEvent?.seasonId != null
+                ? ` (Season #${sourceEvent.seasonId})`
+                : ''}
+              . This action cannot be undone.
             </>
+          ) : allowSyncedSource ? (
+            'Are you sure you want to merge and delete this duplicate synced event? This action cannot be undone.'
           ) : (
             'Are you sure you want to merge and delete this manual event? This action cannot be undone.'
           )

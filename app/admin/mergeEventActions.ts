@@ -14,12 +14,14 @@ import {
 import {
   combineDistinctNotes,
   computeDiscordThreadPlan,
+  identifyLikelyDuplicateSyncedEventIds,
   mergeRaceSnapshots,
   resolveDiscordThreadSelections,
   shouldRefreshDiscordThreadsAfterMerge,
   type MergeCarClassInput,
   type MergeEventInput,
 } from '@/lib/event-merge-utils'
+import { resolveSeasonId, resolveSeriesId } from '@/lib/event-sync-matching'
 import { createLogger } from '@/lib/logger'
 import { resolveMergedEventPinState } from '@/lib/pinned-events'
 import prisma from '@/lib/prisma'
@@ -46,6 +48,9 @@ export interface MergeEventCandidate extends MergeEventInput {
   startTime: string
   endTime: string
   externalId: string | null
+  seriesId?: number | null
+  seasonId?: number | null
+  createdAt?: string | null
   sportingRuleset?: string | null
   pinnedAt?: string | null
   pinNote?: string | null
@@ -105,6 +110,33 @@ export type MergeEventResult =
       error: string
     }
 
+export interface SyncedDuplicateEventSummary {
+  id: string
+  name: string
+  track: string
+  trackConfig: string | null
+  startTime: string
+  endTime: string
+  externalId: string
+  seriesId: number | null
+  seasonId: number | null
+  raceWeekNum: number | null
+  createdAt: string
+  raceCount: number
+  registrationCount: number
+  isLikelyDuplicate: boolean
+}
+
+export type GetSyncedEventsForDuplicateMergeResult =
+  | {
+      success: true
+      events: SyncedDuplicateEventSummary[]
+    }
+  | {
+      success: false
+      error: string
+    }
+
 function formatDriverName(reg: {
   user: { name: string | null } | null
   manualDriver: { name: string } | null
@@ -114,7 +146,7 @@ function formatDriverName(reg: {
 
 export async function getMergeTargetEvents(
   sourceEventId: string,
-  options?: { showAll?: boolean; includePast?: boolean }
+  options?: { showAll?: boolean; includePast?: boolean; allowSyncedSource?: boolean }
 ): Promise<GetMergeTargetEventsResult> {
   try {
     const guard = await verifyAdminSession()
@@ -136,6 +168,9 @@ export async function getMergeTargetEvents(
         startTime: true,
         endTime: true,
         externalId: true,
+        seriesId: true,
+        seasonId: true,
+        createdAt: true,
         sportingRuleset: true,
         pinnedAt: true,
         pinNote: true,
@@ -185,7 +220,7 @@ export async function getMergeTargetEvents(
       return { success: false, error: 'Event not found.' }
     }
 
-    if (sourceEvent.externalId !== null) {
+    if (sourceEvent.externalId !== null && !options?.allowSyncedSource) {
       return {
         success: false,
         error: 'Only manual custom events can be merged into synced events.',
@@ -225,7 +260,8 @@ export async function getMergeTargetEvents(
         id: { not: sourceEventId },
         ...(showAll ? {} : { startTime: { lte: windowEnd }, endTime: { gte: windowStart } }),
       },
-      ...(showAll ? { orderBy: { startTime: 'desc' as const }, take: MAX_ALL_MERGE_TARGETS } : {}),
+      ...(showAll ? { orderBy: { startTime: 'desc' as const } } : {}),
+      take: MAX_ALL_MERGE_TARGETS,
       select: {
         id: true,
         name: true,
@@ -234,6 +270,9 @@ export async function getMergeTargetEvents(
         startTime: true,
         endTime: true,
         externalId: true,
+        seriesId: true,
+        seasonId: true,
+        createdAt: true,
         sportingRuleset: true,
         pinnedAt: true,
         pinNote: true,
@@ -276,7 +315,56 @@ export async function getMergeTargetEvents(
       },
     })
 
+    const sourceSeriesId =
+      sourceEvent.externalId !== null
+        ? resolveSeriesId({
+            seriesId: sourceEvent.seriesId ?? null,
+            externalId: sourceEvent.externalId,
+          })
+        : null
+    const resolvedSourceSeasonId =
+      sourceEvent.externalId !== null
+        ? resolveSeasonId({
+            seasonId: sourceEvent.seasonId ?? null,
+            externalId: sourceEvent.externalId,
+          })
+        : (sourceEvent.seasonId ?? null)
+
     targetEvents.sort((a, b) => {
+      if (sourceEvent.externalId !== null && sourceSeriesId !== null) {
+        const aInWindow =
+          a.startTime.getTime() <= windowEnd.getTime() &&
+          a.endTime.getTime() >= windowStart.getTime()
+        const bInWindow =
+          b.startTime.getTime() <= windowEnd.getTime() &&
+          b.endTime.getTime() >= windowStart.getTime()
+        if (aInWindow !== bInWindow) {
+          return aInWindow ? -1 : 1
+        }
+        const aSeriesId = resolveSeriesId({
+          seriesId: a.seriesId ?? null,
+          externalId: a.externalId,
+        })
+        const bSeriesId = resolveSeriesId({
+          seriesId: b.seriesId ?? null,
+          externalId: b.externalId,
+        })
+        const aSameSeries = aSeriesId === sourceSeriesId ? 1 : 0
+        const bSameSeries = bSeriesId === sourceSeriesId ? 1 : 0
+        if (aSameSeries !== bSameSeries) return bSameSeries - aSameSeries
+        if (aSameSeries === 1) {
+          const aSeasonId = resolveSeasonId({
+            seasonId: a.seasonId ?? null,
+            externalId: a.externalId,
+          })
+          const bSeasonId = resolveSeasonId({
+            seasonId: b.seasonId ?? null,
+            externalId: b.externalId,
+          })
+          const seasonDiff = (bSeasonId ?? -1) - (aSeasonId ?? -1)
+          if (seasonDiff !== 0) return seasonDiff
+        }
+      }
       const deltaA = Math.abs(a.startTime.getTime() - sourceStartMs)
       const deltaB = Math.abs(b.startTime.getTime() - sourceStartMs)
       if (deltaA !== deltaB) return deltaA - deltaB
@@ -297,6 +385,9 @@ export async function getMergeTargetEvents(
       startTime: sourceEvent.startTime.toISOString(),
       endTime: sourceEvent.endTime.toISOString(),
       externalId: sourceEvent.externalId,
+      seriesId: sourceSeriesId ?? sourceEvent.seriesId ?? null,
+      seasonId: resolvedSourceSeasonId,
+      createdAt: sourceEvent.createdAt instanceof Date ? sourceEvent.createdAt.toISOString() : null,
       sportingRuleset: sourceEvent.sportingRuleset ?? null,
       pinnedAt: sourceEvent.pinnedAt ? sourceEvent.pinnedAt.toISOString() : null,
       pinNote: sourceEvent.pinNote ?? null,
@@ -335,6 +426,15 @@ export async function getMergeTargetEvents(
         startTime: event.startTime.toISOString(),
         endTime: event.endTime.toISOString(),
         externalId: event.externalId,
+        seriesId: resolveSeriesId({
+          seriesId: event.seriesId ?? null,
+          externalId: event.externalId,
+        }),
+        seasonId: resolveSeasonId({
+          seasonId: event.seasonId ?? null,
+          externalId: event.externalId,
+        }),
+        createdAt: event.createdAt instanceof Date ? event.createdAt.toISOString() : null,
         sportingRuleset: event.sportingRuleset ?? null,
         pinnedAt: event.pinnedAt ? event.pinnedAt.toISOString() : null,
         pinNote: event.pinNote ?? null,
@@ -431,6 +531,7 @@ export async function mergeCustomEventIntoSyncedEvent(
     const {
       sourceEventId,
       targetEventId,
+      allowSyncedSource,
       raceMapping,
       carClassMapping,
       keptEventThreadId,
@@ -487,9 +588,13 @@ export async function mergeCustomEventIntoSyncedEvent(
 
       // 2. Enforce all domain and cross-event ownership invariants
       if (!sourceEvent) {
-        throw new UserFacingError('Source manual event was not found.')
+        throw new UserFacingError(
+          allowSyncedSource
+            ? 'Source synced event was not found.'
+            : 'Source manual event was not found.'
+        )
       }
-      if (sourceEvent.externalId !== null) {
+      if (sourceEvent.externalId !== null && !allowSyncedSource) {
         throw new UserFacingError('Source event must be a manual custom event.')
       }
       if (!targetEvent) {
@@ -515,7 +620,11 @@ export async function mergeCustomEventIntoSyncedEvent(
       const orderedRaceMapping: Record<string, string> = {}
       for (const sourceRace of sourceEvent.races) {
         if (!Object.hasOwn(raceMapping, sourceRace.id)) {
-          throw new UserFacingError('Every manual timeslot must be mapped to a target timeslot.')
+          throw new UserFacingError(
+            allowSyncedSource
+              ? 'Every source timeslot must be mapped to a target timeslot.'
+              : 'Every manual timeslot must be mapped to a target timeslot.'
+          )
         }
         const mappedTargetRaceId = raceMapping[sourceRace.id]
         if (!targetRaceById.has(mappedTargetRaceId)) {
@@ -529,7 +638,9 @@ export async function mergeCustomEventIntoSyncedEvent(
       for (const [srcRaceId, mappedTargetRaceId] of Object.entries(raceMapping)) {
         if (!sourceRaceById.has(srcRaceId)) {
           throw new UserFacingError(
-            'One or more race mappings reference a timeslot outside the source manual event.'
+            allowSyncedSource
+              ? 'One or more race mappings reference a timeslot outside the source synced event.'
+              : 'One or more race mappings reference a timeslot outside the source manual event.'
           )
         }
         if (!targetRaceById.has(mappedTargetRaceId)) {
@@ -553,7 +664,9 @@ export async function mergeCustomEventIntoSyncedEvent(
       for (const sourceClassId of requiredSourceCarClassIds) {
         if (!Object.hasOwn(carClassMapping, sourceClassId)) {
           throw new UserFacingError(
-            'Every manual car class must be mapped to a target event car class.'
+            allowSyncedSource
+              ? 'Every source car class must be mapped to a target event car class.'
+              : 'Every manual car class must be mapped to a target event car class.'
           )
         }
         const mappedTargetClassId = carClassMapping[sourceClassId]
@@ -568,7 +681,9 @@ export async function mergeCustomEventIntoSyncedEvent(
       for (const [srcClassId, mappedTargetClassId] of Object.entries(carClassMapping)) {
         if (!requiredSourceCarClassIds.has(srcClassId)) {
           throw new UserFacingError(
-            'One or more car class mappings reference a class outside the source manual event.'
+            allowSyncedSource
+              ? 'One or more car class mappings reference a class outside the source synced event.'
+              : 'One or more car class mappings reference a class outside the source manual event.'
           )
         }
         if (!targetCarClassById.has(mappedTargetClassId)) {
@@ -947,7 +1062,8 @@ export async function mergeCustomEventIntoSyncedEvent(
       // 6. Carry over Event-level Discord thread fields, sportingRuleset, & pin state
       const sportingRulesetChange = computeMergeSportingRulesetChange(
         sourceEvent.sportingRuleset,
-        targetEvent.sportingRuleset
+        targetEvent.sportingRuleset,
+        { allowSyncedSource }
       )
       const mergedPinState = resolveMergedEventPinState(
         {
@@ -1024,13 +1140,18 @@ export async function mergeCustomEventIntoSyncedEvent(
         })),
       ]
 
-      // 7. Guard against mid-merge signups before deleting the manual event
+      // 7. Lock source Race rows and guard against mid-merge signups before deleting the source event
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "Race" WHERE "eventId" = ${sourceEvent.id} ORDER BY "id" ASC FOR UPDATE`
+      }
       const remainingRegs = await tx.registration.count({
         where: { race: { eventId: sourceEvent.id } },
       })
       if (remainingRegs > 0) {
         throw new UserFacingError(
-          'New registrations were added to the manual event during the merge. Please retry.'
+          allowSyncedSource
+            ? 'New registrations were added to the source event during the merge. Please retry.'
+            : 'New registrations were added to the manual event during the merge. Please retry.'
         )
       }
 
@@ -1105,6 +1226,8 @@ export async function mergeCustomEventIntoSyncedEvent(
         targetEventId: targetEvent.id,
         targetEventName: targetEvent.name,
         sourceEventName: sourceEvent.name,
+        sourceExternalId: sourceEvent.externalId,
+        targetExternalId: targetEvent.externalId,
         movedRegistrations,
         deduplicatedRegistrations,
         deletedOrphanClasses,
@@ -1223,6 +1346,20 @@ export async function mergeCustomEventIntoSyncedEvent(
 
     const warning = warnings.length > 0 ? warnings.join(' ') : undefined
 
+    logger.info(
+      {
+        sourceEventId,
+        targetEventId: txResult.targetEventId,
+        sourceExternalId: txResult.sourceExternalId,
+        targetExternalId: txResult.targetExternalId,
+        allowSyncedSource: Boolean(allowSyncedSource),
+        movedRegistrations: txResult.movedRegistrations,
+        deduplicatedRegistrations: txResult.deduplicatedRegistrations,
+        reparentedResults: txResult.reparentedResults,
+      },
+      'Completed admin event merge'
+    )
+
     revalidatePath('/')
     revalidatePath('/events')
     revalidatePath(`/events/${sourceEventId}`)
@@ -1254,5 +1391,93 @@ export async function mergeCustomEventIntoSyncedEvent(
     }
     logger.error({ err: error }, 'Failed to merge custom event into synced event')
     return { success: false, error: 'Failed to merge event. Please try again.' }
+  }
+}
+
+export async function getSyncedEventsForDuplicateMerge(options?: {
+  showAll?: boolean
+}): Promise<GetSyncedEventsForDuplicateMergeResult> {
+  try {
+    const guard = await verifyAdminSession()
+    if (!guard.authorized) {
+      return { success: false, error: 'Unauthorized. Admin access required.' }
+    }
+
+    const showAll = Boolean(options?.showAll)
+    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+
+    const rows = await prisma.event.findMany({
+      where: {
+        externalId: { not: null },
+        ...(showAll ? {} : { endTime: { gte: cutoff } }),
+      },
+      orderBy: { startTime: showAll ? 'desc' : 'asc' },
+      take: MAX_ALL_MERGE_TARGETS,
+      select: {
+        id: true,
+        name: true,
+        track: true,
+        trackConfig: true,
+        startTime: true,
+        endTime: true,
+        externalId: true,
+        seriesId: true,
+        seasonId: true,
+        raceWeekNum: true,
+        createdAt: true,
+        races: {
+          select: {
+            _count: {
+              select: { registrations: true },
+            },
+          },
+        },
+      },
+    })
+
+    const likelyDuplicateIds = identifyLikelyDuplicateSyncedEventIds(rows)
+
+    const events: SyncedDuplicateEventSummary[] = rows.map((row) => {
+      const registrationCount = row.races.reduce(
+        (sum, race) => sum + (race._count?.registrations ?? 0),
+        0
+      )
+      return {
+        id: row.id,
+        name: row.name,
+        track: row.track,
+        trackConfig: row.trackConfig,
+        startTime: row.startTime.toISOString(),
+        endTime: row.endTime.toISOString(),
+        externalId: row.externalId ?? '',
+        seriesId: resolveSeriesId({ seriesId: row.seriesId ?? null, externalId: row.externalId }),
+        seasonId: resolveSeasonId({ seasonId: row.seasonId ?? null, externalId: row.externalId }),
+        raceWeekNum: row.raceWeekNum ?? null,
+        createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : '',
+        raceCount: row.races.length,
+        registrationCount,
+        isLikelyDuplicate: likelyDuplicateIds.has(row.id),
+      }
+    })
+
+    events.sort((a, b) => {
+      if (a.isLikelyDuplicate !== b.isLikelyDuplicate) {
+        return a.isLikelyDuplicate ? -1 : 1
+      }
+      const startDiff = showAll
+        ? new Date(b.startTime).getTime() - new Date(a.startTime).getTime()
+        : new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+      if (startDiff !== 0) return startDiff
+      const seasonA = a.seasonId ?? Number.MAX_SAFE_INTEGER
+      const seasonB = b.seasonId ?? Number.MAX_SAFE_INTEGER
+      if (seasonA !== seasonB) return seasonA - seasonB
+      if (a.createdAt !== b.createdAt) return a.createdAt.localeCompare(b.createdAt)
+      return a.name.localeCompare(b.name)
+    })
+
+    return { success: true, events }
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to load synced events for duplicate merge')
+    return { success: false, error: 'Failed to load synced events. Please try again.' }
   }
 }

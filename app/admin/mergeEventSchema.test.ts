@@ -147,4 +147,26 @@ describe('mergeEventSchema', () => {
       }).success
     ).toBe(false)
   })
+
+  it('accepts optional boolean allowSyncedSource and rejects non-boolean values', () => {
+    expect(mergeEventSchema.safeParse(validPayload).success).toBe(true)
+    expect(
+      mergeEventSchema.safeParse({
+        ...validPayload,
+        allowSyncedSource: true,
+      }).success
+    ).toBe(true)
+    expect(
+      mergeEventSchema.safeParse({
+        ...validPayload,
+        allowSyncedSource: false,
+      }).success
+    ).toBe(true)
+    expect(
+      mergeEventSchema.safeParse({
+        ...validPayload,
+        allowSyncedSource: 'true',
+      }).success
+    ).toBe(false)
+  })
 })

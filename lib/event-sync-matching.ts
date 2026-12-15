@@ -30,7 +30,16 @@ export interface SeasonReplacementMatchResult {
   ambiguousIncomingExternalIds: string[]
 }
 
-const IRACING_EVENT_EXTERNAL_ID_PATTERN = /^ir_(\d+)_\d+_w\d+$/
+const IRACING_EVENT_EXTERNAL_ID_PATTERN = /^ir_(\d+)_(\d+)_w(\d+)$/
+
+function parsePositiveInt32Group(raw: string | undefined): number | null {
+  if (!raw) return null
+  const parsed = Number(raw)
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > MAX_PG_INT32) {
+    return null
+  }
+  return parsed
+}
 
 /**
  * Extracts a positive 32-bit `seriesId` from an `ir_<series>_<season>_w<week>` externalId.
@@ -38,13 +47,64 @@ const IRACING_EVENT_EXTERNAL_ID_PATTERN = /^ir_(\d+)_\d+_w\d+$/
 export function parseSeriesIdFromExternalId(externalId: string | null | undefined): number | null {
   if (typeof externalId !== 'string') return null
   const match = IRACING_EVENT_EXTERNAL_ID_PATTERN.exec(externalId.trim())
-  if (!match) return null
+  return match ? parsePositiveInt32Group(match[1]) : null
+}
 
-  const parsed = Number(match[1])
-  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > MAX_PG_INT32) {
-    return null
+/**
+ * Extracts a positive 32-bit `seasonId` from an `ir_<series>_<season>_w<week>` externalId.
+ */
+export function parseSeasonIdFromExternalId(externalId: string | null | undefined): number | null {
+  if (typeof externalId !== 'string') return null
+  const match = IRACING_EVENT_EXTERNAL_ID_PATTERN.exec(externalId.trim())
+  return match ? parsePositiveInt32Group(match[2]) : null
+}
+
+/**
+ * Resolves `seasonId` from the explicit DB column, falling back to parsing `ir_<series>_<season>_w<week>`.
+ */
+export function resolveSeasonId(candidate: {
+  seasonId?: number | null
+  externalId?: string | null
+}): number | null {
+  if (
+    typeof candidate.seasonId === 'number' &&
+    Number.isSafeInteger(candidate.seasonId) &&
+    candidate.seasonId > 0 &&
+    candidate.seasonId <= MAX_PG_INT32
+  ) {
+    return candidate.seasonId
   }
-  return parsed
+  return parseSeasonIdFromExternalId(candidate.externalId)
+}
+
+/**
+ * Resolves 1-based `raceWeekNum` from the explicit DB column, falling back to parsing `w<zeroBasedWeek>` (+1) or null when unavailable.
+ */
+export function resolveRaceWeekNum(candidate: {
+  raceWeekNum?: number | null
+  externalId?: string | null
+}): number | null {
+  if (
+    typeof candidate.raceWeekNum === 'number' &&
+    Number.isSafeInteger(candidate.raceWeekNum) &&
+    candidate.raceWeekNum >= 0
+  ) {
+    return candidate.raceWeekNum
+  }
+  if (typeof candidate.externalId === 'string') {
+    const match = IRACING_EVENT_EXTERNAL_ID_PATTERN.exec(candidate.externalId.trim())
+    if (match) {
+      const zeroBasedWeek = Number(match[3])
+      if (
+        Number.isSafeInteger(zeroBasedWeek) &&
+        zeroBasedWeek >= 0 &&
+        zeroBasedWeek < MAX_PG_INT32
+      ) {
+        return zeroBasedWeek + 1
+      }
+    }
+  }
+  return null
 }
 
 function normalizeTrackLabel(value: string | null | undefined): string {
@@ -108,9 +168,10 @@ function hasSameNonNegativeIntSet(a: readonly number[], b: readonly number[]): b
   return true
 }
 
-export function resolveSeriesId(
-  candidate: Pick<SyncEventIdentityCandidate, 'seriesId' | 'externalId'>
-): number | null {
+export function resolveSeriesId(candidate: {
+  seriesId?: number | null
+  externalId?: string | null
+}): number | null {
   if (
     typeof candidate.seriesId === 'number' &&
     Number.isSafeInteger(candidate.seriesId) &&

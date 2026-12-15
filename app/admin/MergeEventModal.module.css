@@ -673,6 +673,38 @@
   cursor: not-allowed;
 }
 
+.externalIdPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: 5px;
+  background: rgba(17, 24, 39, 0.7);
+  border: 1px solid #374151;
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.title svg {
+  flex-shrink: 0;
+}
+
+.closeButton:focus-visible,
+.discordLink:focus-visible,
+.cancelButton:focus-visible,
+.mergeButton:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.syncedSourceWarningHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+}
+
 @media (max-width: 680px) {
   .header,
   .body {

@@ -66,7 +66,11 @@ vi.mock('@/lib/services/results-sync-service', () => ({
   runRaceResultsSync: mockRunRaceResultsSync,
 }))
 
-import { getMergeTargetEvents, mergeCustomEventIntoSyncedEvent } from './mergeEventActions'
+import {
+  getMergeTargetEvents,
+  getSyncedEventsForDuplicateMerge,
+  mergeCustomEventIntoSyncedEvent,
+} from './mergeEventActions'
 
 describe('mergeEventActions', () => {
   beforeEach(() => {
@@ -397,7 +401,7 @@ describe('mergeEventActions', () => {
           startTime: { lte: new Date('2025-07-15T12:00:00.000Z') },
           endTime: { gte: new Date('2025-07-08T12:00:00.000Z') },
         })
-        expect(queryArgs.take).toBeUndefined()
+        expect(queryArgs.take).toBe(500)
       } finally {
         vi.useRealTimers()
       }
@@ -690,11 +694,15 @@ describe('mergeEventActions', () => {
       })
 
       expect(result.success).toBe(true)
-      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1)
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(2)
       const [strings, firstId, secondId] = mockPrisma.$queryRaw.mock.calls[0]
       expect(strings.join('')).toContain('FOR UPDATE')
       expect(firstId).toBe('evt_a_tgt')
       expect(secondId).toBe('evt_z_src')
+      const [raceStrings, lockedSourceEventId] = mockPrisma.$queryRaw.mock.calls[1]
+      expect(raceStrings.join('')).toContain('FROM "Race"')
+      expect(raceStrings.join('')).toContain('FOR UPDATE')
+      expect(lockedSourceEventId).toBe('evt_z_src')
     })
 
     it('redacts unexpected internal database errors instead of leaking raw Prisma errors', async () => {
@@ -1552,6 +1560,487 @@ describe('mergeEventActions', () => {
       expect(updateCallArg.data).not.toHaveProperty('pinnedAt')
       expect(updateCallArg.data).not.toHaveProperty('pinNote')
       expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('synced duplicate event support (allowSyncedSource & getSyncedEventsForDuplicateMerge)', () => {
+    it('allows synced source events in getMergeTargetEvents only when allowSyncedSource is true, prioritizing same-series newer seasons', async () => {
+      mockPrisma.event.findUnique.mockResolvedValue({
+        id: 'evt_6819',
+        name: '2026 THE Production Car Challenge',
+        track: 'Virginia International Raceway',
+        trackConfig: 'Grand Course',
+        startTime: new Date('2026-12-18T22:00:00Z'),
+        endTime: new Date('2026-12-19T12:00:00Z'),
+        externalId: 'ir_573_6819_w0',
+        seriesId: 573,
+        seasonId: 6819,
+        createdAt: new Date('2026-12-15T16:00:15.002Z'),
+        discordTeamsThreadId: null,
+        discordTeamThreads: null,
+        carClasses: [{ id: 'cls-gt3', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+        races: [],
+      })
+
+      mockPrisma.event.findMany.mockResolvedValue([
+        {
+          id: 'tgt_other_series',
+          name: 'Other Series Same Time',
+          track: 'Spa',
+          trackConfig: null,
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_999_7000_w0',
+          seriesId: 999,
+          seasonId: 7000,
+          createdAt: new Date('2026-12-15T18:00:00Z'),
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [{ id: 'cls-gt3', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+          races: [],
+        },
+        {
+          id: 'tgt_older_season',
+          name: '2026 THE Production Car Challenge',
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_573_6818_w0',
+          seriesId: 573,
+          seasonId: 6818,
+          createdAt: new Date('2026-12-15T12:00:00Z'),
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [{ id: 'cls-gt3', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+          races: [],
+        },
+        {
+          id: 'tgt_newer_season',
+          name: '2026 THE Production Car Challenge',
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_573_6820_w0',
+          seriesId: 573,
+          seasonId: 6820,
+          createdAt: new Date('2026-12-15T20:00:15.039Z'),
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [{ id: 'cls-gt3', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+          races: [],
+        },
+      ])
+
+      const defaultBlocked = await getMergeTargetEvents('evt_6819')
+      expect(defaultBlocked).toEqual({
+        success: false,
+        error: 'Only manual custom events can be merged into synced events.',
+      })
+
+      const allowed = await getMergeTargetEvents('evt_6819', { allowSyncedSource: true })
+      expect(allowed.success).toBe(true)
+      if (allowed.success) {
+        expect(allowed.sourceEvent.seasonId).toBe(6819)
+        expect(allowed.targets.map((t) => t.id)).toEqual([
+          'tgt_newer_season',
+          'tgt_older_season',
+          'tgt_other_series',
+        ])
+        expect(mockPrisma.event.findMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              externalId: { not: null },
+              id: { not: 'evt_6819' },
+            }),
+          })
+        )
+      }
+    })
+
+    it('merges a synced source event into another synced event only when allowSyncedSource is true', async () => {
+      const syncedSrc = {
+        id: 'evt_6819',
+        name: '2026 THE Production Car Challenge',
+        track: 'VIR',
+        trackConfig: null,
+        startTime: new Date('2026-12-18T22:00:00Z'),
+        endTime: new Date('2026-12-19T12:00:00Z'),
+        externalId: 'ir_573_6819_w0',
+        seriesId: 573,
+        seasonId: 6819,
+        sportingRuleset: null,
+        pinnedAt: null,
+        pinNote: null,
+        discordTeamsThreadId: null,
+        discordTeamThreads: null,
+        carClasses: [{ id: 'cls_gt3', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+        races: [
+          {
+            id: 'src_r1',
+            startTime: new Date('2026-12-18T22:00:00Z'),
+            endTime: new Date('2026-12-19T02:00:00Z'),
+            teamsAssigned: false,
+            maxDriversPerTeam: null,
+            teamAssignmentStrategy: 'BALANCED_IRATING',
+            raceTeams: [],
+            registrations: [
+              {
+                id: 'reg_1',
+                userId: 'user_1',
+                manualDriverId: null,
+                teamId: null,
+                raceTeamId: null,
+                carClassId: 'cls_gt3',
+                notes: null,
+                carClass: { id: 'cls_gt3', externalId: 101 },
+              },
+            ],
+          },
+        ],
+      }
+      const syncedTgt = {
+        id: 'evt_6820',
+        name: '2026 THE Production Car Challenge',
+        track: 'VIR',
+        trackConfig: null,
+        startTime: new Date('2026-12-18T22:00:00Z'),
+        endTime: new Date('2026-12-19T12:00:00Z'),
+        externalId: 'ir_573_6820_w0',
+        seriesId: 573,
+        seasonId: 6820,
+        sportingRuleset: null,
+        pinnedAt: null,
+        pinNote: null,
+        discordTeamsThreadId: null,
+        discordTeamThreads: null,
+        carClasses: [{ id: 'cls_gt3', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+        races: [
+          {
+            id: 'tgt_r1',
+            startTime: new Date('2026-12-18T22:00:00Z'),
+            endTime: new Date('2026-12-19T02:00:00Z'),
+            teamsAssigned: false,
+            maxDriversPerTeam: null,
+            teamAssignmentStrategy: 'BALANCED_IRATING',
+            raceTeams: [],
+            registrations: [],
+          },
+        ],
+      }
+
+      mockPrisma.$transaction.mockImplementation(
+        async (fn: (tx: typeof mockPrisma) => Promise<unknown>) => fn(mockPrisma)
+      )
+      mockPrisma.event.findUnique.mockResolvedValueOnce(syncedSrc).mockResolvedValueOnce(syncedTgt)
+      mockPrisma.registration.count.mockResolvedValueOnce(0)
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const result = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_6819',
+        targetEventId: 'evt_6820',
+        allowSyncedSource: true,
+        raceMapping: { src_r1: 'tgt_r1' },
+        carClassMapping: { cls_gt3: 'cls_gt3' },
+      })
+
+      expect(result).toMatchObject({
+        success: true,
+        targetEventId: 'evt_6820',
+        movedRegistrations: 1,
+      })
+      expect(mockPrisma.registration.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'reg_1' },
+          data: expect.objectContaining({ raceId: 'tgt_r1', carClassId: 'cls_gt3' }),
+        })
+      )
+      expect(mockPrisma.event.delete).toHaveBeenCalledWith({ where: { id: 'evt_6819' } })
+    })
+
+    it('enforces admin guard and lists/flags likely duplicate synced events in getSyncedEventsForDuplicateMerge', async () => {
+      mockVerifyAdminSession.mockResolvedValueOnce({
+        authorized: false,
+        status: 403,
+        error: 'Forbidden',
+      })
+      const denied = await getSyncedEventsForDuplicateMerge()
+      expect(denied).toEqual({ success: false, error: 'Unauthorized. Admin access required.' })
+      expect(mockPrisma.event.findMany).not.toHaveBeenCalled()
+
+      mockPrisma.event.findMany.mockResolvedValueOnce([
+        {
+          id: 'evt_unique',
+          name: 'Unique Future Endurance',
+          track: 'Spa',
+          trackConfig: null,
+          startTime: new Date('2026-12-17T10:00:00Z'),
+          endTime: new Date('2026-12-17T16:00:00Z'),
+          externalId: 'ir_900_1_w0',
+          seriesId: 900,
+          seasonId: 1,
+          raceWeekNum: 1,
+          createdAt: new Date('2026-12-15T10:00:00Z'),
+          races: [{ _count: { registrations: 2 } }],
+        },
+        {
+          id: 'evt_6820',
+          name: '2026 THE Production Car Challenge',
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_573_6820_w0',
+          seriesId: 573,
+          seasonId: 6820,
+          raceWeekNum: 1,
+          createdAt: new Date('2026-12-15T20:00:15Z'),
+          races: [{ _count: { registrations: 0 } }],
+        },
+        {
+          id: 'evt_6819',
+          name: '2026 THE Production Car Challenge',
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_573_6819_w0',
+          seriesId: 573,
+          seasonId: 6819,
+          raceWeekNum: 1,
+          createdAt: new Date('2026-12-15T16:00:15Z'),
+          races: [{ _count: { registrations: 4 } }],
+        },
+      ])
+
+      const listed = await getSyncedEventsForDuplicateMerge({ showAll: false })
+      expect(listed.success).toBe(true)
+      if (listed.success) {
+        expect(listed.events.map((e) => e.id)).toEqual(['evt_6819', 'evt_6820', 'evt_unique'])
+        expect(listed.events.map((e) => e.isLikelyDuplicate)).toEqual([true, true, false])
+        expect(listed.events[0].registrationCount).toBe(4)
+        expect(listed.events[1].registrationCount).toBe(0)
+      }
+
+      mockPrisma.event.findMany.mockResolvedValueOnce([])
+      await getSyncedEventsForDuplicateMerge({ showAll: true })
+      expect(mockPrisma.event.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { externalId: { not: null } },
+          orderBy: { startTime: 'desc' },
+        })
+      )
+    })
+
+    it('resolves legacy null seriesId/seasonId from externalId, keeps ±3d targets ahead of distant seasons in showAll, protects positive CarClasses, and handles synced error branches', async () => {
+      mockPrisma.event.findUnique.mockResolvedValueOnce({
+        id: 'evt_6819',
+        name: 'Legacy Synced Event',
+        track: 'VIR',
+        trackConfig: null,
+        startTime: new Date('2026-12-18T22:00:00Z'),
+        endTime: new Date('2026-12-19T12:00:00Z'),
+        externalId: 'ir_573_6819_w0',
+        seriesId: null,
+        seasonId: null,
+        createdAt: new Date('2026-12-15T16:00:15Z'),
+        discordTeamsThreadId: null,
+        discordTeamThreads: null,
+        carClasses: [],
+        races: [],
+      })
+      mockPrisma.event.findMany.mockResolvedValueOnce([
+        {
+          id: 'tgt_distant_newer_season',
+          name: 'Future Year PCC',
+          track: 'VIR',
+          trackConfig: null,
+          startTime: new Date('2027-06-01T22:00:00Z'),
+          endTime: new Date('2027-06-02T12:00:00Z'),
+          externalId: 'ir_573_7100_w0',
+          seriesId: null,
+          seasonId: null,
+          createdAt: new Date('2026-12-15T20:00:00Z'),
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [],
+          races: [],
+        },
+        {
+          id: 'tgt_same_weekend_dupe',
+          name: 'Current Weekend PCC',
+          track: 'VIR',
+          trackConfig: null,
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_573_6820_w0',
+          seriesId: null,
+          seasonId: null,
+          createdAt: new Date('2026-12-15T20:00:00Z'),
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [],
+          races: [],
+        },
+      ])
+
+      const targetsRes = await getMergeTargetEvents('evt_6819', {
+        allowSyncedSource: true,
+        showAll: true,
+      })
+      expect(targetsRes.success).toBe(true)
+      if (targetsRes.success) {
+        expect(targetsRes.sourceEvent.seriesId).toBe(573)
+        expect(targetsRes.sourceEvent.seasonId).toBe(6819)
+        expect(targetsRes.targets.map((t) => t.id)).toEqual([
+          'tgt_same_weekend_dupe',
+          'tgt_distant_newer_season',
+        ])
+        expect(targetsRes.targets[0].seasonId).toBe(6820)
+      }
+
+      // Synced source not found error text
+      mockPrisma.$transaction.mockImplementation(
+        async (fn: (tx: typeof mockPrisma) => Promise<unknown>) => fn(mockPrisma)
+      )
+      mockPrisma.event.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+      const missingRes = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_missing',
+        targetEventId: 'evt_6820',
+        allowSyncedSource: true,
+        raceMapping: {},
+        carClassMapping: {},
+      })
+      expect(missingRes).toEqual({
+        success: false,
+        error: 'Source synced event was not found.',
+      })
+
+      // Positive externalId CarClasses skip deleteMany, and out-of-bounds synced race error uses synced copy
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_6819',
+          name: 'PCC',
+          track: 'VIR',
+          trackConfig: null,
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_573_6819_w0',
+          carClasses: [{ id: 'cls_pos', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+          races: [
+            {
+              id: 'src_r1',
+              startTime: new Date('2026-12-18T22:00:00Z'),
+              endTime: new Date('2026-12-19T02:00:00Z'),
+              teamsAssigned: false,
+              maxDriversPerTeam: null,
+              teamAssignmentStrategy: 'BALANCED_IRATING',
+              raceTeams: [],
+              registrations: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_6820',
+          name: 'PCC',
+          track: 'VIR',
+          trackConfig: null,
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_573_6820_w0',
+          carClasses: [{ id: 'cls_pos', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+          races: [
+            {
+              id: 'tgt_r1',
+              startTime: new Date('2026-12-18T22:00:00Z'),
+              endTime: new Date('2026-12-19T02:00:00Z'),
+              teamsAssigned: false,
+              maxDriversPerTeam: null,
+              teamAssignmentStrategy: 'BALANCED_IRATING',
+              raceTeams: [],
+              registrations: [],
+            },
+          ],
+        })
+      const badRaceMap = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_6819',
+        targetEventId: 'evt_6820',
+        allowSyncedSource: true,
+        raceMapping: { src_r1: 'tgt_r1', src_bogus: 'tgt_r1' },
+        carClassMapping: { cls_pos: 'cls_pos' },
+      })
+      expect(badRaceMap).toEqual({
+        success: false,
+        error: 'One or more race mappings reference a timeslot outside the source synced event.',
+      })
+
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_6819',
+          name: 'PCC',
+          track: 'VIR',
+          trackConfig: null,
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_573_6819_w0',
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [{ id: 'cls_pos', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+          races: [
+            {
+              id: 'src_r1',
+              startTime: new Date('2026-12-18T22:00:00Z'),
+              endTime: new Date('2026-12-19T02:00:00Z'),
+              teamsAssigned: false,
+              maxDriversPerTeam: null,
+              teamAssignmentStrategy: 'BALANCED_IRATING',
+              raceTeams: [],
+              registrations: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_6820',
+          name: 'PCC',
+          track: 'VIR',
+          trackConfig: null,
+          startTime: new Date('2026-12-18T22:00:00Z'),
+          endTime: new Date('2026-12-19T12:00:00Z'),
+          externalId: 'ir_573_6820_w0',
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          carClasses: [{ id: 'cls_pos', externalId: 101, name: 'GT3', shortName: 'GT3' }],
+          races: [
+            {
+              id: 'tgt_r1',
+              startTime: new Date('2026-12-18T22:00:00Z'),
+              endTime: new Date('2026-12-19T02:00:00Z'),
+              teamsAssigned: false,
+              maxDriversPerTeam: null,
+              teamAssignmentStrategy: 'BALANCED_IRATING',
+              raceTeams: [],
+              registrations: [],
+            },
+          ],
+        })
+      mockPrisma.registration.count.mockResolvedValueOnce(0)
+      await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_6819',
+        targetEventId: 'evt_6820',
+        allowSyncedSource: true,
+        raceMapping: { src_r1: 'tgt_r1' },
+        carClassMapping: { cls_pos: 'cls_pos' },
+      })
+      expect(mockPrisma.carClass.deleteMany).not.toHaveBeenCalled()
+
+      // getSyncedEventsForDuplicateMerge DB error fallback
+      mockPrisma.event.findMany.mockRejectedValueOnce(new Error('DB connection lost'))
+      const listErr = await getSyncedEventsForDuplicateMerge()
+      expect(listErr).toEqual({
+        success: false,
+        error: 'Failed to load synced events. Please try again.',
+      })
     })
   })
 })

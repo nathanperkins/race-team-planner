@@ -15,6 +15,7 @@ import ImportRaceResultButton from './ImportRaceResultButton'
 import MaintenanceModeControl from './MaintenanceModeControl'
 import SyncIRacePlanButton from './SyncIRacePlanButton'
 import IRacePlanSyncStatus from './IRacePlanSyncStatus'
+import DuplicateSyncedEventsTool from './DuplicateSyncedEventsTool'
 import { isIRacePlanSyncEnabled } from '@/lib/config'
 import { getMaintenanceState, getServerNowMs } from '@/lib/maintenance'
 import { isEventPinActive } from '@/lib/pinned-events'
@@ -218,6 +219,7 @@ export default async function AdminPage() {
         </div>
         <p className={styles.description}>Manually trigger system tasks.</p>
         {iracePlanSyncEnabled && <IRacePlanSyncStatus />}
+        <DuplicateSyncedEventsTool />
       </section>
     </div>
   )

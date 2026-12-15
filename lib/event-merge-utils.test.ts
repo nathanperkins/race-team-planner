@@ -7,11 +7,13 @@ import {
   computeDiscordThreadPlan,
   computeMergePreview,
   formatTimeDelta,
+  identifyLikelyDuplicateSyncedEventIds,
   mergeEventDiscordTeamThreads,
   mergeRaceSnapshots,
   resolveDiscordThreadSelections,
   type MergeCarClassInput,
   type MergeEventInput,
+  type SyncedEventDuplicateCandidate,
 } from './event-merge-utils'
 
 describe('computeDefaultRaceMapping', () => {
@@ -799,5 +801,164 @@ describe('computeDiscordThreadPlan & resolveDiscordThreadSelections', () => {
       keptTeamThreadIds: { 'tgt-r1:unknown-team': 'src-r1-team-a' },
     })
     expect(badKey.invalidSelectionError).toMatch(/team Discord threads/i)
+  })
+})
+
+describe('identifyLikelyDuplicateSyncedEventIds', () => {
+  const makeSynced = (
+    overrides: Partial<SyncedEventDuplicateCandidate> & { id: string }
+  ): SyncedEventDuplicateCandidate => ({
+    name: '2026 THE Production Car Challenge',
+    track: 'Virginia International Raceway',
+    trackConfig: 'Grand Course',
+    startTime: '2026-12-18T22:00:00.000Z',
+    endTime: '2026-12-19T12:00:00.000Z',
+    externalId: 'ir_573_6819_w0',
+    seriesId: 573,
+    raceWeekNum: 1,
+    ...overrides,
+  })
+
+  it('flags synced events with matching seriesId and week within 3 days even if externalId seasonId differs', () => {
+    const flagged = identifyLikelyDuplicateSyncedEventIds([
+      makeSynced({ id: 'evt-6819', externalId: 'ir_573_6819_w0' }),
+      makeSynced({ id: 'evt-6820', externalId: 'ir_573_6820_w0', name: 'Renamed PCC' }),
+      makeSynced({
+        id: 'evt-other',
+        externalId: 'ir_999_7000_w0',
+        seriesId: 999,
+        name: 'Spa 24h',
+        track: 'Circuit de Spa-Francorchamps',
+      }),
+    ])
+
+    expect(Array.from(flagged).sort()).toEqual(['evt-6819', 'evt-6820'])
+  })
+
+  it('falls back to parsing seriesId from externalId when seriesId is null and matches normalized name+track', () => {
+    const byParsedSeries = identifyLikelyDuplicateSyncedEventIds([
+      makeSynced({ id: 'evt-a', seriesId: null, externalId: 'ir_573_6819_w0', name: 'Variant A' }),
+      makeSynced({ id: 'evt-b', seriesId: null, externalId: 'ir_573_6820_w0', name: 'Variant B' }),
+    ])
+    expect(Array.from(byParsedSeries).sort()).toEqual(['evt-a', 'evt-b'])
+
+    const byNameTrack = identifyLikelyDuplicateSyncedEventIds([
+      makeSynced({
+        id: 'evt-n1',
+        seriesId: 100,
+        externalId: 'ir_100_1_w0',
+        name: '  Sebring   12 Hour ',
+        track: 'Sebring International Raceway',
+      }),
+      makeSynced({
+        id: 'evt-n2',
+        seriesId: 200,
+        externalId: 'ir_200_2_w0',
+        name: 'sebring 12 hour',
+        track: 'sebring-international raceway',
+      }),
+    ])
+    expect(Array.from(byNameTrack).sort()).toEqual(['evt-n1', 'evt-n2'])
+  })
+
+  it('excludes different weeks, events >3 days apart, and manual events with null externalId', () => {
+    const flagged = identifyLikelyDuplicateSyncedEventIds([
+      makeSynced({ id: 'evt-w1', externalId: 'ir_573_6819_w0', raceWeekNum: 1 }),
+      makeSynced({
+        id: 'evt-w2',
+        externalId: 'ir_573_6819_w1',
+        raceWeekNum: 2,
+        name: 'Other Week',
+      }),
+      makeSynced({
+        id: 'evt-far',
+        externalId: 'ir_573_6820_w0',
+        startTime: '2026-12-25T22:00:00.000Z',
+        endTime: '2026-12-26T12:00:00.000Z',
+      }),
+      makeSynced({ id: 'evt-manual', externalId: null }),
+      makeSynced({
+        id: 'evt-null-week-a',
+        externalId: 'ir_seed_nurb_solo',
+        seriesId: 520,
+        raceWeekNum: null,
+        name: '[MOCK] Nürburgring 4hr Solo',
+        track: 'Nürburgring Combined',
+      }),
+      makeSynced({
+        id: 'evt-null-week-b',
+        externalId: 'ir_seed_zolder_cup',
+        seriesId: 520,
+        raceWeekNum: null,
+        name: '[MOCK] Zolder 4hr Cup',
+        track: 'Circuit Zolder',
+      }),
+      makeSynced({
+        id: 'evt-same-week-diff-track-a',
+        externalId: 'ir_seed_monza_w12',
+        seriesId: 512,
+        raceWeekNum: 12,
+        name: '[MOCK] Monza 4hr Endurance',
+        track: 'Autodromo Nazionale Monza',
+      }),
+      makeSynced({
+        id: 'evt-same-week-diff-track-b',
+        externalId: 'ir_seed_suzuka_w12',
+        seriesId: 512,
+        raceWeekNum: 12,
+        name: '[MOCK] Suzuka 4hr Endurance',
+        track: 'Suzuka International Racing Course',
+      }),
+    ])
+
+    expect(flagged.size).toBe(0)
+  })
+
+  it('parses zero-based week suffix from externalId when raceWeekNum is null and enforces exact ±3-day boundaries', () => {
+    const legacyWeek2A = makeSynced({
+      id: 'evt-legacy-w2-a',
+      externalId: 'ir_573_6819_w2',
+      raceWeekNum: null,
+      name: 'Week 3 A',
+    })
+    const currentWeek2B = makeSynced({
+      id: 'evt-curr-w2-b',
+      externalId: 'ir_573_6820_w2',
+      raceWeekNum: 3,
+      name: 'Week 3 B',
+    })
+    const legacyWeek0 = makeSynced({
+      id: 'evt-legacy-w0',
+      externalId: 'ir_573_6821_w0',
+      raceWeekNum: null,
+      name: 'Week 1 C',
+    })
+    expect(
+      Array.from(
+        identifyLikelyDuplicateSyncedEventIds([legacyWeek2A, currentWeek2B, legacyWeek0])
+      ).sort()
+    ).toEqual(['evt-curr-w2-b', 'evt-legacy-w2-a'])
+
+    const anchor = makeSynced({
+      id: 'evt-anchor',
+      startTime: '2026-12-10T00:00:00.000Z',
+      endTime: '2026-12-11T00:00:00.000Z',
+    })
+    const exactBoundary = makeSynced({
+      id: 'evt-edge-in',
+      externalId: 'ir_573_6820_w0',
+      startTime: '2026-12-14T00:00:00.000Z',
+      endTime: '2026-12-15T00:00:00.000Z',
+    })
+    const justOutside = makeSynced({
+      id: 'evt-edge-out',
+      externalId: 'ir_573_6821_w0',
+      startTime: '2026-12-14T00:00:00.001Z',
+      endTime: '2026-12-15T00:00:00.001Z',
+    })
+    expect(
+      Array.from(identifyLikelyDuplicateSyncedEventIds([anchor, exactBoundary])).sort()
+    ).toEqual(['evt-anchor', 'evt-edge-in'])
+    expect(identifyLikelyDuplicateSyncedEventIds([anchor, justOutside]).size).toBe(0)
   })
 })

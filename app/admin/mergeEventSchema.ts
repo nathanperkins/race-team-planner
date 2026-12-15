@@ -36,6 +36,7 @@ export const mergeEventSchema = z
   .object({
     sourceEventId: routeIdSchema,
     targetEventId: routeIdSchema,
+    allowSyncedSource: z.boolean().optional(),
     raceMapping: idMappingSchema('race'),
     carClassMapping: idMappingSchema('car class'),
     keptEventThreadId: discordThreadIdSchema.optional(),
