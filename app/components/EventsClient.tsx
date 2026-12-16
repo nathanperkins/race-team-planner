@@ -28,8 +28,10 @@ import type { CSSProperties } from 'react'
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   Globe,
   Pin,
+  RotateCcw,
   ShieldCheck,
   ShieldX,
   Timer,
@@ -39,6 +41,7 @@ import {
 import { useTimeZone } from '@/components/TimeZoneProvider'
 import Tooltip from '@/components/Tooltip'
 import { deduplicateCarClassBadges } from '@/lib/car-class-utils'
+import { EVENT_HORIZON_STEP_DAYS, type EventHorizonState } from '@/lib/event-horizon'
 import { filterAndSortActivePinnedEvents, isEventPinActive } from '@/lib/pinned-events'
 import { formatRaceDateTime } from '@/lib/timezone-utils'
 import { useDismissedPinnedEvents } from '@/lib/use-dismissed-pinned-events'
@@ -119,6 +122,7 @@ interface EventsClientProps {
   availableCarClasses?: SyncedCarClassOption[]
   userRegisteredRaces?: OverlappingRaceInfo[]
   iracePlanAutoSyncEnabled?: boolean
+  horizon?: EventHorizonState
 }
 
 export default function EventsClient({
@@ -135,6 +139,7 @@ export default function EventsClient({
   availableCarClasses = [],
   userRegisteredRaces = [],
   iracePlanAutoSyncEnabled = false,
+  horizon,
 }: EventsClientProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -224,6 +229,72 @@ export default function EventsClient({
             pinNote: next.pinNote,
           }
         : prev
+    )
+  }
+
+  const updateHorizonParam = (nextDaysValue: string | null) => {
+    const params = new URLSearchParams(searchParams.toString())
+    if (nextDaysValue) {
+      params.set('days', nextDaysValue)
+    } else {
+      params.delete('days')
+    }
+    const query = params.toString()
+    const target = query
+      ? `?${query}`
+      : typeof window !== 'undefined'
+        ? window.location.pathname
+        : '/events'
+    router.push(target, { scroll: false })
+  }
+
+  const showHorizonBar = Boolean(horizon && (horizon.hiddenEventCount > 0 || horizon.isExpanded))
+  const showHorizonEmptyControls = showHorizonBar
+
+  const renderHorizonActions = () => {
+    if (!horizon) return null
+    const stepDays =
+      horizon.nextDays !== null && horizon.days !== null
+        ? horizon.nextDays - horizon.days
+        : EVENT_HORIZON_STEP_DAYS
+    const showStepButton =
+      horizon.nextDays !== null &&
+      horizon.nextChunkCount > 0 &&
+      horizon.nextChunkCount < horizon.hiddenEventCount
+
+    return (
+      <>
+        {showStepButton && horizon.nextDays !== null && (
+          <button
+            type="button"
+            className={styles.horizonPrimaryBtn}
+            onClick={() => updateHorizonParam(String(horizon.nextDays))}
+          >
+            <ChevronDown size={15} aria-hidden="true" />
+            {`Show next ${stepDays} ${stepDays === 1 ? 'day' : 'days'} (+${horizon.nextChunkCount})`}
+          </button>
+        )}
+        {horizon.hiddenEventCount > 0 && (
+          <button
+            type="button"
+            className={showStepButton ? styles.horizonSecondaryBtn : styles.horizonPrimaryBtn}
+            onClick={() => updateHorizonParam('all')}
+          >
+            <ChevronDown size={15} aria-hidden="true" />
+            {`Show all (+${horizon.hiddenEventCount})`}
+          </button>
+        )}
+        {horizon.isExpanded && (
+          <button
+            type="button"
+            className={styles.horizonResetBtn}
+            onClick={() => updateHorizonParam(null)}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+            Reset to 30 days
+          </button>
+        )}
+      </>
     )
   }
 
@@ -500,10 +571,30 @@ export default function EventsClient({
 
       {totalEventCount === 0 ? (
         <div className={styles.emptyState}>
-          <p className={styles.emptyStateTitle}>No upcoming events found</p>
-          <p className={styles.emptyStateHint}>
-            Try adjusting or clearing your filters to see more scheduled races.
-          </p>
+          {showHorizonEmptyControls && horizon ? (
+            <>
+              <p className={styles.emptyStateTitle}>
+                {horizon.hiddenEventCount > 0 && horizon.days !== null
+                  ? `No matching events in the next ${horizon.days} days`
+                  : 'No upcoming events found'}
+              </p>
+              <p className={styles.emptyStateHint}>
+                {horizon.hiddenEventCount > 0
+                  ? `${horizon.hiddenEventCount} matching ${
+                      horizon.hiddenEventCount === 1 ? 'event is' : 'events are'
+                    } scheduled further ahead.`
+                  : 'Try adjusting your filters or resetting the date range.'}
+              </p>
+              <div className={styles.horizonActions}>{renderHorizonActions()}</div>
+            </>
+          ) : (
+            <>
+              <p className={styles.emptyStateTitle}>No upcoming events found</p>
+              <p className={styles.emptyStateHint}>
+                Try adjusting or clearing your filters to see more scheduled races.
+              </p>
+            </>
+          )}
         </div>
       ) : groupedByWeek ? (
         <div className={styles.weekGrid}>
@@ -569,6 +660,21 @@ export default function EventsClient({
 
           <div className={styles.tipText}>Tip: click an event row to view details</div>
         </section>
+      )}
+
+      {totalEventCount > 0 && showHorizonBar && horizon && (
+        <div className={styles.horizonBar} role="region" aria-label="Event schedule range">
+          <p className={styles.horizonSummary}>
+            {horizon.hiddenEventCount > 0 && horizon.days !== null
+              ? `Showing events for the next ${horizon.days} days — ${horizon.hiddenEventCount} more scheduled later`
+              : horizon.mode === 'all'
+                ? 'Showing all upcoming scheduled events'
+                : horizon.days !== null
+                  ? `Showing events for the next ${horizon.days} days (full schedule shown)`
+                  : 'Showing scheduled events'}
+          </p>
+          <div className={styles.horizonActions}>{renderHorizonActions()}</div>
+        </div>
       )}
 
       {displayEvent && (

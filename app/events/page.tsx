@@ -32,6 +32,15 @@ import {
   resolveCarClassFilterSelection,
 } from '@/lib/car-class-utils'
 import { filterAndSortActivePinnedEvents } from '@/lib/pinned-events'
+import {
+  computeEventHorizonCutoff,
+  DEFAULT_EVENT_HORIZON_DAYS,
+  EVENT_HORIZON_STEP_DAYS,
+  MAX_EVENT_HORIZON_DAYS,
+  parseEventHorizonParam,
+  resolveEventHorizonAnchor,
+  type EventHorizonState,
+} from '@/lib/event-horizon'
 
 type RawSearchParam = string | string[] | undefined
 
@@ -54,6 +63,7 @@ interface PageProps {
     name?: RawSearchParam
     eligible?: RawSearchParam
     sort?: RawSearchParam
+    days?: RawSearchParam
     eventId?: RawSearchParam
   }>
 }
@@ -121,6 +131,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
 
   const rawParams = await searchParams
   const activeSort = parseEventSort(firstParam(rawParams.sort))
+  const horizonSelection = parseEventHorizonParam(firstParam(rawParams.days))
   const params = {
     registrations: firstParam(rawParams.registrations),
     carClass: firstParam(rawParams.carClass),
@@ -236,6 +247,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
   const cookieStore = await cookies()
   const viewerTimeZone =
     parseTimeZoneCookie(cookieStore.get(TIMEZONE_COOKIE_NAME)?.value) ?? DEFAULT_TIMEZONE
+  const now = new Date()
   const startTimeFilter: Prisma.DateTimeFilter = {}
 
   if (params.from) {
@@ -247,7 +259,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
       if (!isNaN(d.getTime())) startTimeFilter.gte = d
     }
   } else {
-    startTimeFilter.gte = getWeekStartInTimeZone(new Date(), viewerTimeZone)
+    startTimeFilter.gte = getWeekStartInTimeZone(now, viewerTimeZone)
   }
 
   if (params.to) {
@@ -348,11 +360,42 @@ export default async function EventsPage({ searchParams }: PageProps) {
     }
   }
 
-  const now = new Date()
+  const hasExplicitToDate = startTimeFilter.lte instanceof Date
+  const isHorizonActive = !hasExplicitToDate && horizonSelection.mode === 'days'
+  const horizonAnchor = resolveEventHorizonAnchor(
+    now,
+    startTimeFilter.gte instanceof Date ? startTimeFilter.gte : undefined
+  )
+  const horizonCutoff =
+    isHorizonActive && horizonSelection.mode === 'days'
+      ? computeEventHorizonCutoff(horizonAnchor, horizonSelection.days)
+      : null
+  const nextHorizonDays =
+    isHorizonActive && horizonSelection.mode === 'days'
+      ? Math.min(MAX_EVENT_HORIZON_DAYS, horizonSelection.days + EVENT_HORIZON_STEP_DAYS)
+      : null
+  const nextHorizonCutoff =
+    isHorizonActive &&
+    horizonSelection.mode === 'days' &&
+    nextHorizonDays !== null &&
+    nextHorizonDays > horizonSelection.days
+      ? computeEventHorizonCutoff(horizonAnchor, nextHorizonDays)
+      : null
 
-  const [filteredEventsRaw, pinnedEventsRaw] = await Promise.all([
+  const listWhere: Prisma.EventWhereInput =
+    isHorizonActive && horizonCutoff
+      ? {
+          ...where,
+          startTime: {
+            ...startTimeFilter,
+            lte: horizonCutoff,
+          },
+        }
+      : where
+
+  const [filteredEventsRaw, pinnedEventsRaw, beyondHorizonRaw] = await Promise.all([
     prisma.event.findMany({
-      where,
+      where: listWhere,
       include: EVENT_LIST_INCLUDE,
       orderBy: {
         startTime: 'asc',
@@ -366,9 +409,26 @@ export default async function EventsPage({ searchParams }: PageProps) {
       include: EVENT_LIST_INCLUDE,
       orderBy: [{ startTime: 'asc' }, { pinnedAt: 'asc' }, { id: 'asc' }],
     }),
+    isHorizonActive && horizonCutoff
+      ? prisma.event.findMany({
+          where: {
+            ...where,
+            startTime: {
+              ...startTimeFilter,
+              gt: horizonCutoff,
+            },
+          },
+          select: {
+            id: true,
+            startTime: true,
+            licenseGroup: true,
+          },
+        })
+      : Promise.resolve([] as Array<{ id: string; startTime: Date; licenseGroup: number | null }>),
   ])
 
   let events: EventWithRaces[] = filteredEventsRaw
+  let beyondHorizonRows = beyondHorizonRaw
 
   // Apply eligible filter if requested
   if (params.eligible === 'true') {
@@ -377,6 +437,34 @@ export default async function EventsPage({ searchParams }: PageProps) {
       const license = getLicenseForGroup(event.licenseGroup)
       return isLicenseEligible(userLicenseLevel, license)
     })
+    beyondHorizonRows = beyondHorizonRows.filter((row) => {
+      const license = getLicenseForGroup(row.licenseGroup)
+      return isLicenseEligible(userLicenseLevel, license)
+    })
+  }
+
+  const hiddenEventCount = beyondHorizonRows.length
+  const nextChunkCount =
+    isHorizonActive && nextHorizonCutoff !== null
+      ? beyondHorizonRows.filter((row) => row.startTime <= nextHorizonCutoff).length
+      : 0
+
+  const horizon: EventHorizonState = {
+    mode: !hasExplicitToDate ? horizonSelection.mode : 'custom',
+    days: !hasExplicitToDate && horizonSelection.mode === 'days' ? horizonSelection.days : null,
+    nextDays:
+      isHorizonActive &&
+      horizonSelection.mode === 'days' &&
+      nextHorizonDays !== null &&
+      nextHorizonDays > horizonSelection.days
+        ? nextHorizonDays
+        : null,
+    nextChunkCount,
+    hiddenEventCount,
+    isExpanded:
+      !hasExplicitToDate &&
+      (horizonSelection.mode === 'all' ||
+        (horizonSelection.mode === 'days' && horizonSelection.days > DEFAULT_EVENT_HORIZON_DAYS)),
   }
 
   const [enrichedEvents, enrichedPinnedEvents] = await Promise.all([
@@ -445,7 +533,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
             userId: session.user.id,
             race: {
               endTime: {
-                gt: new Date(),
+                gt: now,
               },
             },
           },
@@ -537,6 +625,7 @@ export default async function EventsPage({ searchParams }: PageProps) {
         weeks={serializedWeeks}
         pinnedEvents={pinnedEvents}
         sort={activeSort}
+        horizon={horizon}
         isAdmin={session.user.role === 'ADMIN'}
         userId={session.user.id}
         userLicenseLevel={userLicenseLevel}

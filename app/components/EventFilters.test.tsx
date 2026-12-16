@@ -167,4 +167,46 @@ describe('EventFilters', () => {
     ])
     expect(carClassSelect.value).toBe('cc-a')
   })
+
+  it('clears any expanded ?days param when selecting an explicit To date filter', () => {
+    mockSearchParams = new URLSearchParams('carClass=cc-1&days=all')
+
+    render(
+      <EventFilters
+        carClasses={[{ id: 'cc-1', name: 'GT3 Class', shortName: 'GT3' }]}
+        racers={[]}
+        currentFilters={{ carClass: 'cc-1' }}
+      />
+    )
+
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2099-08-31' } })
+
+    expect(mockPush).toHaveBeenCalledTimes(1)
+    const pushedUrl = mockPush.mock.calls[0][0] as string
+    const parsed = new URLSearchParams(pushedUrl.split('?')[1])
+    expect(parsed.get('carClass')).toBe('cc-1')
+    expect(parsed.get('to')).toBe('2099-08-31')
+    expect(parsed.has('days')).toBe(false)
+  })
+
+  it('preserves expanded ?days=60 when updating another filter such as Car Class', () => {
+    mockSearchParams = new URLSearchParams('days=60&name=Endurance')
+
+    render(
+      <EventFilters
+        carClasses={[{ id: 'cc-1', name: 'GT3 Class', shortName: 'GT3' }]}
+        racers={[]}
+        currentFilters={{ name: 'Endurance' }}
+      />
+    )
+
+    fireEvent.change(screen.getByLabelText('Car Class'), { target: { value: 'cc-1' } })
+
+    expect(mockPush).toHaveBeenCalledTimes(1)
+    const pushedUrl = mockPush.mock.calls[0][0] as string
+    const parsed = new URLSearchParams(pushedUrl.split('?')[1])
+    expect(parsed.get('carClass')).toBe('cc-1')
+    expect(parsed.get('name')).toBe('Endurance')
+    expect(parsed.get('days')).toBe('60')
+  })
 })

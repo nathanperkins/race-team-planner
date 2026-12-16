@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { computeEventHorizonCutoff } from '@/lib/event-horizon'
 import EventsPage from './page'
 
 const mockEventFilters = vi.fn()
@@ -107,6 +108,10 @@ function makeDbEvent(overrides: {
 }
 
 describe('EventsPage sorting integration', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   beforeEach(async () => {
     vi.clearAllMocks()
 
@@ -314,13 +319,14 @@ describe('EventsPage sorting integration', () => {
     vi.mocked(prisma.event.findMany)
       .mockResolvedValueOnce([] as never) // filtered query returns 0 matches
       .mockResolvedValueOnce([pinnedEvent] as never) // filter-independent pinned query
+      .mockResolvedValueOnce([] as never) // beyond-horizon rows query
 
     const jsx = await EventsPage({
       searchParams: Promise.resolve({ name: 'NonMatchingFilter' }),
     })
     render(jsx)
 
-    expect(prisma.event.findMany).toHaveBeenCalledTimes(2)
+    expect(prisma.event.findMany).toHaveBeenCalledTimes(3)
     expect(prisma.event.findMany).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
@@ -336,6 +342,236 @@ describe('EventsPage sorting integration', () => {
         pinnedEvents: [
           expect.objectContaining({ id: 'ev-pinned-special', pinNote: 'Need 2 more GT3 drivers' }),
         ],
+      })
+    )
+  })
+
+  it('applies default 30-day horizon while keeping carClasses uncapped and computing nextChunkCount and eligible hidden counts', async () => {
+    const fixedNow = new Date('2026-12-15T12:00:00Z')
+    vi.useFakeTimers()
+    vi.setSystemTime(fixedNow)
+
+    const prisma = (await import('@/lib/prisma')).default
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      id: 'user-1',
+      iracingCustomerId: null,
+      racerStats: [{ categoryId: 5, groupName: 'Class B' }],
+    } as any)
+
+    const expectedCutoff30 = computeEventHorizonCutoff(fixedNow, 30)
+    const in5Days = new Date('2026-12-20T12:00:00Z')
+    const in41Days = new Date('2027-01-25T12:00:00Z')
+    const in50Days = new Date('2027-02-03T12:00:00Z')
+    const in80Days = new Date('2027-03-05T12:00:00Z')
+
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([
+        makeDbEvent({
+          id: 'ev-near',
+          name: 'Near GT3 Sprint',
+          startTime: in5Days,
+          durationMins: 120,
+        }),
+      ] as never)
+      .mockResolvedValueOnce([] as never) // pinned
+      .mockResolvedValueOnce([
+        // B license eligible (+41d -> inside +60d step)
+        { id: 'beyond-b-41', startTime: in41Days, licenseGroup: 4 },
+        // A license INELIGIBLE (+50d -> filtered out when eligible=true)
+        { id: 'beyond-a-50', startTime: in50Days, licenseGroup: 5 },
+        // Rookie eligible (+80d -> outside +60d step)
+        { id: 'beyond-r-80', startTime: in80Days, licenseGroup: 1 },
+      ] as never)
+
+    const jsx = await EventsPage({
+      searchParams: Promise.resolve({ eligible: 'true', name: 'GT3' }),
+    })
+    render(jsx)
+
+    // listWhere caps main query at horizonCutoff and beyondHorizonRaw queries strictly after it with active filters
+    const listWhere = vi.mocked(prisma.event.findMany).mock.calls[0]?.[0]?.where as {
+      startTime?: { lte?: Date }
+    }
+    expect(listWhere?.startTime?.lte).toEqual(expectedCutoff30)
+
+    const beyondWhere = vi.mocked(prisma.event.findMany).mock.calls[2]?.[0]?.where as {
+      startTime?: { gt?: Date }
+      OR?: Array<Record<string, unknown>>
+    }
+    expect(beyondWhere?.startTime?.gt).toEqual(expectedCutoff30)
+    expect(beyondWhere?.OR).toEqual(
+      expect.arrayContaining([{ name: { contains: 'GT3', mode: 'insensitive' } }])
+    )
+
+    // carClasses dropdown query must NOT include horizon startTime.lte so future classes remain selectable
+    const carClassWhere = vi.mocked(prisma.carClass.findMany).mock.calls[0]?.[0]?.where as {
+      events?: { some?: { startTime?: { lte?: Date } } }
+    }
+    expect(carClassWhere?.events?.some?.startTime?.lte).toBeUndefined()
+
+    // Eligible filter applies identically to beyond-horizon hidden events (2 eligible of 3, 1 within +60d step)
+    expect(mockEventsClient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        horizon: {
+          mode: 'days',
+          days: 30,
+          nextDays: 60,
+          nextChunkCount: 1,
+          hiddenEventCount: 2,
+          isExpanded: false,
+        },
+      })
+    )
+  })
+
+  it('supports ?days=60 expansion, future ?from= anchoring, and ?eventId=beyond-horizon fallback via getEvent', async () => {
+    const fixedNow = new Date('2026-12-15T12:00:00Z')
+    vi.useFakeTimers()
+    vi.setSystemTime(fixedNow)
+
+    const prisma = (await import('@/lib/prisma')).default
+    const { getEvent } = await import('@/lib/queries')
+
+    // 1. ?days=60 with active name filter sets isExpanded: true and nextDays: 90
+    const expectedCutoff60 = computeEventHorizonCutoff(fixedNow, 60)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        { id: 'beyond-80', startTime: new Date('2027-03-05T12:00:00Z'), licenseGroup: 1 },
+        { id: 'beyond-120', startTime: new Date('2027-04-14T12:00:00Z'), licenseGroup: 1 },
+      ] as never)
+
+    render(
+      await EventsPage({
+        searchParams: Promise.resolve({ days: '60', name: 'Endurance' }),
+      })
+    )
+
+    const list60Where = vi.mocked(prisma.event.findMany).mock.calls[0]?.[0]?.where as {
+      startTime?: { lte?: Date }
+    }
+    const beyond60Where = vi.mocked(prisma.event.findMany).mock.calls[2]?.[0]?.where as {
+      startTime?: { gt?: Date }
+      OR?: Array<Record<string, unknown>>
+    }
+    expect(list60Where?.startTime?.lte).toEqual(expectedCutoff60)
+    expect(beyond60Where?.startTime?.gt).toEqual(expectedCutoff60)
+    expect(beyond60Where?.OR).toEqual(
+      expect.arrayContaining([{ name: { contains: 'Endurance', mode: 'insensitive' } }])
+    )
+    expect(mockEventsClient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        horizon: {
+          mode: 'days',
+          days: 60,
+          nextDays: 90,
+          nextChunkCount: 1,
+          hiddenEventCount: 2,
+          isExpanded: true,
+        },
+      })
+    )
+
+    // 2. Future ?from=2099-06-01 anchors the 30-day cutoff from the selected from date
+    vi.mocked(prisma.event.findMany).mockClear()
+    mockEventsClient.mockClear()
+    const futureAnchor = new Date('2099-06-01T00:00:00.000Z')
+    const expectedFutureCutoff = computeEventHorizonCutoff(futureAnchor, 30)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+
+    render(
+      await EventsPage({
+        searchParams: Promise.resolve({ from: '2099-06-01' }),
+      })
+    )
+    const futureListWhere = vi.mocked(prisma.event.findMany).mock.calls[0]?.[0]?.where as {
+      startTime?: { gte?: Date; lte?: Date }
+    }
+    expect(futureListWhere?.startTime?.gte).toEqual(futureAnchor)
+    expect(futureListWhere?.startTime?.lte).toEqual(expectedFutureCutoff)
+
+    // 3. ?eventId=beyond-horizon still resolves selectedEvent via getEvent when excluded from 30d window
+    vi.mocked(prisma.event.findMany).mockClear()
+    mockEventsClient.mockClear()
+    const beyondEvent = makeDbEvent({
+      id: 'beyond-horizon',
+      name: 'Future Suzuka 10h',
+      startTime: new Date('2027-06-01T12:00:00Z'),
+      durationMins: 600,
+    })
+    vi.mocked(getEvent).mockResolvedValueOnce(beyondEvent as never)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+
+    render(
+      await EventsPage({
+        searchParams: Promise.resolve({ eventId: 'beyond-horizon' }),
+      })
+    )
+    expect(getEvent).toHaveBeenCalledWith('beyond-horizon')
+    expect(mockEventsClient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        selectedEvent: beyondEvent,
+      })
+    )
+  })
+
+  it('supports ?days=all and explicit ?to= override by disabling horizon lte and skipping beyond-horizon queries', async () => {
+    const fixedNow = new Date('2026-12-15T12:00:00Z')
+    vi.useFakeTimers()
+    vi.setSystemTime(fixedNow)
+
+    const prisma = (await import('@/lib/prisma')).default
+
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+    render(
+      await EventsPage({
+        searchParams: Promise.resolve({ days: 'all' }),
+      })
+    )
+    expect(prisma.event.findMany).toHaveBeenCalledTimes(2)
+    expect(mockEventsClient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        horizon: {
+          mode: 'all',
+          days: null,
+          nextDays: null,
+          nextChunkCount: 0,
+          hiddenEventCount: 0,
+          isExpanded: true,
+        },
+      })
+    )
+
+    vi.mocked(prisma.event.findMany).mockClear()
+    mockEventsClient.mockClear()
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+    render(
+      await EventsPage({
+        searchParams: Promise.resolve({ days: '30', to: '2099-09-01' }),
+      })
+    )
+    expect(prisma.event.findMany).toHaveBeenCalledTimes(2)
+    expect(mockEventsClient).toHaveBeenCalledWith(
+      expect.objectContaining({
+        horizon: {
+          mode: 'custom',
+          days: null,
+          nextDays: null,
+          nextChunkCount: 0,
+          hiddenEventCount: 0,
+          isExpanded: false,
+        },
       })
     )
   })
