@@ -34,6 +34,13 @@ const SEED_SEBRING_EVENT = {
   ruleset: 'IMSA',
 } as const
 
+const SEED_ATLANTA_EVENT = {
+  id: 'seed_event_atlanta_6hr',
+  name: '[MOCK] Atlanta 6hr Endurance',
+  shortName: 'Atlanta 6hr Endurance',
+  ruleset: 'IMSA',
+} as const
+
 const SEED_MONZA_EVENT = {
   id: 'seed_event_monza_24hr',
   name: '[MOCK] Monza 24hr Special',
@@ -251,13 +258,13 @@ Given('an upcoming event is pinned with an admin note', async ({ $testInfo }) =>
   const state = getState($testInfo)
 
   const note = 'Signups close next Friday — reserve your GT3 slot'
-  await setEventPinState(SEED_MONZA_EVENT.id, {
+  await setEventPinState(SEED_ATLANTA_EVENT.id, {
     pinnedAt: new Date('2026-12-02T12:00:00.000Z'),
     pinNote: note,
   })
 
   state.browserTargetEvent = {
-    ...SEED_MONZA_EVENT,
+    ...SEED_ATLANTA_EVENT,
     note,
   }
 })

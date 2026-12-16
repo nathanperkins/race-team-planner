@@ -47,6 +47,9 @@ export default function EventFilters({ carClasses, racers, currentFilters }: Eve
       const params = new URLSearchParams(searchParams.toString())
       if (value) {
         params.set(name, value)
+        if (name === 'to') {
+          params.delete('days')
+        }
       } else {
         params.delete(name)
       }

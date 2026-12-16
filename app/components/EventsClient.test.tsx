@@ -1456,4 +1456,351 @@ describe('EventsClient Pinned Events', () => {
     fireEvent.click(within(pinnedSection).getByRole('button', { name: /^Spa 24h Special/i }))
     expect(screen.getByTestId('event-modal')).toBeInTheDocument()
   })
+
+  describe('EventsClient horizon controls', () => {
+    it('renders Show next 30 days (+N) and Show all (+M) controls below results and preserves active query params on click', () => {
+      const push = vi.fn()
+      vi.mocked(useRouter).mockReturnValue({ push } as any)
+      vi.mocked(useSearchParams).mockReturnValue(
+        new URLSearchParams('carClass=cc-1&name=endurance') as any
+      )
+
+      const sampleEvent = makeEvent({
+        id: 'evt-horizon-1',
+        name: 'Week 1 Sprint',
+        startTime: new Date('2099-07-02T12:00:00Z'),
+        endTime: new Date('2099-07-02T14:00:00Z'),
+        races: [
+          makeRace({
+            id: 'race-h1',
+            startTime: new Date('2099-07-02T12:00:00Z'),
+            endTime: new Date('2099-07-02T14:00:00Z'),
+          }),
+        ],
+      })
+
+      render(
+        <EventsClient
+          weeks={[
+            {
+              weekStart: new Date('2099-07-01T00:00:00Z'),
+              weekEnd: new Date('2099-07-07T23:59:59Z'),
+              weekNumber: 1,
+              seasonYear: 2099,
+              seasonQuarter: 3,
+              events: [sampleEvent],
+              meta: { events: 1, tracks: ['Spa'], classes: ['GT3'] },
+            },
+          ]}
+          horizon={{
+            mode: 'days',
+            days: 30,
+            nextDays: 60,
+            nextChunkCount: 2,
+            hiddenEventCount: 5,
+            isExpanded: false,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+
+      const region = screen.getByRole('region', { name: 'Event schedule range' })
+      expect(region).toHaveTextContent(
+        'Showing events for the next 30 days — 5 more scheduled later'
+      )
+
+      fireEvent.click(within(region).getByRole('button', { name: /Show next 30 days \(\+2\)/i }))
+      expect(push).toHaveBeenCalledWith('?carClass=cc-1&name=endurance&days=60', { scroll: false })
+
+      fireEvent.click(within(region).getByRole('button', { name: /Show all \(\+5\)/i }))
+      expect(push).toHaveBeenCalledWith('?carClass=cc-1&name=endurance&days=all', { scroll: false })
+    })
+
+    it('omits Show next 30 days when remaining events equal nextChunkCount, shows Reset to 30 days when expanded, and offers inline empty-state expansion', () => {
+      const push = vi.fn()
+      vi.mocked(useRouter).mockReturnValue({ push } as any)
+      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('days=all&name=monza') as any)
+
+      const sampleEvent = makeEvent({
+        id: 'evt-horizon-expanded',
+        name: 'Late Season Monza',
+        startTime: new Date('2099-08-02T12:00:00Z'),
+        endTime: new Date('2099-08-03T12:00:00Z'),
+        races: [
+          makeRace({
+            id: 'race-h2',
+            startTime: new Date('2099-08-02T12:00:00Z'),
+            endTime: new Date('2099-08-03T12:00:00Z'),
+          }),
+        ],
+      })
+
+      const { rerender } = render(
+        <EventsClient
+          weeks={[
+            {
+              weekStart: new Date('2099-08-01T00:00:00Z'),
+              weekEnd: new Date('2099-08-07T23:59:59Z'),
+              weekNumber: 5,
+              seasonYear: 2099,
+              seasonQuarter: 3,
+              events: [sampleEvent],
+              meta: { events: 1, tracks: ['Monza'], classes: ['GT3'] },
+            },
+          ]}
+          horizon={{
+            mode: 'all',
+            days: null,
+            nextDays: null,
+            nextChunkCount: 0,
+            hiddenEventCount: 0,
+            isExpanded: true,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+
+      expect(screen.getByText('Showing all upcoming scheduled events')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /Reset to 30 days/i }))
+      expect(push).toHaveBeenCalledWith('?name=monza', { scroll: false })
+
+      // Re-render in 0-match filtered state where 1 match lives beyond the 30-day window
+      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('name=monza') as any)
+      rerender(
+        <EventsClient
+          weeks={[]}
+          horizon={{
+            mode: 'days',
+            days: 30,
+            nextDays: 60,
+            nextChunkCount: 1,
+            hiddenEventCount: 1,
+            isExpanded: false,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+
+      expect(screen.getByText('No matching events in the next 30 days')).toBeInTheDocument()
+      expect(screen.getByText('1 matching event is scheduled further ahead.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Show next 30 days/i })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /Show all \(\+1\)/i }))
+      expect(push).toHaveBeenCalledWith('?name=monza&days=all', { scroll: false })
+    })
+
+    it('hides the horizon region when hiddenEventCount is zero without expansion and under custom explicit dates', () => {
+      const sampleEvent = makeEvent({
+        id: 'evt-no-hidden',
+        name: 'Default Sprint',
+        startTime: new Date('2099-07-02T12:00:00Z'),
+        endTime: new Date('2099-07-02T14:00:00Z'),
+        races: [
+          makeRace({
+            id: 'race-nh-1',
+            startTime: new Date('2099-07-02T12:00:00Z'),
+            endTime: new Date('2099-07-02T14:00:00Z'),
+          }),
+        ],
+      })
+      const week = {
+        weekStart: new Date('2099-07-01T00:00:00Z'),
+        weekEnd: new Date('2099-07-07T23:59:59Z'),
+        weekNumber: 1,
+        seasonYear: 2099,
+        seasonQuarter: 3,
+        events: [sampleEvent],
+        meta: { events: 1, tracks: ['Spa'], classes: ['GT3'] },
+      }
+
+      const { rerender } = render(
+        <EventsClient
+          weeks={[week]}
+          horizon={{
+            mode: 'days',
+            days: 30,
+            nextDays: 60,
+            nextChunkCount: 0,
+            hiddenEventCount: 0,
+            isExpanded: false,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+      expect(screen.queryByRole('region', { name: 'Event schedule range' })).not.toBeInTheDocument()
+
+      rerender(
+        <EventsClient
+          weeks={[week]}
+          horizon={{
+            mode: 'custom',
+            days: null,
+            nextDays: null,
+            nextChunkCount: 0,
+            hiddenEventCount: 0,
+            isExpanded: false,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+      expect(screen.queryByRole('region', { name: 'Event schedule range' })).not.toBeInTheDocument()
+
+      rerender(
+        <EventsClient
+          weeks={[]}
+          horizon={{
+            mode: 'custom',
+            days: null,
+            nextDays: null,
+            nextChunkCount: 0,
+            hiddenEventCount: 0,
+            isExpanded: false,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+      expect(screen.getByText('No upcoming events found')).toBeInTheDocument()
+      expect(
+        screen.getByText('Try adjusting or clearing your filters to see more scheduled races.')
+      ).toBeInTheDocument()
+    })
+
+    it('renders full-schedule message for days=60, expanded empty state, sole-param reset path, plural 0-match hint, and clamped step label', () => {
+      const push = vi.fn()
+      vi.mocked(useRouter).mockReturnValue({ push } as any)
+      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('days=60') as any)
+
+      const sampleEvent = makeEvent({
+        id: 'evt-60-full',
+        name: 'Sixty Day Enduro',
+        startTime: new Date('2099-07-02T12:00:00Z'),
+        endTime: new Date('2099-07-02T14:00:00Z'),
+        races: [
+          makeRace({
+            id: 'race-60-1',
+            startTime: new Date('2099-07-02T12:00:00Z'),
+            endTime: new Date('2099-07-02T14:00:00Z'),
+          }),
+        ],
+      })
+
+      const { rerender } = render(
+        <EventsClient
+          weeks={[
+            {
+              weekStart: new Date('2099-07-01T00:00:00Z'),
+              weekEnd: new Date('2099-07-07T23:59:59Z'),
+              weekNumber: 1,
+              seasonYear: 2099,
+              seasonQuarter: 3,
+              events: [sampleEvent],
+              meta: { events: 1, tracks: ['Spa'], classes: ['GT3'] },
+            },
+          ]}
+          horizon={{
+            mode: 'days',
+            days: 60,
+            nextDays: 90,
+            nextChunkCount: 0,
+            hiddenEventCount: 0,
+            isExpanded: true,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+
+      expect(
+        screen.getByText('Showing events for the next 60 days (full schedule shown)')
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /Reset to 30 days/i }))
+      expect(push).toHaveBeenCalledWith(window.location.pathname, { scroll: false })
+
+      // Expanded 0-match state with hiddenEventCount === 0
+      rerender(
+        <EventsClient
+          weeks={[]}
+          horizon={{
+            mode: 'days',
+            days: 60,
+            nextDays: 90,
+            nextChunkCount: 0,
+            hiddenEventCount: 0,
+            isExpanded: true,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+      expect(screen.getByText('No upcoming events found')).toBeInTheDocument()
+      expect(
+        screen.getByText('Try adjusting your filters or resetting the date range.')
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Reset to 30 days/i })).toBeInTheDocument()
+
+      // Plural 0-match hint with both Show next and Show all buttons
+      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('name=enduro') as any)
+      rerender(
+        <EventsClient
+          weeks={[]}
+          horizon={{
+            mode: 'days',
+            days: 30,
+            nextDays: 60,
+            nextChunkCount: 1,
+            hiddenEventCount: 2,
+            isExpanded: false,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+      expect(screen.getByText('2 matching events are scheduled further ahead.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Show next 30 days \(\+1\)/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Show all \(\+2\)/i })).toBeInTheDocument()
+
+      // Clamped step near MAX_EVENT_HORIZON_DAYS (360 -> 365 = 5 days)
+      rerender(
+        <EventsClient
+          weeks={[]}
+          horizon={{
+            mode: 'days',
+            days: 360,
+            nextDays: 365,
+            nextChunkCount: 2,
+            hiddenEventCount: 5,
+            isExpanded: false,
+          }}
+          isAdmin={false}
+          userId="user-1"
+          userLicenseLevel={LicenseLevel.A}
+          teams={[]}
+        />
+      )
+      expect(screen.getByRole('button', { name: /Show next 5 days \(\+2\)/i })).toBeInTheDocument()
+    })
+  })
 })

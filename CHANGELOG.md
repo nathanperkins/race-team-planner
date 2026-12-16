@@ -6,7 +6,7 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-15">December 15, 2026</time>**
 
-[18 issues completed][Milestone 21] by **[Nathan]**.
+[19 issues completed][Milestone 21] by **[Nathan]**.
 
 ### Highlights
 
@@ -16,7 +16,7 @@ Version 1.11 introduces a dedicated home page and a personal hub for every drive
 - **Driver Hub** replaces My Registrations with synced iRacing license & iRating badges, career stats, race readiness warnings, expandable telemetry, and streamlined Upcoming & Recent, Scheduled, and Completed tabs.
 - **Grouped sidebar navigation** with page icons under **Racing**, **Community**, and **App**.
 - **Pinned Events** let admins highlight key upcoming races across Pit Wall, Events, and the Driver Hub.
-- **Car class aliases**, **automatic iRacePlan strategy links**, and **configurable club branding** reduce manual admin overhead.
+- **Full-season sync, daily Discord digests, car class aliases, automatic iRacePlan links, and configurable club branding** keep schedules complete while cutting notification noise and manual setup.
 
 ### Navigation & Home
 
@@ -30,12 +30,14 @@ Version 1.11 introduces a dedicated home page and a personal hub for every drive
 
 ### Events
 
+- **Default 30-day Events view with expandable loading** - The Events schedule focuses on the next 30 days by default while syncing entire published iRacing seasons, with inline buttons to load more in 30-day steps or reveal all upcoming events ([#546](https://github.com/nathanperkins/race-team-planner/issues/546) by [Nathan])
 - **Pinned Events** - Admins can pin upcoming events with an optional short callout note so they stand out on Pit Wall, the Events page, and your Driver Hub's Upcoming & Recent tab. Members can dismiss pins they have seen across all three views ([#521](https://github.com/nathanperkins/race-team-planner/issues/521) and [#531](https://github.com/nathanperkins/race-team-planner/issues/531) by [Nathan])
 - **Car class aliases** - Admins can rename cryptic iRacing car classes and combine duplicate classes across events, filters, Trophy Room, calendars, and Discord notifications, with original class names still available on hover ([#15](https://github.com/nathanperkins/race-team-planner/issues/15) by [Nathan])
 - **Readable event card car class pills** - Event cards now display full car class names without awkward truncation and neatly fold extra classes into a `+N` overflow badge with a tooltip ([#501](https://github.com/nathanperkins/race-team-planner/issues/501) by [Nathan])
 
 ### Discord Notifications
 
+- **Scheduled daily digests & series-grouped new events** - Newly discovered iRacing weeks now queue into a scheduled daily digest using a compact series-grouped layout with race length, car classes, and direct week links ([#546](https://github.com/nathanperkins/race-team-planner/issues/546) by [Nathan])
 - **New events grouped by week** - "New Events Discovered" Discord notifications are now sorted chronologically by iRacing week with clear week headers ([#500](https://github.com/nathanperkins/race-team-planner/issues/500) by [Nathan])
 
 ### Registrations & Sync
