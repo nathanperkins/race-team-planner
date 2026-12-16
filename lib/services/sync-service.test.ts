@@ -20,17 +20,22 @@ import {
 } from '@/lib/services/results-sync-service'
 import { revalidatePath } from 'next/cache'
 import { mockLogger, resetMockLogger } from '@/lib/test-helpers/mock-logger'
+import { getDatePartsInTimeZone, wallTimeToUtcDate } from '@/lib/timezone-utils'
 
 const mockFeatures = {
   iracingSync: true,
 }
 
-vi.mock('@/lib/config', () => ({
-  get features() {
-    return mockFeatures
-  },
-  getIRacePlanApiKey: () => process.env.IRACEPLAN_API_KEY?.trim() || null,
-}))
+vi.mock('@/lib/config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/config')>()
+  return {
+    ...actual,
+    get features() {
+      return mockFeatures
+    },
+    getIRacePlanApiKey: () => process.env.IRACEPLAN_API_KEY?.trim() || null,
+  }
+})
 
 vi.mock('@/lib/logger', () => ({
   createLogger: () => mockLogger,
@@ -87,9 +92,11 @@ vi.mock('@/lib/prisma', () => ({
     },
     event: {
       count: vi.fn(),
+      aggregate: vi.fn(),
       findMany: vi.fn(),
       upsert: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     race: {
       upsert: vi.fn(),
@@ -128,6 +135,7 @@ vi.mock('next/cache', () => ({
 
 import {
   _resetTeamSyncStateForTesting,
+  flushPendingNewEventsDigest,
   runIRacingSync,
   SYNC_API_CONCURRENCY,
   SYNC_DB_CONCURRENCY,
@@ -136,6 +144,11 @@ import {
   syncUserStats,
   TEAM_SYNC_COOLDOWN_MS,
 } from './sync-service'
+
+function getTodayPTTime(hour: number): Date {
+  const parts = getDatePartsInTimeZone(new Date(), 'America/Los_Angeles')
+  return wallTimeToUtcDate(parts.year, parts.month, parts.day, hour, 5, 0, 0, 'America/Los_Angeles')
+}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -488,6 +501,10 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     resetMockLogger()
     mockFeatures.iracingSync = true
     vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
+    vi.stubEnv('APP_TIMEZONE', '')
+    vi.stubEnv('NEW_EVENTS_DIGEST_CADENCE', '')
+    vi.stubEnv('NEW_EVENTS_DIGEST_HOUR', '')
+    vi.stubEnv('NEW_EVENTS_DIGEST_DAY', '')
 
     setupDefaultTransactionMock()
     vi.mocked(prisma.syncLog.create).mockResolvedValue({ id: 'sync-log-42' } as never)
@@ -501,16 +518,21 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     vi.mocked(prisma.race.update).mockResolvedValue({} as never)
     vi.mocked(prisma.race.create).mockResolvedValue({} as never)
     vi.mocked(prisma.event.update).mockResolvedValue({ id: 'db-updated' } as never)
+    vi.mocked(prisma.event.aggregate).mockResolvedValue({
+      _max: { discoveryNotifiedAt: null },
+    } as never)
+    vi.mocked(prisma.event.updateMany).mockResolvedValue({ count: 0 } as never)
     vi.mocked(sendNewEventsNotification).mockResolvedValue(true)
     vi.mocked(handleCronSyncFailureAlert).mockResolvedValue(undefined)
     vi.mocked(handleCronSyncRecoveryAlert).mockResolvedValue(undefined)
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllEnvs()
   })
 
-  it('notifies Discord for newly discovered upcoming events, skips existing/past/duplicate events, and works for both CRON and MANUAL syncs', async () => {
+  it('queues newly discovered upcoming events for scheduled digest during MANUAL sync without immediate Discord posting', async () => {
     vi.mocked(fetchCarClasses).mockResolvedValue([
       { carClassId: 2, name: 'LMP2', shortName: 'LMP2' },
       { carClassId: 1, name: 'GT3', shortName: 'GT3' },
@@ -550,7 +572,7 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
         tempValue: 74,
         precipChance: 15,
       },
-      // Duplicate externalId in the same sync batch -> should only notify once
+      // Duplicate externalId in the same sync batch -> should only count once
       {
         externalId: 'new-upcoming',
         name: '24 Hours of Daytona',
@@ -566,7 +588,7 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
         seriesId: 444,
         seasonId: 5123,
       },
-      // New but already ended -> should NOT notify
+      // New but already ended -> suppressed with epoch so it never queues or sends
       {
         externalId: 'new-past',
         name: 'Past Special Event',
@@ -628,8 +650,21 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     expect(prisma.event.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { externalId: 'new-upcoming' },
-        create: expect.objectContaining({ raceWeekNum: 3, seriesId: 444, seasonId: 5123 }),
+        create: expect.objectContaining({
+          raceWeekNum: 3,
+          seriesId: 444,
+          seasonId: 5123,
+          discoveryNotifiedAt: null,
+        }),
         update: expect.objectContaining({ raceWeekNum: 3, seriesId: 444, seasonId: 5123 }),
+      })
+    )
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'new-past' },
+        create: expect.objectContaining({
+          discoveryNotifiedAt: new Date(0),
+        }),
       })
     )
     expect(prisma.event.count).toHaveBeenCalledWith({
@@ -644,6 +679,83 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
       teamsCount: 0,
     })
 
+    // Manual syncs queue discoveries for the scheduled digest without sending immediately
+    expect(sendNewEventsNotification).not.toHaveBeenCalled()
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      { source: SyncSource.MANUAL, count: 1 },
+      '[MANUAL] Queued 1 new event(s) for the next scheduled discovery digest'
+    )
+    // Manual syncs do not emit cron recovery alerts
+    expect(handleCronSyncRecoveryAlert).not.toHaveBeenCalled()
+  })
+
+  it('flushes batched pending events via scheduled CRON digest inside the 16:00 PT dispatch window and stamps discoveryNotifiedAt', async () => {
+    const inWindowNow = getTodayPTTime(16)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(inWindowNow)
+
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockResolvedValue([
+      {
+        externalId: 'ir_444_5123_w2',
+        name: '24 Hours of Daytona',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        description: 'Endurance classic',
+        races: [{ externalId: 'ir_444_5123_w2_s0', startTime: futureStart, endTime: futureEnd }],
+        carClassIds: [],
+        durationMins: 1440,
+        raceWeekNum: 3,
+        seriesId: 444,
+        seasonId: 5123,
+        tempValue: 74,
+        precipChance: 15,
+      },
+    ])
+    vi.mocked(prisma.event.count).mockResolvedValue(1)
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'db-daytona' } as never)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'db-daytona',
+          externalId: 'ir_444_5123_w2',
+          name: '24 Hours of Daytona',
+          track: 'Daytona International Speedway',
+          trackConfig: 'Road Course',
+          startTime: new Date(futureStart),
+          endTime: new Date(futureEnd),
+          durationMins: 1440,
+          tempValue: 74,
+          precipChance: 15,
+          seriesId: 444,
+          seasonId: 5123,
+          raceWeekNum: 3,
+          carClasses: [
+            { name: '[MOCK] GT3 Class', shortName: 'GT3', alias: 'GT3' },
+            { name: 'LMP2', shortName: 'LMP2', alias: null },
+            { name: 'gt3-dup', shortName: 'gt3', alias: null },
+          ],
+          races: [{ startTime: new Date(futureStart) }],
+        },
+      ] as never)
+
+    const result = await runIRacingSync(SyncSource.CRON)
+
+    expect(result).toMatchObject({ success: true, newEventsCount: 1 })
+    expect(prisma.event.findMany).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: {
+          externalId: { not: null },
+          discoveryNotifiedAt: null,
+          endTime: { gt: inWindowNow },
+        },
+      })
+    )
     expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
     expect(sendNewEventsNotification).toHaveBeenCalledWith([
       {
@@ -663,8 +775,84 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
         eventUrl: 'https://planner.example.com/events?eventId=db-daytona',
       },
     ])
-    // Manual syncs do not emit cron recovery alerts
-    expect(handleCronSyncRecoveryAlert).not.toHaveBeenCalled()
+    expect(prisma.event.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['db-daytona'] }, discoveryNotifiedAt: null },
+      data: { discoveryNotifiedAt: inWindowNow },
+    })
+  })
+
+  it('defers CRON discovery digest outside the dispatch window or when already sent in the current window', async () => {
+    const offWindowNow = getTodayPTTime(4)
+    const pendingRow = {
+      id: 'db-pending-1',
+      externalId: 'ir_444_5123_w2',
+      name: 'Deferred Endurance',
+      track: 'Sebring',
+      trackConfig: null,
+      startTime: new Date(futureStart),
+      endTime: new Date(futureEnd),
+      durationMins: 360,
+      tempValue: null,
+      precipChance: null,
+      seriesId: 444,
+      seasonId: 5123,
+      raceWeekNum: 3,
+      carClasses: [],
+      races: [{ startTime: new Date(futureStart) }],
+    }
+
+    vi.mocked(prisma.event.findMany).mockResolvedValue([pendingRow] as never)
+    const outsideResult = await flushPendingNewEventsDigest(offWindowNow)
+    expect(outsideResult).toEqual({ flushedCount: 0, sent: false, reason: 'outside_window' })
+    expect(sendNewEventsNotification).not.toHaveBeenCalled()
+    expect(prisma.event.updateMany).not.toHaveBeenCalled()
+
+    const inWindowNow = getTodayPTTime(16)
+    vi.mocked(prisma.event.aggregate).mockResolvedValueOnce({
+      _max: { discoveryNotifiedAt: new Date(inWindowNow.getTime() - 2 * 60 * 1000) },
+    } as never)
+    const alreadySentResult = await flushPendingNewEventsDigest(inWindowNow)
+    expect(alreadySentResult).toEqual({
+      flushedCount: 0,
+      sent: false,
+      reason: 'already_sent_window',
+    })
+    expect(sendNewEventsNotification).not.toHaveBeenCalled()
+    expect(prisma.event.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('leaves pending events queued when sendNewEventsNotification returns false and handles empty queues', async () => {
+    const inWindowNow = getTodayPTTime(16)
+
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([] as never)
+    const emptyResult = await flushPendingNewEventsDigest(inWindowNow)
+    expect(emptyResult).toEqual({ flushedCount: 0, sent: false, reason: 'no_pending_events' })
+    expect(prisma.event.aggregate).not.toHaveBeenCalled()
+
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([
+      {
+        id: 'db-retry-1',
+        externalId: 'ir_444_5123_w3',
+        name: 'Retry Endurance',
+        track: 'Watkins Glen',
+        trackConfig: null,
+        startTime: new Date(futureStart),
+        endTime: new Date(futureEnd),
+        durationMins: 360,
+        tempValue: null,
+        precipChance: null,
+        seriesId: 444,
+        seasonId: 5123,
+        raceWeekNum: 4,
+        carClasses: [],
+        races: [{ startTime: new Date(futureStart) }],
+      },
+    ] as never)
+    vi.mocked(sendNewEventsNotification).mockResolvedValueOnce(false)
+
+    const failedResult = await flushPendingNewEventsDigest(inWindowNow)
+    expect(failedResult).toEqual({ flushedCount: 0, sent: false, reason: 'send_failed' })
+    expect(prisma.event.updateMany).not.toHaveBeenCalled()
   })
 
   it('suppresses new event notifications on initial DB bootstrap (0 existing synced events)', async () => {
@@ -688,10 +876,19 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
     const result = await runIRacingSync(SyncSource.CRON)
 
     expect(result).toMatchObject({ success: true, eventsCount: 1, newEventsCount: 0 })
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ discoveryNotifiedAt: new Date(0) }),
+      })
+    )
     expect(sendNewEventsNotification).not.toHaveBeenCalled()
   })
 
   it('keeps sync successful if sendNewEventsNotification throws', async () => {
+    const inWindowNow = getTodayPTTime(16)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(inWindowNow)
+
     vi.mocked(fetchCarClasses).mockResolvedValue([])
     vi.mocked(fetchSpecialEvents).mockResolvedValue([
       {
@@ -706,18 +903,103 @@ describe('runIRacingSync new event notifications and failure alerting (issues #2
       },
     ])
     vi.mocked(prisma.event.count).mockResolvedValue(2)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([])
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'db-wg',
+          externalId: 'new-1',
+          name: 'Watkins Glen 6h',
+          track: 'Watkins Glen',
+          trackConfig: null,
+          startTime: new Date(futureStart),
+          endTime: new Date(futureEnd),
+          durationMins: null,
+          tempValue: null,
+          precipChance: null,
+          seriesId: null,
+          seasonId: null,
+          raceWeekNum: null,
+          carClasses: [],
+          races: [{ startTime: new Date(futureStart) }],
+        },
+      ] as never)
     vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'db-wg' } as never)
     vi.mocked(sendNewEventsNotification).mockRejectedValueOnce(new Error('Discord 500'))
 
     const result = await runIRacingSync(SyncSource.CRON)
 
     expect(result).toMatchObject({ success: true, newEventsCount: 1 })
+    expect(prisma.event.updateMany).not.toHaveBeenCalled()
     expect(mockLogger.error).toHaveBeenCalledWith(
-      expect.objectContaining({ err: expect.any(Error), count: 1 }),
+      { err: expect.any(Error), source: SyncSource.CRON },
       'Failed to send new events Discord notification'
     )
     expect(handleCronSyncRecoveryAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('still flushes scheduled discovery digest when CRON coalesces onto an in-flight MANUAL sync', async () => {
+    const inWindowNow = getTodayPTTime(16)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(inWindowNow)
+
+    let releaseManualFetch!: (events: never) => void
+    const manualFetchPromise = new Promise<never>((resolve) => {
+      releaseManualFetch = resolve
+    })
+
+    vi.mocked(fetchCarClasses).mockResolvedValue([])
+    vi.mocked(fetchSpecialEvents).mockImplementationOnce(() => manualFetchPromise as never)
+    vi.mocked(prisma.event.count).mockResolvedValue(2)
+    vi.mocked(prisma.event.upsert).mockResolvedValue({ id: 'db-coalesced' } as never)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([
+        {
+          id: 'db-coalesced',
+          externalId: 'ir_444_5123_w4',
+          name: 'Coalesced Endurance',
+          track: 'Spa',
+          trackConfig: null,
+          startTime: new Date(futureStart),
+          endTime: new Date(futureEnd),
+          durationMins: 360,
+          tempValue: null,
+          precipChance: null,
+          seriesId: 444,
+          seasonId: 5123,
+          raceWeekNum: 5,
+          carClasses: [],
+          races: [{ startTime: new Date(futureStart) }],
+        },
+      ] as never)
+
+    const manualPromise = runIRacingSync(SyncSource.MANUAL)
+    await delay(0)
+    const cronCoalescedPromise = runIRacingSync(SyncSource.CRON)
+
+    releaseManualFetch([
+      {
+        externalId: 'ir_444_5123_w4',
+        name: 'Coalesced Endurance',
+        startTime: futureStart,
+        endTime: futureEnd,
+        track: 'Spa',
+        description: '',
+        races: [{ externalId: 'ir_444_5123_w4_s0', startTime: futureStart, endTime: futureEnd }],
+        carClassIds: [],
+      },
+    ] as never)
+
+    const [manualResult, cronResult] = await Promise.all([manualPromise, cronCoalescedPromise])
+    expect(manualResult).toMatchObject({ success: true, newEventsCount: 1 })
+    expect(cronResult).toMatchObject({ success: true, newEventsCount: 1 })
+    expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
+    expect(prisma.event.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['db-coalesced'] }, discoveryNotifiedAt: null },
+      data: { discoveryNotifiedAt: inWindowNow },
+    })
   })
 
   it('logs CRON failure at warn with phaseDurationsMs and calls handleCronSyncFailureAlert, while MANUAL failure logs at error and skips alerting', async () => {
@@ -773,14 +1055,22 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
     vi.clearAllMocks()
     resetMockLogger()
     mockFeatures.iracingSync = true
+    vi.stubEnv('APP_TIMEZONE', '')
+    vi.stubEnv('NEW_EVENTS_DIGEST_CADENCE', '')
+    vi.stubEnv('NEW_EVENTS_DIGEST_HOUR', '')
+    vi.stubEnv('NEW_EVENTS_DIGEST_DAY', '')
     setupDefaultTransactionMock()
     vi.mocked(prisma.syncLog.create).mockResolvedValue({ id: 'sync-log-perf' } as never)
     vi.mocked(prisma.syncLog.update).mockResolvedValue({} as never)
     vi.mocked(prisma.carClass.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.carClass.createMany).mockResolvedValue({ count: 0 } as never)
     vi.mocked(prisma.event.count).mockResolvedValue(5)
+    vi.mocked(prisma.event.aggregate).mockResolvedValue({
+      _max: { discoveryNotifiedAt: null },
+    } as never)
     vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
     vi.mocked(prisma.event.update).mockResolvedValue({ id: 'db-updated' } as never)
+    vi.mocked(prisma.event.updateMany).mockResolvedValue({ count: 0 } as never)
     vi.mocked(prisma.race.upsert).mockResolvedValue({} as never)
     vi.mocked(prisma.race.update).mockResolvedValue({} as never)
     vi.mocked(prisma.race.create).mockResolvedValue({} as never)
@@ -792,6 +1082,11 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
     vi.mocked(sendNewEventsNotification).mockResolvedValue(true)
     vi.mocked(handleCronSyncFailureAlert).mockResolvedValue(undefined)
     vi.mocked(handleCronSyncRecoveryAlert).mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
   })
 
   it('skips unchanged car classes, batch-creates new ones, and updates only modified ones', async () => {
@@ -1535,7 +1830,11 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
     expect(result).toMatchObject({ success: true, eventsCount: 2, newEventsCount: 1 })
     expect(maxConcurrentForDup).toBe(1)
     expect(tempsWritten).toEqual([70, 75])
-    expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ discoveryNotifiedAt: null }),
+      })
+    )
   })
 
   it('reconciles car classes if post-createMany lookup finds a concurrently inserted stale row', async () => {
@@ -2301,9 +2600,9 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
     expect(prisma.event.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { externalId: 'ir_573_6820_w0' },
+        create: expect.objectContaining({ discoveryNotifiedAt: null }),
       })
     )
-    expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
   })
 
   it('excludes past disappeared events from season replacement matching', async () => {
@@ -2373,7 +2672,12 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
     )
     expect(prisma.event.update).not.toHaveBeenCalled()
     expect(result).toMatchObject({ success: true, newEventsCount: 1 })
-    expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { externalId: 'ir_573_6820_w0' },
+        create: expect.objectContaining({ discoveryNotifiedAt: null }),
+      })
+    )
   })
 
   it('logs warning and falls back to normal upsert when season replacement matching is ambiguous', async () => {
@@ -2482,45 +2786,53 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
       },
     ])
     vi.mocked(prisma.event.count).mockResolvedValue(1)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([
-      {
-        id: 'evt_6820',
-        externalId: 'ir_573_6820_w0',
-        name: '2026 THE Production Car Challenge',
-        startTime: new Date(futureStart),
-        endTime: new Date(futureEnd),
-        track: 'Virginia International Raceway',
-        trackConfig: 'Grand Course',
-        iracingTrackId: 400,
-        description: '',
-        licenseGroup: null,
-        tempValue: null,
-        tempUnits: null,
-        relHumidity: null,
-        skies: null,
-        precipChance: null,
-        durationMins: null,
-        raceWeekNum: 1,
-        seriesId: 573,
-        seasonId: 6820,
-        sportingRuleset: null,
-        carClasses: [],
-        races: [
-          {
-            id: 'race_6820_s0',
-            externalId: 'ir_573_6820_w0_s0',
-            startTime: new Date(futureStart),
-            endTime: new Date(futureEnd),
-            eventId: 'evt_6820',
-          },
-        ],
-      },
-    ] as never)
+    vi.mocked(prisma.event.findMany)
+      .mockResolvedValueOnce([
+        {
+          id: 'evt_6820',
+          externalId: 'ir_573_6820_w0',
+          name: '2026 THE Production Car Challenge',
+          startTime: new Date(futureStart),
+          endTime: new Date(futureEnd),
+          track: 'Virginia International Raceway',
+          trackConfig: 'Grand Course',
+          iracingTrackId: 400,
+          description: '',
+          licenseGroup: null,
+          tempValue: null,
+          tempUnits: null,
+          relHumidity: null,
+          skies: null,
+          precipChance: null,
+          durationMins: null,
+          raceWeekNum: 1,
+          seriesId: 573,
+          seasonId: 6820,
+          sportingRuleset: null,
+          carClasses: [],
+          races: [
+            {
+              id: 'race_6820_s0',
+              externalId: 'ir_573_6820_w0_s0',
+              startTime: new Date(futureStart),
+              endTime: new Date(futureEnd),
+              eventId: 'evt_6820',
+            },
+          ],
+        },
+      ] as never)
+      .mockResolvedValueOnce([] as never)
 
     const result = await runIRacingSync(SyncSource.CRON)
 
     expect(result).toMatchObject({ success: true, eventsCount: 1, newEventsCount: 0 })
-    expect(prisma.event.findMany).toHaveBeenCalledTimes(1)
+    // 1st query: batch preload; 2nd query: pending discovery digest queue (zero disappeared-event OR lookup)
+    expect(prisma.event.findMany).toHaveBeenCalledTimes(2)
+    expect(prisma.event.findMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ OR: expect.anything() }),
+      })
+    )
   })
 
   it('still adopts new externalId when metadata and car classes are identical, omitting carClasses.set', async () => {
@@ -2804,19 +3116,24 @@ describe('runIRacingSync performance optimizations (issue #228)', () => {
     const result = await runIRacingSync(SyncSource.CRON)
 
     expect(result).toMatchObject({ success: true, eventsCount: 2, newEventsCount: 1 })
-    expect(prisma.event.update).toHaveBeenCalledWith(
+    const adoptedUpdateCall = vi.mocked(prisma.event.update).mock.calls[0]?.[0]
+    expect(adoptedUpdateCall).toMatchObject({
+      where: { id: 'evt_old_6819' },
+      data: {
+        carClasses: { set: [{ id: 'cc-gt3' }] },
+      },
+    })
+    expect(adoptedUpdateCall?.data).not.toHaveProperty('discoveryNotifiedAt')
+    expect(prisma.race.create).toHaveBeenCalledTimes(1)
+    expect(prisma.event.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'evt_old_6819' },
-        data: expect.objectContaining({
-          carClasses: { set: [{ id: 'cc-gt3' }] },
+        where: { externalId: 'ir_999_7000_w0' },
+        create: expect.objectContaining({
+          name: 'Brand New Special',
+          discoveryNotifiedAt: null,
         }),
       })
     )
-    expect(prisma.race.create).toHaveBeenCalledTimes(1)
-    expect(sendNewEventsNotification).toHaveBeenCalledTimes(1)
-    expect(sendNewEventsNotification).toHaveBeenCalledWith([
-      expect.objectContaining({ name: 'Brand New Special' }),
-    ])
   })
 })
 

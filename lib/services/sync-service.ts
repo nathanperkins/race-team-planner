@@ -1,9 +1,10 @@
 import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { revalidatePath } from 'next/cache'
 import { mapWithConcurrency } from '@/lib/concurrency'
-import { features } from '@/lib/config'
+import { features, getNewEventsDigestConfig } from '@/lib/config'
 import { sendNewEventsNotification } from '@/lib/discord'
 import type { NewEventNotificationData } from '@/lib/discord-utils'
+import { shouldFlushDiscoveryDigest } from '@/lib/discovery-digest'
 import { UserFacingError } from '@/lib/errors'
 import type { Prisma } from '@/lib/generated/prisma/client'
 import { SyncSource, SyncStatus } from '@/lib/generated/prisma/enums'
@@ -217,6 +218,7 @@ const TEAM_SNAPSHOT_SELECT = {
 const EMPTY_RACER_STATS_MAP: ReadonlyMap<number, RacerStatsSnapshot> = new Map()
 
 let inFlightSyncPromise: Promise<IRacingSyncResult> | null = null
+let inFlightSyncSource: SyncSource | null = null
 
 async function runTimedPhase<T>(
   phaseKey: Exclude<keyof SyncPhaseDurationsMs, 'totalMs'>,
@@ -578,10 +580,9 @@ async function syncSingleRaceRecord(
  */
 async function syncEvents(
   externalEvents: readonly IRacingEvent[],
-  carClassMap: ReadonlyMap<number, string>,
-  carClassNameByExternalId: ReadonlyMap<number, string>
+  carClassMap: ReadonlyMap<number, string>
 ): Promise<{
-  newlyDiscoveredEvents: NewEventNotificationData[]
+  newEventsCount: number
   unchangedCount: number
   writtenCount: number
 }> {
@@ -620,7 +621,6 @@ async function syncEvents(
     }
   }
 
-  const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
   const syncNow = new Date()
   let unchangedCount = 0
   let writtenCount = 0
@@ -733,15 +733,15 @@ async function syncEvents(
     }
   }
 
-  const notificationResults = await mapWithConcurrency(
+  const discoveryResults = await mapWithConcurrency(
     Array.from(eventsByExternalId.entries()),
     SYNC_DB_CONCURRENCY,
-    async ([externalId, eventGroup]): Promise<NewEventNotificationData | null> => {
+    async ([externalId, eventGroup]): Promise<boolean> => {
       const adoption = adoptedSnapshotByNewExternalId.get(externalId)
       let currentSnapshot = existingByExternalId.get(externalId) ?? adoption?.snapshot
       let wasKnown = currentSnapshot !== undefined
       let pendingExternalIdAdoption = Boolean(adoption)
-      let notification: NewEventNotificationData | null = null
+      let isNewlyDiscoveredUpcoming = false
 
       for (const event of eventGroup) {
         // Default end time to 24 hours after start if not provided
@@ -937,6 +937,8 @@ async function syncEvents(
                       seriesId: event.seriesId,
                       seasonId: event.seasonId,
                       sportingRuleset: event.sportingRuleset,
+                      discoveryNotifiedAt:
+                        !isInitialEventSeed && end > syncNow ? null : new Date(0),
                       carClasses: {
                         connect: dbCarClassIds.map((id) => ({ id })),
                       },
@@ -1126,50 +1128,165 @@ async function syncEvents(
         wasKnown = true
 
         if (isNewEvent && end > syncNow) {
-          const seenClassKeys = new Set<string>()
-          const carClasses: string[] = []
-          for (const id of event.carClassIds || []) {
-            const label = carClassNameByExternalId.get(id)?.trim()
-            if (!label) continue
-            const key = label.toLowerCase()
-            if (seenClassKeys.has(key)) continue
-            seenClassKeys.add(key)
-            carClasses.push(label)
-          }
-          carClasses.sort((a, b) => a.localeCompare(b))
-
-          const raceTimes = event.races
-            .map((r) => new Date(r.startTime))
-            .sort((a, b) => a.getTime() - b.getTime())
-
-          notification = {
-            name: event.name,
-            track: event.track,
-            trackConfig: event.trackConfig ?? null,
-            startTime: start,
-            endTime: end,
-            raceTimes,
-            durationMins: event.durationMins ?? null,
-            tempValue: event.tempValue ?? null,
-            precipChance: event.precipChance ?? null,
-            seriesId: resolveSeriesId({ seriesId: event.seriesId ?? null, externalId }),
-            seasonId: resolveSeasonId({ seasonId: event.seasonId ?? null, externalId }),
-            raceWeekNum: resolveRaceWeekNum({ raceWeekNum: event.raceWeekNum ?? null, externalId }),
-            carClasses,
-            eventUrl: `${baseUrl}/events?eventId=${savedEventId}`,
-          }
+          isNewlyDiscoveredUpcoming = true
         }
       }
 
-      return notification
+      return isNewlyDiscoveredUpcoming
     }
   )
 
-  const newlyDiscoveredEvents = notificationResults.filter(
-    (entry): entry is NewEventNotificationData => entry !== null
-  )
+  const newEventsCount = discoveryResults.filter(Boolean).length
 
-  return { newlyDiscoveredEvents, unchangedCount, writtenCount }
+  return { newEventsCount, unchangedCount, writtenCount }
+}
+
+export interface FlushDiscoveryDigestResult {
+  flushedCount: number
+  sent: boolean
+  reason: 'no_pending_events' | 'already_sent_window' | 'outside_window' | 'sent' | 'send_failed'
+}
+
+async function flushDiscoveryDigestSafely(source: SyncSource): Promise<void> {
+  try {
+    const digestResult = await flushPendingNewEventsDigest(new Date())
+    if (digestResult.sent) {
+      logger.info(
+        { source, count: digestResult.flushedCount },
+        `[${source}] Sent new events Discord digest (${digestResult.flushedCount} event(s))`
+      )
+    }
+  } catch (notifyError) {
+    logger.error({ err: notifyError, source }, 'Failed to send new events Discord notification')
+  }
+}
+
+/**
+ * Checks for pending synced upcoming events (`externalId != null`, `discoveryNotifiedAt == null`,
+ * `endTime > now`) and sends a single batched Discord digest when inside the configured schedule
+ * window without having already flushed in the current window.
+ */
+export async function flushPendingNewEventsDigest(
+  now: Date = new Date()
+): Promise<FlushDiscoveryDigestResult> {
+  const pendingEvents = await prisma.event.findMany({
+    where: {
+      externalId: { not: null },
+      discoveryNotifiedAt: null,
+      endTime: { gt: now },
+    },
+    select: {
+      id: true,
+      externalId: true,
+      name: true,
+      track: true,
+      trackConfig: true,
+      startTime: true,
+      endTime: true,
+      durationMins: true,
+      tempValue: true,
+      precipChance: true,
+      seriesId: true,
+      seasonId: true,
+      raceWeekNum: true,
+      carClasses: { select: { name: true, shortName: true, alias: true } },
+      races: { select: { startTime: true }, orderBy: { startTime: 'asc' } },
+    },
+    orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
+  })
+
+  if (pendingEvents.length === 0) {
+    return { flushedCount: 0, sent: false, reason: 'no_pending_events' }
+  }
+
+  const latestAggregate = await prisma.event.aggregate({
+    where: {
+      externalId: { not: null },
+      discoveryNotifiedAt: { not: null },
+    },
+    _max: {
+      discoveryNotifiedAt: true,
+    },
+  })
+  const lastNotifiedAt = latestAggregate?._max?.discoveryNotifiedAt ?? null
+
+  const decision = shouldFlushDiscoveryDigest(now, lastNotifiedAt, getNewEventsDigestConfig())
+  if (!decision.shouldFlush) {
+    logger.info(
+      {
+        pendingCount: pendingEvents.length,
+        inDispatchWindow: decision.inDispatchWindow,
+        alreadySentThisWindow: decision.alreadySentThisWindow,
+        currentWindowStart: Number.isNaN(decision.currentWindowStart.getTime())
+          ? null
+          : decision.currentWindowStart.toISOString(),
+      },
+      'Deferring new events discovery digest outside dispatch window or after already-sent window'
+    )
+    return {
+      flushedCount: 0,
+      sent: false,
+      reason: decision.alreadySentThisWindow ? 'already_sent_window' : 'outside_window',
+    }
+  }
+
+  const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+  const payload: NewEventNotificationData[] = pendingEvents.map((event) => {
+    const seenClassKeys = new Set<string>()
+    const carClasses: string[] = []
+    for (const cc of event.carClasses) {
+      const label = getCarClassDisplayName(cc).trim()
+      if (!label) continue
+      const key = label.toLowerCase()
+      if (seenClassKeys.has(key)) continue
+      seenClassKeys.add(key)
+      carClasses.push(label)
+    }
+    carClasses.sort((a, b) => a.localeCompare(b))
+
+    const raceTimes = event.races.map((r) => r.startTime).sort((a, b) => a.getTime() - b.getTime())
+
+    return {
+      name: event.name,
+      track: event.track,
+      trackConfig: event.trackConfig ?? null,
+      startTime: event.startTime,
+      endTime: event.endTime,
+      raceTimes,
+      durationMins: event.durationMins ?? null,
+      tempValue: event.tempValue ?? null,
+      precipChance: event.precipChance ?? null,
+      seriesId: resolveSeriesId({ seriesId: event.seriesId ?? null, externalId: event.externalId }),
+      seasonId: resolveSeasonId({ seasonId: event.seasonId ?? null, externalId: event.externalId }),
+      raceWeekNum: resolveRaceWeekNum({
+        raceWeekNum: event.raceWeekNum ?? null,
+        externalId: event.externalId,
+      }),
+      carClasses,
+      eventUrl: `${baseUrl}/events?eventId=${event.id}`,
+    }
+  })
+
+  const sent = await sendNewEventsNotification(payload)
+  if (sent !== true) {
+    logger.warn(
+      { pendingCount: pendingEvents.length },
+      'New events discovery digest send did not succeed; leaving events queued for next window'
+    )
+    return { flushedCount: 0, sent: false, reason: 'send_failed' }
+  }
+
+  await prisma.event.updateMany({
+    where: {
+      id: { in: pendingEvents.map((e) => e.id) },
+      discoveryNotifiedAt: null,
+    },
+    data: {
+      discoveryNotifiedAt: now,
+    },
+  })
+
+  return { flushedCount: pendingEvents.length, sent: true, reason: 'sent' }
 }
 
 /**
@@ -1389,13 +1506,23 @@ export async function runIRacingSync(
   }
 
   if (inFlightSyncPromise) {
-    logger.info({ source }, 'iRacing sync already in progress; reusing in-flight sync')
-    return inFlightSyncPromise
+    const coalescedSource = inFlightSyncSource
+    logger.info(
+      { source, coalescedSource },
+      'iRacing sync already in progress; reusing in-flight sync'
+    )
+    const result = await inFlightSyncPromise
+    if (source === SyncSource.CRON && coalescedSource !== SyncSource.CRON && result.success) {
+      await flushDiscoveryDigestSafely(source)
+    }
+    return result
   }
 
+  inFlightSyncSource = source
   const syncPromise = executeIRacingSync(source).finally(() => {
     if (inFlightSyncPromise === syncPromise) {
       inFlightSyncPromise = null
+      inFlightSyncSource = null
     }
   })
 
@@ -1443,15 +1570,10 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
 
     // 4. Sync Special Events
     const eventsResult = await runTimedPhase('events', phaseDurationsMs, () =>
-      syncEvents(
-        externalEvents,
-        carClassesResult.carClassMap,
-        carClassesResult.carClassNameByExternalId
-      )
+      syncEvents(externalEvents, carClassesResult.carClassMap)
     )
-    const { newlyDiscoveredEvents } = eventsResult
     logger.info(
-      `[${source}] Synced ${externalEvents.length} events (written=${eventsResult.writtenCount}, unchanged=${eventsResult.unchangedCount}, new=${newlyDiscoveredEvents.length}).`
+      `[${source}] Synced ${externalEvents.length} events (written=${eventsResult.writtenCount}, unchanged=${eventsResult.unchangedCount}, new=${eventsResult.newEventsCount}).`
     )
 
     // 5. Sync Driver Stats for all users with iracingCustomerId
@@ -1707,15 +1829,13 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
       },
     })
 
-    if (newlyDiscoveredEvents.length > 0) {
-      try {
-        await sendNewEventsNotification(newlyDiscoveredEvents)
-      } catch (notifyError) {
-        logger.error(
-          { err: notifyError, source, count: newlyDiscoveredEvents.length },
-          'Failed to send new events Discord notification'
-        )
-      }
+    if (source === SyncSource.CRON) {
+      await flushDiscoveryDigestSafely(source)
+    } else if (eventsResult.newEventsCount > 0) {
+      logger.info(
+        { source, count: eventsResult.newEventsCount },
+        `[${source}] Queued ${eventsResult.newEventsCount} new event(s) for the next scheduled discovery digest`
+      )
     }
 
     if (source === SyncSource.CRON) {
@@ -1743,7 +1863,7 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
         phaseDurationsMs,
         counts: {
           events: externalEvents.length,
-          newEvents: newlyDiscoveredEvents.length,
+          newEvents: eventsResult.newEventsCount,
           carClasses: externalCarClasses.length,
           users: usersToSync.length,
           teams: syncedTeamsCount,
@@ -1797,7 +1917,7 @@ async function executeIRacingSync(source: SyncSource): Promise<IRacingSyncResult
     return {
       success: true as const,
       eventsCount: externalEvents.length,
-      newEventsCount: newlyDiscoveredEvents.length,
+      newEventsCount: eventsResult.newEventsCount,
       carClassesCount: externalCarClasses.length,
       usersCount: usersToSync.length,
       teamsCount: syncedTeamsCount,

@@ -944,6 +944,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
 
   const syncedInWindowStart = dateWithTime(19, 13, 0)
   const syncedInWindowEnd = new Date(syncedInWindowStart.getTime() + 6 * HOUR_MS)
+  const seededDiscoveryNotifiedAt = new Date(syncedInWindowStart.getTime() - 21 * 24 * HOUR_MS)
 
   const syncedInWindowEvent = await prisma.event.upsert({
     where: { id: SEED_IDS.events.syncedMergeInWindow },
@@ -963,6 +964,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         'THIS IS MOCK DATA. Synced iRacing event within ±3 days of Manual Interlagos 6hr.',
       licenseGroup: 3,
       sportingRuleset: 'NEC',
+      discoveryNotifiedAt: seededDiscoveryNotifiedAt,
       carClasses: { set: [{ id: gt3.id }, { id: gtp.id }] },
     },
     create: {
@@ -982,6 +984,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         'THIS IS MOCK DATA. Synced iRacing event within ±3 days of Manual Interlagos 6hr.',
       licenseGroup: 3,
       sportingRuleset: 'NEC',
+      discoveryNotifiedAt: seededDiscoveryNotifiedAt,
       carClasses: { connect: [{ id: gt3.id }, { id: gtp.id }] },
     },
   })
@@ -1024,6 +1027,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         'THIS IS MOCK DATA. Synced iRacing event outside ±3 days of Manual Interlagos 6hr (visible via Show All).',
       licenseGroup: 3,
       sportingRuleset: 'NONE',
+      discoveryNotifiedAt: seededDiscoveryNotifiedAt,
       carClasses: { set: [{ id: gt3.id }] },
     },
     create: {
@@ -1043,6 +1047,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
         'THIS IS MOCK DATA. Synced iRacing event outside ±3 days of Manual Interlagos 6hr (visible via Show All).',
       licenseGroup: 3,
       sportingRuleset: 'NONE',
+      discoveryNotifiedAt: seededDiscoveryNotifiedAt,
       carClasses: { connect: [{ id: gt3.id }] },
     },
   })

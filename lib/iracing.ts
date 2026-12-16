@@ -1078,7 +1078,8 @@ export interface IRacingRawSeason {
 
 /**
  * Transforms raw iRacing season data into IRacingEvent objects for all team-enabled
- * seasons (`driver_changes` or `max_team_drivers > 1`).
+ * seasons (`driver_changes` or `max_team_drivers > 1`), retaining all upcoming weeks
+ * in the published schedule (`weekEnd > now`).
  *
  * `now` is injectable for testing; defaults to the current time.
  */
@@ -1086,9 +1087,6 @@ export function transformSeasonsToEvents(
   seasons: readonly IRacingRawSeason[],
   now: Date = new Date()
 ): IRacingEvent[] {
-  const thirtyDaysFromNow = new Date(now)
-  thirtyDaysFromNow.setDate(now.getDate() + 30)
-
   const events: IRacingEvent[] = []
 
   for (const season of seasons) {
@@ -1101,9 +1099,8 @@ export function transformSeasonsToEvents(
 
     for (const week of season.schedules) {
       const weekEnd = new Date(week.week_end_time || week.start_date)
-      const weekStart = new Date(week.start_date)
 
-      if (weekEnd > now && weekStart <= thirtyDaysFromNow) {
+      if (weekEnd > now) {
         const normalizedRawWeekNum =
           typeof week.race_week_num === 'number' &&
           Number.isInteger(week.race_week_num) &&

@@ -492,6 +492,59 @@ describe('transformSeasonsToEvents', () => {
       expect(events).toEqual([])
     })
   })
+
+  describe('full-season schedule horizon', () => {
+    it('keeps upcoming weeks more than 30 days in the future while still excluding ended weeks', () => {
+      const season = makeSeason({
+        series_id: 573,
+        season_id: 6820,
+        season_name: 'GT Endurance Series',
+        schedules: [
+          makeWeek({
+            race_week_num: 0,
+            start_date: '2098-12-20T00:00:00Z',
+            week_end_time: '2099-01-02T23:59:59Z', // ended 1s before NOW
+            race_time_descriptors: [
+              { session_minutes: 180, session_times: ['2098-12-26T14:00:00Z'] },
+            ],
+          }),
+          makeWeek({
+            race_week_num: 1,
+            start_date: '2099-01-05T00:00:00Z', // +2d
+            week_end_time: '2099-01-12T00:00:00Z',
+            race_time_descriptors: [
+              { session_minutes: 180, session_times: ['2099-01-09T14:00:00Z'] },
+            ],
+          }),
+          makeWeek({
+            race_week_num: 5,
+            start_date: '2099-02-17T00:00:00Z', // +45d (> 30 days ahead)
+            week_end_time: '2099-02-24T00:00:00Z',
+            race_time_descriptors: [
+              { session_minutes: 180, session_times: ['2099-02-21T14:00:00Z'] },
+            ],
+          }),
+          makeWeek({
+            race_week_num: 10,
+            start_date: '2099-03-25T00:00:00Z', // +81d (end of 12-week season)
+            week_end_time: '2099-04-01T00:00:00Z',
+            race_time_descriptors: [
+              { session_minutes: 180, session_times: ['2099-03-29T14:00:00Z'] },
+            ],
+          }),
+        ],
+      })
+
+      const events = transformSeasonsToEvents([season], NOW)
+
+      expect(events).toHaveLength(3)
+      expect(events.map((e) => e.externalId)).toEqual([
+        'ir_573_6820_w1',
+        'ir_573_6820_w5',
+        'ir_573_6820_w10',
+      ])
+    })
+  })
 })
 
 describe('validateIRacingDataLink', () => {

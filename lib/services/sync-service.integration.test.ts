@@ -17,7 +17,7 @@
  *
  * Run with: npm run db:test && npm run test:integration
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/lib/generated/prisma/client'
 import {
   ParticipationQualification,
@@ -36,6 +36,7 @@ import type {
   IRacingTeamMember,
 } from '@/lib/iracing'
 import { createTestPrisma, truncateAll } from '@/lib/test-db'
+import { getDatePartsInTimeZone, wallTimeToUtcDate } from '@/lib/timezone-utils'
 
 const prismaHolder = vi.hoisted(() => ({
   client: null as PrismaClient | null,
@@ -56,12 +57,17 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-vi.mock('@/lib/config', () => ({
-  features: {
-    iracingSync: true,
-  },
-  getIRacePlanApiKey: () => null,
-}))
+vi.mock('@/lib/config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/config')>()
+  return {
+    ...actual,
+    features: {
+      ...actual.features,
+      iracingSync: true,
+    },
+    getIRacePlanApiKey: () => null,
+  }
+})
 
 vi.mock('@/lib/iracing', () => ({
   fetchSpecialEvents: mockFetchSpecialEvents,
@@ -81,6 +87,11 @@ vi.mock('next/cache', () => ({
 import { runIRacingSync, syncSingleTeamMembers, syncUserStats } from './sync-service'
 
 let testPrisma: PrismaClient
+
+function getTodayPTTime(hour: number): Date {
+  const parts = getDatePartsInTimeZone(new Date(), 'America/Los_Angeles')
+  return wallTimeToUtcDate(parts.year, parts.month, parts.day, hour, 5, 0, 0, 'America/Los_Angeles')
+}
 
 /**
  * Guarantees a measurable millisecond advance so any unintended DB UPDATE in a
@@ -172,8 +183,17 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   vi.clearAllMocks()
-  mockSendNewEventsNotification.mockResolvedValue(undefined)
+  vi.stubEnv('APP_TIMEZONE', '')
+  vi.stubEnv('NEW_EVENTS_DIGEST_CADENCE', '')
+  vi.stubEnv('NEW_EVENTS_DIGEST_HOUR', '')
+  vi.stubEnv('NEW_EVENTS_DIGEST_DAY', '')
+  mockSendNewEventsNotification.mockResolvedValue(true)
   await truncateAll(testPrisma)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
 })
 
 afterAll(async () => {
@@ -182,6 +202,9 @@ afterAll(async () => {
 
 describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
   it('executes Pass 1 (seed), Pass 2 (true no-op), and Pass 3 (targeted deltas + error isolation) cleanly against real PostgreSQL', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(getTodayPTTime(12))
+
     // -----------------------------------------------------------------------
     // Pre-seed Users & Teams
     // -----------------------------------------------------------------------
@@ -757,6 +780,7 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
       return []
     })
 
+    vi.setSystemTime(getTodayPTTime(16))
     const pass3Result = await runIRacingSync(SyncSource.CRON)
     expect(pass3Result.success).toBe(true)
     if (!pass3Result.success) return
@@ -772,6 +796,12 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
     expect(mockSendNewEventsNotification).toHaveBeenCalledWith([
       expect.objectContaining({ name: 'Spa 24', track: 'Circuit de Spa-Francorchamps' }),
     ])
+    const [daytonaAfterPass3, spaAfterPass3] = await Promise.all([
+      testPrisma.event.findUniqueOrThrow({ where: { externalId: 'ir-daytona-24' } }),
+      testPrisma.event.findUniqueOrThrow({ where: { externalId: 'ir-spa-24' } }),
+    ])
+    expect(daytonaAfterPass3.discoveryNotifiedAt?.getTime()).toBe(0)
+    expect(spaAfterPass3.discoveryNotifiedAt).not.toBeNull()
     expect(mockFetchTeamMembers).not.toHaveBeenCalledWith(-1)
 
     const pass3Snapshot = await captureUpdatedAtSnapshot(testPrisma)
@@ -1529,6 +1559,9 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
   })
 
   it('reconciles Tier 2 majority-timeslots replacement (preserving dropped slots, restoring them later without P2002, updating carClasses, isolating anchor events, and notifying only genuinely new events)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(getTodayPTTime(16))
+
     const baseFutureMs = Date.now() + 40 * 24 * 60 * 60 * 1000
     const s0Start = new Date(baseFutureMs).toISOString()
     const s0End = new Date(baseFutureMs + 4 * 60 * 60 * 1000).toISOString()
@@ -1724,5 +1757,198 @@ describe('sync-service PostgreSQL multi-pass integration (#228)', () => {
     expect(preservedS1?.endTime.toISOString()).toBe(s1UpdatedEnd)
     expect(preservedS1?.registrations).toHaveLength(1)
     expect(preservedS2?.externalId).toBe('ir_573_6820_w0_s1')
+  })
+
+  it('queues manual sync discoveries, respects daily dispatch windows, retries failures without data loss, excludes custom events, and preserves discoveryNotifiedAt on adoption', async () => {
+    const offWindowNow = getTodayPTTime(4)
+    const inWindowNow = getTodayPTTime(16)
+    const catchupWindowNow = new Date(inWindowNow.getTime() + 4 * 60 * 60 * 1000)
+
+    const baseFutureMs = inWindowNow.getTime() + 35 * 24 * 60 * 60 * 1000
+    const ev1Start = new Date(baseFutureMs).toISOString()
+    const ev1End = new Date(baseFutureMs + 6 * 60 * 60 * 1000).toISOString()
+    const ev2Start = new Date(baseFutureMs + 7 * 24 * 60 * 60 * 1000).toISOString()
+    const ev2End = new Date(
+      baseFutureMs + 7 * 24 * 60 * 60 * 1000 + 6 * 60 * 60 * 1000
+    ).toISOString()
+    const ev3Start = new Date(baseFutureMs + 14 * 24 * 60 * 60 * 1000).toISOString()
+    const ev3End = new Date(
+      baseFutureMs + 14 * 24 * 60 * 60 * 1000 + 6 * 60 * 60 * 1000
+    ).toISOString()
+
+    // Seed an existing notified synced event from yesterday plus a manual custom event (externalId: null)
+    const gt3 = await testPrisma.carClass.create({
+      data: { externalId: 101, name: 'GT3 Class', shortName: 'GT3', alias: 'GT3 Cup' },
+    })
+    await testPrisma.event.create({
+      data: {
+        externalId: 'ir_100_1000_w0',
+        name: 'Already Announced Event',
+        startTime: new Date(ev1Start),
+        endTime: new Date(ev1End),
+        track: 'Sebring International Raceway',
+        seriesId: 100,
+        seasonId: 1000,
+        raceWeekNum: 1,
+        discoveryNotifiedAt: new Date(inWindowNow.getTime() - 24 * 60 * 60 * 1000),
+      },
+    })
+    await testPrisma.event.create({
+      data: {
+        externalId: null,
+        name: 'League Custom Fun Run',
+        startTime: new Date(ev2Start),
+        endTime: new Date(ev2End),
+        track: 'Lime Rock Park',
+        discoveryNotifiedAt: null,
+      },
+    })
+
+    // 1. MANUAL sync discovers a brand-new upcoming event -> queues (discoveryNotifiedAt = null) without posting
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(offWindowNow)
+    mockFetchCarClasses.mockResolvedValue([
+      { carClassId: 101, name: 'GT3 Class', shortName: 'GT3' },
+    ])
+    mockFetchSpecialEvents.mockResolvedValue([
+      {
+        externalId: 'ir_100_1000_w0',
+        name: 'Already Announced Event',
+        startTime: ev1Start,
+        endTime: ev1End,
+        track: 'Sebring International Raceway',
+        seriesId: 100,
+        seasonId: 1000,
+        raceWeekNum: 1,
+        carClassIds: [101],
+        races: [{ externalId: 'ir_100_1000_w0_s0', startTime: ev1Start, endTime: ev1End }],
+      },
+      {
+        externalId: 'ir_573_6819_w4',
+        name: 'GT Endurance Series - Week 5',
+        startTime: ev2Start,
+        endTime: ev2End,
+        track: 'Spa-Francorchamps',
+        iracingTrackId: 400,
+        seriesId: 573,
+        seasonId: 6819,
+        raceWeekNum: 5,
+        durationMins: 360,
+        carClassIds: [101],
+        races: [{ externalId: 'ir_573_6819_w4_s0', startTime: ev2Start, endTime: ev2End }],
+      },
+    ])
+
+    const manualRes = await runIRacingSync(SyncSource.MANUAL)
+    expect(manualRes).toMatchObject({ success: true, newEventsCount: 1 })
+    expect(mockSendNewEventsNotification).not.toHaveBeenCalled()
+
+    const queuedSpa = await testPrisma.event.findUniqueOrThrow({
+      where: { externalId: 'ir_573_6819_w4' },
+    })
+    expect(queuedSpa.discoveryNotifiedAt).toBeNull()
+
+    // 2. CRON sync outside dispatch window (04:05 PT) leaves event queued without posting
+    await runIRacingSync(SyncSource.CRON)
+    expect(mockSendNewEventsNotification).not.toHaveBeenCalled()
+    expect(
+      (await testPrisma.event.findUniqueOrThrow({ where: { externalId: 'ir_573_6819_w4' } }))
+        .discoveryNotifiedAt
+    ).toBeNull()
+
+    // 3. CRON sync inside dispatch window (16:05 PT) where Discord fails -> leaves discoveryNotifiedAt null for retry
+    vi.setSystemTime(inWindowNow)
+    mockSendNewEventsNotification.mockResolvedValueOnce(false)
+    await runIRacingSync(SyncSource.CRON)
+    expect(mockSendNewEventsNotification).toHaveBeenCalledTimes(1)
+    expect(
+      (await testPrisma.event.findUniqueOrThrow({ where: { externalId: 'ir_573_6819_w4' } }))
+        .discoveryNotifiedAt
+    ).toBeNull()
+
+    // 4. Catch-up retry (20:05 PT) succeeds -> posts ONLY synced pending event (excluding custom fun run), marks notified
+    vi.setSystemTime(catchupWindowNow)
+    mockSendNewEventsNotification.mockClear()
+    mockSendNewEventsNotification.mockResolvedValueOnce(true)
+    const retryRes = await runIRacingSync(SyncSource.CRON)
+    expect(retryRes.success).toBe(true)
+    expect(mockSendNewEventsNotification).toHaveBeenCalledTimes(1)
+    const flushedPayload = mockSendNewEventsNotification.mock.calls[0][0]
+    expect(flushedPayload).toHaveLength(1)
+    expect(flushedPayload[0]).toMatchObject({
+      name: 'GT Endurance Series - Week 5',
+      track: 'Spa-Francorchamps',
+      carClasses: ['GT3 Cup'],
+    })
+
+    const notifiedSpa = await testPrisma.event.findUniqueOrThrow({
+      where: { externalId: 'ir_573_6819_w4' },
+    })
+    expect(notifiedSpa.discoveryNotifiedAt?.getTime()).toBe(catchupWindowNow.getTime())
+
+    const untouchedCustomEvent = await testPrisma.event.findFirstOrThrow({
+      where: { name: 'League Custom Fun Run' },
+    })
+    expect(untouchedCustomEvent.discoveryNotifiedAt).toBeNull()
+
+    // 5. Same-window follow-up CRON sync discovering another week queues it for tomorrow without double-sending today;
+    //    season-replacement adoption on notifiedSpa preserves its stamped discoveryNotifiedAt.
+    mockSendNewEventsNotification.mockClear()
+    mockFetchSpecialEvents.mockResolvedValue([
+      {
+        externalId: 'ir_100_1000_w0',
+        name: 'Already Announced Event',
+        startTime: ev1Start,
+        endTime: ev1End,
+        track: 'Sebring International Raceway',
+        seriesId: 100,
+        seasonId: 1000,
+        raceWeekNum: 1,
+        carClassIds: [101],
+        races: [{ externalId: 'ir_100_1000_w0_s0', startTime: ev1Start, endTime: ev1End }],
+      },
+      {
+        externalId: 'ir_573_6820_w4',
+        name: 'GT Endurance Series - Week 5',
+        startTime: ev2Start,
+        endTime: ev2End,
+        track: 'Spa-Francorchamps',
+        iracingTrackId: 400,
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 5,
+        durationMins: 360,
+        carClassIds: [101],
+        races: [{ externalId: 'ir_573_6820_w4_s0', startTime: ev2Start, endTime: ev2End }],
+      },
+      {
+        externalId: 'ir_573_6820_w5',
+        name: 'GT Endurance Series - Week 6',
+        startTime: ev3Start,
+        endTime: ev3End,
+        track: 'Monza',
+        seriesId: 573,
+        seasonId: 6820,
+        raceWeekNum: 6,
+        carClassIds: [101],
+        races: [{ externalId: 'ir_573_6820_w5_s0', startTime: ev3Start, endTime: ev3End }],
+      },
+    ])
+
+    const followUpRes = await runIRacingSync(SyncSource.CRON)
+    expect(followUpRes).toMatchObject({ success: true, newEventsCount: 1 })
+    expect(mockSendNewEventsNotification).not.toHaveBeenCalled()
+
+    const adoptedSpa = await testPrisma.event.findUniqueOrThrow({
+      where: { id: notifiedSpa.id },
+    })
+    expect(adoptedSpa.externalId).toBe('ir_573_6820_w4')
+    expect(adoptedSpa.discoveryNotifiedAt?.getTime()).toBe(catchupWindowNow.getTime())
+
+    const deferredMonza = await testPrisma.event.findUniqueOrThrow({
+      where: { externalId: 'ir_573_6820_w5' },
+    })
+    expect(deferredMonza.discoveryNotifiedAt).toBeNull()
+    expect(gt3.id).toBeTruthy()
   })
 })
