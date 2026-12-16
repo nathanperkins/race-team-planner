@@ -1,3 +1,5 @@
+import { resolveTimeZone } from '@/lib/timezone-utils'
+
 export const CURRENT_EXPECTATIONS_VERSION = 1
 export const SESSION_VERSION = 1
 export const ACCESS_TOKEN_MAX_AGE_MS = 60 * 60 * 1000 // 1 hour
@@ -54,4 +56,62 @@ export function isIRacePlanSyncEnabledForRequest(e2eCookieValue?: string | null)
     if (e2eCookieValue === '0') return false
   }
   return isIRacePlanSyncEnabled()
+}
+
+export type NewEventsDigestCadence = 'daily' | 'weekly'
+
+export interface NewEventsDigestConfig {
+  cadence: NewEventsDigestCadence
+  hour: number
+  dayOfWeek: number
+  timeZone: string
+}
+
+export const DEFAULT_NEW_EVENTS_DIGEST_CADENCE: NewEventsDigestCadence = 'daily'
+export const DEFAULT_NEW_EVENTS_DIGEST_HOUR = 16
+export const DEFAULT_NEW_EVENTS_DIGEST_DAY = 1
+
+function parseBoundedIntEnv(
+  rawValue: string | undefined,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  const trimmed = rawValue?.trim()
+  if (!trimmed || !/^-?\d+$/.test(trimmed)) return fallback
+  const parsed = Number.parseInt(trimmed, 10)
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) return fallback
+  return parsed === 0 ? 0 : parsed
+}
+
+/**
+ * Reads runtime configuration for scheduled Discord "New Events Discovered" digests.
+ * Defaults to a daily digest at 16:00 PT (4 PM PT, immediately after 00:00 UTC rollover in PST).
+ */
+export function getNewEventsDigestConfig(): NewEventsDigestConfig {
+  const rawCadence = process.env.NEW_EVENTS_DIGEST_CADENCE?.trim().toLowerCase()
+  const cadence: NewEventsDigestCadence =
+    rawCadence === 'weekly' || rawCadence === 'daily'
+      ? rawCadence
+      : DEFAULT_NEW_EVENTS_DIGEST_CADENCE
+
+  return {
+    cadence,
+    hour: parseBoundedIntEnv(
+      process.env.NEW_EVENTS_DIGEST_HOUR,
+      0,
+      23,
+      DEFAULT_NEW_EVENTS_DIGEST_HOUR
+    ),
+    dayOfWeek: parseBoundedIntEnv(
+      process.env.NEW_EVENTS_DIGEST_DAY,
+      0,
+      6,
+      DEFAULT_NEW_EVENTS_DIGEST_DAY
+    ),
+    timeZone: resolveTimeZone(
+      process.env.APP_TIMEZONE?.trim() || appTimeZone.trim(),
+      'America/Los_Angeles'
+    ),
+  }
 }

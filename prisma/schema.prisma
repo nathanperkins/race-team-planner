@@ -103,11 +103,14 @@ model Event {
   pinnedAt             DateTime?
   /// Optional short admin callout note displayed on pinned event cards (max 140 chars)
   pinNote              String?
+  /// Timestamp when this synced event was announced in a Discord discovery digest (null = pending)
+  discoveryNotifiedAt  DateTime?
   races                Race[]
   carClasses           CarClass[]   @relation("CarClassToEvent")
   raceResults          RaceResult[]
 
   @@index([pinnedAt, endTime])
+  @@index([discoveryNotifiedAt, endTime])
 }
 
 model Race {
