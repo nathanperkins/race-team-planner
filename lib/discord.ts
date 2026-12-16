@@ -25,6 +25,7 @@ import {
   formatSafeDiscordErrorMessage,
   getDiscordEmbedCharCount,
   isSafeDiscordId,
+  isSafeHttpUrl,
   parseDiscordErrorBody,
 } from './discord-utils'
 import { createLogger } from './logger'
@@ -924,12 +925,13 @@ export async function sendNewEventsNotification(
         ? '**New iRacing Event Discovered** 🏁'
         : `**${events.length} New iRacing Events Discovered** 🏁`
 
+    const singleEventUrl = events.length === 1 ? events[0].eventUrl?.trim() : ''
     const singleEventComponents =
-      events.length === 1
+      singleEventUrl && isSafeHttpUrl(singleEventUrl) && singleEventUrl.length <= 512
         ? [
             {
               type: 1,
-              components: [buildViewEventButton(events[0].eventUrl)],
+              components: [buildViewEventButton(singleEventUrl)],
             },
           ]
         : undefined

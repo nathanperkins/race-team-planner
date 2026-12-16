@@ -33,6 +33,8 @@ import {
 import { syncUpcomingIRacePlanLinks } from '@/lib/services/iraceplan-sync-service'
 import {
   findSeasonReplacementMatches,
+  resolveRaceWeekNum,
+  resolveSeasonId,
   resolveSeriesId,
   type ExistingDisappearedEventCandidate,
   type SeasonReplacementMatch,
@@ -1150,6 +1152,9 @@ async function syncEvents(
             durationMins: event.durationMins ?? null,
             tempValue: event.tempValue ?? null,
             precipChance: event.precipChance ?? null,
+            seriesId: resolveSeriesId({ seriesId: event.seriesId ?? null, externalId }),
+            seasonId: resolveSeasonId({ seasonId: event.seasonId ?? null, externalId }),
+            raceWeekNum: resolveRaceWeekNum({ raceWeekNum: event.raceWeekNum ?? null, externalId }),
             carClasses,
             eventUrl: `${baseUrl}/events?eventId=${savedEventId}`,
           }

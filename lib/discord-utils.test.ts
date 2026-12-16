@@ -1682,63 +1682,97 @@ describe('Discord Utils', () => {
       expect(buildNewEventEmbeds([], 'Test App')).toEqual([])
     })
 
-    it('builds detailed green embeds for 1-5 events with sorted classes, weather, duration, and capped race times', () => {
+    it('builds a shortened series-grouped embed even for a single event without timeslot or weather clutter', () => {
       const manyTimes = Array.from({ length: 8 }, (_, i) => new Date(Date.UTC(2027, 0, 16, i * 2)))
       const embeds = buildNewEventEmbeds(
         [
           makeEvent({
+            name: 'Production Endurance Challenge - 2027 Season 1 - Week 5',
+            seriesId: 575,
+            raceWeekNum: 5,
+            track: 'Autodromo Internazionale del Mugello',
+            trackConfig: 'Short',
             raceTimes: manyTimes,
-            durationMins: 150,
+            durationMins: 120,
+            carClasses: ['Toyota GR86', 'BMW M2', 'Mazda MX-5', 'Renault Clio'],
+            eventUrl: 'https://planner.example.com/events?eventId=ev-pec-5',
           }),
         ],
         'Race Team Planner'
       )
 
       expect(embeds).toHaveLength(1)
-      expect(embeds[0].title).toBe('🆕 24 Hours of Daytona')
-      expect(embeds[0].url).toBe('https://planner.example.com/events?eventId=ev-1')
+      expect(embeds[0].title).toBe('🆕 New Event Discovered')
+      expect(embeds[0].url).toBeUndefined()
       expect(embeds[0].color).toBe(0x2ecc71)
       expect(embeds[0].footer).toEqual({ text: 'Race Team Planner' })
       expect(embeds[0].timestamp).toBeDefined()
-      expect(embeds[0].description).toContain('📅 **Week:** 2027 Season 1 — Week 5')
-      expect(embeds[0].description).toContain('Daytona International Speedway (Road Course)')
-      expect(embeds[0].description).toContain('2h 30m')
-      expect(embeds[0].description).toContain('74°F, 10% Rain')
-      expect(embeds[0].description).toContain('...and 2 more')
-      // Classes sorted alphabetically
-      const gt3Idx = embeds[0].description.indexOf('• GT3')
-      const lmp2Idx = embeds[0].description.indexOf('• LMP2')
-      expect(gt3Idx).toBeGreaterThan(-1)
-      expect(lmp2Idx).toBeGreaterThan(gt3Idx)
+
+      const lines = embeds[0].description.split('\n')
+      expect(lines[0]).toBe(
+        '**Production Endurance Challenge** • 2h • BMW M2, Mazda MX-5, Renault Clio, Toyota GR86'
+      )
+      expect(lines[1]).toContain(
+        '• [Wk 5: Autodromo Internazionale del Mugello (Short)](https://planner.example.com/events?eventId=ev-pec-5)'
+      )
+      expect(lines[1]).toMatch(/— <t:\d+:D>$/)
+      expect(embeds[0].description).not.toMatch(/<t:\d+:F>/)
+      expect(embeds[0].description).not.toContain('74°F')
+      expect(embeds[0].description).not.toContain('Race Times')
     })
 
-    it('sorts detailed embeds (1-5 events) by week, earliest race time, and event name without mutating input', () => {
-      // 2026 Season 4 starts 2026-09-15T00:00:00Z (Week 1: Sep 15-21, Week 2: Sep 22-28, Week 3: Sep 29-Oct 5)
+    it('groups events by seriesId or normalized name chronologically without mutating input and supports duration ranges', () => {
       const unsorted = [
+        // Later series starting Week 3 (seriesId 300)
         makeEvent({
-          name: 'Week 3 Event',
+          name: 'Global Endurance - 2026 Season 4 - Week 3',
+          seriesId: 300,
+          raceWeekNum: 3,
+          track: 'Watkins Glen International',
+          trackConfig: 'Boot',
+          durationMins: 360,
+          carClasses: ['GT3', 'GTP'],
           startTime: new Date('2026-10-03T12:00:00Z'),
           raceTimes: [new Date('2026-10-03T12:00:00Z')],
+          eventUrl: 'https://planner.example.com/events?eventId=ges-3',
+        }),
+        // Earlier series (seriesId 575) with mixed durations (2h & 4h) and renamed week title
+        makeEvent({
+          name: 'PEC Renamed Special Edition - Week 2',
+          seriesId: 575,
+          raceWeekNum: 2,
+          track: 'Road Atlanta',
+          trackConfig: 'Full Course',
+          durationMins: 240,
+          carClasses: ['GR86', 'BMW M2'],
+          startTime: new Date('2026-09-25T12:00:00Z'),
+          raceTimes: [],
+          eventUrl: 'https://planner.example.com/events?eventId=pec-2',
         }),
         makeEvent({
-          name: 'Week 1 Later',
-          startTime: new Date('2026-09-19T18:00:00Z'),
-          raceTimes: [new Date('2026-09-19T18:00:00Z')],
-        }),
-        makeEvent({
-          name: 'Week 1 Tie Beta',
+          name: 'Production Endurance Challenge - 2026 Season 4 - Week 1',
+          seriesId: 575,
+          raceWeekNum: 1,
+          track: 'Sebring International Raceway',
+          trackConfig: 'International',
+          durationMins: 120,
+          carClasses: ['BMW M2', 'Mazda MX-5'],
           startTime: new Date('2026-09-18T12:00:00Z'),
           raceTimes: [new Date('2026-09-19T12:00:00Z'), new Date('2026-09-18T12:00:00Z')],
+          eventUrl: 'https://planner.example.com/events?eventId=pec-1',
         }),
+        // Fallback name-based grouping when seriesId is null
         makeEvent({
-          name: 'Week 1 Tie Alpha',
-          startTime: new Date('2026-09-18T12:00:00Z'),
-          raceTimes: [new Date('2026-09-18T12:00:00Z')],
-        }),
-        makeEvent({
-          name: 'Week 2 Event',
+          name: 'Club Prototype Cup - 2026 Season 4 - Week 2',
+          seriesId: null,
+          raceWeekNum: null,
+          track: 'Spa',
+          trackConfig: 'GP',
+          durationMins: 180,
+          carClasses: ['LMP2'],
           startTime: new Date('2026-09-26T12:00:00Z'),
-          raceTimes: [], // falls back to startTime
+          raceTimes: [new Date('2026-09-26T12:00:00Z')],
+          eventUrl: 'https://planner.example.com/events?eventId=cpc-2',
         }),
       ]
       const originalOrder = unsorted.map((e) => e.name)
@@ -1746,26 +1780,33 @@ describe('Discord Utils', () => {
       const embeds = buildNewEventEmbeds(unsorted, 'Race Team Planner')
 
       expect(unsorted.map((e) => e.name)).toEqual(originalOrder)
-      expect(embeds.map((e) => e.title)).toEqual([
-        '🆕 Week 1 Tie Alpha',
-        '🆕 Week 1 Tie Beta',
-        '🆕 Week 1 Later',
-        '🆕 Week 2 Event',
-        '🆕 Week 3 Event',
-      ])
-      expect(embeds[0].description).toContain('📅 **Week:** 2026 Season 4 — Week 1')
-      expect(embeds[1].description).toContain('📅 **Week:** 2026 Season 4 — Week 1')
-      expect(embeds[2].description).toContain('📅 **Week:** 2026 Season 4 — Week 1')
-      expect(embeds[3].description).toContain('📅 **Week:** 2026 Season 4 — Week 2')
-      expect(embeds[4].description).toContain('📅 **Week:** 2026 Season 4 — Week 3')
+      expect(embeds).toHaveLength(1)
+      expect(embeds[0].title).toBe('🆕 4 New Events Discovered')
+
+      const lines = embeds[0].description.split('\n')
+      // PEC series header reflects first event name, duration range, deduplicated sorted classes, and 2-week count
+      expect(lines[0]).toBe(
+        '**Production Endurance Challenge** • 2h–4h • BMW M2, GR86, Mazda MX-5 (2 weeks)'
+      )
+      expect(lines[1]).toContain('Wk 1: Sebring International Raceway (International)')
+      expect(lines[1]).toContain('• 2h')
+      expect(lines[2]).toContain('Wk 2: Road Atlanta (Full Course)')
+      expect(lines[2]).toContain('• 4h')
+      expect(lines[3]).toBe('')
+      expect(lines[4]).toBe('**Club Prototype Cup** • 3h • LMP2')
+      expect(lines[5]).toContain('Wk 2: Spa (GP)')
+      expect(lines[6]).toBe('')
+      expect(lines[7]).toBe('**Global Endurance** • 6h • GT3, GTP')
+      expect(lines[8]).toContain('Wk 3: Watkins Glen International (Boot)')
     })
 
-    it('derives the week from the earliest race time rather than a later startTime in detailed embeds', () => {
-      // Earliest raceTimes entry falls in Week 1 (Sep 21), while startTime is in Week 2 (Sep 22)
+    it('derives the week and chronological group order from the earliest race time rather than a later startTime', () => {
+      // Earliest raceTimes entry falls in 2026 S4 Week 1 (Sep 21), while startTime falls in Week 2 (Sep 22)
       const embeds = buildNewEventEmbeds(
         [
           makeEvent({
-            name: 'Boundary Event',
+            name: 'Boundary Series - 2026 Season 4',
+            raceWeekNum: null,
             startTime: new Date('2026-09-22T02:00:00Z'),
             raceTimes: [new Date('2026-09-22T02:00:00Z'), new Date('2026-09-21T22:00:00Z')],
           }),
@@ -1773,247 +1814,155 @@ describe('Discord Utils', () => {
         'Race Team Planner'
       )
 
-      expect(embeds[0].description).toContain('📅 **Week:** 2026 Season 4 — Week 1')
+      const expectedUnix = Math.floor(Date.parse('2026-09-21T22:00:00Z') / 1000)
+      expect(embeds[0].description).toContain('Wk 1: Daytona International Speedway (Road Course)')
+      expect(embeds[0].description).toContain(`<t:${expectedUnix}:D>`)
     })
 
-    it('handles pre-anchor dates and missing raceTimes gracefully in detailed embeds', () => {
-      const embeds = buildNewEventEmbeds(
-        [
-          makeEvent({
-            name: 'Post-Anchor Event',
-            startTime: new Date('2026-09-18T12:00:00Z'),
-            raceTimes: [new Date('2026-09-18T12:00:00Z')],
-          }),
-          makeEvent({
-            name: 'Pre-Anchor Later',
-            startTime: new Date('2024-11-10T12:00:00Z'),
-            raceTimes: [],
-          }),
-          makeEvent({
-            name: 'Pre-Anchor Earlier',
-            startTime: new Date('2024-06-01T12:00:00Z'),
-            raceTimes: [new Date('2024-06-01T12:00:00Z')],
-          }),
-        ],
-        'Race Team Planner'
-      )
-
-      expect(embeds.map((e) => e.title)).toEqual([
-        '🆕 Pre-Anchor Earlier',
-        '🆕 Pre-Anchor Later',
-        '🆕 Post-Anchor Event',
-      ])
-      expect(embeds[0].description).not.toContain('📅 **Week:**')
-      expect(embeds[1].description).not.toContain('📅 **Week:**')
-      expect(embeds[2].description).toContain('📅 **Week:** 2026 Season 4 — Week 1')
-    })
-
-    it('builds compact week-grouped digest embeds sorted by week, earliest race time, and name with blank-line separators', () => {
-      // Unsorted events across 3 weeks in 2026 Season 4
-      const events = [
+    it('paginates single huge series across chunks with (cont.) headers and never leaves orphaned headers', () => {
+      const largeSeriesRollout = Array.from({ length: 42 }, (_, i) =>
         makeEvent({
-          name: 'W3 Solo',
-          startTime: new Date('2026-10-03T14:00:00Z'),
-          raceTimes: [new Date('2026-10-03T14:00:00Z')],
-          eventUrl: 'https://planner.example.com/events?eventId=w3-1',
-        }),
-        makeEvent({
-          name: 'W1 Later',
-          startTime: new Date('2026-09-20T18:00:00Z'),
-          raceTimes: [new Date('2026-09-20T18:00:00Z')],
-          eventUrl: 'https://planner.example.com/events?eventId=w1-3',
-        }),
-        makeEvent({
-          name: 'W2 Beta',
-          startTime: new Date('2026-09-25T12:00:00Z'),
-          raceTimes: [], // falls back to startTime
-          eventUrl: 'https://planner.example.com/events?eventId=w2-2',
-        }),
-        makeEvent({
-          name: 'W1 Tie B',
-          startTime: new Date('2026-09-18T12:00:00Z'),
-          raceTimes: [new Date('2026-09-19T12:00:00Z'), new Date('2026-09-18T12:00:00Z')],
-          eventUrl: 'https://planner.example.com/events?eventId=w1-2',
-        }),
-        makeEvent({
-          name: 'W1 Tie A',
-          startTime: new Date('2026-09-18T12:00:00Z'),
-          raceTimes: [new Date('2026-09-18T12:00:00Z')],
-          eventUrl: 'https://planner.example.com/events?eventId=w1-1',
-        }),
-        makeEvent({
-          name: 'W2 Alpha',
-          startTime: new Date('2026-09-25T12:00:00Z'),
-          raceTimes: [new Date('2026-09-25T12:00:00Z')],
-          eventUrl: 'https://planner.example.com/events?eventId=w2-1',
-        }),
-      ]
-      const embeds = buildNewEventEmbeds(events, 'Race Team Planner')
-
-      expect(embeds).toHaveLength(1)
-      expect(embeds[0].title).toBe('🆕 6 New Events Discovered')
-      expect(embeds[0].color).toBe(0x2ecc71)
-
-      const desc = embeds[0].description
-      const lines = desc.split('\n')
-      // Starts directly with Week 1 header (no leading blank line)
-      expect(lines[0]).toBe('**2026 Season 4 — Week 1**')
-      expect(lines[1]).toContain('**[W1 Tie A](https://planner.example.com/events?eventId=w1-1)**')
-      expect(lines[2]).toContain('**[W1 Tie B](https://planner.example.com/events?eventId=w1-2)**')
-      expect(lines[3]).toContain('**[W1 Later](https://planner.example.com/events?eventId=w1-3)**')
-      // Blank line separator before Week 2
-      expect(lines[4]).toBe('')
-      expect(lines[5]).toBe('**2026 Season 4 — Week 2**')
-      expect(lines[6]).toContain('**[W2 Alpha](https://planner.example.com/events?eventId=w2-1)**')
-      expect(lines[7]).toContain('**[W2 Beta](https://planner.example.com/events?eventId=w2-2)**')
-      // Blank line separator before Week 3
-      expect(lines[8]).toBe('')
-      expect(lines[9]).toBe('**2026 Season 4 — Week 3**')
-      expect(lines[10]).toContain('**[W3 Solo](https://planner.example.com/events?eventId=w3-1)**')
-    })
-
-    it('paginates single huge week across chunks with (cont.) headers and never leaves orphaned headers', () => {
-      // Large season rollout in a single week triggers multi-chunk pagination
-      const largeRollout = Array.from({ length: 40 }, (_, i) =>
-        makeEvent({
-          name: `Long Season Rollout Endurance Championship Event Number ${String(i + 1).padStart(2, '0')}`,
-          track: 'Circuit de Spa-Francorchamps Grand Prix Endurance Layout',
+          name: `Long Season Rollout Endurance Series - 2027 Season 1 - Week ${i + 1}`,
+          seriesId: 777,
+          raceWeekNum: i + 1,
+          track: `Circuit de Spa-Francorchamps Grand Prix Endurance Layout Edition ${String(i + 1).padStart(2, '0')}`,
+          startTime: new Date(Date.UTC(2027, 0, 1 + i * 7, 12, 0)),
+          raceTimes: [new Date(Date.UTC(2027, 0, 1 + i * 7, 12, 0))],
           eventUrl: `https://planner.example.com/events?eventId=season-ev-${i + 1}`,
         })
       )
-      const chunkedEmbeds = buildNewEventEmbeds(largeRollout, 'Race Team Planner')
+      const chunkedEmbeds = buildNewEventEmbeds(largeSeriesRollout, 'Race Team Planner')
 
       expect(chunkedEmbeds.length).toBeGreaterThan(1)
-      expect(chunkedEmbeds[0].title).toBe('🆕 40 New Events Discovered')
-      expect(chunkedEmbeds[1].title).toBe('🆕 40 New Events Discovered (cont.)')
+      expect(chunkedEmbeds[0].title).toBe('🆕 42 New Events Discovered')
+      expect(chunkedEmbeds[1].title).toBe('🆕 42 New Events Discovered (cont.)')
 
-      expect(chunkedEmbeds[0].description.startsWith('**2027 Season 1 — Week 5**\n• ')).toBe(true)
       expect(
-        chunkedEmbeds[1].description.startsWith('**2027 Season 1 — Week 5 (cont.)**\n• ')
+        chunkedEmbeds[0].description.startsWith('**Long Season Rollout Endurance Series**')
+      ).toBe(true)
+      expect(
+        chunkedEmbeds[1].description.startsWith(
+          '**Long Season Rollout Endurance Series (cont.)**\n• '
+        )
       ).toBe(true)
 
       for (const embed of chunkedEmbeds) {
         expect(embed.description.length).toBeLessThanOrEqual(3800)
         expect(getDiscordEmbedCharCount(embed)).toBeLessThanOrEqual(6000)
         const nonEmptyLines = embed.description.split('\n').filter((line) => line.length > 0)
-        expect(nonEmptyLines[0]).toMatch(/^\*\*.+\*\*$/)
+        expect(nonEmptyLines[0]).toMatch(/^\*\*/)
         expect(nonEmptyLines[1]).toMatch(/^• /)
-        // Last line of every chunk must be an event line, never an orphaned header
         expect(nonEmptyLines[nonEmptyLines.length - 1]).toMatch(/^• /)
       }
     })
 
-    it('moves a new week header to the next chunk instead of leaving it orphaned at the end of a chunk', () => {
-      // Construct Week 1 events so chunk 1 lands right near 3770 chars —
-      // enough room for `\n\n**2026 Season 4 — Week 2**` (28 chars) alone,
-      // but NOT enough room for that header + Week 2's first event line.
-      const week1Events = Array.from({ length: 19 }, (_, i) =>
+    it('moves a new series header to the next chunk instead of leaving it orphaned at the end of a chunk', () => {
+      const firstSeriesEvents = Array.from({ length: 19 }, (_, i) =>
         makeEvent({
-          name: `Week 1 Endurance Event ${String(i + 1).padStart(2, '0')} ${'A'.repeat(30)}`,
-          track: 'Circuit de Spa-Francorchamps',
+          name: `Series One Endurance - 2026 Season 4 - Week ${i + 1}`,
+          seriesId: 101,
+          raceWeekNum: i + 1,
+          track: `Circuit de Spa-Francorchamps ${'A'.repeat(72)}`,
           trackConfig: 'Grand Prix',
-          startTime: new Date('2026-09-18T12:00:00Z'),
-          raceTimes: [new Date('2026-09-18T12:00:00Z')],
-          eventUrl: `https://planner.example.com/events?eventId=w1-${String(i + 1).padStart(2, '0')}`,
+          startTime: new Date(Date.UTC(2026, 8, 18 + i, 12, 0)),
+          raceTimes: [new Date(Date.UTC(2026, 8, 18 + i, 12, 0))],
+          eventUrl: `https://planner.example.com/events?eventId=s1-${String(i + 1).padStart(2, '0')}`,
         })
       )
-      const week2Event = makeEvent({
-        name: `Week 2 Opening Endurance Event ${'B'.repeat(50)}`,
-        track: 'Sebring International Raceway',
+      const secondSeriesEvent = makeEvent({
+        name: `Second Series Endurance - 2026 Season 4 - Week 1`,
+        seriesId: 202,
+        raceWeekNum: 1,
+        track: `Sebring International Raceway ${'B'.repeat(80)}`,
         trackConfig: 'International',
-        startTime: new Date('2026-09-25T12:00:00Z'),
-        raceTimes: [new Date('2026-09-25T12:00:00Z')],
-        eventUrl: 'https://planner.example.com/events?eventId=w2-01',
+        startTime: new Date('2026-11-01T12:00:00Z'),
+        raceTimes: [new Date('2026-11-01T12:00:00Z')],
+        eventUrl: 'https://planner.example.com/events?eventId=s2-01',
       })
 
-      const embeds = buildNewEventEmbeds([...week1Events, week2Event], 'Race Team Planner')
+      const embeds = buildNewEventEmbeds(
+        [...firstSeriesEvents, secondSeriesEvent],
+        'Race Team Planner'
+      )
 
-      // Verify chunk 1 actually had room for the bare header alone (proving naive chunking would have orphaned it)
       expect(embeds).toHaveLength(2)
-      const bareNextHeaderWithSep = '\n\n**2026 Season 4 — Week 2**'
-      expect(embeds[0].description.length + bareNextHeaderWithSep.length).toBeLessThanOrEqual(3800)
+      // Verify chunk 1 actually had space for the bare second header alone, proving naive chunking would orphan it
+      const bareSecondHeaderWithSep = '\n\n**Second Series Endurance** • 24h • GT3, LMP2'
+      expect(embeds[0].description.length + bareSecondHeaderWithSep.length).toBeLessThanOrEqual(
+        3800
+      )
 
-      // Yet Week 2 header must NOT be orphaned at the end of chunk 1
-      expect(embeds[0].description).not.toContain('**2026 Season 4 — Week 2**')
+      expect(embeds[0].description).not.toContain('**Second Series Endurance**')
       const chunk1Lines = embeds[0].description.split('\n')
-      expect(chunk1Lines).toHaveLength(20) // Week 1 header + all 19 Week 1 events
+      expect(chunk1Lines).toHaveLength(20)
       expect(chunk1Lines[chunk1Lines.length - 1]).toMatch(/^• /)
 
-      // And chunk 2 must start cleanly with Week 2's header paired with its first event
       const chunk2Lines = embeds[1].description.split('\n')
-      expect(chunk2Lines[0]).toBe('**2026 Season 4 — Week 2**')
-      expect(chunk2Lines[1]).toContain('Week 2 Opening Endurance Event')
-
-      for (const embed of embeds) {
-        expect(embed.description.length).toBeLessThanOrEqual(3800)
-        expect(getDiscordEmbedCharCount(embed)).toBeLessThanOrEqual(6000)
-      }
+      expect(chunk2Lines[0]).toBe('**Second Series Endurance** • 24h • GT3, LMP2')
+      expect(chunk2Lines[1]).toContain('Wk 1: Sebring International Raceway')
     })
 
-    it('falls back cleanly for pre-anchor dates, empty raceTimes, and invalid dates in compact digests', () => {
-      const events = [
-        makeEvent({
-          name: 'Modern Week 2',
-          startTime: new Date('2026-09-26T12:00:00Z'),
-          raceTimes: [new Date('2026-09-26T12:00:00Z')],
-        }),
-        makeEvent({
-          name: 'Legacy Late 2024',
-          startTime: new Date('2024-12-16T23:00:00Z'), // 1 hour before anchor
-          raceTimes: [],
-        }),
-        makeEvent({
-          name: 'Modern Week 1',
-          startTime: new Date('2026-09-18T12:00:00Z'),
-          raceTimes: [new Date('2026-09-18T12:00:00Z')],
-        }),
-        makeEvent({
-          name: 'Legacy Mid 2024',
-          startTime: new Date('2024-06-15T12:00:00Z'),
-          raceTimes: [new Date('2024-06-15T12:00:00Z')],
-        }),
-        makeEvent({
-          name: 'Modern Week 1 B',
-          startTime: new Date('2026-09-19T12:00:00Z'),
-          raceTimes: [],
-        }),
-        makeEvent({
-          name: 'Broken Date Event',
-          startTime: new Date('invalid'),
-          raceTimes: [],
-        }),
-      ]
+    it('orders pre-anchor, cross-year season rollovers, and invalid-date events cleanly with zero NaN tokens', () => {
+      const embeds = buildNewEventEmbeds(
+        [
+          makeEvent({
+            name: 'Broken Date Event',
+            startTime: new Date('invalid'),
+            raceTimes: [new Date('invalid')],
+            eventUrl: 'https://planner.example.com/events?eventId=broken',
+          }),
+          makeEvent({
+            name: 'Winter Endurance - 2027 Season 1 - Week 1',
+            seriesId: 500,
+            raceWeekNum: 1,
+            startTime: new Date('2026-12-18T12:00:00Z'),
+            raceTimes: [new Date('2026-12-18T12:00:00Z')],
+            eventUrl: 'https://planner.example.com/events?eventId=w-s1w1',
+          }),
+          makeEvent({
+            name: 'Pre-Anchor Classic',
+            startTime: new Date('2024-06-15T12:00:00Z'),
+            raceTimes: [new Date('2024-06-15T12:00:00Z')],
+            eventUrl: 'https://planner.example.com/events?eventId=pre-anchor',
+          }),
+          makeEvent({
+            name: 'Winter Endurance - 2026 Season 4 - Week 13',
+            seriesId: 500,
+            raceWeekNum: 13,
+            startTime: new Date('2026-12-11T12:00:00Z'),
+            raceTimes: [new Date('2026-12-11T12:00:00Z')],
+            eventUrl: 'https://planner.example.com/events?eventId=w-s4w13',
+          }),
+        ],
+        'Race Team Planner'
+      )
 
-      const embeds = buildNewEventEmbeds(events, 'Race Team Planner')
       expect(embeds).toHaveLength(1)
-
       const desc = embeds[0].description
-      expect(desc).not.toContain('<t:NaN:F>')
+      expect(desc).not.toContain('NaN')
 
-      const otherHeaderIdx = desc.indexOf('**Other**')
-      const legacyMidIdx = desc.indexOf('Legacy Mid 2024')
-      const legacyLateIdx = desc.indexOf('Legacy Late 2024')
-      const week1HeaderIdx = desc.indexOf('**2026 Season 4 — Week 1**')
-      const week2HeaderIdx = desc.indexOf('**2026 Season 4 — Week 2**')
-      const unscheduledHeaderIdx = desc.indexOf('**Unscheduled**')
-      const brokenEventIdx = desc.indexOf('Broken Date Event')
+      const preIdx = desc.indexOf('**Pre-Anchor Classic**')
+      const winterIdx = desc.indexOf('**Winter Endurance**')
+      const s4w13Idx = desc.indexOf('eventId=w-s4w13')
+      const s1w1Idx = desc.indexOf('eventId=w-s1w1')
+      const brokenIdx = desc.indexOf('**Broken Date Event**')
 
-      expect(otherHeaderIdx).toBe(0)
-      expect(legacyMidIdx).toBeGreaterThan(otherHeaderIdx)
-      expect(legacyLateIdx).toBeGreaterThan(legacyMidIdx)
-      expect(week1HeaderIdx).toBeGreaterThan(legacyLateIdx)
-      expect(week2HeaderIdx).toBeGreaterThan(week1HeaderIdx)
-      expect(unscheduledHeaderIdx).toBeGreaterThan(week2HeaderIdx)
-      expect(brokenEventIdx).toBeGreaterThan(unscheduledHeaderIdx)
+      expect(preIdx).toBe(0)
+      expect(winterIdx).toBeGreaterThan(preIdx)
+      expect(s4w13Idx).toBeGreaterThan(winterIdx)
+      expect(s1w1Idx).toBeGreaterThan(s4w13Idx)
+      expect(brokenIdx).toBeGreaterThan(s1w1Idx)
+      expect(desc).toContain('— Unscheduled')
     })
 
-    it('clamps detailed embed title to <= 256 chars and description to <= 4096 chars', () => {
+    it('clamps oversized series names, tracks, 120 car classes, and unsafe URLs under Discord limits', () => {
       const embeds = buildNewEventEmbeds(
         [
           makeEvent({
             name: 'N'.repeat(400),
             track: 'T'.repeat(500),
             carClasses: Array.from({ length: 120 }, (_, i) => `Car Class ${i} ${'X'.repeat(50)}`),
+            eventUrl: 'javascript:alert(1)',
           }),
         ],
         'Race Team Planner'
@@ -2021,132 +1970,147 @@ describe('Discord Utils', () => {
 
       expect(embeds).toHaveLength(1)
       expect(embeds[0].title.length).toBeLessThanOrEqual(256)
-      expect(embeds[0].title.endsWith('...')).toBe(true)
-      expect(embeds[0].description.length).toBeLessThanOrEqual(4096)
-      expect(embeds[0].description.endsWith('...')).toBe(true)
+      expect(embeds[0].description.length).toBeLessThanOrEqual(3800)
       expect(getDiscordEmbedCharCount(embeds[0])).toBeLessThanOrEqual(6000)
+      expect(embeds[0].description).toContain('...and ')
+      expect(embeds[0].description).not.toContain('javascript:')
     })
 
-    it('orders double-digit weeks numerically and handles cross-year season rollover in both detailed and compact modes', () => {
-      // 2026 Season 4 starts 2026-09-15T00:00:00Z; 2027 Season 1 starts 2026-12-15T00:00:00Z
-      const weekRolloverEvents = [
-        makeEvent({
-          name: '2027 S1 W1 Kickoff',
-          startTime: new Date('2026-12-18T12:00:00Z'),
-          raceTimes: [new Date('2026-12-18T12:00:00Z')],
-        }),
-        makeEvent({
-          name: '2026 S4 W10 Endurance',
-          startTime: new Date('2026-11-20T12:00:00Z'),
-          raceTimes: [new Date('2026-11-20T12:00:00Z')],
-        }),
-        makeEvent({
-          name: '2026 S4 W13 Finale',
-          startTime: new Date('2026-12-11T12:00:00Z'),
-          raceTimes: [new Date('2026-12-11T12:00:00Z')],
-        }),
-        makeEvent({
-          name: '2026 S4 W2 Early',
-          startTime: new Date('2026-09-25T12:00:00Z'),
-          raceTimes: [new Date('2026-09-25T12:00:00Z')],
-        }),
-        makeEvent({
-          name: '2026 S4 W12 Penultimate',
-          startTime: new Date('2026-12-04T12:00:00Z'),
-          raceTimes: [new Date('2026-12-04T12:00:00Z')],
-        }),
-      ]
-
-      // Detailed mode (5 events)
-      const detailedEmbeds = buildNewEventEmbeds(weekRolloverEvents, 'Race Team Planner')
-      expect(detailedEmbeds.map((e) => e.title)).toEqual([
-        '🆕 2026 S4 W2 Early',
-        '🆕 2026 S4 W10 Endurance',
-        '🆕 2026 S4 W12 Penultimate',
-        '🆕 2026 S4 W13 Finale',
-        '🆕 2027 S1 W1 Kickoff',
-      ])
-      expect(detailedEmbeds[0].description).toContain('📅 **Week:** 2026 Season 4 — Week 2')
-      expect(detailedEmbeds[1].description).toContain('📅 **Week:** 2026 Season 4 — Week 10')
-      expect(detailedEmbeds[2].description).toContain('📅 **Week:** 2026 Season 4 — Week 12')
-      expect(detailedEmbeds[3].description).toContain('📅 **Week:** 2026 Season 4 — Week 13')
-      expect(detailedEmbeds[4].description).toContain('📅 **Week:** 2027 Season 1 — Week 1')
-
-      // Compact digest mode (6 events)
-      const compactEmbeds = buildNewEventEmbeds(
+    it('preserves Unscheduled suffix and drops oversized links instead of mid-chopping URLs under tight char budgets', () => {
+      const longTitle = 'T'.repeat(2048)
+      const longUrl = `https://members.iracing.com/events/${'a'.repeat(3850)}`
+      const embeds = buildNewEventEmbeds(
         [
-          ...weekRolloverEvents,
           makeEvent({
-            name: '2027 S1 W1 Second Event',
-            startTime: new Date('2026-12-19T12:00:00Z'),
-            raceTimes: [new Date('2026-12-19T12:00:00Z')],
+            name: `Endurance Series ${'Z'.repeat(200)}`,
+            track: 'Spa-Francorchamps',
+            raceWeekNum: 4,
+            startTime: new Date('invalid'),
+            raceTimes: [],
+            eventUrl: longUrl,
+          }),
+        ],
+        longTitle
+      )
+
+      expect(embeds).toHaveLength(1)
+      expect(embeds[0].description.length).toBeLessThanOrEqual(3800)
+      expect(getDiscordEmbedCharCount(embeds[0])).toBeLessThanOrEqual(6000)
+      expect(embeds[0].description).toContain('Unscheduled')
+      expect(embeds[0].description).not.toContain('https://members.iracing.com/events/')
+      expect(embeds[0].description).not.toMatch(/\]\(https?:\/\/[^)]*$/)
+    })
+
+    it('sanitizes markdown metacharacters, handles blank fallbacks, deduplicates classes case-insensitively, and compares unclamped series names', () => {
+      const longPrefix = `Series ${'A'.repeat(130)}`
+      const embeds = buildNewEventEmbeds(
+        [
+          makeEvent({
+            name: 'IMSA [Special]\r\nEndurance',
+            track: '   ',
+            trackConfig: '\t',
+            carClasses: ['gt3', 'GT3', 'LMP2 [Pro]\nEvo'],
+            raceWeekNum: 1,
+            eventUrl: 'https://example.com/events/1(test)',
+          }),
+          makeEvent({
+            name: '   ',
+            track: 'Watkins [Glen]',
+            trackConfig: 'Boot\r\nLayout',
+            carClasses: [],
+            raceWeekNum: 2,
+          }),
+          makeEvent({
+            seriesId: 999,
+            name: longPrefix,
+            track: 'Monza',
+            carClasses: ['GTP'],
+            startTime: new Date('invalid'),
+            raceTimes: [],
+            raceWeekNum: null,
+          }),
+          makeEvent({
+            seriesId: 999,
+            name: 'Special Finale Shootout',
+            track: 'Imola',
+            carClasses: ['GTP'],
+            startTime: new Date('invalid'),
+            raceTimes: [],
+            raceWeekNum: null,
           }),
         ],
         'Race Team Planner'
       )
-      expect(compactEmbeds).toHaveLength(1)
-      const headers = compactEmbeds[0].description
-        .split('\n')
-        .filter((line) => line.startsWith('**') && line.endsWith('**'))
-      expect(headers).toEqual([
-        '**2026 Season 4 — Week 2**',
-        '**2026 Season 4 — Week 10**',
-        '**2026 Season 4 — Week 12**',
-        '**2026 Season 4 — Week 13**',
-        '**2027 Season 1 — Week 1**',
-      ])
+
+      expect(embeds).toHaveLength(1)
+      const desc = embeds[0].description
+      const imsaHeader = desc.split('\n')[0]
+      expect(imsaHeader).toBe('**IMSA [Special] Endurance** • 24h • gt3, LMP2 [Pro] Evo')
+      expect(imsaHeader.match(/gt3/gi)).toHaveLength(1)
+      expect(desc).toContain('[Wk 1: TBA](https://example.com/events/1%28test%29)')
+      expect(desc).toContain('**Untitled Series** • 24h\n')
+      expect(desc).toContain('Watkins \\[Glen\\] (Boot Layout)')
+      expect(desc).toContain('[Monza (Road Course)]')
+      expect(desc).toContain('[Special Finale Shootout: Imola (Road Course)]')
+      expect(desc).toContain('Unscheduled')
     })
 
-    it('handles invalid dates and mixed [invalid, valid] raceTimes cleanly in detailed embeds', () => {
-      const validTime = new Date('2026-09-18T12:00:00Z')
-      const validUnix = Math.floor(validTime.getTime() / 1000)
-
+    it('handles invalid durations, non-positive week numbers, mixed raceTimes, and cross-year week numbers without mutating invalid counts', () => {
       const embeds = buildNewEventEmbeds(
         [
           makeEvent({
-            name: 'Invalid Only Event',
+            name: 'Mixed Schedule Cup',
+            track: 'Sebring',
+            durationMins: 0,
+            raceWeekNum: 0,
+            raceTimes: [new Date('invalid'), new Date('2026-06-14T13:00:00Z')],
+          }),
+          makeEvent({
+            name: 'Mixed Schedule Cup',
+            track: 'Daytona',
+            durationMins: -60,
+            raceWeekNum: -1,
             startTime: new Date('invalid'),
             raceTimes: [new Date('invalid')],
           }),
           makeEvent({
-            name: 'Mixed RaceTimes Event',
-            startTime: new Date('2026-09-26T12:00:00Z'), // Week 2 fallback should not be used
-            raceTimes: [new Date('invalid'), validTime],
+            name: 'Fraction Cup',
+            track: 'Interlagos',
+            durationMins: 90.4,
+            raceWeekNum: 2,
+          }),
+          makeEvent({
+            name: 'Invalid Duration Cup',
+            track: 'Suzuka',
+            durationMins: Number.NaN,
+            raceWeekNum: 3,
+          }),
+          makeEvent({
+            name: 'Cross Year Trophy',
+            track: 'Road Atlanta',
+            raceWeekNum: null,
+            raceTimes: [new Date('2026-12-09T14:00:00Z')],
+          }),
+          makeEvent({
+            name: 'Cross Year Trophy',
+            track: 'Brands Hatch',
+            raceWeekNum: null,
+            raceTimes: [new Date('2026-12-16T14:00:00Z')],
           }),
         ],
         'Race Team Planner'
       )
 
-      expect(embeds).toHaveLength(2)
-      // Valid event sorts before invalid-date event
-      expect(embeds[0].title).toBe('🆕 Mixed RaceTimes Event')
-      expect(embeds[0].description).toContain('📅 **Week:** 2026 Season 4 — Week 1')
-      expect(embeds[0].description).toContain(`• <t:${validUnix}:F>`)
-      expect(embeds[0].description).not.toContain('<t:NaN:F>')
-
-      // Invalid-only event omits Week line and Race Times section with no NaN timestamps
-      expect(embeds[1].title).toBe('🆕 Invalid Only Event')
-      expect(embeds[1].description).not.toContain('📅 **Week:**')
-      expect(embeds[1].description).not.toContain('🕐 **Race Times:**')
-      expect(embeds[1].description).not.toContain('<t:NaN:F>')
-    })
-
-    it('clamps oversized single compact digest lines to stay within Discord description and total embed limits', () => {
-      const events = Array.from({ length: 6 }, (_, i) =>
-        makeEvent({
-          name: `Huge Event ${i + 1} ${'X'.repeat(300)}`,
-          track: 'T'.repeat(500),
-          carClasses: Array.from({ length: 150 }, (__, c) => `Class ${c} ${'C'.repeat(30)}`),
-          eventUrl: `https://planner.example.com/events?eventId=huge-${i + 1}`,
-        })
-      )
-
-      const embeds = buildNewEventEmbeds(events, 'Race Team Planner')
-      expect(embeds.length).toBeGreaterThan(1)
-      for (const embed of embeds) {
-        expect(embed.description.length).toBeLessThanOrEqual(3800)
-        expect(getDiscordEmbedCharCount(embed)).toBeLessThanOrEqual(6000)
-      }
+      const desc = embeds.map((e) => e.description).join('\n')
+      expect(desc).toContain('Mixed Schedule Cup')
+      expect(desc).toContain('(2 events)')
+      expect(desc).toContain('1h 30m')
+      expect(desc).not.toContain('NaN')
+      expect(desc).not.toContain('Wk 0:')
+      expect(desc).not.toContain('Wk -1:')
+      expect(desc).toContain('— Unscheduled')
+      expect(desc).toContain('Wk 13: Road Atlanta')
+      expect(desc).toContain('Wk 1: Brands Hatch')
     })
   })
 

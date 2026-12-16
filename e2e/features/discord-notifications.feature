@@ -1,31 +1,31 @@
 Feature: Discord notifications
 
-  Scenario: New events announcement uses detailed per-event embeds sorted by iRacing week for up to 5 events
-    Given 3 newly discovered events scheduled across multiple iRacing weeks in unsorted order
+  Scenario: New events announcement uses shortened series-grouped format even for single-event drops
+    Given a single newly discovered upcoming event with multiple race timeslots and car classes
     When the new events Discord announcement is built
-    Then it produces 3 detailed embeds ordered chronologically by iRacing week, earliest race time, and event name
-    And each detailed new event embed includes its iRacing Week label, track, race times, car classes, and event link
+    Then it produces a single shortened series-grouped embed listing duration and sorted car classes on the header
+    And the embed links the week and track with date only while omitting individual race timeslots
     And every generated Discord embed stays within Discord character limits
 
-  Scenario: New events announcement switches to a week-grouped compact digest for more than 5 events
-    Given 7 newly discovered events spanning multiple iRacing weeks in unsorted order
+  Scenario: Multi-series season rollout groups events by series chronologically with shared metadata and clickable week bullets
+    Given 7 newly discovered events spanning multiple series and weeks in unsorted order
     When the new events Discord announcement is built
-    Then it produces a compact week-grouped digest embed with bold week headers separated by blank lines
-    And the compact digest lists all 7 events in chronological week order with clickable links
+    Then it groups the events under bold series headers ordered chronologically with duration, sorted car classes, and week counts
+    And each series lists its weeks chronologically as clickable bullets without individual race timeslots
     And every generated Discord embed stays within Discord character limits
 
-  Scenario: Large multi-week new events rollout splits across continuation embeds with no orphaned week headers
-    Given a large multi-week rollout of 45 newly discovered events
+  Scenario: Large multi-series new events rollout splits across continuation embeds with no orphaned series headers
+    Given a large multi-week rollout of 45 newly discovered events across a full season
     When the new events Discord announcement is built
-    Then it splits across multiple continuation embeds with no orphaned week headers
-    And any week spanning an embed boundary repeats its bold header with "(cont.)"
+    Then it splits across multiple continuation embeds with no orphaned series headers
+    And any series spanning an embed boundary repeats its bold header with "(cont.)"
     And all 45 events appear in the digest while staying within Discord character limits
 
-  Scenario: New events announcement handles cross-year season rollovers and unusual or invalid dates gracefully
+  Scenario: New events announcement handles cross-year season rollovers, pre-anchor dates, and invalid dates gracefully
     Given newly discovered events spanning a cross-year season rollover alongside a pre-anchor date and an invalid date
     When the new events Discord announcement is built
     Then the cross-year rollover sorts chronologically from Season 4 Week 13 into next year's Season 1 Week 1
-    And the pre-anchor and invalid-date events are grouped safely under "Other" and "Unscheduled" with no NaN timestamps
+    And the pre-anchor and invalid-date events render safely with "Unscheduled" last and no NaN timestamps
 
   Scenario: Event thread overview includes sporting pit rules when known and omits them when unset
     Given an event thread payload with timeslots, car classes, and assigned teams
