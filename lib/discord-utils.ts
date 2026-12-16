@@ -1301,13 +1301,17 @@ export interface NewEventNotificationData {
   durationMins?: number | null
   tempValue?: number | null
   precipChance?: number | null
+  seriesId?: number | null
+  seasonId?: number | null
+  raceWeekNum?: number | null
   carClasses: string[]
   eventUrl: string
 }
 
-const MAX_DETAILED_NEW_EVENTS = 5
-const MAX_DISPLAYED_RACE_TIMES = 6
 const MAX_NEW_EVENT_DIGEST_CHUNK_LENGTH = 3800
+const MAX_SERIES_HEADER_NAME_LENGTH = 120
+const MAX_SERIES_HEADER_CLASSES_LENGTH = 240
+const MAX_SERIES_EVENT_TRACK_LENGTH = 160
 const DISCORD_MAX_EMBED_TITLE_LENGTH = 256
 const DISCORD_MAX_EMBED_DESCRIPTION_LENGTH = 4096
 const DISCORD_MAX_EMBED_FIELD_NAME_LENGTH = 256
@@ -1348,9 +1352,32 @@ function clampDiscordText(text: string, maxLength: number): string {
   return `${text.slice(0, maxLength - 3)}...`
 }
 
+function sanitizeSingleLineText(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim()
+}
+
+function escapeDiscordLinkLabel(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]')
+}
+
+function clampEscapedDiscordLinkLabel(rawLabel: string, maxEscapedLength: number): string {
+  if (maxEscapedLength <= 0) return ''
+  let maxRaw = Math.min(rawLabel.length, maxEscapedLength)
+  while (maxRaw > 0) {
+    const candidate = clampDiscordText(rawLabel, maxRaw)
+    const escaped = escapeDiscordLinkLabel(candidate)
+    if (escaped.length <= maxEscapedLength) {
+      return escaped
+    }
+    maxRaw -= Math.max(1, escaped.length - maxEscapedLength)
+  }
+  return ''
+}
+
 function formatEventDuration(minutes: number): string {
-  const hours = Math.floor(minutes / 60)
-  const mins = minutes % 60
+  const rounded = Math.round(minutes)
+  const hours = Math.floor(rounded / 60)
+  const mins = rounded % 60
   if (hours > 0 && mins > 0) return `${hours}h ${mins}m`
   if (hours > 0) return `${hours}h`
   return `${mins}m`
@@ -1361,14 +1388,23 @@ interface PreparedNewEvent {
   sortedRaceTimes: Date[]
   earliestRaceTime: Date
   seasonInfo: IracingSeasonInfo | null
-  weekKey: string
-  weekLabel: string
+  displayWeekNum: number | null
+  seriesKey: string
+  seriesName: string
 }
 
-interface DigestWeekGroup {
+interface DigestSeriesGroup {
   key: string
-  label: string
-  lines: string[]
+  seriesName: string
+  buildHeader: (maxHeaderLen: number) => string
+  buildContinuedHeader: (maxHeaderLen: number) => string
+  formatLines: Array<(maxLineLength: number) => string>
+}
+
+function extractNotificationSeriesName(eventName: string): string {
+  const singleLine = sanitizeSingleLineText(eventName)
+  if (!singleLine) return 'Untitled Series'
+  return normalizeSeriesName(singleLine) || singleLine
 }
 
 function resolveNewEventSeasonInfo(date: Date): IracingSeasonInfo | null {
@@ -1382,62 +1418,49 @@ function resolveNewEventSeasonInfo(date: Date): IracingSeasonInfo | null {
   }
 }
 
-function formatIracingWeekLabel(seasonInfo: IracingSeasonInfo): string {
-  return `${seasonInfo.seasonYear} Season ${seasonInfo.seasonQuarter} — Week ${seasonInfo.raceWeek}`
-}
-
 function prepareNewEvent(event: NewEventNotificationData): PreparedNewEvent {
   const validRaceTimes = event.raceTimes.filter((time) => !Number.isNaN(time.getTime()))
   const rawTimes = validRaceTimes.length > 0 ? validRaceTimes : [event.startTime]
   const sortedRaceTimes = [...rawTimes].sort((a, b) => a.getTime() - b.getTime())
   const earliestRaceTime = sortedRaceTimes[0]
   const seasonInfo = resolveNewEventSeasonInfo(earliestRaceTime)
+  const displayWeekNum =
+    typeof event.raceWeekNum === 'number' &&
+    Number.isSafeInteger(event.raceWeekNum) &&
+    event.raceWeekNum > 0
+      ? event.raceWeekNum
+      : (seasonInfo?.raceWeek ?? null)
+  const seriesName = extractNotificationSeriesName(event.name)
+  const seriesKey =
+    typeof event.seriesId === 'number' && Number.isSafeInteger(event.seriesId) && event.seriesId > 0
+      ? `series:${event.seriesId}`
+      : `name:${seriesName.toLowerCase()}`
 
-  if (seasonInfo) {
-    return {
-      event,
-      sortedRaceTimes,
-      earliestRaceTime,
-      seasonInfo,
-      weekKey: `${seasonInfo.seasonYear}-S${seasonInfo.seasonQuarter}-W${seasonInfo.raceWeek}`,
-      weekLabel: formatIracingWeekLabel(seasonInfo),
-    }
-  }
-
-  const hasValidDate = !Number.isNaN(earliestRaceTime.getTime())
   return {
     event,
     sortedRaceTimes,
     earliestRaceTime,
-    seasonInfo: null,
-    weekKey: hasValidDate ? 'other-pre-anchor' : 'other-unscheduled',
-    weekLabel: hasValidDate ? 'Other' : 'Unscheduled',
+    seasonInfo,
+    displayWeekNum,
+    seriesKey,
+    seriesName,
   }
 }
 
 function comparePreparedNewEvents(a: PreparedNewEvent, b: PreparedNewEvent): number {
   const aTime = a.earliestRaceTime.getTime()
   const bTime = b.earliestRaceTime.getTime()
+  const aSort = Number.isNaN(aTime) ? Number.POSITIVE_INFINITY : aTime
+  const bSort = Number.isNaN(bTime) ? Number.POSITIVE_INFINITY : bTime
 
-  const aWeekSort = a.seasonInfo
-    ? a.seasonInfo.weekStart.getTime()
-    : Number.isNaN(aTime)
-      ? Number.POSITIVE_INFINITY
-      : aTime
-  const bWeekSort = b.seasonInfo
-    ? b.seasonInfo.weekStart.getTime()
-    : Number.isNaN(bTime)
-      ? Number.POSITIVE_INFINITY
-      : bTime
-
-  if (aWeekSort !== bWeekSort) {
-    return aWeekSort - bWeekSort
+  if (aSort !== bSort) {
+    return aSort - bSort
   }
 
-  const aEarliestSort = Number.isNaN(aTime) ? Number.POSITIVE_INFINITY : aTime
-  const bEarliestSort = Number.isNaN(bTime) ? Number.POSITIVE_INFINITY : bTime
-  if (aEarliestSort !== bEarliestSort) {
-    return aEarliestSort - bEarliestSort
+  const aWeek = a.displayWeekNum ?? Number.POSITIVE_INFINITY
+  const bWeek = b.displayWeekNum ?? Number.POSITIVE_INFINITY
+  if (aWeek !== bWeek) {
+    return aWeek - bWeek
   }
 
   return (
@@ -1446,46 +1469,196 @@ function comparePreparedNewEvents(a: PreparedNewEvent, b: PreparedNewEvent): num
   )
 }
 
-function formatCompactNewEventLine(prepared: PreparedNewEvent): string {
-  const { event, earliestRaceTime } = prepared
-  const trackLabel = event.trackConfig ? `${event.track} (${event.trackConfig})` : event.track
-  const parts = [`• **[${event.name}](${event.eventUrl})**`, trackLabel]
-  if (!Number.isNaN(earliestRaceTime.getTime())) {
-    const unix = Math.floor(earliestRaceTime.getTime() / 1000)
-    parts.push(`<t:${unix}:F>`)
+function formatSeriesHeaderClasses(events: readonly PreparedNewEvent[]): string | null {
+  const classByLower = new Map<string, string>()
+  for (const entry of events) {
+    for (const rawClass of entry.event.carClasses) {
+      const cleaned = sanitizeSingleLineText(rawClass)
+      if (!cleaned) continue
+      const key = cleaned.toLowerCase()
+      if (!classByLower.has(key)) {
+        classByLower.set(key, cleaned)
+      }
+    }
   }
-  if (typeof event.durationMins === 'number' && event.durationMins > 0) {
-    parts.push(formatEventDuration(event.durationMins))
+
+  const sortedClasses = Array.from(classByLower.values()).sort(
+    (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || a.localeCompare(b, 'en')
+  )
+  if (sortedClasses.length === 0) return null
+
+  const included: string[] = []
+  let currentLength = 0
+
+  for (let i = 0; i < sortedClasses.length; i += 1) {
+    const className = sortedClasses[i]
+    const separatorLength = included.length > 0 ? 2 : 0
+    const remainingAfterThis = sortedClasses.length - (i + 1)
+    const overflowReserve =
+      remainingAfterThis > 0 ? `, ...and ${remainingAfterThis} more`.length : 0
+
+    if (
+      included.length > 0 &&
+      currentLength + separatorLength + className.length + overflowReserve >
+        MAX_SERIES_HEADER_CLASSES_LENGTH
+    ) {
+      const remaining = sortedClasses.length - i
+      included.push(`...and ${remaining} more`)
+      break
+    }
+
+    const boundedClass =
+      included.length === 0
+        ? clampDiscordText(className, MAX_SERIES_HEADER_CLASSES_LENGTH - overflowReserve)
+        : className
+    included.push(boundedClass)
+    currentLength += separatorLength + boundedClass.length
   }
-  const sortedClasses = [...event.carClasses].sort()
-  if (sortedClasses.length > 0) {
-    parts.push(sortedClasses.join(', '))
+
+  return included.join(', ')
+}
+
+function formatSeriesHeaderDuration(events: readonly PreparedNewEvent[]): {
+  label: string | null
+  hasMixedDurations: boolean
+} {
+  const durations = new Set<number>()
+  for (const entry of events) {
+    const mins = entry.event.durationMins
+    if (typeof mins === 'number' && Number.isFinite(mins)) {
+      const rounded = Math.round(mins)
+      if (rounded > 0) {
+        durations.add(rounded)
+      }
+    }
   }
-  return parts.join(' • ')
+  if (durations.size === 0) {
+    return { label: null, hasMixedDurations: false }
+  }
+  const sorted = Array.from(durations).sort((a, b) => a - b)
+  if (sorted.length === 1) {
+    return { label: formatEventDuration(sorted[0]), hasMixedDurations: false }
+  }
+  return {
+    label: `${formatEventDuration(sorted[0])}–${formatEventDuration(sorted[sorted.length - 1])}`,
+    hasMixedDurations: true,
+  }
+}
+
+function formatSeriesEventLine(
+  prepared: PreparedNewEvent,
+  rawSeriesName: string,
+  includePerEventDuration: boolean,
+  maxLineLength: number
+): string {
+  const { event, earliestRaceTime, displayWeekNum } = prepared
+  const cleanTrack = sanitizeSingleLineText(event.track) || 'TBA'
+  const cleanConfig = event.trackConfig ? sanitizeSingleLineText(event.trackConfig) : ''
+  const rawTrack = cleanConfig ? `${cleanTrack} (${cleanConfig})` : cleanTrack
+  const trackLabel = clampDiscordText(rawTrack, MAX_SERIES_EVENT_TRACK_LENGTH)
+
+  let labelText: string
+  if (displayWeekNum !== null) {
+    labelText = `Wk ${displayWeekNum}: ${trackLabel}`
+  } else {
+    const rawEventName = sanitizeSingleLineText(event.name)
+    const normalizedEventSeries = extractNotificationSeriesName(rawEventName)
+    labelText =
+      rawEventName &&
+      rawEventName.toLowerCase() !== rawSeriesName.toLowerCase() &&
+      normalizedEventSeries.toLowerCase() !== rawSeriesName.toLowerCase()
+        ? `${clampDiscordText(rawEventName, 100)}: ${trackLabel}`
+        : trackLabel
+  }
+
+  const dateLabel = !Number.isNaN(earliestRaceTime.getTime())
+    ? `<t:${Math.floor(earliestRaceTime.getTime() / 1000)}:D>`
+    : 'Unscheduled'
+
+  const roundedDuration =
+    typeof event.durationMins === 'number' && Number.isFinite(event.durationMins)
+      ? Math.round(event.durationMins)
+      : 0
+  const durationSuffix =
+    includePerEventDuration && roundedDuration > 0
+      ? ` • ${formatEventDuration(roundedDuration)}`
+      : ''
+
+  const prefix = '• '
+  const suffix = ` — ${dateLabel}${durationSuffix}`
+  const trimmedUrl = typeof event.eventUrl === 'string' ? event.eventUrl.trim() : ''
+
+  if (isSafeHttpUrl(trimmedUrl)) {
+    const safeUrl = toSafeDiscordMarkdownUrl(trimmedUrl)
+    const linkOverhead = '[]('.length + safeUrl.length + ')'.length
+    const labelBudget = maxLineLength - prefix.length - suffix.length - linkOverhead
+    if (labelBudget >= 8) {
+      const safeLabel = clampEscapedDiscordLinkLabel(labelText, labelBudget)
+      if (safeLabel.length > 0) {
+        return `${prefix}[${safeLabel}](${safeUrl})${suffix}`
+      }
+    }
+  }
+
+  if (prefix.length + suffix.length < maxLineLength) {
+    const plainBudget = maxLineLength - prefix.length - suffix.length
+    const plainLabel = clampDiscordText(labelText, plainBudget)
+    return `${prefix}${plainLabel}${suffix}`
+  }
+
+  return clampDiscordText(`${prefix}${labelText}${suffix}`, maxLineLength)
+}
+
+function formatBoldSeriesHeader(
+  seriesName: string,
+  metaParts: readonly string[],
+  countSuffix: string | null,
+  maxHeaderLen: number
+): string {
+  const fullBold = `**${seriesName}**`
+  const metaJoined = metaParts.length > 0 ? ` • ${metaParts.join(' • ')}` : ''
+  const trailing = `${metaJoined}${countSuffix ? ` ${countSuffix}` : ''}`
+  const full = `${fullBold}${trailing}`
+  if (full.length <= maxHeaderLen) {
+    return full
+  }
+  const availableWithBold = maxHeaderLen - 4
+  if (availableWithBold <= 0) {
+    return clampDiscordText(seriesName, maxHeaderLen)
+  }
+  if (fullBold.length + 1 <= maxHeaderLen && trailing.length > 0) {
+    const clampedTrailing = clampDiscordText(trailing, maxHeaderLen - fullBold.length)
+    return `${fullBold}${clampedTrailing}`
+  }
+  return `**${clampDiscordText(seriesName, availableWithBold)}**`
 }
 
 /**
- * Chunks week-grouped digest lines into embed descriptions within `maxLength`.
- * Pairs every week header atomically with at least its first event line so a
- * chunk never ends with an orphaned header, and repeats the week header with
- * `(cont.)` when a single week spans multiple chunks.
+ * Chunks series-grouped digest sections into embed descriptions within `maxLength`.
+ * Pairs every series header atomically with at least its first event bullet so a
+ * chunk never ends with an orphaned header, and repeats the bold series name with
+ * `(cont.)` when a single series spans multiple chunks.
  */
-function chunkWeekDigestGroups(
-  groups: DigestWeekGroup[],
+function chunkSeriesDigestGroups(
+  groups: DigestSeriesGroup[],
   maxLength = MAX_NEW_EVENT_DIGEST_CHUNK_LENGTH
 ): string[] {
   const chunks: string[] = []
   let current = ''
 
   for (const group of groups) {
-    if (group.lines.length === 0) continue
+    if (group.formatLines.length === 0) continue
 
-    const header = `**${group.label}**`
-    const continuedHeader = `**${group.label} (cont.)**`
-    const maxLineLength = Math.max(1, maxLength - continuedHeader.length - 1)
-    const safeLines = group.lines.map((line) => clampDiscordText(line, maxLineLength))
+    const maxHeaderLen = Math.max(10, Math.min(maxLength - 20, Math.floor(maxLength * 0.6)))
+    const header = group.buildHeader(maxHeaderLen)
+    const continuedHeader = group.buildContinuedHeader(maxHeaderLen)
 
-    const firstBlock = `${header}\n${safeLines[0]}`
+    const firstLineBudget = Math.max(1, maxLength - header.length - 1)
+    const contLineBudget = Math.max(1, maxLength - continuedHeader.length - 1)
+
+    const firstLine = clampDiscordText(group.formatLines[0](firstLineBudget), firstLineBudget)
+    const firstBlock = `${header}\n${firstLine}`
+
     if (current.length === 0) {
       current = firstBlock
     } else if (current.length + 2 + firstBlock.length <= maxLength) {
@@ -1495,13 +1668,13 @@ function chunkWeekDigestGroups(
       current = firstBlock
     }
 
-    for (let i = 1; i < safeLines.length; i += 1) {
-      const line = safeLines[i]
-      if (current.length + 1 + line.length <= maxLength) {
-        current = `${current}\n${line}`
+    for (let i = 1; i < group.formatLines.length; i += 1) {
+      const candidateLine = clampDiscordText(group.formatLines[i](contLineBudget), contLineBudget)
+      if (current.length + 1 + candidateLine.length <= maxLength) {
+        current = `${current}\n${candidateLine}`
       } else {
         chunks.push(current)
-        current = `${continuedHeader}\n${line}`
+        current = `${continuedHeader}\n${candidateLine}`
       }
     }
   }
@@ -1514,11 +1687,10 @@ function chunkWeekDigestGroups(
 }
 
 /**
- * Builds Discord embed(s) announcing newly discovered iRacing special events.
- * Events are sorted chronologically by iRacing week, earliest race time, and
- * event name. Uses detailed per-event embeds for 1–5 events and week-grouped
- * compact chunked digest embed(s) for >5 events so season rollouts do not
- * flood the channel.
+ * Builds shortened series-grouped Discord embed(s) announcing newly discovered iRacing events.
+ * Always omits individual race timeslot lists: groups events by series (sharing duration,
+ * car classes, and multi-week count on the header), lists compact clickable per-week bullets
+ * sorted chronologically, and chunks safely under Discord's embed character limits.
  */
 export function buildNewEventEmbeds(
   events: NewEventNotificationData[],
@@ -1537,99 +1709,80 @@ export function buildNewEventEmbeds(
 
   const timestamp = new Date().toISOString()
   const footerText = clampDiscordText(appTitle, DISCORD_MAX_EMBED_FOOTER_LENGTH)
-  const preparedEvents = events.map(prepareNewEvent).sort(comparePreparedNewEvents)
+  const preparedEvents = events.map(prepareNewEvent)
 
-  if (preparedEvents.length <= MAX_DETAILED_NEW_EVENTS) {
-    return preparedEvents.map(({ event, sortedRaceTimes, seasonInfo, weekLabel }) => {
-      const trackLabel = event.trackConfig ? `${event.track} (${event.trackConfig})` : event.track
-      const lines: string[] = []
-
-      if (seasonInfo) {
-        lines.push(`📅 **Week:** ${weekLabel}`)
-      }
-      lines.push(`🏟️ **Track:** ${trackLabel}`)
-
-      if (typeof event.durationMins === 'number' && event.durationMins > 0) {
-        lines.push(`⏱️ **Duration:** ${formatEventDuration(event.durationMins)}`)
-      }
-
-      if (typeof event.tempValue === 'number') {
-        let weather = `${event.tempValue}°F`
-        if (typeof event.precipChance === 'number') {
-          weather += `, ${event.precipChance}% Rain`
-        }
-        lines.push(`🌤️ **Weather:** ${weather}`)
-      }
-
-      const validTimes = sortedRaceTimes.filter((time) => !Number.isNaN(time.getTime()))
-      if (validTimes.length > 0) {
-        const displayedTimes = validTimes.slice(0, MAX_DISPLAYED_RACE_TIMES)
-        const hiddenCount = validTimes.length - displayedTimes.length
-
-        lines.push('')
-        lines.push('🕐 **Race Times:**')
-        for (const time of displayedTimes) {
-          const unix = Math.floor(time.getTime() / 1000)
-          lines.push(`• <t:${unix}:F>`)
-        }
-        if (hiddenCount > 0) {
-          lines.push(`• ...and ${hiddenCount} more`)
-        }
-      }
-
-      const sortedClasses = [...event.carClasses].sort()
-      if (sortedClasses.length > 0) {
-        lines.push('')
-        lines.push('🏎️ **Classes:**')
-        for (const carClass of sortedClasses) {
-          lines.push(`• ${carClass}`)
-        }
-      }
-
-      const title = clampDiscordText(`🆕 ${event.name}`, DISCORD_MAX_EMBED_TITLE_LENGTH)
-      const maxDescriptionLength = Math.min(
-        DISCORD_MAX_EMBED_DESCRIPTION_LENGTH,
-        Math.max(100, DISCORD_MAX_EMBED_TOTAL_LENGTH - title.length - footerText.length)
-      )
-
-      return {
-        title,
-        url: event.eventUrl,
-        description: clampDiscordText(lines.join('\n'), maxDescriptionLength),
-        color: 0x2ecc71, // Green
-        footer: { text: footerText },
-        timestamp,
-      }
-    })
-  }
-
-  // >5 events: group by iRacing week and chunk safely under Discord's 4096-char description
-  // and 6000-char total embed limits without leaving orphaned week headers
-  const weekGroups: DigestWeekGroup[] = []
-  let currentGroup: DigestWeekGroup | null = null
-
-  for (const prepared of preparedEvents) {
-    const line = formatCompactNewEventLine(prepared)
-    if (!currentGroup || currentGroup.key !== prepared.weekKey) {
-      currentGroup = {
-        key: prepared.weekKey,
-        label: prepared.weekLabel,
-        lines: [line],
-      }
-      weekGroups.push(currentGroup)
+  const bySeries = new Map<string, PreparedNewEvent[]>()
+  for (const entry of preparedEvents) {
+    const list = bySeries.get(entry.seriesKey)
+    if (list) {
+      list.push(entry)
     } else {
-      currentGroup.lines.push(line)
+      bySeries.set(entry.seriesKey, [entry])
     }
   }
 
-  const firstTitle = clampDiscordText(
-    `🆕 ${preparedEvents.length} New Events Discovered`,
-    DISCORD_MAX_EMBED_TITLE_LENGTH
-  )
-  const contTitle = clampDiscordText(
-    `🆕 ${preparedEvents.length} New Events Discovered (cont.)`,
-    DISCORD_MAX_EMBED_TITLE_LENGTH
-  )
+  const sortedSeriesBuckets = Array.from(bySeries.entries())
+    .map(([key, entries]) => {
+      const sortedEntries = [...entries].sort(comparePreparedNewEvents)
+      const earliestEntry = sortedEntries[0]
+      const earliestMs = earliestEntry.earliestRaceTime.getTime()
+      const sortTimeMs = Number.isNaN(earliestMs) ? Number.POSITIVE_INFINITY : earliestMs
+      const rawSeriesName = earliestEntry.seriesName
+      const displaySeriesName = clampDiscordText(rawSeriesName, MAX_SERIES_HEADER_NAME_LENGTH)
+      return {
+        key,
+        rawSeriesName,
+        displaySeriesName,
+        sortTimeMs,
+        entries: sortedEntries,
+      }
+    })
+    .sort(
+      (a, b) =>
+        a.sortTimeMs - b.sortTimeMs ||
+        a.displaySeriesName.localeCompare(b.displaySeriesName, 'en', { sensitivity: 'base' }) ||
+        a.displaySeriesName.localeCompare(b.displaySeriesName, 'en')
+    )
+
+  const digestGroups: DigestSeriesGroup[] = sortedSeriesBuckets.map((bucket) => {
+    const { label: durationLabel, hasMixedDurations } = formatSeriesHeaderDuration(bucket.entries)
+    const classesLabel = formatSeriesHeaderClasses(bucket.entries)
+    const allHaveKnownWeek = bucket.entries.every((e) => e.displayWeekNum !== null)
+    const countSuffix =
+      bucket.entries.length > 1
+        ? `(${bucket.entries.length} ${allHaveKnownWeek ? 'weeks' : 'events'})`
+        : null
+
+    const metaParts: string[] = []
+    if (durationLabel) metaParts.push(durationLabel)
+    if (classesLabel) metaParts.push(classesLabel)
+
+    return {
+      key: bucket.key,
+      seriesName: bucket.displaySeriesName,
+      buildHeader: (maxHeaderLen: number) =>
+        formatBoldSeriesHeader(bucket.displaySeriesName, metaParts, countSuffix, maxHeaderLen),
+      buildContinuedHeader: (maxHeaderLen: number) => {
+        const contSuffix = ' (cont.)'
+        const availableWithBold = maxHeaderLen - 4 - contSuffix.length
+        if (availableWithBold > 0) {
+          return `**${clampDiscordText(bucket.displaySeriesName, availableWithBold)}${contSuffix}**`
+        }
+        return clampDiscordText(`${bucket.displaySeriesName}${contSuffix}`, maxHeaderLen)
+      },
+      formatLines: bucket.entries.map(
+        (entry) => (maxLineLength: number) =>
+          formatSeriesEventLine(entry, bucket.rawSeriesName, hasMixedDurations, maxLineLength)
+      ),
+    }
+  })
+
+  const baseTitle =
+    preparedEvents.length === 1
+      ? '🆕 New Event Discovered'
+      : `🆕 ${preparedEvents.length} New Events Discovered`
+  const firstTitle = clampDiscordText(baseTitle, DISCORD_MAX_EMBED_TITLE_LENGTH)
+  const contTitle = clampDiscordText(`${baseTitle} (cont.)`, DISCORD_MAX_EMBED_TITLE_LENGTH)
   const maxTitleLength = Math.max(firstTitle.length, contTitle.length)
   const maxChunkLength = Math.min(
     MAX_NEW_EVENT_DIGEST_CHUNK_LENGTH,
@@ -1637,10 +1790,13 @@ export function buildNewEventEmbeds(
     Math.max(100, DISCORD_MAX_EMBED_TOTAL_LENGTH - maxTitleLength - footerText.length)
   )
 
-  const chunks = chunkWeekDigestGroups(weekGroups, maxChunkLength)
+  const chunks = chunkSeriesDigestGroups(digestGroups, maxChunkLength)
   return chunks.map((chunk, index) => ({
     title: index === 0 ? firstTitle : contTitle,
-    description: clampDiscordText(chunk, DISCORD_MAX_EMBED_DESCRIPTION_LENGTH),
+    description: clampDiscordText(
+      chunk,
+      Math.min(DISCORD_MAX_EMBED_DESCRIPTION_LENGTH, maxChunkLength)
+    ),
     color: 0x2ecc71, // Green
     footer: { text: footerText },
     timestamp,

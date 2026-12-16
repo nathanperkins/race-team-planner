@@ -4107,8 +4107,22 @@ describe('sendNewEventsNotification', () => {
     const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)
     expect(body.content).toBe('**2 New iRacing Events Discovered** 🏁')
     expect(body.flags).toBe(4096)
-    expect(body.embeds).toHaveLength(2)
+    expect(body.embeds).toHaveLength(1)
     expect(body.components).toBeUndefined()
+
+    // Unsafe single-event URL omits the View Event button
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+    await sendNewEventsNotification([{ ...sampleEvent(1), eventUrl: 'javascript:alert(1)' }])
+    const unsafeBody = JSON.parse(vi.mocked(fetch).mock.calls[1][1]!.body as string)
+    expect(unsafeBody.components).toBeUndefined()
+
+    // Over-512-char single-event URL omits the View Event button
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200 } as Response)
+    await sendNewEventsNotification([
+      { ...sampleEvent(1), eventUrl: `https://example.com/${'x'.repeat(500)}` },
+    ])
+    const oversizedUrlBody = JSON.parse(vi.mocked(fetch).mock.calls[2][1]!.body as string)
+    expect(oversizedUrlBody.components).toBeUndefined()
 
     vi.mocked(fetch).mockResolvedValueOnce({
       ok: false,
@@ -4152,15 +4166,17 @@ describe('sendNewEventsNotification', () => {
     })
   })
 
-  it('splits 5 large detailed events across multiple messages to stay under Discord 6000-char combined embed limit', async () => {
-    const fiveLargeEvents = Array.from({ length: 5 }, (_, i) => ({
+  it('batches multi-series rollouts across multiple messages when combined embed characters exceed 5800', async () => {
+    const largeMultiSeries = Array.from({ length: 60 }, (_, i) => ({
       ...sampleEvent(i + 1),
-      carClasses: Array.from({ length: 60 }, (__, c) => `Class ${c + 1} ${'Z'.repeat(30)}`),
+      name: `Championship Series Number ${String(i + 1).padStart(2, '0')} Endurance Cup - 2027 Season 1 - Week 1`,
+      track: `Circuit de Spa-Francorchamps Grand Prix Endurance Layout Edition ${'Z'.repeat(30)}`,
+      carClasses: ['GTP', 'LMP2', 'GT3'],
     }))
 
     vi.mocked(fetch).mockResolvedValue({ ok: true, status: 200 } as Response)
 
-    const result = await sendNewEventsNotification(fiveLargeEvents)
+    const result = await sendNewEventsNotification(largeMultiSeries)
     expect(result).toBe(true)
     expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(1)
 
