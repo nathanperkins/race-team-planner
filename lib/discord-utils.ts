@@ -1,3 +1,9 @@
+import {
+  DEFAULT_ANNOUNCEMENT_HEADLINE,
+  neutralizeDiscordMentions,
+  validateAnnouncementHeadline,
+  validateAnnouncementMessage,
+} from './event-announcement'
 import { isSafeIRacePlanUrl, toSafeDiscordMarkdownUrl } from './iraceplan-utils'
 import { getIracingSeasonInfo, type IracingSeasonInfo } from './season-utils'
 import { formatDiscordPitRules } from './sporting-ruleset'
@@ -1383,6 +1389,17 @@ function formatEventDuration(minutes: number): string {
   return `${mins}m`
 }
 
+function formatOptionalEventDuration(durationMins?: number | null): string | null {
+  if (typeof durationMins !== 'number' || !Number.isFinite(durationMins)) {
+    return null
+  }
+  const rounded = Math.round(durationMins)
+  if (rounded <= 0) {
+    return null
+  }
+  return formatEventDuration(rounded)
+}
+
 interface PreparedNewEvent {
   event: NewEventNotificationData
   sortedRaceTimes: Date[]
@@ -2256,4 +2273,205 @@ export function buildStrategyLinkThreadNotification(
     flags: 4096,
     allowed_mentions: { parse: [] },
   }
+}
+
+export interface EventSpotlightNotificationData {
+  headline?: string | null
+  message?: string | null
+  eventName: string
+  eventUrl: string
+  userGuideUrl?: string
+  track?: string | null
+  trackConfig?: string | null
+  durationMins?: number | null
+  raceTimes: Date[]
+  carClasses: string[]
+  tempValue?: number | null
+  precipChance?: number | null
+  sportingRuleset?: string | null
+  registeredCount?: number
+  announcedByName?: string | null
+}
+
+const MAX_SPOTLIGHT_TIMESLOTS = 10
+
+/**
+ * Builds a rich Event Spotlight Discord embed for manual admin announcements.
+ */
+export function buildEventSpotlightEmbed(data: EventSpotlightNotificationData, appTitle: string) {
+  const validatedHeadline = validateAnnouncementHeadline(data.headline)
+  const rawHeadline = validatedHeadline.valid
+    ? validatedHeadline.headline
+    : DEFAULT_ANNOUNCEMENT_HEADLINE
+  const safeHeadline = clampDiscordText(neutralizeDiscordMentions(rawHeadline), 256)
+
+  const cleanEventName = neutralizeDiscordMentions(
+    sanitizeSingleLineText(data.eventName) || 'Event'
+  )
+  const title = clampDiscordText(`🏁 ${cleanEventName}`, DISCORD_MAX_EMBED_TITLE_LENGTH)
+
+  const validatedActor = data.announcedByName?.trim()
+    ? neutralizeDiscordMentions(sanitizeSingleLineText(data.announcedByName))
+    : ''
+  const footerText = clampDiscordText(
+    validatedActor ? `Highlighted by ${validatedActor} • ${appTitle}` : appTitle,
+    DISCORD_MAX_EMBED_FOOTER_LENGTH
+  )
+
+  const sections: string[] = []
+
+  const validatedMessage = validateAnnouncementMessage(data.message)
+  const rawMessage = validatedMessage.valid ? validatedMessage.message : null
+  if (rawMessage) {
+    const safeQuoteLines = neutralizeDiscordMentions(rawMessage)
+      .split('\n')
+      .map((line) => (line.length > 0 ? `> ${line}` : '>'))
+    sections.push(safeQuoteLines.join('\n'))
+  }
+
+  const metaLines: string[] = []
+  const cleanTrack = data.track ? neutralizeDiscordMentions(sanitizeSingleLineText(data.track)) : ''
+  const cleanConfig = data.trackConfig
+    ? neutralizeDiscordMentions(sanitizeSingleLineText(data.trackConfig))
+    : ''
+  if (cleanTrack) {
+    const trackText = cleanConfig ? `${cleanTrack} (${cleanConfig})` : cleanTrack
+    metaLines.push(`🏟️ **Track:** ${trackText}`)
+  }
+
+  const durationLabel = formatOptionalEventDuration(data.durationMins)
+  if (durationLabel) {
+    metaLines.push(`⏱️ **Duration:** ${durationLabel}`)
+  }
+
+  if (typeof data.tempValue === 'number' && Number.isFinite(data.tempValue)) {
+    let weather = `${data.tempValue}°F`
+    if (typeof data.precipChance === 'number' && Number.isFinite(data.precipChance)) {
+      weather += `, ${data.precipChance}% Rain`
+    }
+    metaLines.push(`🌤️ **Weather:** ${weather}`)
+  }
+
+  const pitRulesSummary = formatDiscordPitRules(data.sportingRuleset)
+  if (pitRulesSummary) {
+    metaLines.push(`⛽ **Pit Rules:** ${pitRulesSummary}`)
+  }
+
+  if (typeof data.registeredCount === 'number' && data.registeredCount > 0) {
+    const driverLabel = data.registeredCount === 1 ? 'driver' : 'drivers'
+    metaLines.push(`👥 **Signed Up:** ${data.registeredCount} ${driverLabel}`)
+  }
+
+  if (metaLines.length > 0) {
+    sections.push(metaLines.join('\n'))
+  }
+
+  const validRaceTimes = data.raceTimes
+    .filter((time): time is Date => time instanceof Date && Number.isFinite(time.getTime()))
+    .sort((a, b) => a.getTime() - b.getTime())
+
+  if (validRaceTimes.length > 0) {
+    const displayedTimes = validRaceTimes.slice(0, MAX_SPOTLIGHT_TIMESLOTS)
+    const remainingCount = validRaceTimes.length - displayedTimes.length
+    const timeLines = [
+      '🕐 **Race Times:**',
+      ...displayedTimes.map((time) => `• <t:${Math.floor(time.getTime() / 1000)}:F>`),
+      ...(remainingCount > 0 ? [`• _...and ${remainingCount} more timeslots_`] : []),
+    ]
+    sections.push(timeLines.join('\n'))
+  }
+
+  const sortedClasses = Array.from(
+    new Set(
+      data.carClasses
+        .map((c) => neutralizeDiscordMentions(sanitizeSingleLineText(c)))
+        .filter((c) => c.length > 0)
+    )
+  ).sort((a, b) => a.localeCompare(b))
+
+  if (sortedClasses.length > 0) {
+    sections.push(['🏎️ **Classes:**', ...sortedClasses.map((c) => `• ${c}`)].join('\n'))
+  }
+
+  const trimmedEventUrl = data.eventUrl?.trim()
+  const safeEventUrl = isSafeHttpUrl(trimmedEventUrl) ? trimmedEventUrl : undefined
+
+  const howToSignUp = buildHowToSignUpInstructions({
+    eventUrl: safeEventUrl,
+    userGuideUrl: data.userGuideUrl,
+    includeViewButtonHint: true,
+  })
+  sections.push(`📝 **How to Sign Up**\n${howToSignUp}`)
+
+  const maxDescriptionBudget = Math.max(
+    0,
+    Math.min(
+      DISCORD_MAX_EMBED_DESCRIPTION_LENGTH,
+      DISCORD_MAX_EMBED_TOTAL_LENGTH - title.length - safeHeadline.length - footerText.length
+    )
+  )
+  const description = clampDiscordText(sections.join('\n\n'), maxDescriptionBudget)
+
+  const embed: {
+    author: { name: string }
+    title: string
+    description: string
+    color: number
+    timestamp: string
+    footer: { text: string }
+    url?: string
+  } = {
+    author: { name: safeHeadline },
+    title,
+    description,
+    color: 0xf59e0b,
+    timestamp: new Date().toISOString(),
+    footer: { text: footerText },
+  }
+
+  if (safeEventUrl) {
+    embed.url = safeEventUrl
+  }
+
+  return embed
+}
+
+/**
+ * Builds the Discord link-button row for an Event Spotlight post, including
+ * "View Event" (when safe HTTP(S)) and optionally "View Thread" (when both guildId
+ * and threadId are valid Discord IDs).
+ */
+export function buildEventSpotlightButtons(options: {
+  eventUrl: string
+  guildId?: string | null
+  threadId?: string | null
+}) {
+  const buttons: Array<{ type: 2; style: 5; label: string; url: string }> = []
+
+  const trimmedUrl = options.eventUrl?.trim()
+  if (isSafeHttpUrl(trimmedUrl) && trimmedUrl.length <= 512) {
+    buttons.push(buildViewEventButton(trimmedUrl))
+  }
+
+  const trimmedGuildId = typeof options.guildId === 'string' ? options.guildId.trim() : ''
+  const trimmedThreadId = typeof options.threadId === 'string' ? options.threadId.trim() : ''
+  if (isSafeDiscordId(trimmedGuildId) && isSafeDiscordId(trimmedThreadId)) {
+    buttons.push({
+      type: 2,
+      style: 5,
+      label: 'View Thread',
+      url: buildDiscordWebLink({ guildId: trimmedGuildId, threadId: trimmedThreadId }),
+    })
+  }
+
+  if (buttons.length === 0) {
+    return undefined
+  }
+
+  return [
+    {
+      type: 1 as const,
+      components: buttons,
+    },
+  ]
 }

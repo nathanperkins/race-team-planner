@@ -6,6 +6,10 @@ import {
   shouldRefreshDiscordThreadsAfterMerge,
   type MergeEventInput,
 } from '../../lib/event-merge-utils'
+import {
+  resolveMergedDiscordAnnouncementState,
+  type EventDiscordAnnouncementState,
+} from '../../lib/event-announcement'
 import { resolveMergedEventPinState, type EventPinState } from '../../lib/pinned-events'
 import {
   executePinEvent,
@@ -57,6 +61,8 @@ const SEED_COMPLETED_PETIT_EVENT = {
 interface MergeEventFixture extends MergeEventInput {
   pinnedAt: Date | null
   pinNote: string | null
+  lastDiscordAnnouncedAt?: Date | null
+  lastDiscordAnnouncedBy?: string | null
 }
 
 interface BrowserPinnedEventFixture {
@@ -81,6 +87,17 @@ interface PinnedEventsScenarioState {
   mergedTargetPinState?: EventPinState
   discordCalls: string[]
   fetchCalls: string[]
+  // Spotlight scenario tracking
+  spotlightEventRecords: Map<
+    string,
+    PinnedEventRecord & EventDiscordAnnouncementState & { discordTeamsThreadId?: string | null }
+  >
+  spotlightSuccessResult?: PinEventActionResult
+  spotlightSuccessEventId?: string
+  spotlightFailureResult?: PinEventActionResult
+  spotlightFailureEventId?: string
+  unpinnedSpotlightEventId?: string
+  mergedTargetAnnouncementState?: EventDiscordAnnouncementState
   // Browser scenario tracking
   browserTargetEvent?: BrowserPinnedEventFixture
   browserPinnedEvents: BrowserPinnedEventFixture[]
@@ -104,6 +121,7 @@ function getState(testInfo: TestInfo): PinnedEventsScenarioState {
       nonAdminResults: [],
       discordCalls: [],
       fetchCalls: [],
+      spotlightEventRecords: new Map(),
       browserPinnedEvents: [],
     }
     scenarioStates.set(testInfo, state)
@@ -1106,5 +1124,274 @@ Then(
   async ({ page }, stripName: string) => {
     await expect(page.getByRole('region', { name: stripName })).toHaveCount(0)
     await expect(page.getByText(/Show dismissed/i)).toHaveCount(0)
+  }
+)
+
+function createSpotlightInMemoryDb(state: PinnedEventsScenarioState): PinnedEventsDb {
+  return {
+    event: {
+      findUnique: async ({ where }) => {
+        const record = state.spotlightEventRecords.get(where.id)
+        return record
+          ? {
+              id: record.id,
+              endTime: record.endTime,
+              pinnedAt: record.pinnedAt,
+              pinNote: record.pinNote,
+            }
+          : null
+      },
+      update: async ({ where, data }) => {
+        state.updateCallCount += 1
+        const existing = state.spotlightEventRecords.get(where.id)
+        if (!existing) {
+          throw new Error(`Event not found in spotlight DB: ${where.id}`)
+        }
+        const updated = {
+          ...existing,
+          pinnedAt: data.pinnedAt !== undefined ? data.pinnedAt : existing.pinnedAt,
+          pinNote: data.pinNote !== undefined ? data.pinNote : existing.pinNote,
+        }
+        state.spotlightEventRecords.set(where.id, updated)
+        return {
+          id: updated.id,
+          pinnedAt: updated.pinnedAt,
+          pinNote: updated.pinNote,
+        }
+      },
+    },
+  }
+}
+
+Given('an upcoming event exists ready for opt-in Discord spotlighting', async ({ $testInfo }) => {
+  const state = getState($testInfo)
+  state.spotlightEventRecords.set('evt_spotlight_ok', {
+    id: 'evt_spotlight_ok',
+    endTime: UPCOMING_EVENT_END,
+    pinnedAt: null,
+    pinNote: null,
+    lastDiscordAnnouncedAt: null,
+    lastDiscordAnnouncedBy: null,
+    discordTeamsThreadId: null,
+  })
+  state.spotlightEventRecords.set('evt_spotlight_fail', {
+    id: 'evt_spotlight_fail',
+    endTime: UPCOMING_EVENT_END,
+    pinnedAt: null,
+    pinNote: null,
+    lastDiscordAnnouncedAt: null,
+    lastDiscordAnnouncedBy: null,
+    discordTeamsThreadId: null,
+  })
+})
+
+When(
+  'an admin pins the event and opts into a Discord Event Spotlight with discussion thread creation',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const db = createSpotlightInMemoryDb(state)
+    state.spotlightSuccessEventId = 'evt_spotlight_ok'
+
+    state.spotlightSuccessResult = await executePinEvent(
+      'evt_spotlight_ok',
+      'Need 2 GT3 drivers',
+      {
+        verifyAdmin: async () => ({ authorized: true, session: { user: { name: 'Alice Admin' } } }),
+        db,
+        revalidate: (paths) => state.revalidatedPaths.push(...paths),
+        now: SCENARIO_NOW,
+        announceToDiscord: async (ctx) => {
+          state.discordCalls.push(`spotlight:${ctx.eventId}`)
+          const record = state.spotlightEventRecords.get(ctx.eventId)!
+          record.discordTeamsThreadId = 'thread-created-1'
+          record.lastDiscordAnnouncedAt = ctx.now
+          record.lastDiscordAnnouncedBy = ctx.announcedByName
+          return {
+            status: 'sent',
+            announcedAt: ctx.now.toISOString(),
+            announcedBy: ctx.announcedByName,
+            threadId: 'thread-created-1',
+            threadCreated: true,
+          }
+        },
+      },
+      {
+        announceOnDiscord: true,
+        headline: '🏁 Unofficial Special',
+        message: 'Join us Saturday!',
+        createDiscussionThread: true,
+      }
+    )
+  }
+)
+
+Then(
+  'the event is pinned, the discussion thread is linked, and Discord Spotlight metadata records the announcing admin',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const record = state.spotlightEventRecords.get(state.spotlightSuccessEventId!)!
+    expect(state.spotlightSuccessResult).toEqual({
+      success: true,
+      pinnedAt: SCENARIO_NOW.toISOString(),
+      pinNote: 'Need 2 GT3 drivers',
+      announcement: {
+        status: 'sent',
+        announcedAt: SCENARIO_NOW.toISOString(),
+        announcedBy: 'Alice Admin',
+        threadId: 'thread-created-1',
+        threadCreated: true,
+      },
+    })
+    expect(record.pinnedAt).toEqual(SCENARIO_NOW)
+    expect(record.pinNote).toBe('Need 2 GT3 drivers')
+    expect(record.discordTeamsThreadId).toBe('thread-created-1')
+    expect(record.lastDiscordAnnouncedAt).toEqual(SCENARIO_NOW)
+    expect(record.lastDiscordAnnouncedBy).toBe('Alice Admin')
+  }
+)
+
+When(
+  'Discord delivery fails during an opt-in Event Spotlight request on another upcoming event',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const db = createSpotlightInMemoryDb(state)
+    state.spotlightFailureEventId = 'evt_spotlight_fail'
+
+    state.spotlightFailureResult = await executePinEvent(
+      'evt_spotlight_fail',
+      'Pin still saves',
+      {
+        verifyAdmin: async () => ({ authorized: true, session: { user: { name: 'Alice Admin' } } }),
+        db,
+        revalidate: (paths) => state.revalidatedPaths.push(...paths),
+        now: SCENARIO_NOW,
+        announceToDiscord: async () => ({
+          status: 'failed',
+          error: 'Discord HTTP 503',
+        }),
+      },
+      {
+        announceOnDiscord: true,
+        headline: '📣 Event Spotlight',
+        message: 'Check schedules',
+      }
+    )
+  }
+)
+
+Then(
+  'the pin and note are still saved while reporting the Spotlight failure without updating announcement metadata',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const record = state.spotlightEventRecords.get(state.spotlightFailureEventId!)!
+    expect(state.spotlightFailureResult).toEqual({
+      success: true,
+      pinnedAt: SCENARIO_NOW.toISOString(),
+      pinNote: 'Pin still saves',
+      announcement: {
+        status: 'failed',
+        error: 'Discord HTTP 503',
+      },
+    })
+    expect(record.pinnedAt).toEqual(SCENARIO_NOW)
+    expect(record.pinNote).toBe('Pin still saves')
+    expect(record.lastDiscordAnnouncedAt).toBeNull()
+    expect(record.lastDiscordAnnouncedBy).toBeNull()
+  }
+)
+
+Given(
+  'a spotlighted upcoming event and a spotlighted manual custom event ready to merge into a synced event',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const priorAnnouncedAt = new Date('2026-07-10T18:00:00.000Z')
+    state.unpinnedSpotlightEventId = 'evt_spotlight_unpin'
+    state.spotlightEventRecords.set('evt_spotlight_unpin', {
+      id: 'evt_spotlight_unpin',
+      endTime: UPCOMING_EVENT_END,
+      pinnedAt: new Date('2026-07-09T12:00:00.000Z'),
+      pinNote: 'Pinned earlier',
+      lastDiscordAnnouncedAt: priorAnnouncedAt,
+      lastDiscordAnnouncedBy: 'Alice Admin',
+      discordTeamsThreadId: null,
+    })
+
+    const source = makeMergeFixture(
+      'evt_manual_spotlight_merge',
+      'Manual Enduro Spotlight',
+      'r_manual_1',
+      'cls_manual_gt3',
+      4091,
+      { pinnedAt: null, pinNote: null }
+    )
+    source.lastDiscordAnnouncedAt = new Date('2026-07-14T20:00:00.000Z')
+    source.lastDiscordAnnouncedBy = 'Alice Admin'
+
+    const target = makeMergeFixture(
+      'evt_synced_spotlight_merge',
+      'Official Synced Enduro',
+      'r_synced_1',
+      'cls_synced_gt3',
+      4091,
+      { pinnedAt: null, pinNote: null }
+    )
+    target.lastDiscordAnnouncedAt = null
+    target.lastDiscordAnnouncedBy = null
+
+    state.mergeSource = source
+    state.mergeTarget = target
+  }
+)
+
+When('an admin unpins the spotlighted upcoming event', async ({ $testInfo }) => {
+  const state = getState($testInfo)
+  const db = createSpotlightInMemoryDb(state)
+  const res = await executeUnpinEvent(state.unpinnedSpotlightEventId!, {
+    verifyAdmin: async () => ({ authorized: true }),
+    db,
+    revalidate: (paths) => state.revalidatedPaths.push(...paths),
+  })
+  expect(res).toEqual({ success: true })
+})
+
+Then(
+  'the event clears pinned state while retaining its last Discord Spotlight metadata',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const record = state.spotlightEventRecords.get(state.unpinnedSpotlightEventId!)!
+    expect(record.pinnedAt).toBeNull()
+    expect(record.pinNote).toBeNull()
+    expect(record.lastDiscordAnnouncedAt).toEqual(new Date('2026-07-10T18:00:00.000Z'))
+    expect(record.lastDiscordAnnouncedBy).toBe('Alice Admin')
+  }
+)
+
+When(
+  'an admin merges the spotlighted manual custom event into the synced target event',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    executeInMemoryMergePinCarryover(state)
+    state.mergedTargetAnnouncementState = resolveMergedDiscordAnnouncementState(
+      {
+        lastDiscordAnnouncedAt: state.mergeSource!.lastDiscordAnnouncedAt ?? null,
+        lastDiscordAnnouncedBy: state.mergeSource!.lastDiscordAnnouncedBy ?? null,
+      },
+      {
+        lastDiscordAnnouncedAt: state.mergeTarget!.lastDiscordAnnouncedAt ?? null,
+        lastDiscordAnnouncedBy: state.mergeTarget!.lastDiscordAnnouncedBy ?? null,
+      }
+    )
+  }
+)
+
+Then(
+  'the synced target event inherits the newest Event Spotlight metadata without triggering Discord calls',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    expect(state.mergedTargetAnnouncementState).toEqual({
+      lastDiscordAnnouncedAt: new Date('2026-07-14T20:00:00.000Z'),
+      lastDiscordAnnouncedBy: 'Alice Admin',
+    })
+    expect(state.discordCalls).toEqual([])
   }
 )

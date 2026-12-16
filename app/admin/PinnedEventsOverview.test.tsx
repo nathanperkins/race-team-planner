@@ -202,4 +202,24 @@ describe('PinnedEventsOverview', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Edit Note/i })).toHaveFocus()
   })
+
+  it('displays subtle Discord spotlight attribution when lastDiscordAnnouncedAt is set and omits it when null', () => {
+    renderOverview([
+      {
+        ...sampleEvents[0]!,
+        lastDiscordAnnouncedAt: '2026-12-16T17:22:00.000Z',
+        lastDiscordAnnouncedBy: 'Alice',
+      },
+      {
+        ...sampleEvents[1]!,
+        lastDiscordAnnouncedAt: null,
+        lastDiscordAnnouncedBy: null,
+      },
+    ])
+
+    const section = screen.getByRole('region', { name: 'Pinned Events' })
+    expect(section).toHaveTextContent(/Announced 12\/16 • 5:22 PM UTC by Alice/i)
+    expect(section.textContent?.match(/Announced/g)).toHaveLength(1)
+    expect(section).toHaveTextContent('Monza 24hr Special')
+  })
 })

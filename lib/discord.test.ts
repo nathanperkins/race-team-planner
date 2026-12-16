@@ -15,6 +15,7 @@ import {
   sendWeeklyScheduleNotification,
   sendNewEventsNotification,
   sendRaceResultNotification,
+  sendEventSpotlightNotification,
   createOrUpdateEventThread,
   createOrUpdateTeamThread,
   refreshAllTeamThreads,
@@ -4837,5 +4838,120 @@ describe('updateOnly in-place thread refresh mode', () => {
     ).rejects.toThrow('Invalid Discord thread ID')
 
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('sendEventSpotlightNotification', () => {
+  beforeEach(() => {
+    vi.stubEnv('DISCORD_BOT_TOKEN', 'fake-bot-token')
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', '555444333222111000')
+    vi.stubGlobal('fetch', vi.fn())
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('returns configured error without fetching when bot token or channel ID is missing', async () => {
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', '')
+
+    const result = await sendEventSpotlightNotification({
+      eventName: 'Unofficial Enduro',
+      eventUrl: 'https://planner.example.com/events?eventId=evt-1',
+      raceTimes: [new Date('2026-08-22T12:00:00.000Z')],
+      carClasses: ['GT3'],
+    })
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'Discord notifications are not configured.',
+    })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('posts a non-silent spotlight message with empty allowed_mentions and View Thread button when linked', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+    } as Response)
+
+    const result = await sendEventSpotlightNotification({
+      headline: '📣 Custom @everyone Event',
+      message: 'Sign up @here!',
+      eventName: 'Unofficial Le Mans 12hr',
+      eventUrl: 'https://planner.example.com/events?eventId=evt-lm',
+      track: 'Le Mans',
+      durationMins: 720,
+      raceTimes: [new Date('2026-08-22T12:00:00.000Z')],
+      carClasses: ['GT3', 'GTP'],
+      sportingRuleset: 'IMSA',
+      registeredCount: 3,
+      announcedByName: 'Alice',
+      guildId: '111222333444555666',
+      threadId: '999888777666555444',
+    })
+
+    expect(result).toEqual({ ok: true })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [url, init] = vi.mocked(fetch).mock.calls[0]!
+    expect(url).toBe('https://discord.com/api/v10/channels/555444333222111000/messages')
+    expect(init?.method).toBe('POST')
+
+    const body = JSON.parse(init!.body as string) as Record<string, unknown>
+    expect(body.flags).toBeUndefined()
+    expect(body.allowed_mentions).toEqual({ parse: [] })
+    expect(body.embeds).toHaveLength(1)
+    expect(body.components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 2,
+            style: 5,
+            label: 'View Event',
+            url: 'https://planner.example.com/events?eventId=evt-lm',
+          },
+          {
+            type: 2,
+            style: 5,
+            label: 'View Thread',
+            url: 'https://discord.com/channels/111222333444555666/999888777666555444',
+          },
+        ],
+      },
+    ])
+  })
+
+  it('returns safe formatted error messages on Discord HTTP errors and network failures', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+      text: async () => '{"message":"Missing Permissions"}',
+    } as Response)
+
+    const httpErrResult = await sendEventSpotlightNotification({
+      eventName: 'Unofficial Enduro',
+      eventUrl: 'https://planner.example.com/events?eventId=evt-1',
+      raceTimes: [new Date('2026-08-22T12:00:00.000Z')],
+      carClasses: ['GT3'],
+    })
+
+    expect(httpErrResult.ok).toBe(false)
+    expect(httpErrResult.error).toBe('Missing Discord permissions')
+
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('Network down'))
+    const networkErrResult = await sendEventSpotlightNotification({
+      eventName: 'Unofficial Enduro',
+      eventUrl: 'https://planner.example.com/events?eventId=evt-1',
+      raceTimes: [new Date('2026-08-22T12:00:00.000Z')],
+      carClasses: ['GT3'],
+    })
+
+    expect(networkErrResult).toEqual({
+      ok: false,
+      error: 'Failed to update Discord thread',
+    })
   })
 })

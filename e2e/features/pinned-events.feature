@@ -127,3 +127,17 @@ Feature: Pinned Events
     And I am signed in as "Alice"
     When I open my Driver Hub
     Then the "Pinned Events" strip renders cleanly on mobile without horizontal overflow
+
+  Scenario: Admin opts into a Discord Event Spotlight while saving a pin and retains pin state if delivery fails
+    Given an upcoming event exists ready for opt-in Discord spotlighting
+    When an admin pins the event and opts into a Discord Event Spotlight with discussion thread creation
+    Then the event is pinned, the discussion thread is linked, and Discord Spotlight metadata records the announcing admin
+    When Discord delivery fails during an opt-in Event Spotlight request on another upcoming event
+    Then the pin and note are still saved while reporting the Spotlight failure without updating announcement metadata
+
+  Scenario: Unpinning and merging preserve prior Event Spotlight history without triggering unsolicited Discord posts
+    Given a spotlighted upcoming event and a spotlighted manual custom event ready to merge into a synced event
+    When an admin unpins the spotlighted upcoming event
+    Then the event clears pinned state while retaining its last Discord Spotlight metadata
+    When an admin merges the spotlighted manual custom event into the synced target event
+    Then the synced target event inherits the newest Event Spotlight metadata without triggering Discord calls

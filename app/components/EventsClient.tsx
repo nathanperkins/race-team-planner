@@ -227,6 +227,15 @@ export default function EventsClient({
             ...prev,
             pinnedAt: next.pinnedAt,
             pinNote: next.pinNote,
+            ...(next.lastDiscordAnnouncedAt !== undefined
+              ? { lastDiscordAnnouncedAt: next.lastDiscordAnnouncedAt }
+              : {}),
+            ...(next.lastDiscordAnnouncedBy !== undefined
+              ? { lastDiscordAnnouncedBy: next.lastDiscordAnnouncedBy }
+              : {}),
+            ...(next.discordTeamsThreadId !== undefined
+              ? { discordTeamsThreadId: next.discordTeamsThreadId }
+              : {}),
           }
         : prev
     )
