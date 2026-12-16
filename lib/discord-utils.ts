@@ -22,6 +22,7 @@ import {
 export interface WeeklyScheduleEvent {
   name: string
   track: string
+  durationMins?: number | null
   startTime: Date
   endTime: Date
   raceTimes: Date[]
@@ -78,6 +79,7 @@ export interface TeamsAssignedNotificationData {
   raceUrl: string
   track?: string
   trackConfig?: string
+  durationMins?: number | null
   tempValue?: number | null
   precipChance?: number | null
   sportingRuleset?: string | null
@@ -96,6 +98,7 @@ export interface RegistrationNotificationData {
   userAvatarUrl?: string
   eventName: string
   raceStartTime: Date
+  durationMins?: number | null
   carClassId?: string
   carClassName: string
   eventUrl: string
@@ -477,6 +480,12 @@ export function buildTeamsAssignedEmbeds(data: TeamsAssignedNotificationData, ap
     eventInfoLines.push('')
   }
 
+  const durationLabel = formatOptionalEventDuration(data.durationMins)
+  if (durationLabel) {
+    eventInfoLines.push(`**⏱️ Duration:** ${durationLabel}`)
+    eventInfoLines.push('')
+  }
+
   if (typeof data.tempValue === 'number') {
     let weather = `${data.tempValue}°F`
     if (typeof data.precipChance === 'number') {
@@ -719,8 +728,10 @@ export function buildWeeklyScheduleEmbeds(events: WeeklyScheduleEvent[]) {
             .join('\n')
         : '• 👻 _No registrations yet — be the first!_'
 
+    const durationLabel = formatOptionalEventDuration(event.durationMins)
     const description = [
       `🏟️ **Track:** ${event.track}`,
+      ...(durationLabel ? [`⏱️ **Duration:** ${durationLabel}`] : []),
       `🌤️ **Weather:** ${weather}`,
       '',
       `🕐 **Race Times:**`,
@@ -846,6 +857,7 @@ export function buildRegistrationEmbed(
 ) {
   const unixTimestamp = Math.floor(data.raceStartTime.getTime() / 1000)
   const discordTimestamp = `<t:${unixTimestamp}:F>`
+  const durationLabel = formatOptionalEventDuration(data.durationMins)
 
   const threadUrl = buildDiscordWebLink({ guildId: data.guildId, threadId: data.threadId })
 
@@ -877,6 +889,9 @@ export function buildRegistrationEmbed(
     }
 
     descriptionLines.push(`📅 ${discordTimestamp}`)
+    if (durationLabel) {
+      descriptionLines.push(`⏱️ ${durationLabel}`)
+    }
     descriptionLines.push(`🏎️ ${data.carClassName}`)
     descriptionLines.push('')
     descriptionLines.push('🧑‍🚀 Racers in Class')
@@ -940,6 +955,15 @@ export function buildRegistrationEmbed(
       value: discordTimestamp,
       inline: true,
     },
+    ...(durationLabel
+      ? [
+          {
+            name: '⏱️ Duration',
+            value: durationLabel,
+            inline: true,
+          },
+        ]
+      : []),
   ]
 
   if (options?.includeDiscussionLink ?? true) {

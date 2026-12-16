@@ -745,6 +745,54 @@ describe('sendRegistrationNotification', () => {
     ).toBe(false)
   })
 
+  it('includes race duration in both channel and thread embeds when durationMins is provided and omits when null', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      status: 200,
+    } as Response)
+
+    await sendRegistrationNotification({
+      ...data,
+      durationMins: 160,
+    })
+
+    const channelPayload = JSON.parse(
+      (vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit).body as string
+    )
+    const channelDesc = channelPayload.embeds?.[0]?.description ?? ''
+    expect(channelDesc).toContain('⏱️ 2h 40m')
+    expect(channelDesc.indexOf('📅')).toBeLessThan(channelDesc.indexOf('⏱️ 2h 40m'))
+    expect(channelDesc.indexOf('⏱️ 2h 40m')).toBeLessThan(channelDesc.indexOf('🏎️ GT3'))
+
+    const threadPayload = JSON.parse(
+      (vi.mocked(fetch).mock.calls[1]?.[1] as RequestInit).body as string
+    )
+    expect(threadPayload.embeds?.[0]?.fields).toContainEqual({
+      name: '⏱️ Duration',
+      value: '2h 40m',
+      inline: true,
+    })
+
+    vi.mocked(fetch).mockClear()
+    await sendRegistrationNotification({
+      ...data,
+      durationMins: null,
+    })
+
+    const unsetChannelPayload = JSON.parse(
+      (vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit).body as string
+    )
+    expect(unsetChannelPayload.embeds?.[0]?.description).not.toContain('⏱️')
+    const unsetThreadPayload = JSON.parse(
+      (vi.mocked(fetch).mock.calls[1]?.[1] as RequestInit).body as string
+    )
+    expect(
+      (unsetThreadPayload.embeds?.[0]?.fields ?? []).some(
+        (field: { name: string }) => field.name === '⏱️ Duration'
+      )
+    ).toBe(false)
+  })
+
   it('includes User Guide link in How to Sign Up when USER_GUIDE_URL is configured', async () => {
     vi.stubEnv('USER_GUIDE_URL', 'https://youtu.be/team-planner-guide')
     vi.mocked(fetch)
@@ -3130,6 +3178,43 @@ describe('createOrUpdateEventThread', () => {
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining(`/channels/${mockThreadId}/pins/${mockThreadId}`),
       expect.objectContaining({ method: 'PUT' })
+    )
+  })
+
+  it('includes race duration in created event thread starter embed when provided', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-duration-1' }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    await createOrUpdateEventThread({
+      eventName: 'Watkins Glen 6 Hours',
+      raceUrl: 'https://example.com/race',
+      track: 'Watkins Glen International',
+      durationMins: 360,
+      tempValue: 74,
+      precipChance: 0,
+      carClasses: ['GT3'],
+      timeslots: [{ raceStartTime: new Date('2026-06-20T12:00:00Z'), teams: [], unassigned: [] }],
+    })
+
+    const threadCreateCall = vi
+      .mocked(fetch)
+      .mock.calls.find(
+        ([url, opts]) => url?.toString().endsWith('/threads') && opts?.method === 'POST'
+      )
+    expect(threadCreateCall).toBeDefined()
+    const body = JSON.parse(threadCreateCall![1]!.body as string)
+    const description = body.message?.embeds?.[0]?.description ?? ''
+    expect(description).toContain('**⏱️ Duration:** 6h')
+    expect(description.indexOf('**🏟️ Track:**')).toBeLessThan(
+      description.indexOf('**⏱️ Duration:**')
+    )
+    expect(description.indexOf('**⏱️ Duration:**')).toBeLessThan(
+      description.indexOf('**🌤️ Weather:**')
     )
   })
 

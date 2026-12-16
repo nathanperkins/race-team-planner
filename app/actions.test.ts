@@ -2045,6 +2045,7 @@ describe('deleteRegistration notifications', () => {
             name: 'Test Event',
             track: null,
             trackConfig: null,
+            durationMins: 240,
             tempValue: null,
             precipChance: null,
             discordTeamsThreadId: 'event-thread-1',
@@ -2068,6 +2069,13 @@ describe('deleteRegistration notifications', () => {
       })
 
       await deleteRegistration('reg-drop-435')
+
+      expect(createOrUpdateEventThread).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: 'Test Event',
+          durationMins: 240,
+        })
+      )
 
       expect(refreshAllTeamThreads).toHaveBeenCalledWith(
         expect.any(Array),
@@ -2382,6 +2390,7 @@ describe('registerForRace', () => {
         name: 'GT3 Challenge',
         track: 'Spa',
         trackConfig: 'Endurance',
+        durationMins: 360,
         tempValue: 75,
         precipChance: 10,
         carClasses: [{ name: 'GT3 Class' }],
@@ -2436,14 +2445,22 @@ describe('registerForRace', () => {
     const result = await registerForRace({ message: '' }, formData)
     expect(result).toEqual({ message: 'Success' })
 
+    expect(createOrUpdateEventThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventName: 'GT3 Challenge',
+        durationMins: 360,
+      })
+    )
     const notificationData = vi.mocked(sendRegistrationNotification).mock.calls[0]?.[0]
     expect(notificationData).toBeDefined()
+    expect(notificationData.durationMins).toBe(360)
     expect(notificationData.carClassName).toBe('GT3')
     expect(notificationData.carClassId).toBe('class-1')
 
     const embed = buildRegistrationEmbed(notificationData, 'Test App', {
       includeRegisteredDrivers: true,
     })
+    expect(embed.description).toContain('⏱️ 6h')
     expect(embed.description).toContain('<@discord-1>')
     expect(embed.description).toContain('<@discord-team>')
     expect(embed.description).toContain('Manual Unassigned')
@@ -2763,6 +2780,7 @@ describe('adminRegisterDriver', () => {
           name: 'GT3 Challenge',
           track: 'Spa',
           trackConfig: 'Endurance',
+          durationMins: 160,
           tempValue: 75,
           precipChance: 10,
         },
@@ -2797,6 +2815,7 @@ describe('adminRegisterDriver', () => {
     expect(createOrUpdateEventThread).toHaveBeenCalledWith(
       expect.objectContaining({
         eventName: 'GT3 Challenge',
+        durationMins: 160,
         threadId: 'existing-thread-id',
       })
     )
@@ -2804,6 +2823,7 @@ describe('adminRegisterDriver', () => {
       expect.objectContaining({
         userName: 'New Driver',
         eventName: 'GT3 Challenge',
+        durationMins: 160,
         threadId: 'existing-thread-id',
         guildId: 'test-guild-id',
       })

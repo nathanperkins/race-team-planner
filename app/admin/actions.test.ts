@@ -1,13 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { createCustomEvent, importCustomEvents, updateCustomEvent } from './actions'
+import {
+  createCustomEvent,
+  importCustomEvents,
+  triggerWeeklyReportAction,
+  updateCustomEvent,
+} from './actions'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { revalidatePath } from 'next/cache'
+
+const mockSendWeeklyScheduleNotification = vi.fn()
+const mockVerifyNotificationsChannel = vi.fn()
+const mockVerifyGuildAccess = vi.fn()
 
 vi.mock('@/lib/prisma', () => ({
   default: {
     event: {
       create: vi.fn(),
+      findMany: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -29,6 +39,13 @@ vi.mock('@/lib/prisma', () => ({
     },
     $transaction: vi.fn(),
   },
+}))
+
+vi.mock('@/lib/discord', () => ({
+  sendWeeklyScheduleNotification: (...args: unknown[]) =>
+    mockSendWeeklyScheduleNotification(...args),
+  verifyNotificationsChannel: (...args: unknown[]) => mockVerifyNotificationsChannel(...args),
+  verifyGuildAccess: (...args: unknown[]) => mockVerifyGuildAccess(...args),
 }))
 
 vi.mock('@/lib/auth', () => ({
@@ -1042,6 +1059,62 @@ describe('admin actions', () => {
         success: false,
         error: 'Event #1: Invalid sporting ruleset selected',
       })
+    })
+  })
+
+  describe('triggerWeeklyReportAction', () => {
+    it('forwards event durationMins to sendWeeklyScheduleNotification', async () => {
+      vi.mocked(prisma.event.findMany).mockResolvedValueOnce([
+        {
+          id: 'evt-sebring',
+          name: 'Sebring 12 Hours',
+          track: 'Sebring International Raceway',
+          durationMins: 720,
+          startTime: new Date('2027-03-20T12:00:00Z'),
+          endTime: new Date('2027-03-21T00:00:00Z'),
+          tempValue: 78,
+          precipChance: 10,
+          carClasses: [{ name: 'GT3 Class', shortName: 'GT3', alias: null }],
+          races: [
+            {
+              startTime: new Date('2027-03-20T12:00:00Z'),
+              registrations: [],
+            },
+          ],
+        },
+        {
+          id: 'evt-club',
+          name: 'Club Race',
+          track: 'Limestone',
+          durationMins: null,
+          startTime: new Date('2027-03-21T12:00:00Z'),
+          endTime: new Date('2027-03-21T13:00:00Z'),
+          tempValue: null,
+          precipChance: null,
+          carClasses: [],
+          races: [],
+        },
+      ] as any)
+      mockSendWeeklyScheduleNotification.mockResolvedValueOnce(true)
+      mockVerifyNotificationsChannel.mockResolvedValueOnce({ name: 'announcements' })
+      mockVerifyGuildAccess.mockResolvedValueOnce({ name: 'SRG' })
+
+      const res = await triggerWeeklyReportAction()
+
+      expect(res.success).toBe(true)
+      expect(res.count).toBe(2)
+      expect(mockSendWeeklyScheduleNotification).toHaveBeenCalledWith([
+        expect.objectContaining({
+          name: 'Sebring 12 Hours',
+          track: 'Sebring International Raceway',
+          durationMins: 720,
+        }),
+        expect.objectContaining({
+          name: 'Club Race',
+          track: 'Limestone',
+          durationMins: null,
+        }),
+      ])
     })
   })
 })

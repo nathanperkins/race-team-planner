@@ -1388,6 +1388,7 @@ export async function createOrUpdateEventThread(data: {
   raceUrl: string
   track?: string
   trackConfig?: string
+  durationMins?: number | null
   tempValue?: number | null
   precipChance?: number | null
   sportingRuleset?: string | null

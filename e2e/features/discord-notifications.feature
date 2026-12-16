@@ -27,11 +27,11 @@ Feature: Discord notifications
     Then the cross-year rollover sorts chronologically from Season 4 Week 13 into next year's Season 1 Week 1
     And the pre-anchor and invalid-date events render safely with "Unscheduled" last and no NaN timestamps
 
-  Scenario: Event thread overview includes sporting pit rules when known and omits them when unset
+  Scenario: Event thread overview includes duration and sporting pit rules when known and omits them when unset
     Given an event thread payload with timeslots, car classes, and assigned teams
     When the event thread overview is built for a known sporting ruleset "NEC" and for an unset sporting ruleset
-    Then the known-ruleset event overview includes the sporting pit rules summary alongside track, timeslots, classes, and rosters
-    And the unset-ruleset event overview omits the Pit Rules section
+    Then the known-ruleset event overview includes the race duration and sporting pit rules summary alongside track, timeslots, classes, and rosters
+    And the unset-ruleset event overview omits the Duration and Pit Rules sections
 
   Scenario: Team thread overview includes crew, sporting pit rules when known, and a validated strategy plan link
     Given a team thread payload for crew members with an iRacePlan strategy link and sporting ruleset "IMSA"
@@ -47,17 +47,17 @@ Feature: Discord notifications
     And the race result action buttons include the official iRacing result, View Event, and View Trophy Room links
     And a disqualified result omits Podium and Dentistry awards and the Trophy Room button
 
-  Scenario: Weekly schedule summary lists upcoming weekend events, timeslots, classes, and registrations
+  Scenario: Weekly schedule summary lists upcoming weekend events, duration, timeslots, classes, and registrations
     Given 2 upcoming weekend events where one has registered drivers and one has no registrations yet
     When the weekly schedule Discord summary is built
-    Then it produces 2 weekly schedule embeds with sorted race times, sorted car classes, and event links
+    Then it produces 2 weekly schedule embeds with race duration when known, sorted race times, sorted car classes, and event links
     And the registered event mentions signed-up drivers while the empty event invites the first registration
     And every generated Discord embed stays within Discord character limits
 
-  Scenario: Registration and onboarding announcements surface class signups, roster changes, and missing team invites
+  Scenario: Registration and onboarding announcements surface race duration, class signups, roster changes, and missing team invites
     Given a race registration with same-class drivers, a roster change summary with a dropped driver, and a newly onboarded member missing a required team
     When the registration, roster change, and onboarding Discord announcements are built
-    Then the registration embed lists same-class drivers and How to Sign Up instructions
+    Then the registration embed lists race duration when known, same-class drivers, and How to Sign Up instructions
     And the roster change embed summarizes the drop with prior team and remaining timeslots
     And the onboarding embed includes the member's iRacing ID and an admin callout for missing required team invites
 

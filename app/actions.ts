@@ -580,6 +580,7 @@ export async function registerForRace(
           name: true,
           track: true,
           trackConfig: true,
+          durationMins: true,
           tempValue: true,
           precipChance: true,
           carClasses: {
@@ -712,6 +713,7 @@ export async function registerForRace(
         eventName: race.event.name,
         track: race.event.track,
         trackConfig: race.event.trackConfig,
+        ...(race.event.durationMins !== undefined ? { durationMins: race.event.durationMins } : {}),
         tempValue: race.event.tempValue,
         precipChance: race.event.precipChance,
       }).then((thread) => thread.threadId)
@@ -736,6 +738,9 @@ export async function registerForRace(
           userAvatarUrl: user.image || undefined,
           eventName: race.event.name,
           raceStartTime: race.startTime,
+          ...(race.event.durationMins !== undefined
+            ? { durationMins: race.event.durationMins }
+            : {}),
           carClassId,
           carClassName: getCarClassDisplayName(resolvedCarClass),
           eventUrl: `${baseUrl}/events?eventId=${race.event.id}`,
@@ -978,6 +983,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
                   name: true,
                   track: true,
                   trackConfig: true,
+                  durationMins: true,
                   tempValue: true,
                   precipChance: true,
                   sportingRuleset: true,
@@ -2975,6 +2981,7 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
                 name: true,
                 track: true,
                 trackConfig: true,
+                durationMins: true,
                 tempValue: true,
                 precipChance: true,
               },
@@ -2993,6 +3000,9 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
         eventName: registration?.race.event.name || '',
         track: registration?.race.event.track ?? null,
         trackConfig: registration?.race.event.trackConfig ?? null,
+        ...(registration?.race.event.durationMins !== undefined
+          ? { durationMins: registration.race.event.durationMins }
+          : {}),
         tempValue: registration?.race.event.tempValue ?? null,
         precipChance: registration?.race.event.precipChance ?? null,
       })
@@ -3013,6 +3023,9 @@ export async function adminRegisterDriver(prevState: State, formData: FormData) 
           userAvatarUrl: registration.user.image || undefined,
           eventName: registration.race.event.name,
           raceStartTime: registration.race.startTime,
+          ...(registration.race.event.durationMins !== undefined
+            ? { durationMins: registration.race.event.durationMins }
+            : {}),
           carClassId: registration.carClassId || carClassId,
           carClassName: getCarClassDisplayName(registration.carClass),
           eventUrl: `${baseUrl}/events?eventId=${registration.race.event.id}`,
