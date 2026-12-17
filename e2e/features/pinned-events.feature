@@ -141,3 +141,9 @@ Feature: Pinned Events
     Then the event clears pinned state while retaining its last Discord Spotlight metadata
     When an admin merges the spotlighted manual custom event into the synced target event
     Then the synced target event inherits the newest Event Spotlight metadata without triggering Discord calls
+
+  Scenario: Admin announces an upcoming event standalone without pinning and respects access, completion, and concurrency guards
+    Given an upcoming unpinned event and a completed event exist for standalone Discord spotlighting
+    When an admin sends a standalone Discord Event Spotlight without pinning
+    Then the announcement succeeds and records Spotlight metadata while leaving pinned state null
+    And standalone announcements reject non-admins, reject completed events, and share the per-event concurrency lock with pin announcements

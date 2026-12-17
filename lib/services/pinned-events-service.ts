@@ -94,6 +94,22 @@ export type PinEventActionResult =
 
 export type UnpinEventActionResult = { success: true } | { success: false; error: string }
 
+export interface AnnounceEventOptions {
+  headline?: string | null
+  message?: string | null
+  createDiscussionThread?: boolean
+}
+
+export type AnnounceEventActionResult =
+  | {
+      success: true
+      announcement: Extract<PinEventAnnouncementResult, { status: 'sent' }>
+    }
+  | {
+      success: false
+      error: string
+    }
+
 function getPinRevalidationPaths(eventId: string): string[] {
   return ['/', '/events', `/events/${eventId}`, '/admin', '/drivers']
 }
@@ -272,5 +288,99 @@ export async function executeUnpinEvent(
   } catch (error) {
     logger.error({ err: error, eventId }, 'Failed to unpin event')
     return { success: false, error: 'Failed to unpin event. Please try again.' }
+  }
+}
+
+/**
+ * Announces an upcoming event on Discord as a standalone Spotlight post
+ * without pinning the event or modifying `pinnedAt` / `pinNote`.
+ */
+export async function executeAnnounceEvent(
+  eventId: string,
+  options: AnnounceEventOptions | undefined,
+  deps: PinnedEventsActionDeps
+): Promise<AnnounceEventActionResult> {
+  let lockedEventId: string | null = null
+
+  try {
+    const guard = await deps.verifyAdmin()
+    if (!guard.authorized) {
+      return { success: false, error: 'Unauthorized. Admin access required.' }
+    }
+
+    if (!isValidRouteId(eventId)) {
+      return { success: false, error: 'Invalid event ID.' }
+    }
+
+    const headlineValidation = validateAnnouncementHeadline(options?.headline)
+    if (!headlineValidation.valid) {
+      return { success: false, error: headlineValidation.error }
+    }
+
+    const messageValidation = validateAnnouncementMessage(options?.message)
+    if (!messageValidation.valid) {
+      return { success: false, error: messageValidation.error }
+    }
+
+    if (!deps.announceToDiscord) {
+      return { success: false, error: 'Discord announcements are not configured.' }
+    }
+
+    if (inFlightEventAnnouncements.has(eventId)) {
+      return {
+        success: false,
+        error: 'A Discord announcement is already being sent for this event.',
+      }
+    }
+    inFlightEventAnnouncements.add(eventId)
+    lockedEventId = eventId
+
+    const existing = await deps.db.event.findUnique({
+      where: { id: eventId },
+      select: { id: true, endTime: true, pinnedAt: true, pinNote: true },
+    })
+
+    if (!existing) {
+      return { success: false, error: 'Event not found.' }
+    }
+
+    const now = deps.now ?? new Date()
+    if (
+      !Number.isFinite(existing.endTime.getTime()) ||
+      existing.endTime.getTime() <= now.getTime()
+    ) {
+      return {
+        success: false,
+        error: 'Completed events cannot be announced.',
+      }
+    }
+
+    const actorName = guard.session?.user?.name?.trim() || null
+    const announcementResult = await deps.announceToDiscord({
+      eventId,
+      headline: headlineValidation.headline,
+      message: messageValidation.message,
+      createDiscussionThread: options?.createDiscussionThread === true,
+      announcedByName: actorName,
+      now,
+    })
+
+    if (announcementResult.status === 'failed') {
+      return { success: false, error: announcementResult.error }
+    }
+
+    deps.revalidate?.(getPinRevalidationPaths(eventId))
+
+    return {
+      success: true,
+      announcement: announcementResult,
+    }
+  } catch (error) {
+    logger.error({ err: error, eventId }, 'Failed to announce event on Discord')
+    return { success: false, error: 'Failed to send Discord announcement. Please try again.' }
+  } finally {
+    if (lockedEventId !== null) {
+      inFlightEventAnnouncements.delete(lockedEventId)
+    }
   }
 }

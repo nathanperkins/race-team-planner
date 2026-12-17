@@ -6,17 +6,17 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-16">December 16, 2026</time>**
 
-[1 issue completed][Milestone 24] by **[Nathan]**.
+[2 issues completed][Milestone 24] by **[Nathan]**.
 
 ### Highlights
 
-Version 1.12 expands community event promotion from the pin workflow:
+Version 1.12 expands manual community event promotion in Discord:
 
-- **Discord Event Spotlights** let admins highlight any upcoming race in Discord with a customizable headline, pitch, optional discussion thread creation, and live preview directly from the Pin Event modal.
+- **Discord Event Spotlights** let admins highlight any upcoming race in Discord directly from Event Details—either standalone without pinning or alongside a pin—with a customizable headline, pitch, optional discussion thread creation, and live preview.
 
 ### Discord Notifications & Events
 
-- **Manual Discord Event Spotlights** - Added an opt-in Discord announcement option inside the Pin Event dialog so admins can promote any upcoming synced or unofficial event in the notifications channel with customizable copy, safe mention handling, optional Event Discussion Thread creation, a live preview, and visible announcement history ([#554](https://github.com/nathanperkins/race-team-planner/issues/554) by [Nathan])
+- **Manual Discord Event Spotlights** - Added both a standalone **Announce** modal in Event Details and an opt-in option inside the Pin Event dialog so admins can promote any upcoming synced or unofficial event in the notifications channel with customizable copy, safe mention handling, optional Event Discussion Thread creation, a live preview, and visible announcement history ([#554](https://github.com/nathanperkins/race-team-planner/issues/554) and [#556](https://github.com/nathanperkins/race-team-planner/issues/556) by [Nathan])
 
 ## Version 1.11 {#version-1.11}
 

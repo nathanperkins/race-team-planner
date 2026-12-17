@@ -12,8 +12,10 @@ import {
 } from '../../lib/event-announcement'
 import { resolveMergedEventPinState, type EventPinState } from '../../lib/pinned-events'
 import {
+  executeAnnounceEvent,
   executePinEvent,
   executeUnpinEvent,
+  type AnnounceEventActionResult,
   type PinEventActionResult,
   type PinnedEventRecord,
   type PinnedEventsDb,
@@ -98,6 +100,8 @@ interface PinnedEventsScenarioState {
   spotlightFailureEventId?: string
   unpinnedSpotlightEventId?: string
   mergedTargetAnnouncementState?: EventDiscordAnnouncementState
+  standaloneResult?: AnnounceEventActionResult
+  standaloneUpdateCount: number
   // Browser scenario tracking
   browserTargetEvent?: BrowserPinnedEventFixture
   browserPinnedEvents: BrowserPinnedEventFixture[]
@@ -122,6 +126,7 @@ function getState(testInfo: TestInfo): PinnedEventsScenarioState {
       discordCalls: [],
       fetchCalls: [],
       spotlightEventRecords: new Map(),
+      standaloneUpdateCount: 0,
       browserPinnedEvents: [],
     }
     scenarioStates.set(testInfo, state)
@@ -1393,5 +1398,196 @@ Then(
       lastDiscordAnnouncedBy: 'Alice Admin',
     })
     expect(state.discordCalls).toEqual([])
+  }
+)
+
+Given(
+  'an upcoming unpinned event and a completed event exist for standalone Discord spotlighting',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    state.spotlightEventRecords.set('evt_standalone_upcoming', {
+      id: 'evt_standalone_upcoming',
+      endTime: UPCOMING_EVENT_END,
+      pinnedAt: null,
+      pinNote: null,
+      lastDiscordAnnouncedAt: null,
+      lastDiscordAnnouncedBy: null,
+      discordTeamsThreadId: null,
+    })
+    state.spotlightEventRecords.set('evt_standalone_completed', {
+      id: 'evt_standalone_completed',
+      endTime: new Date('2026-07-01T00:00:00.000Z'),
+      pinnedAt: null,
+      pinNote: null,
+      lastDiscordAnnouncedAt: null,
+      lastDiscordAnnouncedBy: null,
+      discordTeamsThreadId: null,
+    })
+  }
+)
+
+When(
+  'an admin sends a standalone Discord Event Spotlight without pinning',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const baseDb = createSpotlightInMemoryDb(state)
+    const standaloneDb: PinnedEventsDb = {
+      event: {
+        findUnique: baseDb.event.findUnique,
+        update: async (args) => {
+          state.standaloneUpdateCount += 1
+          return baseDb.event.update(args)
+        },
+      },
+    }
+
+    state.standaloneResult = await executeAnnounceEvent(
+      'evt_standalone_upcoming',
+      {
+        headline: '🏁 Unofficial Enduro',
+        message: 'Looking for 2 more drivers',
+        createDiscussionThread: true,
+      },
+      {
+        verifyAdmin: async () => ({ authorized: true, session: { user: { name: 'Alice Admin' } } }),
+        db: standaloneDb,
+        revalidate: (paths) => state.revalidatedPaths.push(...paths),
+        now: SCENARIO_NOW,
+        announceToDiscord: async (ctx) => {
+          state.discordCalls.push(`standalone:${ctx.eventId}`)
+          const record = state.spotlightEventRecords.get(ctx.eventId)!
+          record.discordTeamsThreadId = 'thread-standalone-1'
+          record.lastDiscordAnnouncedAt = ctx.now
+          record.lastDiscordAnnouncedBy = ctx.announcedByName
+          return {
+            status: 'sent',
+            announcedAt: ctx.now.toISOString(),
+            announcedBy: ctx.announcedByName,
+            threadId: 'thread-standalone-1',
+            threadCreated: true,
+          }
+        },
+      }
+    )
+  }
+)
+
+Then(
+  'the announcement succeeds and records Spotlight metadata while leaving pinned state null',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const record = state.spotlightEventRecords.get('evt_standalone_upcoming')!
+    expect(state.standaloneResult).toEqual({
+      success: true,
+      announcement: {
+        status: 'sent',
+        announcedAt: SCENARIO_NOW.toISOString(),
+        announcedBy: 'Alice Admin',
+        threadId: 'thread-standalone-1',
+        threadCreated: true,
+      },
+    })
+    expect(state.standaloneUpdateCount).toBe(0)
+    expect(record.pinnedAt).toBeNull()
+    expect(record.pinNote).toBeNull()
+    expect(record.discordTeamsThreadId).toBe('thread-standalone-1')
+    expect(record.lastDiscordAnnouncedAt).toEqual(SCENARIO_NOW)
+    expect(record.lastDiscordAnnouncedBy).toBe('Alice Admin')
+    expect(state.revalidatedPaths).toContain('/')
+    expect(state.revalidatedPaths).toContain('/events')
+    expect(state.revalidatedPaths).toContain('/events/evt_standalone_upcoming')
+    expect(state.revalidatedPaths).toContain('/admin')
+  }
+)
+
+Then(
+  'standalone announcements reject non-admins, reject completed events, and share the per-event concurrency lock with pin announcements',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const db = createSpotlightInMemoryDb(state)
+
+    const nonAdminRes = await executeAnnounceEvent('evt_standalone_upcoming', undefined, {
+      verifyAdmin: async () => ({
+        authorized: false,
+        error: 'Unauthorized: Admin access required',
+      }),
+      db,
+      revalidate: () => {},
+      announceToDiscord: async () => {
+        throw new Error('Non-admin must not announce')
+      },
+    })
+    expect(nonAdminRes).toEqual({
+      success: false,
+      error: 'Unauthorized. Admin access required.',
+    })
+
+    const completedRes = await executeAnnounceEvent('evt_standalone_completed', undefined, {
+      verifyAdmin: async () => ({ authorized: true }),
+      db,
+      revalidate: () => {},
+      now: SCENARIO_NOW,
+      announceToDiscord: async () => {
+        throw new Error('Completed event must not announce')
+      },
+    })
+    expect(completedRes).toEqual({
+      success: false,
+      error: 'Completed events cannot be announced.',
+    })
+
+    let resolveStarted!: () => void
+    const startedPromise = new Promise<void>((resolve) => {
+      resolveStarted = resolve
+    })
+    let releaseGate!: () => void
+    const gatePromise = new Promise<void>((resolve) => {
+      releaseGate = resolve
+    })
+
+    const pinPromise = executePinEvent(
+      'evt_standalone_upcoming',
+      'Pin with concurrent lock check',
+      {
+        verifyAdmin: async () => ({ authorized: true, session: { user: { name: 'Alice Admin' } } }),
+        db,
+        revalidate: () => {},
+        now: SCENARIO_NOW,
+        announceToDiscord: async () => {
+          resolveStarted()
+          await gatePromise
+          return {
+            status: 'sent',
+            announcedAt: SCENARIO_NOW.toISOString(),
+            announcedBy: 'Alice Admin',
+            threadId: null,
+            threadCreated: false,
+          }
+        },
+      },
+      { announceOnDiscord: true }
+    )
+
+    try {
+      await startedPromise
+      const concurrentRes = await executeAnnounceEvent('evt_standalone_upcoming', undefined, {
+        verifyAdmin: async () => ({ authorized: true }),
+        db,
+        revalidate: () => {},
+        now: SCENARIO_NOW,
+        announceToDiscord: async () => {
+          throw new Error('Concurrent standalone announce should be rejected by lock')
+        },
+      })
+      expect(concurrentRes).toEqual({
+        success: false,
+        error: 'A Discord announcement is already being sent for this event.',
+      })
+    } finally {
+      releaseGate()
+    }
+
+    const pinRes = await pinPromise
+    expect(pinRes.success).toBe(true)
   }
 )
