@@ -1,14 +1,14 @@
 # Discord Notifications
 
-**Status:** Shipped (v1.11)
+**Status:** Shipped (v1.12)
 
 ## Goal
 
-Keep the racing community informed and coordinated in Discord with timely, readable, noise-free notifications covering newly discovered events, event and team preparation threads, weekly weekend schedules, verified team race results, member registrations, roster updates, and new member onboarding.
+Keep the racing community informed and coordinated in Discord with timely, readable, noise-free notifications covering newly discovered events, admin-curated Event Spotlight announcements, event and team preparation threads, weekly weekend schedules, verified team race results, member registrations, roster updates, and new member onboarding.
 
 ## Non-Goals
 
-- **No push-notification spam**: Automated channel announcements and thread updates are posted silently without `@everyone` or `@here` pings so members are never flooded by background syncs or routine signups.
+- **No push-notification spam**: Automated channel announcements and thread updates are posted silently without `@everyone` or `@here` pings so members are never flooded by background syncs or routine signups, while manual admin Event Spotlights remain strictly opt-in and never ping roles or members.
 - **No duplicate race results in discussion threads**: Post-race result announcements belong exclusively in the main notifications channel and are never mirrored into event or team preparation threads.
 - **No manual Discord thread management required for routine updates**: Event and team threads are updated in place when rosters, car classes, strategy links, or sporting pit rules change rather than spawning duplicate threads for the same event or team slot.
 
@@ -44,6 +44,13 @@ Keep the racing community informed and coordinated in Discord with timely, reada
    - **Class Changes & Drops**: Changing car class or dropping from a timeslot posts structured `Roster Changes` notices to the relevant event and team threads while keeping thread overviews up to date.
    - **Member Onboarding**: Posted once silently to the main notifications channel when a member completes onboarding by linking their iRacing Customer ID, displaying their Discord mention (or name), iRacing Customer ID, optional iRacing name, roster link, and—whenever the member is missing required iRacing team memberships—an admin callout listing the teams needing iRacing team invites.
 
+6. **Manual Event Spotlight Announcements**
+   - **Opt-In Admin Trigger**: Available directly inside the Pin Event management workflow and unchecked by default so routine event pinning and unpinning never triggers automatic Discord posts. Admins can spotlight any upcoming event (both official synced events and custom/unofficial events).
+   - **Normal Unread Visibility Without Mass Pings**: Posts to the main notifications channel without silent suppression so members see a normal channel unread indicator, while strictly prohibiting `@everyone`, `@here`, role pings, and user mentions (suppressing all role, channel, and user mention notifications and neutralizing mention tokens in custom copy).
+   - **Rich Spotlight Embed & Preview**: Renders a customizable headline (up to 80 code points, defaulting to `📣 Event Spotlight`) and optional custom pitch message quote block (up to 500 code points) alongside the full event title, track and configuration, race duration when known, weather, sporting pit rules when known, current signed-up driver count, chronologically sorted race timeslots, alphabetically sorted car classes, `"How to Sign Up"` instructions, and a `"View Event"` link button, matching an interactive live preview inside the admin modal.
+   - **Optional Discussion Thread Creation**: Admins can opt in while spotlighting to create or link the event's Discord discussion thread; when present, the Spotlight message attaches a `"View Thread"` button alongside `"View Event"`.
+   - **Audit History, Concurrency Guard & Failure Isolation**: Records the latest spotlight timestamp and announcing admin only after Discord delivery succeeds, blocks concurrent duplicate spotlight sends for the same event, warns before re-announcing a previously spotlighted event, preserves saved pin state if Discord delivery fails, and retains announcement metadata across unpinning and manual-to-synced event merges.
+
 ## Executable Acceptance Criteria
 
-See [e2e/features/discord-notifications.feature](../../e2e/features/discord-notifications.feature) for the executable pure-Node BDD scenarios covering new event announcements (shortened series-grouped format without timeslot clutter, orphan-safe chunking, and cross-year/date-edge resilience), event and team thread overviews with sporting pit rules, validated strategy links, and silent strategy-link change notifications, verified race result awards, weekly schedule summaries, and registration/onboarding notifications.
+See [e2e/features/discord-notifications.feature](../../e2e/features/discord-notifications.feature) for the executable pure-Node BDD scenarios covering new event announcements (shortened series-grouped format without timeslot clutter, orphan-safe chunking, and cross-year/date-edge resilience), admin-initiated Event Spotlight announcements, event and team thread overviews with sporting pit rules, validated strategy links, and silent strategy-link change notifications, verified race result awards, weekly schedule summaries, and registration/onboarding notifications.

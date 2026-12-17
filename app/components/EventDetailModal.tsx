@@ -208,17 +208,30 @@ export default function EventDetailModal({
   const isUpcomingEvent = Number.isFinite(eventEndMs) && eventEndMs > currentTime
 
   const eventPinnedAtMs = event.pinnedAt ? new Date(event.pinnedAt).getTime() : null
-  const currentPinSyncKey = `${event.id}:${eventPinnedAtMs ?? 'null'}:${event.pinNote ?? ''}`
+  const eventAnnouncedAtMs = event.lastDiscordAnnouncedAt
+    ? new Date(event.lastDiscordAnnouncedAt).getTime()
+    : null
+  const currentPinSyncKey = `${event.id}:${eventPinnedAtMs ?? 'null'}:${event.pinNote ?? ''}:${eventAnnouncedAtMs ?? 'null'}:${event.lastDiscordAnnouncedBy ?? ''}:${event.discordTeamsThreadId ?? ''}`
   const [prevPinSyncKey, setPrevPinSyncKey] = useState(currentPinSyncKey)
   const [localPinState, setLocalPinState] = useState<PinEventStateUpdate>(() => ({
     pinnedAt: event.pinnedAt ? new Date(event.pinnedAt) : null,
     pinNote: event.pinNote ?? null,
+    lastDiscordAnnouncedAt: event.lastDiscordAnnouncedAt
+      ? new Date(event.lastDiscordAnnouncedAt)
+      : null,
+    lastDiscordAnnouncedBy: event.lastDiscordAnnouncedBy ?? null,
+    discordTeamsThreadId: event.discordTeamsThreadId ?? null,
   }))
   if (currentPinSyncKey !== prevPinSyncKey) {
     setPrevPinSyncKey(currentPinSyncKey)
     setLocalPinState({
       pinnedAt: event.pinnedAt ? new Date(event.pinnedAt) : null,
       pinNote: event.pinNote ?? null,
+      lastDiscordAnnouncedAt: event.lastDiscordAnnouncedAt
+        ? new Date(event.lastDiscordAnnouncedAt)
+        : null,
+      lastDiscordAnnouncedBy: event.lastDiscordAnnouncedBy ?? null,
+      discordTeamsThreadId: event.discordTeamsThreadId ?? null,
     })
   }
 
@@ -228,7 +241,10 @@ export default function EventDetailModal({
   )
 
   const handlePinChange = (next: PinEventStateUpdate) => {
-    setLocalPinState(next)
+    setLocalPinState((prev) => ({
+      ...prev,
+      ...next,
+    }))
     onPinChange?.(event.id, next)
   }
 
@@ -256,11 +272,10 @@ export default function EventDetailModal({
     }
   }
 
+  const effectiveTeamsThreadId = localPinState.discordTeamsThreadId ?? event.discordTeamsThreadId
+
   const hasLinkedDiscordThreads = useMemo(() => {
-    if (
-      typeof event.discordTeamsThreadId === 'string' &&
-      event.discordTeamsThreadId.trim().length > 0
-    ) {
+    if (typeof effectiveTeamsThreadId === 'string' && effectiveTeamsThreadId.trim().length > 0) {
       return true
     }
     return event.races.some((race) =>
@@ -268,7 +283,7 @@ export default function EventDetailModal({
         (threadId) => threadId.trim().length > 0
       )
     )
-  }, [event.discordTeamsThreadId, event.discordTeamThreads, event.races])
+  }, [effectiveTeamsThreadId, event.discordTeamThreads, event.races])
 
   const handleRefreshDiscordThreads = useCallback(async () => {
     if (isRefreshingRef.current) return
@@ -418,7 +433,28 @@ export default function EventDetailModal({
                   eventName={getSeriesNameOnly(event.name)}
                   isPinned={isActivelyPinned}
                   pinNote={localPinState.pinNote}
+                  announcementContext={{
+                    fullEventName: event.name,
+                    track: event.track,
+                    trackConfig: event.trackConfig,
+                    durationMins: event.durationMins,
+                    raceTimes: event.races.map((race) => race.startTime),
+                    carClasses: [
+                      ...deduplicateCarClassBadges(event.carClasses).map((badge) => badge.label),
+                      ...(event.customCarClasses ?? []),
+                    ],
+                    tempValue: event.tempValue,
+                    precipChance: event.precipChance,
+                    sportingRuleset: event.sportingRuleset,
+                    registeredCount: distinctDriverCount,
+                    hasDiscussionThread:
+                      typeof effectiveTeamsThreadId === 'string' &&
+                      effectiveTeamsThreadId.trim().length > 0,
+                    lastDiscordAnnouncedAt: localPinState.lastDiscordAnnouncedAt,
+                    lastDiscordAnnouncedBy: localPinState.lastDiscordAnnouncedBy,
+                  }}
                   onPinChange={handlePinChange}
+                  onAnnouncementSent={(feedback) => setRefreshFeedback(feedback)}
                 />
               )}
               {isAdmin && hasLinkedDiscordThreads && (
@@ -584,7 +620,7 @@ export default function EventDetailModal({
                     eventName={event.name}
                     track={event.track}
                     trackConfig={event.trackConfig}
-                    discordTeamsThreadId={event.discordTeamsThreadId}
+                    discordTeamsThreadId={effectiveTeamsThreadId}
                     discordGuildId={discordGuildId}
                     durationMins={event.durationMins}
                     tempValue={event.tempValue}
@@ -683,7 +719,7 @@ export default function EventDetailModal({
                     }))}
                     onDropdownToggle={(open) => handleDropdownToggle(race.id, open)}
                     discordGuildId={discordGuildId}
-                    discordTeamsThreadId={event.discordTeamsThreadId}
+                    discordTeamsThreadId={effectiveTeamsThreadId}
                     discordTeamThreads={resolveRaceTeamThreads(
                       race.raceTeams,
                       event.discordTeamThreads,

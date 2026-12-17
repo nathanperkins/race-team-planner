@@ -1561,6 +1561,86 @@ describe('mergeEventActions', () => {
       expect(updateCallArg.data).not.toHaveProperty('pinNote')
       expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
     })
+
+    it('carries over newer manual Discord Spotlight metadata to target and omits keys when target is already newer (#554)', async () => {
+      const olderAnnounced = new Date('2026-07-02T10:00:00.000Z')
+      const newerAnnounced = new Date('2026-07-08T18:00:00.000Z')
+
+      // 1. Source is announced, target is unannounced -> carries over without triggering Discord calls
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          lastDiscordAnnouncedAt: newerAnnounced,
+          lastDiscordAnnouncedBy: 'Alice',
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          lastDiscordAnnouncedAt: null,
+          lastDiscordAnnouncedBy: null,
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const carryResult = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(carryResult).toMatchObject({ success: true })
+      expect(mockPrisma.event.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'evt_tgt' },
+          data: expect.objectContaining({
+            lastDiscordAnnouncedAt: newerAnnounced,
+            lastDiscordAnnouncedBy: 'Alice',
+          }),
+        })
+      )
+      expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
+
+      // 2. Target is already newer than source -> preserves target and omits announcement fields from update
+      vi.clearAllMocks()
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          ...baseSourceEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          sportingRuleset: 'IMSA',
+          lastDiscordAnnouncedAt: olderAnnounced,
+          lastDiscordAnnouncedBy: 'Bob',
+        })
+        .mockResolvedValueOnce({
+          ...baseTargetEvent,
+          discordTeamsThreadId: null,
+          discordTeamThreads: null,
+          sportingRuleset: null,
+          lastDiscordAnnouncedAt: newerAnnounced,
+          lastDiscordAnnouncedBy: 'Alice',
+        })
+      mockPrisma.carClass.deleteMany.mockResolvedValueOnce({ count: 0 })
+
+      const preserveResult = await mergeCustomEventIntoSyncedEvent({
+        sourceEventId: 'evt_src',
+        targetEventId: 'evt_tgt',
+        raceMapping: { 'src-r1': 'tgt-r1' },
+        carClassMapping: { cls_src_gt3: 'cls_tgt_gt3' },
+      })
+
+      expect(preserveResult).toMatchObject({ success: true })
+      const secondUpdateData = vi.mocked(mockPrisma.event.update).mock.calls[0]![0].data as Record<
+        string,
+        unknown
+      >
+      expect(secondUpdateData).toMatchObject({ sportingRuleset: 'IMSA' })
+      expect(secondUpdateData).not.toHaveProperty('lastDiscordAnnouncedAt')
+      expect(secondUpdateData).not.toHaveProperty('lastDiscordAnnouncedBy')
+      expect(mockRefreshMergedEventDiscordThreads).not.toHaveBeenCalled()
+    })
   })
 
   describe('synced duplicate event support (allowSyncedSource & getSyncedEventsForDuplicateMerge)', () => {

@@ -67,3 +67,11 @@ Feature: Discord notifications
     Then the team thread overview and action buttons are refreshed to reflect the current strategy link
     And a silent strategy link change notification message without everyone or here pings is posted in the team thread
     And unchanged repeat syncs and historical past-race backfills post no team thread notification
+
+  Scenario: Manual Event Spotlight embed renders custom headline, pitch, event details, and sanitized action links
+    Given an upcoming custom endurance event with multiple timeslots, weather, pit rules, and a discussion thread
+    When a manual Event Spotlight announcement is built with custom headline and pitch containing mass-ping tokens
+    Then the Event Spotlight embed displays the custom headline, neutralized pitch quote, track, duration, weather, pit rules, timeslots, sorted classes, and How to Sign Up guide
+    And the Event Spotlight payload neutralizes everyone, here, and user mentions while staying non-silent
+    And the Event Spotlight action buttons include View Event and View Thread links while omitting invalid URLs
+    And every generated Discord embed stays within Discord character limits

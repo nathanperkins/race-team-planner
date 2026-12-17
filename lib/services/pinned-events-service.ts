@@ -1,11 +1,49 @@
+import { validateAnnouncementHeadline, validateAnnouncementMessage } from '../event-announcement'
 import { createLogger } from '../logger'
 import { validatePinNote } from '../pinned-events'
 import { isValidRouteId } from '../validation'
 
 const logger = createLogger('pinned-events-service')
 
+const inFlightEventAnnouncements = new Set<string>()
+
 export interface PinnedEventsAdminGuardResult {
   authorized: boolean
+  session?: {
+    user?: {
+      name?: string | null
+    }
+  } | null
+}
+
+export interface PinEventDiscordAnnouncementOptions {
+  announceOnDiscord?: boolean
+  headline?: string | null
+  message?: string | null
+  createDiscussionThread?: boolean
+}
+
+export type PinEventAnnouncementResult =
+  | {
+      status: 'sent'
+      announcedAt: string
+      announcedBy: string | null
+      threadId: string | null
+      threadCreated: boolean
+      warning?: string | null
+    }
+  | {
+      status: 'failed'
+      error: string
+    }
+
+export interface PinEventAnnouncementExecutionContext {
+  eventId: string
+  headline: string
+  message: string | null
+  createDiscussionThread: boolean
+  announcedByName: string | null
+  now: Date
 }
 
 export interface PinnedEventRecord {
@@ -40,10 +78,19 @@ export interface PinnedEventsActionDeps {
   db: PinnedEventsDb
   revalidate?: (paths: readonly string[]) => void
   now?: Date
+  announceToDiscord?: (
+    context: PinEventAnnouncementExecutionContext
+  ) => Promise<PinEventAnnouncementResult>
 }
 
 export type PinEventActionResult =
-  { success: true; pinnedAt: string; pinNote: string | null } | { success: false; error: string }
+  | {
+      success: true
+      pinnedAt: string
+      pinNote: string | null
+      announcement?: PinEventAnnouncementResult
+    }
+  | { success: false; error: string }
 
 export type UnpinEventActionResult = { success: true } | { success: false; error: string }
 
@@ -53,13 +100,18 @@ function getPinRevalidationPaths(eventId: string): string[] {
 
 /**
  * Pins an upcoming event (or updates the pin note of an already-pinned upcoming event)
- * without triggering any Discord notifications.
+ * without triggering any Discord notifications unless `announcement.announceOnDiscord`
+ * is explicitly enabled.
  */
 export async function executePinEvent(
   eventId: string,
   note: string | null | undefined,
-  deps: PinnedEventsActionDeps
+  deps: PinnedEventsActionDeps,
+  announcement?: PinEventDiscordAnnouncementOptions
 ): Promise<PinEventActionResult> {
+  const wantsAnnouncement = announcement?.announceOnDiscord === true
+  let lockedEventId: string | null = null
+
   try {
     const guard = await deps.verifyAdmin()
     if (!guard.authorized) {
@@ -75,6 +127,32 @@ export async function executePinEvent(
       return { success: false, error: noteValidation.error }
     }
 
+    let resolvedHeadline = ''
+    let resolvedMessage: string | null = null
+    if (wantsAnnouncement) {
+      const headlineValidation = validateAnnouncementHeadline(announcement?.headline)
+      if (!headlineValidation.valid) {
+        return { success: false, error: headlineValidation.error }
+      }
+      const messageValidation = validateAnnouncementMessage(announcement?.message)
+      if (!messageValidation.valid) {
+        return { success: false, error: messageValidation.error }
+      }
+      if (!deps.announceToDiscord) {
+        return { success: false, error: 'Discord announcements are not configured.' }
+      }
+      if (inFlightEventAnnouncements.has(eventId)) {
+        return {
+          success: false,
+          error: 'A Discord announcement is already being sent for this event.',
+        }
+      }
+      inFlightEventAnnouncements.add(eventId)
+      lockedEventId = eventId
+      resolvedHeadline = headlineValidation.headline
+      resolvedMessage = messageValidation.message
+    }
+
     const existing = await deps.db.event.findUnique({
       where: { id: eventId },
       select: { id: true, endTime: true, pinnedAt: true, pinNote: true },
@@ -86,7 +164,12 @@ export async function executePinEvent(
 
     const now = deps.now ?? new Date()
     if (existing.endTime.getTime() <= now.getTime()) {
-      return { success: false, error: 'Completed events cannot be pinned.' }
+      return {
+        success: false,
+        error: wantsAnnouncement
+          ? 'Completed events cannot be pinned or announced.'
+          : 'Completed events cannot be pinned.',
+      }
     }
 
     // Preserve the original pinnedAt timestamp when editing an already-pinned event's note
@@ -105,16 +188,42 @@ export async function executePinEvent(
       },
     })
 
+    let announcementResult: PinEventAnnouncementResult | undefined
+    if (wantsAnnouncement && deps.announceToDiscord) {
+      const actorName = guard.session?.user?.name?.trim() || null
+      try {
+        announcementResult = await deps.announceToDiscord({
+          eventId,
+          headline: resolvedHeadline,
+          message: resolvedMessage,
+          createDiscussionThread: announcement?.createDiscussionThread === true,
+          announcedByName: actorName,
+          now,
+        })
+      } catch (announceError) {
+        logger.error({ err: announceError, eventId }, 'Failed to announce event on Discord')
+        announcementResult = {
+          status: 'failed',
+          error: 'Failed to send Discord announcement. Please try again.',
+        }
+      }
+    }
+
     deps.revalidate?.(getPinRevalidationPaths(eventId))
 
     return {
       success: true,
       pinnedAt: (updated.pinnedAt ?? targetPinnedAt).toISOString(),
       pinNote: updated.pinNote,
+      ...(announcementResult ? { announcement: announcementResult } : {}),
     }
   } catch (error) {
     logger.error({ err: error, eventId }, 'Failed to pin event')
     return { success: false, error: 'Failed to pin event. Please try again.' }
+  } finally {
+    if (lockedEventId !== null) {
+      inFlightEventAnnouncements.delete(lockedEventId)
+    }
   }
 }
 

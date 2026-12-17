@@ -1,6 +1,8 @@
 import { expect, type TestInfo } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
 import {
+  buildEventSpotlightButtons,
+  buildEventSpotlightEmbed,
   buildNewEventEmbeds,
   buildOnboardingEmbed,
   buildRaceResultButtons,
@@ -15,6 +17,7 @@ import {
   getDiscordEmbedCharCount,
   resolveStrategyLinkChangeAction,
   type DiscordEmbedLike,
+  type EventSpotlightNotificationData,
   type NewEventNotificationData,
   type OnboardingNotificationData,
   type RaceResultNotificationData,
@@ -25,6 +28,7 @@ import {
   type TeamsAssignedNotificationData,
   type WeeklyScheduleEvent,
 } from '../../lib/discord-utils'
+import { sendEventSpotlightNotification } from '../../lib/discord'
 import {
   backfillHistoricalIRacePlanLinks,
   syncUpcomingIRacePlanLinks,
@@ -73,6 +77,14 @@ interface DiscordNotificationState {
     unchangedRepeatNotifications: number
     historicalBackfillNotifications: number
   }
+  spotlightInput?: EventSpotlightNotificationData & {
+    guildId?: string | null
+    threadId?: string | null
+  }
+  spotlightEmbed?: ReturnType<typeof buildEventSpotlightEmbed>
+  spotlightButtons?: ReturnType<typeof buildEventSpotlightButtons>
+  spotlightInvalidButtons?: ReturnType<typeof buildEventSpotlightButtons>
+  spotlightPostedPayload?: Record<string, unknown>
   generatedEmbeds: DiscordEmbedLike[]
 }
 
@@ -1278,5 +1290,153 @@ Then(
     ).toBeNull()
     expect(transitions.unchangedRepeatNotifications).toBe(0)
     expect(transitions.historicalBackfillNotifications).toBe(0)
+  }
+)
+
+Given(
+  'an upcoming custom endurance event with multiple timeslots, weather, pit rules, and a discussion thread',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    state.spotlightInput = {
+      headline: '🔥 Community Special @everyone <@&987654321>',
+      message: 'Join us @here for night stints!\nPing <@!123456789> for setups.',
+      eventName: 'Unofficial Le Mans 12hr',
+      eventUrl: 'https://planner.example.com/events?eventId=evt-lemans-12h',
+      userGuideUrl: 'https://planner.example.com/guide',
+      track: 'Circuit des 24 Heures du Mans',
+      trackConfig: '24 Heures du Mans',
+      durationMins: 720,
+      raceTimes: [new Date('2026-09-12T17:00:00.000Z'), new Date('2026-09-12T12:00:00.000Z')],
+      carClasses: ['LMP2', 'GT3', 'GTP', 'GT3'],
+      tempValue: 74,
+      precipChance: 15,
+      sportingRuleset: 'IMSA',
+      registeredCount: 6,
+      announcedByName: 'Admin @everyone',
+      guildId: '111222333444555666',
+      threadId: '999888777666555444',
+    }
+  }
+)
+
+When(
+  'a manual Event Spotlight announcement is built with custom headline and pitch containing mass-ping tokens',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const input = state.spotlightInput!
+
+    state.spotlightEmbed = buildEventSpotlightEmbed(input, APP_TITLE)
+    state.spotlightButtons = buildEventSpotlightButtons({
+      eventUrl: input.eventUrl,
+      guildId: input.guildId,
+      threadId: input.threadId,
+    })
+    state.spotlightInvalidButtons = buildEventSpotlightButtons({
+      eventUrl: 'javascript:alert(1)',
+      guildId: '../bad',
+      threadId: '123/messages/456',
+    })
+
+    const originalFetch = globalThis.fetch
+    const originalBotToken = process.env.DISCORD_BOT_TOKEN
+    const originalChannelId = process.env.DISCORD_NOTIFICATIONS_CHANNEL_ID
+    let capturedBody: Record<string, unknown> | undefined
+
+    try {
+      process.env.DISCORD_BOT_TOKEN = 'bdd-bot-token'
+      process.env.DISCORD_NOTIFICATIONS_CHANNEL_ID = '555444333222111000'
+      globalThis.fetch = (async (_url, init) => {
+        if (typeof init?.body === 'string') {
+          capturedBody = JSON.parse(init.body) as Record<string, unknown>
+        }
+        return new Response(JSON.stringify({ id: 'spotlight-msg-1' }), { status: 200 })
+      }) as typeof fetch
+
+      const result = await sendEventSpotlightNotification(input)
+      expect(result).toEqual({ ok: true })
+    } finally {
+      globalThis.fetch = originalFetch
+      if (originalBotToken === undefined) {
+        delete process.env.DISCORD_BOT_TOKEN
+      } else {
+        process.env.DISCORD_BOT_TOKEN = originalBotToken
+      }
+      if (originalChannelId === undefined) {
+        delete process.env.DISCORD_NOTIFICATIONS_CHANNEL_ID
+      } else {
+        process.env.DISCORD_NOTIFICATIONS_CHANNEL_ID = originalChannelId
+      }
+    }
+
+    state.spotlightPostedPayload = capturedBody
+    state.generatedEmbeds = [state.spotlightEmbed]
+  }
+)
+
+Then(
+  'the Event Spotlight embed displays the custom headline, neutralized pitch quote, track, duration, weather, pit rules, timeslots, sorted classes, and How to Sign Up guide',
+  async ({ $testInfo }) => {
+    const embed = getState($testInfo).spotlightEmbed!
+    expect(embed.title).toBe('🏁 Unofficial Le Mans 12hr')
+    expect(embed.author.name).toContain('Community Special')
+    expect(embed.description).toContain('> Join us @\u200bhere for night stints!')
+    expect(embed.description).toContain('> Ping <@\u200b!123456789> for setups.')
+    expect(embed.description).toContain(
+      '🏟️ **Track:** Circuit des 24 Heures du Mans (24 Heures du Mans)'
+    )
+    expect(embed.description).toContain('⏱️ **Duration:** 12h')
+    expect(embed.description).toContain('🌤️ **Weather:** 74°F, 15% Rain')
+    expect(embed.description).toContain('⛽ **Pit Rules:**')
+    expect(embed.description).toContain('👥 **Signed Up:** 6 drivers')
+    expect(embed.description).toContain('📝 **How to Sign Up**')
+
+    const earliestIdx = embed.description.indexOf(
+      `<t:${Math.floor(new Date('2026-09-12T12:00:00.000Z').getTime() / 1000)}:F>`
+    )
+    const laterIdx = embed.description.indexOf(
+      `<t:${Math.floor(new Date('2026-09-12T17:00:00.000Z').getTime() / 1000)}:F>`
+    )
+    expect(earliestIdx).toBeGreaterThan(-1)
+    expect(earliestIdx).toBeLessThan(laterIdx)
+
+    const classesIdx = embed.description.indexOf('🏎️ **Classes:**')
+    const gt3Idx = embed.description.indexOf('• GT3', classesIdx)
+    const gtpIdx = embed.description.indexOf('• GTP', classesIdx)
+    const lmp2Idx = embed.description.indexOf('• LMP2', classesIdx)
+    expect(gt3Idx).toBeGreaterThan(classesIdx)
+    expect(gt3Idx).toBeLessThan(gtpIdx)
+    expect(gtpIdx).toBeLessThan(lmp2Idx)
+  }
+)
+
+Then(
+  'the Event Spotlight payload neutralizes everyone, here, and user mentions while staying non-silent',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const embed = state.spotlightEmbed!
+    const payload = state.spotlightPostedPayload!
+
+    expect(embed.author.name).not.toContain('@everyone')
+    expect(embed.author.name).not.toContain('<@&987654321>')
+    expect(embed.description).not.toContain('@here')
+    expect(embed.description).not.toContain('<@!123456789>')
+    expect(embed.footer.text).not.toContain('@everyone')
+
+    expect(payload.flags).toBeUndefined()
+    expect(payload.allowed_mentions).toEqual({ parse: [] })
+  }
+)
+
+Then(
+  'the Event Spotlight action buttons include View Event and View Thread links while omitting invalid URLs',
+  async ({ $testInfo }) => {
+    const state = getState($testInfo)
+    const buttons = state.spotlightButtons![0].components
+    expect(buttons.map((b) => b.label)).toEqual(['View Event', 'View Thread'])
+    expect(buttons[0].url).toBe('https://planner.example.com/events?eventId=evt-lemans-12h')
+    expect(buttons[1].url).toBe(
+      'https://discord.com/channels/111222333444555666/999888777666555444'
+    )
+    expect(state.spotlightInvalidButtons).toBeUndefined()
   }
 )

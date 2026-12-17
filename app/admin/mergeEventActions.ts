@@ -21,6 +21,7 @@ import {
   type MergeCarClassInput,
   type MergeEventInput,
 } from '@/lib/event-merge-utils'
+import { resolveMergedDiscordAnnouncementState } from '@/lib/event-announcement'
 import { resolveSeasonId, resolveSeriesId } from '@/lib/event-sync-matching'
 import { createLogger } from '@/lib/logger'
 import { resolveMergedEventPinState } from '@/lib/pinned-events'
@@ -1077,6 +1078,21 @@ export async function mergeCustomEventIntoSyncedEvent(
       )
       const shouldCarryOverPin =
         (targetEvent.pinnedAt ?? null) === null && mergedPinState.pinnedAt !== null
+      const mergedAnnouncementState = resolveMergedDiscordAnnouncementState(
+        {
+          lastDiscordAnnouncedAt: sourceEvent.lastDiscordAnnouncedAt ?? null,
+          lastDiscordAnnouncedBy: sourceEvent.lastDiscordAnnouncedBy ?? null,
+        },
+        {
+          lastDiscordAnnouncedAt: targetEvent.lastDiscordAnnouncedAt ?? null,
+          lastDiscordAnnouncedBy: targetEvent.lastDiscordAnnouncedBy ?? null,
+        }
+      )
+      const shouldCarryOverAnnouncement =
+        (mergedAnnouncementState.lastDiscordAnnouncedAt?.getTime() ?? null) !==
+          (targetEvent.lastDiscordAnnouncedAt?.getTime() ?? null) ||
+        (mergedAnnouncementState.lastDiscordAnnouncedBy ?? null) !==
+          (targetEvent.lastDiscordAnnouncedBy ?? null)
       const mergedEventThreadId = threadResolution.keptEventThreadId
       const mergedEventMainMessageId =
         mergedEventThreadId === null
@@ -1100,7 +1116,8 @@ export async function mergeCustomEventIntoSyncedEvent(
         hasMergedTeamThreads ||
         targetEvent.discordTeamThreads !== null ||
         sportingRulesetChange.shouldUpdateTarget ||
-        shouldCarryOverPin
+        shouldCarryOverPin ||
+        shouldCarryOverAnnouncement
       ) {
         await tx.event.update({
           where: { id: targetEvent.id },
@@ -1119,6 +1136,12 @@ export async function mergeCustomEventIntoSyncedEvent(
               ? {
                   pinnedAt: mergedPinState.pinnedAt,
                   pinNote: mergedPinState.pinNote,
+                }
+              : {}),
+            ...(shouldCarryOverAnnouncement
+              ? {
+                  lastDiscordAnnouncedAt: mergedAnnouncementState.lastDiscordAnnouncedAt,
+                  lastDiscordAnnouncedBy: mergedAnnouncementState.lastDiscordAnnouncedBy,
                 }
               : {}),
           },

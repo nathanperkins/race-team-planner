@@ -194,6 +194,8 @@ describe('AdminPage', () => {
           endTime: '2099-07-11T12:00:00.000Z',
           pinnedAt: '2026-12-01T12:00:00.000Z',
           pinNote: 'Need 2 more GT3 drivers',
+          lastDiscordAnnouncedAt: null,
+          lastDiscordAnnouncedBy: null,
         },
       ],
     })

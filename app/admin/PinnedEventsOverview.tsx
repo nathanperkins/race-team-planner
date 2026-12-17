@@ -19,6 +19,8 @@ export interface AdminPinnedEventItem {
   endTime: string
   pinnedAt: string
   pinNote: string | null
+  lastDiscordAnnouncedAt?: string | null
+  lastDiscordAnnouncedBy?: string | null
 }
 
 interface PinnedEventsOverviewProps {
@@ -190,6 +192,17 @@ export default function PinnedEventsOverview({ events }: PinnedEventsOverviewPro
                     </span>
                     <span>•</span>
                     <span>{formatRaceDateTime(event.startTime, timeZone)}</span>
+                    {event.lastDiscordAnnouncedAt && (
+                      <>
+                        <span>•</span>
+                        <span>
+                          Announced {formatRaceDateTime(event.lastDiscordAnnouncedAt, timeZone)}
+                          {event.lastDiscordAnnouncedBy
+                            ? ` by ${event.lastDiscordAnnouncedBy}`
+                            : ''}
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   {isEditing ? (

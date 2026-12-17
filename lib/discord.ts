@@ -2,6 +2,7 @@ import pRetry, { AbortError } from 'p-retry'
 import { getCarClassDisplayName } from '@/lib/car-class-utils'
 import { appTitle, appLocale, appTimeZone } from './config'
 import {
+  EventSpotlightNotificationData,
   NewEventNotificationData,
   OnboardingNotificationData,
   RaceResultNotificationData,
@@ -9,6 +10,8 @@ import {
   StrategyLinkThreadNotificationData,
   WeeklyScheduleEvent,
   buildDiscordWebLink,
+  buildEventSpotlightButtons,
+  buildEventSpotlightEmbed,
   buildEventThreadName,
   buildNewEventEmbeds,
   buildOnboardingEmbed,
@@ -1006,6 +1009,75 @@ export async function sendNewEventsNotification(
   } catch (error) {
     logger.error({ err: error }, 'Error sending Discord new events notification')
     return false
+  }
+}
+
+/**
+ * Manually announces or highlights an event as an Event Spotlight in the main
+ * Discord notifications channel (`DISCORD_NOTIFICATIONS_CHANNEL_ID`).
+ * Posts as a normal (non-silent) channel message without mention pings.
+ */
+export async function sendEventSpotlightNotification(
+  data: EventSpotlightNotificationData & {
+    guildId?: string | null
+    threadId?: string | null
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  const botToken = process.env.DISCORD_BOT_TOKEN
+  const channelId = process.env.DISCORD_NOTIFICATIONS_CHANNEL_ID
+
+  if (!botToken || !channelId) {
+    logger.warn(
+      'Discord event spotlight notification skipped: DISCORD_BOT_TOKEN or DISCORD_NOTIFICATIONS_CHANNEL_ID not configured'
+    )
+    return { ok: false, error: 'Discord notifications are not configured.' }
+  }
+
+  try {
+    const resolvedData: EventSpotlightNotificationData = {
+      ...data,
+      userGuideUrl: data.userGuideUrl ?? process.env.USER_GUIDE_URL,
+    }
+    const embed = buildEventSpotlightEmbed(resolvedData, appTitle)
+    const components = buildEventSpotlightButtons({
+      eventUrl: resolvedData.eventUrl,
+      guildId: data.guildId,
+      threadId: data.threadId,
+    })
+
+    const response = await discordFetch(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bot ${botToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        embeds: [embed],
+        ...(components ? { components } : {}),
+        allowed_mentions: { parse: [] },
+      }),
+    })
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      logger.error(
+        {
+          status: response.status,
+          statusText: response.statusText,
+          errorText,
+        },
+        'Failed to send Discord event spotlight notification'
+      )
+      return {
+        ok: false,
+        error: formatSafeDiscordErrorMessage(errorText, response.status),
+      }
+    }
+
+    return { ok: true }
+  } catch (error) {
+    logger.error({ err: error }, 'Error sending Discord event spotlight notification')
+    return { ok: false, error: formatSafeDiscordErrorMessage(error) }
   }
 }
 

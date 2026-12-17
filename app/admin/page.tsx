@@ -70,6 +70,8 @@ export default async function AdminPage() {
           endTime: true,
           pinnedAt: true,
           pinNote: true,
+          lastDiscordAnnouncedAt: true,
+          lastDiscordAnnouncedBy: true,
         },
       }),
       getMaintenanceState({ bypassCache: true }),
@@ -114,6 +116,10 @@ export default async function AdminPage() {
       endTime: event.endTime.toISOString(),
       pinnedAt: event.pinnedAt.toISOString(),
       pinNote: event.pinNote ?? null,
+      lastDiscordAnnouncedAt: event.lastDiscordAnnouncedAt
+        ? event.lastDiscordAnnouncedAt.toISOString()
+        : null,
+      lastDiscordAnnouncedBy: event.lastDiscordAnnouncedBy ?? null,
     }))
 
   const existingManualEventNames = manualEvents.map((event) => event.name)

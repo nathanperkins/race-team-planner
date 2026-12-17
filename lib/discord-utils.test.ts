@@ -33,6 +33,8 @@ import {
   formatSafeDiscordErrorMessage,
   buildRaceResultEmbed,
   buildRaceResultButtons,
+  buildEventSpotlightEmbed,
+  buildEventSpotlightButtons,
   resolveStrategyLinkChangeAction,
   buildStrategyLinkThreadNotification,
   type NewEventNotificationData,
@@ -2461,6 +2463,154 @@ describe('Discord Utils', () => {
           source: 'admin',
         })
       ).toBeNull()
+    })
+  })
+
+  describe('buildEventSpotlightEmbed & buildEventSpotlightButtons', () => {
+    it('builds a rich spotlight embed with sanitized headline, pitch, sorted metadata, and neutralized mentions', () => {
+      const embed = buildEventSpotlightEmbed(
+        {
+          headline: '🏁 Unofficial @everyone <@&999> Special',
+          message: 'Join @here for night stints!\nPing <@!12345> to squad up.',
+          eventName: 'Spa 24hr @everyone',
+          eventUrl: 'https://planner.example.com/events?eventId=evt-spa',
+          userGuideUrl: 'https://planner.example.com/guide',
+          track: 'Circuit de Spa-Francorchamps',
+          trackConfig: 'Grand Prix Pits',
+          durationMins: 1440,
+          raceTimes: [new Date('2026-08-22T18:00:00.000Z'), new Date('2026-08-22T12:00:00.000Z')],
+          carClasses: ['LMP2', 'GT3', 'GTP', 'GT3'],
+          tempValue: 68,
+          precipChance: 20,
+          sportingRuleset: 'IMSA',
+          registeredCount: 8,
+          announcedByName: 'Alice @here',
+        },
+        'Race Team Planner'
+      )
+
+      expect(embed.author.name).toBe('🏁 Unofficial @\u200beveryone <@\u200b&999> Special')
+      expect(embed.title).toBe('🏁 Spa 24hr @\u200beveryone')
+      expect(embed.url).toBe('https://planner.example.com/events?eventId=evt-spa')
+      expect(embed.footer.text).toBe('Highlighted by Alice @\u200bhere • Race Team Planner')
+      expect(embed.description).toContain('> Join @\u200bhere for night stints!')
+      expect(embed.description).toContain('> Ping <@\u200b!12345> to squad up.')
+      expect(embed.description).toContain(
+        '🏟️ **Track:** Circuit de Spa-Francorchamps (Grand Prix Pits)'
+      )
+      expect(embed.description).toContain('⏱️ **Duration:** 24h')
+      expect(embed.description).toContain('🌤️ **Weather:** 68°F, 20% Rain')
+      expect(embed.description).toContain('⛽ **Pit Rules:**')
+      expect(embed.description).toContain('👥 **Signed Up:** 8 drivers')
+      expect(embed.description).toContain('📝 **How to Sign Up**')
+      expect(getDiscordEmbedCharCount(embed)).toBeLessThanOrEqual(6000)
+      expect(embed.description.length).toBeLessThanOrEqual(4096)
+
+      // Chronological race time order
+      const firstTs = Math.floor(new Date('2026-08-22T12:00:00.000Z').getTime() / 1000)
+      const secondTs = Math.floor(new Date('2026-08-22T18:00:00.000Z').getTime() / 1000)
+      expect(embed.description.indexOf(`<t:${firstTs}:F>`)).toBeLessThan(
+        embed.description.indexOf(`<t:${secondTs}:F>`)
+      )
+
+      // Deduplicated alphabetically sorted classes
+      const gt3Idx = embed.description.indexOf('• GT3')
+      const gtpIdx = embed.description.indexOf('• GTP')
+      const lmp2Idx = embed.description.indexOf('• LMP2')
+      expect(gt3Idx).toBeGreaterThan(-1)
+      expect(gt3Idx).toBeLessThan(gtpIdx)
+      expect(gtpIdx).toBeLessThan(lmp2Idx)
+      expect(embed.description.match(/• GT3/g)).toHaveLength(1)
+    })
+
+    it('truncates timeslots past 10 cleanly, omits unknown ruleset/duration, and caps overall embed chars', () => {
+      const manyTimeslots = Array.from({ length: 13 }, (_, idx) => {
+        return new Date(Date.UTC(2026, 8, 1 + idx, 12, 0, 0))
+      })
+
+      const embed = buildEventSpotlightEmbed(
+        {
+          headline: '   ',
+          message: '   ',
+          eventName: 'N'.repeat(300),
+          eventUrl: 'javascript:alert(1)',
+          track: 'Daytona',
+          durationMins: null,
+          raceTimes: manyTimeslots,
+          carClasses: ['Class '.repeat(120)],
+          sportingRuleset: null,
+          registeredCount: 0,
+        },
+        'Race Team Planner'
+      )
+
+      expect(embed.author.name).toBe('📣 Event Spotlight')
+      expect(embed.title.length).toBeLessThanOrEqual(256)
+      expect(embed.url).toBeUndefined()
+      expect(embed.description).not.toContain('⏱️ **Duration:**')
+      expect(embed.description).not.toContain('⛽ **Pit Rules:**')
+      expect(embed.description).not.toContain('👥 **Signed Up:**')
+      expect(embed.description).not.toMatch(/^>/m)
+      expect(embed.description).toContain('...and 3 more timeslots')
+      expect(getDiscordEmbedCharCount(embed)).toBeLessThanOrEqual(6000)
+    })
+
+    it('builds safe View Event and View Thread action buttons and rejects unsafe URLs or IDs', () => {
+      expect(
+        buildEventSpotlightButtons({
+          eventUrl: 'https://planner.example.com/events?eventId=evt-1',
+          guildId: '111222333444555666',
+          threadId: '999888777666555444',
+        })
+      ).toEqual([
+        {
+          type: 1,
+          components: [
+            {
+              type: 2,
+              style: 5,
+              label: 'View Event',
+              url: 'https://planner.example.com/events?eventId=evt-1',
+            },
+            {
+              type: 2,
+              style: 5,
+              label: 'View Thread',
+              url: 'https://discord.com/channels/111222333444555666/999888777666555444',
+            },
+          ],
+        },
+      ])
+
+      // Unsafe thread ID omits View Thread while preserving valid View Event
+      expect(
+        buildEventSpotlightButtons({
+          eventUrl: 'https://planner.example.com/events?eventId=evt-1',
+          guildId: '111222333444555666',
+          threadId: '../channels/bad',
+        })
+      ).toEqual([
+        {
+          type: 1,
+          components: [
+            {
+              type: 2,
+              style: 5,
+              label: 'View Event',
+              url: 'https://planner.example.com/events?eventId=evt-1',
+            },
+          ],
+        },
+      ])
+
+      // No safe URLs at all returns undefined
+      expect(
+        buildEventSpotlightButtons({
+          eventUrl: 'javascript:alert(1)',
+          guildId: null,
+          threadId: null,
+        })
+      ).toBeUndefined()
     })
   })
 })

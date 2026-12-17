@@ -43,6 +43,7 @@ vi.mock('lucide-react', () => ({
   ExternalLink: () => <div data-testid="icon-external-link" />,
   Fuel: () => <div data-testid="icon-fuel" />,
   Info: () => <div data-testid="icon-info" />,
+  Megaphone: () => <div data-testid="icon-megaphone" />,
   Pin: () => <div data-testid="icon-pin" />,
   RefreshCw: ({ className }: { className?: string }) => (
     <div data-testid="icon-refresh-cw" className={className} />
@@ -1562,6 +1563,117 @@ describe('EventDetailModal', () => {
       expect(screen.getByRole('button', { name: /^Pin$/i })).toBeInTheDocument()
       expect(screen.queryByRole('status', { name: 'Pinned Event Notice' })).not.toBeInTheDocument()
       expect(mockRouterRefresh).toHaveBeenCalledTimes(3)
+    })
+
+    it('lets admins opt into Discord Spotlight with discussion thread creation and shows banner feedback (#554)', async () => {
+      const user = userEvent.setup()
+      const upcomingEvent = {
+        ...mockEvent,
+        id: 'evt-upcoming-spotlight',
+        name: 'Unofficial Enduro - 2026 Season 4',
+        endTime: new Date('2099-12-31T23:59:59Z'),
+        pinnedAt: null,
+        pinNote: null,
+        discordTeamsThreadId: null,
+        lastDiscordAnnouncedAt: null,
+        lastDiscordAnnouncedBy: null,
+      }
+
+      vi.mocked(pinEventAction).mockResolvedValueOnce({
+        success: true,
+        pinnedAt: '2026-12-16T10:00:00.000Z',
+        pinNote: 'Come race!',
+        announcement: {
+          status: 'sent',
+          announcedAt: '2026-12-16T10:00:00.000Z',
+          announcedBy: 'Alice',
+          threadId: 'thread-new-123',
+          threadCreated: true,
+        },
+      })
+
+      render(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingEvent as any} />
+        </TimeZoneProvider>
+      )
+
+      expect(
+        screen.queryByRole('button', { name: /Refresh Discord Threads/i })
+      ).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /^Pin$/i }))
+      await user.type(screen.getByLabelText(/Pin Note/i), 'Come race!')
+      await user.click(screen.getByRole('checkbox', { name: /Post spotlight announcement/i }))
+      await user.click(screen.getByRole('checkbox', { name: /Create Event Discussion Thread/i }))
+      await user.click(screen.getByRole('button', { name: /^Pin & Announce$/i }))
+
+      await waitFor(() => {
+        expect(pinEventAction).toHaveBeenCalledWith('evt-upcoming-spotlight', 'Come race!', {
+          announceOnDiscord: true,
+          headline: '📣 Event Spotlight',
+          message: 'Come race!',
+          createDiscussionThread: true,
+        })
+      })
+
+      expect(
+        screen.getByText(/Event Spotlight posted to Discord and Event Discussion Thread created/i)
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Refresh Discord Threads/i })).toBeInTheDocument()
+    })
+
+    it('forwards customCarClasses to Spotlight preview and preserves pinned UI on partial delivery failure (#554)', async () => {
+      const user = userEvent.setup()
+      const customEvent = {
+        ...mockEvent,
+        id: 'evt-custom-partial',
+        name: 'Community Custom Enduro - 2026 Season 4',
+        endTime: new Date('2099-12-31T23:59:59Z'),
+        pinnedAt: null,
+        pinNote: null,
+        discordTeamsThreadId: null,
+        lastDiscordAnnouncedAt: null,
+        lastDiscordAnnouncedBy: null,
+        customCarClasses: ['LMP3', 'GT4'],
+      }
+
+      vi.mocked(pinEventAction).mockResolvedValueOnce({
+        success: true,
+        pinnedAt: '2026-12-16T10:00:00.000Z',
+        pinNote: 'Custom note',
+        announcement: {
+          status: 'failed',
+          error: 'Discord rate limit exceeded',
+        },
+      })
+
+      render(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal {...defaultProps} isAdmin={true} event={customEvent as any} />
+        </TimeZoneProvider>
+      )
+
+      await user.click(screen.getByRole('button', { name: /^Pin$/i }))
+      await user.type(screen.getByLabelText(/Pin Note/i), 'Custom note')
+      await user.click(screen.getByRole('checkbox', { name: /Post spotlight announcement/i }))
+
+      const preview = screen.getByLabelText('Discord Spotlight Preview')
+      expect(preview).toHaveTextContent('GT4')
+      expect(preview).toHaveTextContent('LMP3')
+
+      await user.click(screen.getByRole('button', { name: /^Pin & Announce$/i }))
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          /Event was pinned, but the Discord announcement failed: Discord rate limit exceeded/i
+        )
+      })
+      expect(screen.getByRole('status', { name: 'Pinned Event Notice' })).toHaveTextContent(
+        'Custom note'
+      )
+      expect(screen.getByRole('button', { name: /^Pinned$/i })).toBeInTheDocument()
+      expect(screen.queryByText(/Event Spotlight posted to Discord/i)).not.toBeInTheDocument()
     })
   })
 })
