@@ -34,7 +34,11 @@ import EditEventButton from '@/app/admin/EditEventButton'
 import type { SyncedCarClassOption } from '@/app/admin/customEventSchema'
 import MergeEventButton from '@/app/admin/MergeEventButton'
 import type { MergeEventSuccessResult } from '@/app/admin/mergeEventActions'
-import PinEventButton, { type PinEventStateUpdate } from '@/app/admin/PinEventButton'
+import AnnounceEventButton, { type AnnounceEventStateUpdate } from '@/app/admin/AnnounceEventButton'
+import PinEventButton, {
+  type PinEventAnnouncementContext,
+  type PinEventStateUpdate,
+} from '@/app/admin/PinEventButton'
 import {
   getLicenseBadgeInfo,
   formatDuration,
@@ -248,6 +252,23 @@ export default function EventDetailModal({
     onPinChange?.(event.id, next)
   }
 
+  const handleAnnounced = (next: AnnounceEventStateUpdate) => {
+    const merged: PinEventStateUpdate = {
+      pinnedAt: localPinState.pinnedAt,
+      pinNote: localPinState.pinNote,
+      lastDiscordAnnouncedAt: next.lastDiscordAnnouncedAt,
+      lastDiscordAnnouncedBy: next.lastDiscordAnnouncedBy,
+      ...(next.discordTeamsThreadId !== undefined
+        ? { discordTeamsThreadId: next.discordTeamsThreadId }
+        : {}),
+    }
+    setLocalPinState((prev) => ({
+      ...prev,
+      ...merged,
+    }))
+    onPinChange?.(event.id, merged)
+  }
+
   const hasVerifiedResults = Boolean(event.raceResults && event.raceResults.length > 0)
   const allRacesEnded =
     event.races.length > 0 &&
@@ -314,7 +335,7 @@ export default function EventDetailModal({
 
   const handleDismissRefreshFeedback = useCallback(() => {
     setRefreshFeedback(null)
-    refreshButtonRef.current?.focus()
+    ;(refreshButtonRef.current ?? modalRef.current)?.focus()
   }, [])
 
   const distinctDriverCount = useMemo(
@@ -427,13 +448,10 @@ export default function EventDetailModal({
                   />
                 </>
               )}
-              {isAdmin && isUpcomingEvent && (
-                <PinEventButton
-                  eventId={event.id}
-                  eventName={getSeriesNameOnly(event.name)}
-                  isPinned={isActivelyPinned}
-                  pinNote={localPinState.pinNote}
-                  announcementContext={{
+              {isAdmin &&
+                isUpcomingEvent &&
+                (() => {
+                  const announcementContext: PinEventAnnouncementContext = {
                     fullEventName: event.name,
                     track: event.track,
                     trackConfig: event.trackConfig,
@@ -452,11 +470,29 @@ export default function EventDetailModal({
                       effectiveTeamsThreadId.trim().length > 0,
                     lastDiscordAnnouncedAt: localPinState.lastDiscordAnnouncedAt,
                     lastDiscordAnnouncedBy: localPinState.lastDiscordAnnouncedBy,
-                  }}
-                  onPinChange={handlePinChange}
-                  onAnnouncementSent={(feedback) => setRefreshFeedback(feedback)}
-                />
-              )}
+                  }
+
+                  return (
+                    <>
+                      <PinEventButton
+                        eventId={event.id}
+                        eventName={getSeriesNameOnly(event.name)}
+                        isPinned={isActivelyPinned}
+                        pinNote={localPinState.pinNote}
+                        announcementContext={announcementContext}
+                        onPinChange={handlePinChange}
+                        onAnnouncementSent={(feedback) => setRefreshFeedback(feedback)}
+                      />
+                      <AnnounceEventButton
+                        eventId={event.id}
+                        eventName={getSeriesNameOnly(event.name)}
+                        announcementContext={announcementContext}
+                        onAnnounced={handleAnnounced}
+                        onAnnouncementSent={(feedback) => setRefreshFeedback(feedback)}
+                      />
+                    </>
+                  )
+                })()}
               {isAdmin && hasLinkedDiscordThreads && (
                 <button
                   ref={refreshButtonRef}

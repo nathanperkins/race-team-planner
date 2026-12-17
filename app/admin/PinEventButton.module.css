@@ -42,8 +42,37 @@
   color: #ffffff;
 }
 
+.announceButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  background: rgba(88, 101, 242, 0.18);
+  color: #e0e7ff;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.announceButton:hover {
+  background: rgba(88, 101, 242, 0.34);
+  border-color: rgba(165, 180, 252, 0.65);
+  color: #ffffff;
+}
+
 .button:focus-visible,
 .buttonPinned:focus-visible,
+.announceButton:focus-visible,
 .closeBtn:focus-visible,
 .textarea:focus-visible,
 .textInput:focus-visible,
@@ -54,6 +83,11 @@
 .dangerBtn:focus-visible {
   outline: 2px solid #fbbf24;
   outline-offset: 2px;
+}
+
+.announceButton:focus-visible,
+.announcePrimaryBtn:focus-visible {
+  outline-color: #818cf8;
 }
 
 .backdrop {
@@ -158,6 +192,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -473,6 +508,7 @@
 .footerRight {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.55rem;
   margin-left: auto;
 }
@@ -533,6 +569,45 @@
 .presetChip:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.announceDialog {
+  max-width: 580px;
+  border-color: rgba(129, 140, 248, 0.4);
+}
+
+.announceTitleIcon {
+  color: #a5b4fc;
+  flex-shrink: 0;
+}
+
+.standaloneComposerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.announcePrimaryBtn {
+  background: #4f46e5;
+  border-color: #6366f1;
+}
+
+.announcePrimaryBtn:hover:not(:disabled) {
+  background: #4338ca;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .buttonPinned,
+  .announceButton,
+  .dialog,
+  .presetChip,
+  .primaryBtn,
+  .secondaryBtn,
+  .dangerBtn {
+    transition: none;
+  }
 }
 
 @media (max-width: 640px) {

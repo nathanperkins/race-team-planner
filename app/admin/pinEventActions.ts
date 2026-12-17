@@ -8,8 +8,11 @@ import { resolveAppBaseUrl } from '@/lib/discord-utils'
 import { createLogger } from '@/lib/logger'
 import prisma from '@/lib/prisma'
 import {
+  executeAnnounceEvent,
   executePinEvent,
   executeUnpinEvent,
+  type AnnounceEventActionResult,
+  type AnnounceEventOptions,
   type PinEventActionResult,
   type PinEventAnnouncementExecutionContext,
   type PinEventAnnouncementResult,
@@ -21,6 +24,8 @@ import { refreshEventDiscussionThread } from '@/lib/services/team-notification-s
 const logger = createLogger('pinEventActions')
 
 export type {
+  AnnounceEventActionResult,
+  AnnounceEventOptions,
   PinEventActionResult,
   PinEventAnnouncementResult,
   PinEventDiscordAnnouncementOptions,
@@ -208,5 +213,17 @@ export async function unpinEventAction(eventId: string): Promise<UnpinEventActio
     verifyAdmin: verifyAdminSession,
     db: prisma,
     revalidate: revalidatePinPaths,
+  })
+}
+
+export async function announceEventAction(
+  eventId: string,
+  options?: AnnounceEventOptions
+): Promise<AnnounceEventActionResult> {
+  return executeAnnounceEvent(eventId, options, {
+    verifyAdmin: verifyAdminSession,
+    db: prisma,
+    revalidate: revalidatePinPaths,
+    announceToDiscord: runDiscordEventSpotlightAnnouncement,
   })
 }

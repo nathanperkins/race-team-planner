@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  MAX_ANNOUNCEMENT_HEADLINE_LENGTH,
+  MAX_ANNOUNCEMENT_MESSAGE_LENGTH,
+} from '@/lib/event-announcement'
 import { MAX_PIN_NOTE_LENGTH } from '@/lib/pinned-events'
 
 const mockVerifyAdminSession = vi.hoisted(() => vi.fn())
@@ -32,7 +36,7 @@ vi.mock('@/lib/services/team-notification-service', () => ({
   refreshEventDiscussionThread: mockRefreshEventDiscussionThread,
 }))
 
-import { pinEventAction, unpinEventAction } from './pinEventActions'
+import { announceEventAction, pinEventAction, unpinEventAction } from './pinEventActions'
 
 describe('pinEventActions', () => {
   const fixedNow = new Date('2026-07-15T12:00:00.000Z')
@@ -710,6 +714,510 @@ describe('pinEventActions', () => {
         success: false,
         error: 'Completed events cannot be pinned or announced.',
       })
+    })
+  })
+
+  describe('announceEventAction (#556)', () => {
+    it('rejects unauthenticated (401) and non-admin (403) callers without touching the database', async () => {
+      mockVerifyAdminSession.mockResolvedValueOnce({
+        authorized: false,
+        status: 401,
+        error: 'Unauthorized',
+      })
+
+      const unauthRes = await announceEventAction('evt_upcoming', {
+        headline: 'Enduro Spotlight',
+      })
+      expect(unauthRes).toEqual({
+        success: false,
+        error: 'Unauthorized. Admin access required.',
+      })
+
+      mockVerifyAdminSession.mockResolvedValueOnce({
+        authorized: false,
+        status: 403,
+        error: 'Forbidden',
+      })
+
+      const forbiddenRes = await announceEventAction('evt_upcoming', {
+        headline: 'Enduro Spotlight',
+      })
+      expect(forbiddenRes).toEqual({
+        success: false,
+        error: 'Unauthorized. Admin access required.',
+      })
+
+      expect(mockPrisma.event.findUnique).not.toHaveBeenCalled()
+      expect(mockPrisma.event.update).not.toHaveBeenCalled()
+      expect(mockSendEventSpotlightNotification).not.toHaveBeenCalled()
+      expect(mockRevalidatePath).not.toHaveBeenCalled()
+    })
+
+    it('rejects invalid event IDs, oversized headlines (>80), and oversized messages (>500)', async () => {
+      const invalidIdRes = await announceEventAction('../bad-id', {
+        headline: 'Valid headline',
+      })
+      expect(invalidIdRes).toEqual({ success: false, error: 'Invalid event ID.' })
+
+      const longHeadlineRes = await announceEventAction('evt_upcoming', {
+        headline: 'h'.repeat(MAX_ANNOUNCEMENT_HEADLINE_LENGTH + 1),
+      })
+      expect(longHeadlineRes.success).toBe(false)
+      if (!longHeadlineRes.success) {
+        expect(longHeadlineRes.error).toMatch(
+          new RegExp(`${MAX_ANNOUNCEMENT_HEADLINE_LENGTH} characters`, 'i')
+        )
+      }
+
+      const longMessageRes = await announceEventAction('evt_upcoming', {
+        headline: 'Valid headline',
+        message: 'm'.repeat(MAX_ANNOUNCEMENT_MESSAGE_LENGTH + 1),
+      })
+      expect(longMessageRes.success).toBe(false)
+      if (!longMessageRes.success) {
+        expect(longMessageRes.error).toMatch(
+          new RegExp(`${MAX_ANNOUNCEMENT_MESSAGE_LENGTH} characters`, 'i')
+        )
+      }
+
+      expect(mockPrisma.event.findUnique).not.toHaveBeenCalled()
+      expect(mockPrisma.event.update).not.toHaveBeenCalled()
+    })
+
+    it('rejects missing and completed events without announcing or mutating database', async () => {
+      mockPrisma.event.findUnique.mockResolvedValueOnce(null)
+      const missingRes = await announceEventAction('evt_missing', {
+        headline: 'Spotlight',
+      })
+      expect(missingRes).toEqual({ success: false, error: 'Event not found.' })
+
+      mockPrisma.event.findUnique.mockResolvedValueOnce({
+        id: 'evt_completed',
+        endTime: new Date('2026-07-01T00:00:00.000Z'),
+        pinnedAt: null,
+        pinNote: null,
+      })
+      const completedRes = await announceEventAction('evt_completed', {
+        headline: 'Spotlight',
+      })
+      expect(completedRes).toEqual({
+        success: false,
+        error: 'Completed events cannot be announced.',
+      })
+
+      expect(mockPrisma.event.update).not.toHaveBeenCalled()
+      expect(mockSendEventSpotlightNotification).not.toHaveBeenCalled()
+    })
+
+    it('posts standalone Spotlight, creates discussion thread, and records announcement metadata without touching pinnedAt or pinNote', async () => {
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_standalone',
+          endTime: new Date('2026-08-11T14:00:00.000Z'),
+          pinnedAt: null,
+          pinNote: null,
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_standalone',
+          name: 'Community Endurance 6hr',
+          track: 'Watkins Glen',
+          trackConfig: 'Boot',
+          durationMins: 360,
+          tempValue: 74,
+          precipChance: 10,
+          sportingRuleset: 'IMSA',
+          discordTeamsThreadId: null,
+          customCarClasses: ['GT3'],
+          carClasses: [],
+          races: [{ startTime: new Date('2026-08-10T14:00:00.000Z'), registrations: [] }],
+        })
+      mockRefreshEventDiscussionThread.mockResolvedValueOnce({
+        threadId: 'thread-standalone-1',
+        createdOrReplaced: true,
+      })
+      mockSendEventSpotlightNotification.mockResolvedValueOnce({ ok: true })
+      mockPrisma.event.update.mockResolvedValueOnce({ id: 'evt_standalone' })
+
+      const res = await announceEventAction('evt_standalone', {
+        headline: '📣 Unofficial 6hr Special',
+        message: 'Looking for GT3 drivers!',
+        createDiscussionThread: true,
+      })
+
+      expect(mockRefreshEventDiscussionThread).toHaveBeenCalledWith({
+        eventId: 'evt_standalone',
+        eventName: 'Community Endurance 6hr',
+        track: 'Watkins Glen',
+        trackConfig: 'Boot',
+        tempValue: 74,
+        precipChance: 10,
+        sportingRuleset: 'IMSA',
+      })
+      expect(mockSendEventSpotlightNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: 'Community Endurance 6hr',
+          eventUrl: 'http://localhost:3000/events?eventId=evt_standalone',
+          headline: '📣 Unofficial 6hr Special',
+          message: 'Looking for GT3 drivers!',
+          announcedByName: 'Alice',
+          threadId: 'thread-standalone-1',
+        })
+      )
+      expect(mockPrisma.event.update).toHaveBeenCalledTimes(1)
+      expect(mockPrisma.event.update).toHaveBeenCalledWith({
+        where: { id: 'evt_standalone' },
+        data: {
+          lastDiscordAnnouncedAt: fixedNow,
+          lastDiscordAnnouncedBy: 'Alice',
+        },
+        select: { id: true },
+      })
+      const updatePayload = mockPrisma.event.update.mock.calls[0]?.[0]?.data ?? {}
+      expect(updatePayload).not.toHaveProperty('pinnedAt')
+      expect(updatePayload).not.toHaveProperty('pinNote')
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/')
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/events')
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/events/evt_standalone')
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/admin')
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/drivers', 'layout')
+      expect(res).toEqual({
+        success: true,
+        announcement: {
+          status: 'sent',
+          announcedAt: fixedNow.toISOString(),
+          announcedBy: 'Alice',
+          threadId: 'thread-standalone-1',
+          threadCreated: true,
+        },
+      })
+    })
+
+    it('warns on thread creation failure, and returns failure without revalidation when Discord send fails or throws', async () => {
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_thread_warn',
+          endTime: new Date('2026-08-11T14:00:00.000Z'),
+          pinnedAt: null,
+          pinNote: null,
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_thread_warn',
+          name: 'Community Enduro',
+          track: 'Monza',
+          trackConfig: null,
+          durationMins: 360,
+          tempValue: null,
+          precipChance: null,
+          sportingRuleset: null,
+          discordTeamsThreadId: null,
+          customCarClasses: [],
+          carClasses: [],
+          races: [{ startTime: new Date('2026-08-10T14:00:00.000Z'), registrations: [] }],
+        })
+      mockRefreshEventDiscussionThread.mockRejectedValueOnce(new Error('Forum locked'))
+      mockSendEventSpotlightNotification.mockResolvedValueOnce({ ok: true })
+      mockPrisma.event.update.mockResolvedValueOnce({ id: 'evt_thread_warn' })
+
+      const warnRes = await announceEventAction('evt_thread_warn', {
+        headline: 'Spotlight',
+        createDiscussionThread: true,
+      })
+      expect(warnRes).toEqual({
+        success: true,
+        announcement: {
+          status: 'sent',
+          announcedAt: fixedNow.toISOString(),
+          announcedBy: 'Alice',
+          threadId: null,
+          threadCreated: false,
+          warning: 'Posted announcement, but failed to create the Event Discussion Thread.',
+        },
+      })
+
+      // Delivery failure -> error returned, no announcement timestamp written, no revalidation
+      vi.clearAllMocks()
+      mockVerifyAdminSession.mockResolvedValue({
+        authorized: true,
+        userId: 'admin-1',
+        session: { user: { id: 'admin-1', name: 'Alice', role: 'ADMIN' } },
+      })
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_fail_send',
+          endTime: new Date('2026-08-11T14:00:00.000Z'),
+          pinnedAt: null,
+          pinNote: null,
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_fail_send',
+          name: 'Community Enduro',
+          track: 'Monza',
+          trackConfig: null,
+          durationMins: 360,
+          tempValue: null,
+          precipChance: null,
+          sportingRuleset: null,
+          discordTeamsThreadId: null,
+          customCarClasses: [],
+          carClasses: [],
+          races: [],
+        })
+      mockSendEventSpotlightNotification.mockResolvedValueOnce({
+        ok: false,
+        error: 'Discord rate limit exceeded',
+      })
+
+      const failRes = await announceEventAction('evt_fail_send', { headline: 'Spotlight' })
+      expect(failRes).toEqual({
+        success: false,
+        error: 'Discord rate limit exceeded',
+      })
+      expect(mockPrisma.event.update).not.toHaveBeenCalled()
+      expect(mockRevalidatePath).not.toHaveBeenCalled()
+
+      // Exception during send -> generic error & releases concurrency lock
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_fail_throw',
+          endTime: new Date('2026-08-11T14:00:00.000Z'),
+          pinnedAt: null,
+          pinNote: null,
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_fail_throw',
+          name: 'Community Enduro',
+          track: 'Monza',
+          trackConfig: null,
+          durationMins: 360,
+          tempValue: null,
+          precipChance: null,
+          sportingRuleset: null,
+          discordTeamsThreadId: null,
+          customCarClasses: [],
+          carClasses: [],
+          races: [],
+        })
+      mockSendEventSpotlightNotification.mockRejectedValueOnce(new Error('Network crash'))
+
+      const throwRes = await announceEventAction('evt_fail_throw', { headline: 'Spotlight' })
+      expect(throwRes).toEqual({
+        success: false,
+        error: 'Failed to send Discord announcement. Please try again.',
+      })
+
+      // Lock released -> subsequent call on evt_fail_throw runs normally
+      mockPrisma.event.findUnique.mockResolvedValueOnce({
+        id: 'evt_fail_throw',
+        endTime: new Date('2026-07-01T00:00:00.000Z'),
+        pinnedAt: null,
+        pinNote: null,
+      })
+      const postCrashRes = await announceEventAction('evt_fail_throw', { headline: 'Spotlight' })
+      expect(postCrashRes).toEqual({
+        success: false,
+        error: 'Completed events cannot be announced.',
+      })
+    })
+
+    it('shares per-event concurrency lock with pinEventAction Spotlight sends in both directions', async () => {
+      // 1. pinEventAction in flight blocks concurrent announceEventAction
+      let markPinSendStarted!: () => void
+      const pinSendStarted = new Promise<void>((resolve) => {
+        markPinSendStarted = resolve
+      })
+      let releasePinSend!: () => void
+      const pinGate = new Promise<{ ok: boolean }>((resolve) => {
+        releasePinSend = () => resolve({ ok: true })
+      })
+
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_shared_lock_1',
+          endTime: new Date('2026-08-11T14:00:00.000Z'),
+          pinnedAt: null,
+          pinNote: null,
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_shared_lock_1',
+          name: 'Enduro',
+          track: 'Spa',
+          trackConfig: null,
+          durationMins: 360,
+          tempValue: null,
+          precipChance: null,
+          sportingRuleset: null,
+          discordTeamsThreadId: null,
+          customCarClasses: [],
+          carClasses: [],
+          races: [],
+        })
+      mockPrisma.event.update
+        .mockResolvedValueOnce({ id: 'evt_shared_lock_1', pinnedAt: fixedNow, pinNote: null })
+        .mockResolvedValueOnce({ id: 'evt_shared_lock_1' })
+      mockSendEventSpotlightNotification.mockImplementationOnce(async () => {
+        markPinSendStarted()
+        return pinGate
+      })
+
+      const pinPromise = pinEventAction('evt_shared_lock_1', null, { announceOnDiscord: true })
+      try {
+        await pinSendStarted
+        const concurrentAnnounce = await announceEventAction('evt_shared_lock_1', {
+          headline: 'Spotlight',
+        })
+        expect(concurrentAnnounce).toEqual({
+          success: false,
+          error: 'A Discord announcement is already being sent for this event.',
+        })
+      } finally {
+        releasePinSend()
+      }
+      expect((await pinPromise).success).toBe(true)
+
+      // 2. announceEventAction in flight blocks concurrent pinEventAction with announceOnDiscord
+      let markStandaloneStarted!: () => void
+      const standaloneStarted = new Promise<void>((resolve) => {
+        markStandaloneStarted = resolve
+      })
+      let releaseStandaloneSend!: () => void
+      const standaloneGate = new Promise<{ ok: boolean }>((resolve) => {
+        releaseStandaloneSend = () => resolve({ ok: true })
+      })
+
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_shared_lock_2',
+          endTime: new Date('2026-08-11T14:00:00.000Z'),
+          pinnedAt: null,
+          pinNote: null,
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_shared_lock_2',
+          name: 'Enduro',
+          track: 'Spa',
+          trackConfig: null,
+          durationMins: 360,
+          tempValue: null,
+          precipChance: null,
+          sportingRuleset: null,
+          discordTeamsThreadId: null,
+          customCarClasses: [],
+          carClasses: [],
+          races: [],
+        })
+      mockPrisma.event.update.mockResolvedValueOnce({ id: 'evt_shared_lock_2' })
+      mockSendEventSpotlightNotification.mockImplementationOnce(async () => {
+        markStandaloneStarted()
+        return standaloneGate
+      })
+
+      const announcePromise = announceEventAction('evt_shared_lock_2', {
+        headline: 'Spotlight',
+      })
+      try {
+        await standaloneStarted
+        const concurrentPin = await pinEventAction('evt_shared_lock_2', null, {
+          announceOnDiscord: true,
+        })
+        expect(concurrentPin).toEqual({
+          success: false,
+          error: 'A Discord announcement is already being sent for this event.',
+        })
+      } finally {
+        releaseStandaloneSend()
+      }
+      expect((await announcePromise).success).toBe(true)
+    })
+
+    it('rejects exact endTime boundary, preserves existing pinned state, applies default options, and releases lock after failure', async () => {
+      // 1. Exact endTime === fixedNow boundary rejects
+      mockPrisma.event.findUnique.mockResolvedValueOnce({
+        id: 'evt_exact_boundary',
+        endTime: fixedNow,
+        pinnedAt: null,
+        pinNote: null,
+      })
+      const boundaryRes = await announceEventAction('evt_exact_boundary')
+      expect(boundaryRes).toEqual({
+        success: false,
+        error: 'Completed events cannot be announced.',
+      })
+
+      // 2. Already-pinned event with omitted options falls back to default headline/null message and leaves pin untouched
+      const priorPinnedAt = new Date('2026-07-10T08:00:00.000Z')
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_already_pinned',
+          endTime: new Date('2026-08-11T14:00:00.000Z'),
+          pinnedAt: priorPinnedAt,
+          pinNote: 'Need 1 LMP2 driver',
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_already_pinned',
+          name: 'Enduro Already Pinned',
+          track: 'Le Mans',
+          trackConfig: null,
+          durationMins: 360,
+          tempValue: null,
+          precipChance: null,
+          sportingRuleset: null,
+          discordTeamsThreadId: 'existing-thread-1',
+          customCarClasses: [],
+          carClasses: [],
+          races: [],
+        })
+      mockSendEventSpotlightNotification.mockResolvedValueOnce({ ok: false, error: 'HTTP 502' })
+
+      const firstFail = await announceEventAction('evt_already_pinned')
+      expect(firstFail).toEqual({ success: false, error: 'HTTP 502' })
+      expect(mockSendEventSpotlightNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          headline: '📣 Event Spotlight',
+          message: null,
+          threadId: 'existing-thread-1',
+        })
+      )
+      expect(mockPrisma.event.update).not.toHaveBeenCalled()
+
+      // 3. Subsequent retry confirms lock released after { ok: false } and only announcement metadata updates
+      mockPrisma.event.findUnique
+        .mockResolvedValueOnce({
+          id: 'evt_already_pinned',
+          endTime: new Date('2026-08-11T14:00:00.000Z'),
+          pinnedAt: priorPinnedAt,
+          pinNote: 'Need 1 LMP2 driver',
+        })
+        .mockResolvedValueOnce({
+          id: 'evt_already_pinned',
+          name: 'Enduro Already Pinned',
+          track: 'Le Mans',
+          trackConfig: null,
+          durationMins: 360,
+          tempValue: null,
+          precipChance: null,
+          sportingRuleset: null,
+          discordTeamsThreadId: 'existing-thread-1',
+          customCarClasses: [],
+          carClasses: [],
+          races: [],
+        })
+      mockSendEventSpotlightNotification.mockResolvedValueOnce({ ok: true })
+      mockPrisma.event.update.mockResolvedValueOnce({ id: 'evt_already_pinned' })
+
+      const retryRes = await announceEventAction('evt_already_pinned')
+      expect(retryRes).toEqual({
+        success: true,
+        announcement: {
+          status: 'sent',
+          announcedAt: fixedNow.toISOString(),
+          announcedBy: 'Alice',
+          threadId: 'existing-thread-1',
+          threadCreated: false,
+        },
+      })
+      const updateData = mockPrisma.event.update.mock.calls[0]?.[0]?.data ?? {}
+      expect(updateData).not.toHaveProperty('pinnedAt')
+      expect(updateData).not.toHaveProperty('pinNote')
     })
   })
 })

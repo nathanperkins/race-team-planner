@@ -4,7 +4,7 @@ import EventDetailModal from './EventDetailModal'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { refreshEventDiscordThreads } from '@/app/actions'
-import { pinEventAction, unpinEventAction } from '@/app/admin/pinEventActions'
+import { announceEventAction, pinEventAction, unpinEventAction } from '@/app/admin/pinEventActions'
 
 const mockRouterRefresh = vi.fn()
 
@@ -17,6 +17,7 @@ vi.mock('@/app/actions', () => ({
 }))
 
 vi.mock('@/app/admin/pinEventActions', () => ({
+  announceEventAction: vi.fn(),
   pinEventAction: vi.fn(),
   unpinEventAction: vi.fn(),
 }))
@@ -1674,6 +1675,178 @@ describe('EventDetailModal', () => {
       )
       expect(screen.getByRole('button', { name: /^Pinned$/i })).toBeInTheDocument()
       expect(screen.queryByText(/Event Spotlight posted to Discord/i)).not.toBeInTheDocument()
+    })
+
+    it('hides standalone Announce button for non-admins and completed events, and shows it beside Pin for upcoming events (#556)', () => {
+      const { rerender } = render(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal {...defaultProps} isAdmin={false} event={upcomingSyncedEvent as any} />
+        </TimeZoneProvider>
+      )
+      expect(screen.queryByRole('button', { name: /^Announce$/i })).not.toBeInTheDocument()
+
+      rerender(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingSyncedEvent as any} />
+        </TimeZoneProvider>
+      )
+      expect(screen.getByRole('button', { name: /^Announce$/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Pin$/i })).toBeInTheDocument()
+
+      const completedEvent = {
+        ...upcomingSyncedEvent,
+        id: 'evt-completed-announce',
+        startTime: new Date('2026-01-10T12:00:00Z'),
+        endTime: new Date('2026-01-10T18:00:00Z'),
+      }
+      rerender(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal {...defaultProps} isAdmin={true} event={completedEvent as any} />
+        </TimeZoneProvider>
+      )
+      expect(screen.queryByRole('button', { name: /^Announce$/i })).not.toBeInTheDocument()
+    })
+
+    it('posts standalone Discord Spotlight without pinning and syncs discussion thread and Last announced metadata across Announce and Pin modals (#556)', async () => {
+      const user = userEvent.setup()
+      const announcedAtIso = new Date().toISOString()
+      const upcomingEvent = {
+        ...mockEvent,
+        id: 'evt-standalone-spotlight',
+        endTime: new Date('2099-12-31T23:59:59Z'),
+        pinnedAt: null,
+        pinNote: null,
+        discordTeamsThreadId: null,
+        lastDiscordAnnouncedAt: null,
+        lastDiscordAnnouncedBy: null,
+      }
+
+      vi.mocked(announceEventAction).mockResolvedValueOnce({
+        success: true,
+        announcement: {
+          status: 'sent',
+          announcedAt: announcedAtIso,
+          announcedBy: 'Alice Admin',
+          threadId: 'thread-standalone-99',
+          threadCreated: true,
+        },
+      })
+
+      render(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingEvent as any} />
+        </TimeZoneProvider>
+      )
+
+      expect(
+        screen.queryByRole('button', { name: /Refresh Discord Threads/i })
+      ).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /^Announce$/i }))
+      expect(screen.getByRole('dialog', { name: /Announce Event on Discord/i })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: '🏁 Unofficial Special Event' }))
+      await user.type(screen.getByLabelText(/Discord Message/i), 'Seeking 2 GT3 drivers!')
+      await user.click(screen.getByRole('checkbox', { name: /Create Event Discussion Thread/i }))
+      await user.click(screen.getByRole('button', { name: /^Post Spotlight$/i }))
+
+      await waitFor(() => {
+        expect(announceEventAction).toHaveBeenCalledWith('evt-standalone-spotlight', {
+          headline: '🏁 Unofficial Special Event',
+          message: 'Seeking 2 GT3 drivers!',
+          createDiscussionThread: true,
+        })
+      })
+
+      expect(
+        screen.getByText(/Event Spotlight posted to Discord and Event Discussion Thread created/i)
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Refresh Discord Threads/i })).toBeInTheDocument()
+
+      // Pin state must stay unpinned
+      expect(screen.getByRole('button', { name: /^Pin$/i })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Pinned$/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('status', { name: 'Pinned Event Notice' })).not.toBeInTheDocument()
+
+      // Re-opening Announce reflects shared lastDiscordAnnouncedAt/By + existing thread
+      await user.click(screen.getByRole('button', { name: /^Announce$/i }))
+      const reannounceDialog = screen.getByRole('dialog', { name: /Announce Event on Discord/i })
+      expect(reannounceDialog).toHaveTextContent(/Already announced .* by Alice Admin/i)
+      expect(screen.getByRole('button', { name: /^Post Another Spotlight$/i })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /^Cancel$/i }))
+
+      // Opening Pin also reflects shared lastDiscordAnnouncedAt/By before and after toggling Spotlight
+      await user.click(screen.getByRole('button', { name: /^Pin$/i }))
+      const pinDialog = screen.getByRole('dialog', { name: /Pin Event/i })
+      expect(pinDialog).toHaveTextContent(/Last announced .* by Alice Admin/i)
+      await user.click(
+        screen.getByRole('checkbox', { name: /Post another spotlight announcement/i })
+      )
+      expect(pinDialog).toHaveTextContent(/Already announced .* by Alice Admin/i)
+    })
+
+    it('preserves existing pin state and notice when announcing an already-pinned event standalone (#556)', async () => {
+      const user = userEvent.setup()
+      const priorPinnedAt = new Date('2026-12-10T08:00:00.000Z')
+      const announcedAtIso = new Date().toISOString()
+      const onPinChange = vi.fn()
+      const pinnedEvent = {
+        ...mockEvent,
+        id: 'evt-already-pinned-modal',
+        endTime: new Date('2099-12-31T23:59:59Z'),
+        pinnedAt: priorPinnedAt,
+        pinNote: 'Need 1 GTP driver',
+        discordTeamsThreadId: 'existing-thread-42',
+        lastDiscordAnnouncedAt: null,
+        lastDiscordAnnouncedBy: null,
+      }
+
+      vi.mocked(announceEventAction).mockResolvedValueOnce({
+        success: true,
+        announcement: {
+          status: 'sent',
+          announcedAt: announcedAtIso,
+          announcedBy: 'Alice Admin',
+          threadId: 'existing-thread-42',
+          threadCreated: false,
+        },
+      })
+
+      render(
+        <TimeZoneProvider initialTimeZone="UTC">
+          <EventDetailModal
+            {...defaultProps}
+            isAdmin={true}
+            event={pinnedEvent as any}
+            onPinChange={onPinChange}
+          />
+        </TimeZoneProvider>
+      )
+
+      expect(screen.getByRole('button', { name: /^Pinned$/i })).toBeInTheDocument()
+      expect(screen.getByRole('status', { name: 'Pinned Event Notice' })).toHaveTextContent(
+        'Need 1 GTP driver'
+      )
+
+      await user.click(screen.getByRole('button', { name: /^Announce$/i }))
+      expect(screen.getByText(/Event Discussion Thread already exists/i)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /^Post Spotlight$/i }))
+
+      await waitFor(() => {
+        expect(onPinChange).toHaveBeenCalledWith('evt-already-pinned-modal', {
+          pinnedAt: priorPinnedAt,
+          pinNote: 'Need 1 GTP driver',
+          lastDiscordAnnouncedAt: new Date(announcedAtIso),
+          lastDiscordAnnouncedBy: 'Alice Admin',
+          discordTeamsThreadId: 'existing-thread-42',
+        })
+      })
+
+      expect(screen.getByRole('button', { name: /^Pinned$/i })).toBeInTheDocument()
+      expect(screen.getByRole('status', { name: 'Pinned Event Notice' })).toHaveTextContent(
+        'Need 1 GTP driver'
+      )
+      expect(screen.getByText(/Event Spotlight posted to Discord\./i)).toBeInTheDocument()
     })
   })
 })
