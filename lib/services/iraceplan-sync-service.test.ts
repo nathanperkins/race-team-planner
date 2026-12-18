@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { SyncSource, SyncStatus } from '@/lib/generated/prisma/enums'
+import * as iraceplanApi from '@/lib/iraceplan-api'
 import { IRacePlanApiError, type IRacePlanPlanningListItem } from '@/lib/iraceplan-api'
 import {
   backfillHistoricalIRacePlanLinks,
@@ -439,6 +440,33 @@ describe('syncUpcomingIRacePlanLinks', () => {
     expect(state.get('rt-manual')?.iracePlanUrl).toBe('https://iraceplan.com/plannings/777')
     expect(state.get('rt-empty')?.iracePlanUrl).toBeNull()
   })
+
+  it('requests upcoming headquarter plannings with limit 100 by default', async () => {
+    const { db } = createInMemoryDb([makeCandidate()])
+    const fetchSpy = vi
+      .spyOn(iraceplanApi, 'fetchIRacePlanPlannings')
+      .mockResolvedValueOnce([makePlanning({ id: 9412 })])
+
+    try {
+      const result = await syncUpcomingIRacePlanLinks({
+        trigger: 'manual',
+        apiKey: 'irp_hq_key',
+        now: new Date('2026-07-17T00:00:00Z'),
+        db,
+        notifyTeamThreadFn: vi.fn(async () => false),
+        skipRevalidate: true,
+      })
+
+      expect(result).toMatchObject({ status: 'linked', success: true, linkedCount: 1 })
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(fetchSpy).toHaveBeenCalledWith('irp_hq_key', undefined, {
+        period: 'upcoming',
+        limit: 100,
+      })
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
 })
 
 describe('backfillHistoricalIRacePlanLinks', () => {
@@ -653,5 +681,63 @@ describe('backfillHistoricalIRacePlanLinks', () => {
 
     expect(res429.success).toBe(false)
     expect(res429.error).toContain('HTTP 429')
+  })
+
+  it('requests past headquarter plannings with limit 100 by default', async () => {
+    const candidate = makeCandidate({
+      raceTeamId: 'rt-past-default',
+      raceStartTime: new Date('2026-01-18T12:00:00Z'),
+      raceEndTime: new Date('2026-01-19T12:00:00Z'),
+      iracePlanUrl: null,
+      event: {
+        id: 'evt-daytona',
+        name: 'Daytona 24',
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: 192,
+      },
+    })
+    const planning = makePlanning({
+      id: 5099,
+      session: { start_at: '2026-01-18T12:00:00Z', name: 'Daytona 24' },
+      track: { iracing_id: 192, name: 'Daytona International Speedway - Road Course' },
+    })
+    const db = {
+      raceTeam: {
+        findMany: vi.fn(async () => [candidate]),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+    }
+    const fetchSpy = vi
+      .spyOn(iraceplanApi, 'fetchIRacePlanPlannings')
+      .mockResolvedValueOnce([planning])
+    const fetchPlanningDetailFn = vi.fn(async () => ({
+      ...planning,
+      strategies: [{ id: 1, name: 'Main Strategy' }],
+    }))
+
+    try {
+      const result = await backfillHistoricalIRacePlanLinks({
+        dryRun: true,
+        apiKey: 'irp_hq_key',
+        now: new Date('2026-06-01T00:00:00Z'),
+        db,
+        fetchPlanningDetailFn,
+      })
+
+      expect(result).toMatchObject({
+        success: true,
+        dryRun: true,
+        matchedWithStrategies: 1,
+        updatedCount: 0,
+      })
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(fetchSpy).toHaveBeenCalledWith('irp_hq_key', undefined, {
+        period: 'past',
+        limit: 100,
+      })
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })
