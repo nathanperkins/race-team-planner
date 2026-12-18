@@ -6,7 +6,7 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-18">December 18, 2026</time>**
 
-[3 issues completed][Milestone 24] by **[Nathan]**.
+[4 issues completed][Milestone 24] by **[Nathan]**.
 
 ### Highlights
 
@@ -14,11 +14,13 @@ Version 1.12 expands manual community event promotion and race duration visibili
 
 - **Discord Event Spotlights** let admins highlight any upcoming race in Discord directly from Event Details—either standalone without pinning or alongside a pin—with a customizable headline, pitch, optional discussion thread creation, and live preview.
 - **Race duration in Discord** on signup announcements, event discussion threads, and weekly schedule summaries whenever an event's race length is known.
+- **Accurate car class change alerts** so adding or editing a car class alias no longer triggers false "Car Class Changed" Discord notifications.
 
 ### Discord Notifications & Events
 
 - **Manual Discord Event Spotlights** - Added both a standalone **Announce** modal in Event Details and an opt-in option inside the Pin Event dialog so admins can promote any upcoming synced or unofficial event in the notifications channel with customizable copy, safe mention handling, optional Event Discussion Thread creation, a live preview, and visible announcement history ([#554](https://github.com/nathanperkins/race-team-planner/issues/554) and [#556](https://github.com/nathanperkins/race-team-planner/issues/556) by [Nathan])
 - **Race duration on notifications** - Signup announcements, event discussion threads, and weekly schedule summaries now display the event's race duration when known so drivers can gauge race length at a glance ([#551](https://github.com/nathanperkins/race-team-planner/issues/551) by [Nathan])
+- **Accurate car class change notifications** - Fixed false "Car Class Changed" Discord roster alerts after adding or editing a car class alias by comparing underlying car class IDs rather than display names ([#558](https://github.com/nathanperkins/race-team-planner/issues/558) by [Nathan])
 
 ## Version 1.11 {#version-1.11}
 

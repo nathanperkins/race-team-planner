@@ -1695,3 +1695,416 @@ describe('refreshAllEventDiscordThreads', () => {
     expect(backfillFailResult.refreshedCount).toBe(1)
   })
 })
+
+describe('sendTeamsAssignmentNotificationWithData - car class alias changes (issue #558)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('DISCORD_BOT_TOKEN', 'bot-token-123')
+    vi.stubEnv('DISCORD_GUILD_ID', 'guild-123')
+    vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
+    mockDiscord.createOrUpdateEventThread.mockResolvedValue({
+      ok: true,
+      threadId: 'evt-thread-1',
+      mainMessageId: 'evt-msg-1',
+    })
+    mockDiscord.createOrUpdateTeamThread.mockResolvedValue({
+      threadId: 'team-thread-1',
+      mainMessageId: 'team-msg-1',
+    })
+    mockDiscord.postRosterChangeNotifications.mockResolvedValue(undefined)
+    mockPrisma.$queryRaw.mockResolvedValue([])
+    mockPrisma.$transaction.mockImplementation(async (cb: (tx: typeof mockPrisma) => unknown) =>
+      cb(mockPrisma)
+    )
+    mockPrisma.event.findUnique.mockResolvedValue({ discordTeamThreads: null })
+    mockPrisma.event.update.mockResolvedValue({})
+    mockPrisma.race.update.mockResolvedValue({})
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('does not emit false teamClassChanged notifications after adding CarClass aliases', async () => {
+    const startTime = new Date('2026-07-11T12:00:00Z')
+    await sendTeamsAssignmentNotificationWithData(
+      {
+        raceWithEvent: {
+          id: 'race-1',
+          startTime,
+          teamsAssigned: true,
+          discordTeamsSnapshot: {
+            'reg-1': {
+              teamId: 'team-1',
+              driverName: 'Alice',
+              carClassId: 'cc-lmp2',
+              carClassName: 'Dallara P217',
+            },
+            'reg-2': {
+              teamId: 'team-2',
+              driverName: 'Bob',
+              carClassId: 'cc-gt3',
+              carClassName: 'GT3 Class',
+            },
+          },
+          event: {
+            id: 'evt-1',
+            name: 'Daytona 24',
+            track: 'Daytona',
+            trackConfig: 'Road Course',
+            tempValue: 72,
+            precipChance: 0,
+            discordTeamsThreadId: 'evt-thread-1',
+            discordMainMessageId: 'evt-msg-1',
+            discordTeamThreads: { 'race-1': { 'team-1': 'thread-1', 'team-2': 'thread-2' } },
+            carClasses: [
+              { name: 'Dallara P217', alias: 'LMP2' },
+              { name: 'GT3 Class', alias: 'GT3' },
+            ],
+            customCarClasses: [],
+          },
+        },
+        registrations: [
+          {
+            id: 'reg-1',
+            teamId: 'team-1',
+            carClassId: 'cc-lmp2',
+            userId: 'u-1',
+            manualDriverId: null,
+            team: { id: 'team-1', name: 'Carbon', alias: null },
+            carClass: { id: 'cc-lmp2', name: 'Dallara P217', shortName: null, alias: 'LMP2' },
+            user: { name: 'Alice', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+          {
+            id: 'reg-2',
+            teamId: 'team-2',
+            carClassId: 'cc-gt3',
+            userId: 'u-2',
+            manualDriverId: null,
+            team: { id: 'team-2', name: 'Cobalt', alias: null },
+            carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: null, alias: 'GT3' },
+            user: { name: 'Bob', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+          {
+            id: 'reg-3',
+            teamId: 'team-2',
+            carClassId: 'cc-gt3',
+            userId: 'u-3',
+            manualDriverId: null,
+            team: { id: 'team-2', name: 'Cobalt', alias: null },
+            carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: null, alias: 'GT3' },
+            user: { name: 'Charlie', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+        ],
+        allTeams: [
+          { id: 'team-1', name: 'Carbon', alias: null },
+          { id: 'team-2', name: 'Cobalt', alias: null },
+        ],
+        siblingRaces: [],
+        siblingRaceRegistrations: [],
+      },
+      { id: 'admin-1', name: 'Admin', role: 'ADMIN' }
+    )
+
+    expect(mockDiscord.postRosterChangeNotifications).toHaveBeenCalledTimes(1)
+    const rosterChanges = mockDiscord.postRosterChangeNotifications.mock.calls[0][1]
+    expect(rosterChanges).toEqual([{ type: 'added', driverName: 'Charlie', teamName: 'Cobalt' }])
+  })
+
+  it('continues emitting teamClassChanged when carClassId actually changes and resolves current display names', async () => {
+    const startTime = new Date('2026-07-11T12:00:00Z')
+    await sendTeamsAssignmentNotificationWithData(
+      {
+        raceWithEvent: {
+          id: 'race-1',
+          startTime,
+          teamsAssigned: true,
+          discordTeamsSnapshot: {
+            'reg-1': {
+              teamId: 'team-1',
+              driverName: 'Alice',
+              carClassId: 'cc-lmp2',
+              carClassName: 'Dallara P217',
+            },
+            'reg-2': {
+              teamId: 'team-2',
+              driverName: 'Bob',
+              carClassId: 'cc-lmp2',
+              carClassName: 'Dallara P217',
+            },
+          },
+          event: {
+            id: 'evt-1',
+            name: 'Daytona 24',
+            track: 'Daytona',
+            trackConfig: 'Road Course',
+            tempValue: 72,
+            precipChance: 0,
+            discordTeamsThreadId: 'evt-thread-1',
+            discordMainMessageId: 'evt-msg-1',
+            discordTeamThreads: { 'race-1': { 'team-1': 'thread-1', 'team-2': 'thread-2' } },
+            carClasses: [
+              { name: 'Dallara P217', alias: 'LMP2' },
+              { name: 'GT3 Class', alias: 'GT3' },
+            ],
+            customCarClasses: [],
+          },
+        },
+        registrations: [
+          {
+            id: 'reg-1',
+            teamId: 'team-1',
+            carClassId: 'cc-gt3',
+            userId: 'u-1',
+            manualDriverId: null,
+            team: { id: 'team-1', name: 'Carbon', alias: null },
+            carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: null, alias: 'GT3' },
+            user: { name: 'Alice', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+          {
+            id: 'reg-2',
+            teamId: 'team-2',
+            carClassId: 'cc-lmp2',
+            userId: 'u-2',
+            manualDriverId: null,
+            team: { id: 'team-2', name: 'Cobalt', alias: null },
+            carClass: { id: 'cc-lmp2', name: 'Dallara P217', shortName: null, alias: 'LMP2' },
+            user: { name: 'Bob', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+        ],
+        allTeams: [
+          { id: 'team-1', name: 'Carbon', alias: null },
+          { id: 'team-2', name: 'Cobalt', alias: null },
+        ],
+        siblingRaces: [],
+        siblingRaceRegistrations: [],
+      },
+      { id: 'admin-1', name: 'Admin', role: 'ADMIN' }
+    )
+
+    expect(mockDiscord.postRosterChangeNotifications).toHaveBeenCalledTimes(1)
+    const rosterChanges = mockDiscord.postRosterChangeNotifications.mock.calls[0][1]
+    expect(rosterChanges).toEqual([
+      {
+        type: 'teamClassChanged',
+        teamName: 'Carbon',
+        fromClass: 'LMP2',
+        toClass: 'GT3',
+        drivers: ['Alice'],
+      },
+    ])
+  })
+
+  it('falls back to carClassName comparison for legacy discordTeamsSnapshot entries without carClassId', async () => {
+    const startTime = new Date('2026-07-11T12:00:00Z')
+    await sendTeamsAssignmentNotificationWithData(
+      {
+        raceWithEvent: {
+          id: 'race-1',
+          startTime,
+          teamsAssigned: true,
+          discordTeamsSnapshot: {
+            'reg-1': {
+              teamId: 'team-1',
+              driverName: 'Alice',
+              carClassName: 'GT3',
+            },
+          },
+          event: {
+            id: 'evt-1',
+            name: 'Daytona 24',
+            track: 'Daytona',
+            trackConfig: 'Road Course',
+            tempValue: 72,
+            precipChance: 0,
+            discordTeamsThreadId: 'evt-thread-1',
+            discordMainMessageId: 'evt-msg-1',
+            discordTeamThreads: { 'race-1': { 'team-1': 'thread-1' } },
+            carClasses: [{ name: 'LMP2' }],
+            customCarClasses: [],
+          },
+        },
+        registrations: [
+          {
+            id: 'reg-1',
+            teamId: 'team-1',
+            carClassId: 'cc-lmp2',
+            userId: 'u-1',
+            manualDriverId: null,
+            team: { id: 'team-1', name: 'Carbon', alias: null },
+            carClass: { id: 'cc-lmp2', name: 'LMP2', shortName: 'LMP2', alias: null },
+            user: { name: 'Alice', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+        ],
+        allTeams: [{ id: 'team-1', name: 'Carbon', alias: null }],
+        siblingRaces: [],
+        siblingRaceRegistrations: [],
+      },
+      { id: 'admin-1', name: 'Admin', role: 'ADMIN' }
+    )
+
+    expect(mockDiscord.postRosterChangeNotifications).toHaveBeenCalledTimes(1)
+    const rosterChanges = mockDiscord.postRosterChangeNotifications.mock.calls[0][1]
+    expect(rosterChanges).toEqual([
+      {
+        type: 'teamClassChanged',
+        teamName: 'Carbon',
+        fromClass: 'GT3',
+        toClass: 'LMP2',
+        drivers: ['Alice'],
+      },
+    ])
+  })
+
+  it('does not emit teamClassChanged for legacy snapshots without carClassId when carClassName matches, and persists carClassId in discordTeamsSnapshot', async () => {
+    const startTime = new Date('2026-07-11T12:00:00Z')
+    await sendTeamsAssignmentNotificationWithData(
+      {
+        raceWithEvent: {
+          id: 'race-1',
+          startTime,
+          teamsAssigned: true,
+          discordTeamsSnapshot: {
+            'reg-1': {
+              teamId: 'team-1',
+              driverName: 'Alice',
+              carClassName: 'GT3',
+            },
+          },
+          event: {
+            id: 'evt-1',
+            name: 'Daytona 24',
+            track: 'Daytona',
+            trackConfig: 'Road Course',
+            tempValue: 72,
+            precipChance: 0,
+            discordTeamsThreadId: 'evt-thread-1',
+            discordMainMessageId: 'evt-msg-1',
+            discordTeamThreads: { 'race-1': { 'team-1': 'thread-1' } },
+            carClasses: [{ name: 'GT3 Class', alias: 'GT3' }],
+            customCarClasses: [],
+          },
+        },
+        registrations: [
+          {
+            id: 'reg-1',
+            teamId: 'team-1',
+            carClassId: 'cc-gt3',
+            userId: 'u-1',
+            manualDriverId: null,
+            team: { id: 'team-1', name: 'Carbon', alias: null },
+            carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: null, alias: 'GT3' },
+            user: { name: 'Alice', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+        ],
+        allTeams: [{ id: 'team-1', name: 'Carbon', alias: null }],
+        siblingRaces: [],
+        siblingRaceRegistrations: [],
+      },
+      { id: 'admin-1', name: 'Admin', role: 'ADMIN' }
+    )
+
+    expect(mockDiscord.postRosterChangeNotifications).not.toHaveBeenCalled()
+    expect(mockPrisma.race.update).toHaveBeenCalledWith({
+      where: { id: 'race-1' },
+      data: {
+        discordTeamsSnapshot: {
+          'reg-1': {
+            teamId: 'team-1',
+            driverName: 'Alice',
+            carClassId: 'cc-gt3',
+            carClassName: 'GT3',
+          },
+        },
+      },
+    })
+  })
+
+  it('resolves fromClass display name from race.raceTeams when no current registration holds the old carClassId', async () => {
+    const startTime = new Date('2026-07-11T12:00:00Z')
+    await sendTeamsAssignmentNotificationWithData(
+      {
+        raceWithEvent: {
+          id: 'race-1',
+          startTime,
+          teamsAssigned: true,
+          discordTeamsSnapshot: {
+            'reg-1': {
+              teamId: 'team-1',
+              driverName: 'Alice',
+              carClassId: 'cc-lmp2',
+              carClassName: 'Dallara P217',
+            },
+          },
+          raceTeams: [
+            {
+              id: 'rt-2',
+              teamId: 'team-2',
+              carClassId: 'cc-lmp2',
+              discordThreadId: 'thread-2',
+              discordMainMessageId: 'msg-2',
+              iracePlanUrl: null,
+              team: { id: 'team-2', name: 'Cobalt', alias: null },
+              carClass: { id: 'cc-lmp2', name: 'Dallara P217', shortName: null, alias: 'LMP2' },
+            },
+          ],
+          event: {
+            id: 'evt-1',
+            name: 'Daytona 24',
+            track: 'Daytona',
+            trackConfig: 'Road Course',
+            tempValue: 72,
+            precipChance: 0,
+            discordTeamsThreadId: 'evt-thread-1',
+            discordMainMessageId: 'evt-msg-1',
+            discordTeamThreads: { 'race-1': { 'team-1': 'thread-1', 'team-2': 'thread-2' } },
+            carClasses: [
+              { name: 'Dallara P217', alias: 'LMP2' },
+              { name: 'GT3 Class', alias: 'GT3' },
+            ],
+            customCarClasses: [],
+          },
+        },
+        registrations: [
+          {
+            id: 'reg-1',
+            teamId: 'team-1',
+            carClassId: 'cc-gt3',
+            userId: 'u-1',
+            manualDriverId: null,
+            team: { id: 'team-1', name: 'Carbon', alias: null },
+            carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: null, alias: 'GT3' },
+            user: { name: 'Alice', accounts: [], racerStats: [] },
+            manualDriver: null,
+          },
+        ],
+        allTeams: [
+          { id: 'team-1', name: 'Carbon', alias: null },
+          { id: 'team-2', name: 'Cobalt', alias: null },
+        ],
+        siblingRaces: [],
+        siblingRaceRegistrations: [],
+      },
+      { id: 'admin-1', name: 'Admin', role: 'ADMIN' }
+    )
+
+    expect(mockDiscord.postRosterChangeNotifications).toHaveBeenCalledTimes(1)
+    const rosterChanges = mockDiscord.postRosterChangeNotifications.mock.calls[0][1]
+    expect(rosterChanges).toEqual([
+      {
+        type: 'teamClassChanged',
+        teamName: 'Carbon',
+        fromClass: 'LMP2',
+        toClass: 'GT3',
+        drivers: ['Alice'],
+      },
+    ])
+  })
+})

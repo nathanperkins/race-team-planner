@@ -912,6 +912,18 @@ export async function sendTeamsAssignmentNotificationWithData(
       }
     }
 
+    const carClassNameById = new Map<string, string>()
+    for (const reg of registrations) {
+      if (reg.carClass?.id) {
+        carClassNameById.set(reg.carClass.id, getCarClassDisplayName(reg.carClass))
+      }
+    }
+    for (const rt of race.raceTeams ?? []) {
+      if (rt.carClass?.id) {
+        carClassNameById.set(rt.carClass.id, getCarClassDisplayName(rt.carClass))
+      }
+    }
+
     const effectivePreviousSnapshot = normalizedPreviousSnapshot
       ? { ...normalizedPreviousSnapshot }
       : null
@@ -921,6 +933,7 @@ export async function sendTeamsAssignmentNotificationWithData(
           effectivePreviousSnapshot[drop.id] = {
             teamId: drop.teamId,
             driverName: drop.driverName,
+            ...(drop.carClassId ? { carClassId: drop.carClassId } : {}),
             carClassName: drop.carClassName,
           }
         }
@@ -933,7 +946,12 @@ export async function sendTeamsAssignmentNotificationWithData(
           driverName: snapshot.driverName || currentSnapshot[id]?.driverName || 'Driver',
           teamId: snapshot.teamId,
           teamName: snapshot.teamId ? (teamNameById.get(snapshot.teamId) ?? null) : null,
-          carClassName: snapshot.carClassName || currentSnapshot[id]?.carClassName || 'Unknown',
+          ...(snapshot.carClassId ? { carClassId: snapshot.carClassId } : {}),
+          carClassName:
+            (snapshot.carClassId ? carClassNameById.get(snapshot.carClassId) : undefined) ||
+            snapshot.carClassName ||
+            currentSnapshot[id]?.carClassName ||
+            'Unknown',
         }))
       : []
     const pendingRecords = Object.entries(currentSnapshot).map(([id, snapshot]) => ({
@@ -941,6 +959,7 @@ export async function sendTeamsAssignmentNotificationWithData(
       driverName: snapshot.driverName,
       teamId: snapshot.teamId,
       teamName: snapshot.teamId ? (teamNameById.get(snapshot.teamId) ?? null) : null,
+      carClassId: snapshot.carClassId,
       carClassName: snapshot.carClassName,
     }))
     const sharedChangeDetails = buildTeamChangeDetails({
