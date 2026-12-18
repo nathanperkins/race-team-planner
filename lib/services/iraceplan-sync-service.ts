@@ -7,6 +7,7 @@ import {
   buildIRacePlanPlanningUrl,
   fetchIRacePlanPlanningDetail,
   fetchIRacePlanPlannings,
+  IRACEPLAN_DEFAULT_PLANNINGS_LIMIT,
   IRacePlanApiError,
   sanitizeIRacePlanError,
   type IRacePlanPlanningDetail,
@@ -957,7 +958,11 @@ export async function syncUpcomingIRacePlanLinks(
   const db = options.db ?? createDefaultDbAdapter()
   const fetchPlanningsFn =
     options.fetchPlanningsFn ??
-    ((key: string) => fetchIRacePlanPlannings(key, undefined, { period: 'upcoming', limit: 100 }))
+    ((key: string) =>
+      fetchIRacePlanPlannings(key, undefined, {
+        period: 'upcoming',
+        limit: IRACEPLAN_DEFAULT_PLANNINGS_LIMIT,
+      }))
   const notifyTeamThreadFn =
     options.notifyTeamThreadFn ?? ((params) => defaultNotifyTeamThread(params, db))
   const evaluateFailureAlertFn =
@@ -1241,7 +1246,11 @@ export async function backfillHistoricalIRacePlanLinks(
   const db = options.db ?? createDefaultBackfillDbAdapter()
   const fetchPlanningsFn =
     options.fetchPlanningsFn ??
-    ((key: string) => fetchIRacePlanPlannings(key, undefined, { period: 'past', limit: 100 }))
+    ((key: string) =>
+      fetchIRacePlanPlannings(key, undefined, {
+        period: 'past',
+        limit: IRACEPLAN_DEFAULT_PLANNINGS_LIMIT,
+      }))
   const fetchPlanningDetailFn = options.fetchPlanningDetailFn ?? fetchIRacePlanPlanningDetail
   const sleepFn = options.sleepFn ?? defaultSleep
   const paceDelayMs = Math.max(0, options.paceDelayMs ?? 0)

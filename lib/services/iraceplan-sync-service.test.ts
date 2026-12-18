@@ -458,6 +458,7 @@ describe('syncUpcomingIRacePlanLinks', () => {
       })
 
       expect(result).toMatchObject({ status: 'linked', success: true, linkedCount: 1 })
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
       expect(fetchSpy).toHaveBeenCalledWith('irp_hq_key', undefined, {
         period: 'upcoming',
         limit: 100,
@@ -683,13 +684,37 @@ describe('backfillHistoricalIRacePlanLinks', () => {
   })
 
   it('requests past headquarter plannings with limit 100 by default', async () => {
+    const candidate = makeCandidate({
+      raceTeamId: 'rt-past-default',
+      raceStartTime: new Date('2026-01-18T12:00:00Z'),
+      raceEndTime: new Date('2026-01-19T12:00:00Z'),
+      iracePlanUrl: null,
+      event: {
+        id: 'evt-daytona',
+        name: 'Daytona 24',
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: 192,
+      },
+    })
+    const planning = makePlanning({
+      id: 5099,
+      session: { start_at: '2026-01-18T12:00:00Z', name: 'Daytona 24' },
+      track: { iracing_id: 192, name: 'Daytona International Speedway - Road Course' },
+    })
     const db = {
       raceTeam: {
-        findMany: vi.fn(async () => []),
+        findMany: vi.fn(async () => [candidate]),
         updateMany: vi.fn(async () => ({ count: 0 })),
       },
     }
-    const fetchSpy = vi.spyOn(iraceplanApi, 'fetchIRacePlanPlannings').mockResolvedValueOnce([])
+    const fetchSpy = vi
+      .spyOn(iraceplanApi, 'fetchIRacePlanPlannings')
+      .mockResolvedValueOnce([planning])
+    const fetchPlanningDetailFn = vi.fn(async () => ({
+      ...planning,
+      strategies: [{ id: 1, name: 'Main Strategy' }],
+    }))
 
     try {
       const result = await backfillHistoricalIRacePlanLinks({
@@ -697,9 +722,16 @@ describe('backfillHistoricalIRacePlanLinks', () => {
         apiKey: 'irp_hq_key',
         now: new Date('2026-06-01T00:00:00Z'),
         db,
+        fetchPlanningDetailFn,
       })
 
-      expect(result).toMatchObject({ success: true, dryRun: true, updatedCount: 0 })
+      expect(result).toMatchObject({
+        success: true,
+        dryRun: true,
+        matchedWithStrategies: 1,
+        updatedCount: 0,
+      })
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
       expect(fetchSpy).toHaveBeenCalledWith('irp_hq_key', undefined, {
         period: 'past',
         limit: 100,

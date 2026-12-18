@@ -16,6 +16,11 @@ export type IRacePlanPlanningsPeriod = 'upcoming' | 'past' | 'all'
 export interface FetchIRacePlanPlanningsOptions {
   period?: IRacePlanPlanningsPeriod
   limit?: number
+  /**
+   * Positive iRacing team ID to filter plannings.
+   * Callers reading DB `Team.iracingTeamId` values (which are negative integers)
+   * must pass `Math.abs(team.iracingTeamId)`.
+   */
   teamId?: number
 }
 

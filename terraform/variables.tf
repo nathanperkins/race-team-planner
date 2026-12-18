@@ -93,7 +93,7 @@ variable "iracing_client_secret" {
 }
 
 variable "iraceplan_api_key" {
-  description = "Optional iRacePlan Public API v1 Bearer token for auto-syncing strategy links"
+  description = "Optional iRacePlan Public API v1 Headquarter Bearer token required for strategy link auto-sync (not a Personal key)"
   type        = string
   default     = ""
   sensitive   = true
