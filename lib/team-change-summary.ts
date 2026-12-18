@@ -12,6 +12,7 @@ export interface TeamChangeRecord {
   driverName: string
   teamId: string | null
   teamName?: string | null
+  carClassId?: string
   carClassName: string
 }
 
@@ -175,6 +176,10 @@ export function buildTeamChangeDetails(params: {
   const pendingTeamNameById = new Map<string, string>()
   const originalTeamClassValues = new Map<string, Set<string>>()
   const pendingTeamClassValues = new Map<string, Set<string>>()
+  const originalTeamClassIds = new Map<string, Set<string>>()
+  const pendingTeamClassIds = new Map<string, Set<string>>()
+  const originalTeamMissingClassId = new Set<string>()
+  const pendingTeamMissingClassId = new Set<string>()
   const pushTeamMember = (map: Map<string, Set<string>>, teamId: string, regId: string) => {
     const existing = map.get(teamId) ?? new Set<string>()
     existing.add(regId)
@@ -200,6 +205,11 @@ export function buildTeamChangeDetails(params: {
       originalTeamNameById.set(reg.teamId, reg.teamName)
     }
     pushTeamClass(originalTeamClassValues, reg.teamId, reg.carClassName)
+    if (reg.carClassId) {
+      pushTeamClass(originalTeamClassIds, reg.teamId, reg.carClassId)
+    } else {
+      originalTeamMissingClassId.add(reg.teamId)
+    }
   })
   pendingRecords.forEach((reg) => {
     if (!reg.teamId) return
@@ -208,6 +218,11 @@ export function buildTeamChangeDetails(params: {
       pendingTeamNameById.set(reg.teamId, reg.teamName)
     }
     pushTeamClass(pendingTeamClassValues, reg.teamId, reg.carClassName)
+    if (reg.carClassId) {
+      pushTeamClass(pendingTeamClassIds, reg.teamId, reg.carClassId)
+    } else {
+      pendingTeamMissingClassId.add(reg.teamId)
+    }
   })
 
   const stableTeamIds = new Set<string>()
@@ -240,25 +255,41 @@ export function buildTeamChangeDetails(params: {
     const newClassValues = Array.from(pendingTeamClassValues.get(teamId) ?? [])
     const oldClass = oldClassValues.length === 1 ? oldClassValues[0] : null
     const newClass = newClassValues.length === 1 ? newClassValues[0] : null
-    if (oldClass && newClass && oldClass !== newClass) {
-      const driverNames = Array.from(pendingTeamMembers.get(teamId) ?? [])
-        .map((registrationId) => pendingById.get(registrationId)?.driverName)
-        .filter((name): name is string => Boolean(name))
-        .sort((a, b) => a.localeCompare(b))
-      details.push({
-        registrationId: `team-class:${teamId}`,
-        driverName: oldTeamName,
-        type: 'team_class_changed',
-        fromTeamId: teamId,
-        toTeamId: teamId,
-        fromTeamName: oldTeamName,
-        toTeamName: newTeamName,
-        fromCarClassName: oldClass,
-        toCarClassName: newClass,
-        drivers: driverNames,
-        line: `${oldTeamName} car class changed from ${oldClass} to ${newClass}.`,
-        destructive: true,
-      })
+    if (oldClass && newClass) {
+      const canCompareByClassId =
+        !originalTeamMissingClassId.has(teamId) && !pendingTeamMissingClassId.has(teamId)
+      const hasTeamClassChanged = canCompareByClassId
+        ? (() => {
+            const oldClassIds = Array.from(originalTeamClassIds.get(teamId) ?? [])
+            const pendingClassIdSet = pendingTeamClassIds.get(teamId)
+            return (
+              oldClassIds.length > 0 &&
+              (pendingClassIdSet?.size ?? 0) > 0 &&
+              !oldClassIds.some((id) => pendingClassIdSet?.has(id))
+            )
+          })()
+        : oldClass !== newClass
+
+      if (hasTeamClassChanged) {
+        const driverNames = Array.from(pendingTeamMembers.get(teamId) ?? [])
+          .map((registrationId) => pendingById.get(registrationId)?.driverName)
+          .filter((name): name is string => Boolean(name))
+          .sort((a, b) => a.localeCompare(b))
+        details.push({
+          registrationId: `team-class:${teamId}`,
+          driverName: oldTeamName,
+          type: 'team_class_changed',
+          fromTeamId: teamId,
+          toTeamId: teamId,
+          fromTeamName: oldTeamName,
+          toTeamName: newTeamName,
+          fromCarClassName: oldClass,
+          toCarClassName: newClass,
+          drivers: driverNames,
+          line: `${oldTeamName} car class changed from ${oldClass} to ${newClass}.`,
+          destructive: true,
+        })
+      }
     }
   })
 
@@ -313,7 +344,12 @@ export function buildTeamChangeDetails(params: {
         }
       }
 
-      if (original.carClassName !== pending.carClassName) {
+      const hasClassChanged =
+        original.carClassId && pending.carClassId
+          ? original.carClassId !== pending.carClassId
+          : original.carClassName !== pending.carClassName
+
+      if (hasClassChanged) {
         const unchangedTeamId =
           fromTeamId && toTeamId && fromTeamId === toTeamId ? fromTeamId : null
         if (unchangedTeamId && stableTeamIds.has(unchangedTeamId)) {

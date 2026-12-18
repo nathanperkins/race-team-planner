@@ -296,4 +296,333 @@ describe('buildTeamChangeSummary', () => {
       drivers: ['Alice', 'Bob'],
     })
   })
+
+  it('does not emit team_class_changed or class_changed when only carClassName changes due to alias edit (same carClassId)', () => {
+    const teamNameById = new Map([
+      ['team-1', 'Carbon'],
+      ['team-2', 'Cobalt'],
+    ])
+    const details = buildTeamChangeDetails({
+      teamNameById,
+      originalRecords: [
+        // Stable team (Carbon): same members, same carClassId, renamed display via alias
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-lmp2',
+          carClassName: 'Dallara P217',
+        },
+        // Non-stable team (Cobalt): existing driver has same carClassId with new alias, plus new driver added
+        {
+          id: 'reg-2',
+          driverName: 'Bob',
+          teamId: 'team-2',
+          teamName: 'Cobalt',
+          carClassId: 'cc-gt3',
+          carClassName: 'GT3 Class',
+        },
+      ],
+      pendingRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-lmp2',
+          carClassName: 'LMP2',
+        },
+        {
+          id: 'reg-2',
+          driverName: 'Bob',
+          teamId: 'team-2',
+          teamName: 'Cobalt',
+          carClassId: 'cc-gt3',
+          carClassName: 'GT3',
+        },
+        {
+          id: 'reg-3',
+          driverName: 'Charlie',
+          teamId: 'team-2',
+          teamName: 'Cobalt',
+          carClassId: 'cc-gt3',
+          carClassName: 'GT3',
+        },
+      ],
+    })
+
+    expect(
+      details.filter((d) => d.type === 'team_class_changed' || d.type === 'class_changed')
+    ).toEqual([])
+    expect(details).toHaveLength(1)
+    expect(details[0]).toMatchObject({
+      type: 'added',
+      driverName: 'Charlie',
+      toTeamName: 'Cobalt',
+    })
+
+    const rosterChanges = buildRosterChangesFromTeamChangeDetails(details)
+    expect(rosterChanges).toEqual([{ type: 'added', driverName: 'Charlie', teamName: 'Cobalt' }])
+  })
+
+  it('emits team_class_changed and class_changed when carClassId actually changes', () => {
+    const teamNameById = new Map([
+      ['team-1', 'Carbon'],
+      ['team-2', 'Cobalt'],
+    ])
+    const details = buildTeamChangeDetails({
+      teamNameById,
+      originalRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-lmp2',
+          carClassName: 'LMP2',
+        },
+        {
+          id: 'reg-2',
+          driverName: 'Bob',
+          teamId: 'team-2',
+          teamName: 'Cobalt',
+          carClassId: 'cc-gt3',
+          carClassName: 'GT3',
+        },
+      ],
+      pendingRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-gtp',
+          carClassName: 'GTP',
+        },
+        {
+          id: 'reg-2',
+          driverName: 'Bob',
+          teamId: 'team-2',
+          teamName: 'Cobalt',
+          carClassId: 'cc-lmp2',
+          carClassName: 'LMP2',
+        },
+        {
+          id: 'reg-3',
+          driverName: 'Charlie',
+          teamId: 'team-2',
+          teamName: 'Cobalt',
+          carClassId: 'cc-lmp2',
+          carClassName: 'LMP2',
+        },
+      ],
+    })
+
+    expect(details).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'team_class_changed',
+          toTeamName: 'Carbon',
+          fromCarClassName: 'LMP2',
+          toCarClassName: 'GTP',
+        }),
+        expect.objectContaining({
+          type: 'class_changed',
+          driverName: 'Bob',
+          toTeamName: 'Cobalt',
+          fromCarClassName: 'GT3',
+          toCarClassName: 'LMP2',
+        }),
+      ])
+    )
+  })
+
+  it('falls back to carClassName comparison for legacy records without carClassId', () => {
+    const teamNameById = new Map([['team-1', 'Carbon']])
+
+    const unchangedDetails = buildTeamChangeDetails({
+      teamNameById,
+      originalRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassName: 'GT3',
+        },
+      ],
+      pendingRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-gt3',
+          carClassName: 'GT3',
+        },
+      ],
+    })
+    expect(unchangedDetails).toEqual([])
+
+    const changedDetails = buildTeamChangeDetails({
+      teamNameById,
+      originalRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassName: 'GT3',
+        },
+      ],
+      pendingRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-lmp2',
+          carClassName: 'LMP2',
+        },
+      ],
+    })
+    expect(changedDetails).toHaveLength(1)
+    expect(changedDetails[0]).toMatchObject({
+      type: 'team_class_changed',
+      fromCarClassName: 'GT3',
+      toCarClassName: 'LMP2',
+    })
+  })
+
+  it('falls back to carClassName comparison for mixed carClassId presence on non-stable teams', () => {
+    const teamNameById = new Map([['team-1', 'Carbon']])
+
+    const unchangedDetails = buildTeamChangeDetails({
+      teamNameById,
+      originalRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassName: 'GT3',
+        },
+      ],
+      pendingRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-gt3',
+          carClassName: 'GT3',
+        },
+        {
+          id: 'reg-2',
+          driverName: 'Bob',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-gt3',
+          carClassName: 'GT3',
+        },
+      ],
+    })
+    expect(unchangedDetails.filter((d) => d.type === 'class_changed')).toEqual([])
+
+    const changedDetails = buildTeamChangeDetails({
+      teamNameById,
+      originalRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassName: 'GT3',
+        },
+      ],
+      pendingRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-lmp2',
+          carClassName: 'LMP2',
+        },
+        {
+          id: 'reg-2',
+          driverName: 'Bob',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-lmp2',
+          carClassName: 'LMP2',
+        },
+      ],
+    })
+    expect(changedDetails).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'class_changed',
+          driverName: 'Alice',
+          fromCarClassName: 'GT3',
+          toCarClassName: 'LMP2',
+        }),
+      ])
+    )
+  })
+
+  it('emits team_class_changed when a stable team with multiple carClassIds sharing an alias changes to a new class', () => {
+    const teamNameById = new Map([['team-1', 'Carbon']])
+
+    const details = buildTeamChangeDetails({
+      teamNameById,
+      originalRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-gt3-a',
+          carClassName: 'GT3',
+        },
+        {
+          id: 'reg-2',
+          driverName: 'Bob',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-gt3-b',
+          carClassName: 'GT3',
+        },
+      ],
+      pendingRecords: [
+        {
+          id: 'reg-1',
+          driverName: 'Alice',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-lmp2',
+          carClassName: 'LMP2',
+        },
+        {
+          id: 'reg-2',
+          driverName: 'Bob',
+          teamId: 'team-1',
+          teamName: 'Carbon',
+          carClassId: 'cc-lmp2',
+          carClassName: 'LMP2',
+        },
+      ],
+    })
+
+    expect(details).toHaveLength(1)
+    expect(details[0]).toMatchObject({
+      type: 'team_class_changed',
+      fromTeamName: 'Carbon',
+      toTeamName: 'Carbon',
+      fromCarClassName: 'GT3',
+      toCarClassName: 'LMP2',
+      drivers: ['Alice', 'Bob'],
+    })
+  })
 })
