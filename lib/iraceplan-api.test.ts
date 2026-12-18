@@ -115,7 +115,9 @@ describe('fetchIRacePlanPlannings', () => {
   it('supports period, limit, and optional teamId query parameters', async () => {
     const mockFetch = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(makeJsonResponse({ plannings: [], meta: { count: 0, total: 0 } }))
+      .mockImplementation(async () =>
+        makeJsonResponse({ plannings: [], meta: { count: 0, total: 0 } })
+      )
 
     await fetchIRacePlanPlannings('secret-token', mockFetch, {
       period: 'past',
