@@ -1,4 +1,18 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { mockLoggerWarn } = vi.hoisted(() => ({
+  mockLoggerWarn: vi.fn(),
+}))
+
+vi.mock('./logger', () => ({
+  createLogger: () => ({
+    warn: mockLoggerWarn,
+    info: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+  }),
+}))
+
 import {
   IRACEPLAN_API_BASE_URL,
   IRacePlanApiError,
@@ -49,7 +63,11 @@ describe('sanitizeIRacePlanError', () => {
 })
 
 describe('fetchIRacePlanPlannings', () => {
-  it('sends Bearer authorization and parses valid plannings list payloads', async () => {
+  beforeEach(() => {
+    mockLoggerWarn.mockClear()
+  })
+
+  it('sends Bearer authorization to /headquarter/plannings with default upcoming period and parses valid payloads', async () => {
     const mockFetch = vi.fn<typeof fetch>().mockResolvedValue(
       makeJsonResponse({
         plannings: [
@@ -79,7 +97,7 @@ describe('fetchIRacePlanPlannings', () => {
     const plannings = await fetchIRacePlanPlannings('secret-token-abc', mockFetch)
 
     expect(mockFetch).toHaveBeenCalledWith(
-      `${IRACEPLAN_API_BASE_URL}/plannings`,
+      `${IRACEPLAN_API_BASE_URL}/headquarter/plannings?period=upcoming&limit=100`,
       expect.objectContaining({
         method: 'GET',
         headers: {
@@ -91,6 +109,80 @@ describe('fetchIRacePlanPlannings', () => {
     expect(plannings).toHaveLength(1)
     expect(plannings[0].id).toBe(9412)
     expect(plannings[0].registrable?.iracing_id).toBe(330966)
+    expect(mockLoggerWarn).not.toHaveBeenCalled()
+  })
+
+  it('supports period, limit, and optional teamId query parameters', async () => {
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(makeJsonResponse({ plannings: [], meta: { count: 0, total: 0 } }))
+
+    await fetchIRacePlanPlannings('secret-token', mockFetch, {
+      period: 'past',
+      limit: 50,
+      teamId: 330966,
+    })
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      `${IRACEPLAN_API_BASE_URL}/headquarter/plannings?period=past&limit=50&team_id=330966`,
+      expect.objectContaining({ method: 'GET' })
+    )
+
+    await fetchIRacePlanPlannings('secret-token', mockFetch, { period: 'all' })
+    expect(mockFetch).toHaveBeenLastCalledWith(
+      `${IRACEPLAN_API_BASE_URL}/headquarter/plannings?period=all&limit=100`,
+      expect.objectContaining({ method: 'GET' })
+    )
+  })
+
+  it('rejects invalid period, limit, and teamId before calling fetch', async () => {
+    const mockFetch = vi.fn<typeof fetch>()
+
+    await expect(
+      fetchIRacePlanPlannings('secret-token', mockFetch, {
+        period: 'invalid' as 'upcoming',
+      })
+    ).rejects.toThrow('Invalid iRacePlan plannings period')
+
+    for (const limit of [0, 101, -5, 12.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(fetchIRacePlanPlannings('secret-token', mockFetch, { limit })).rejects.toThrow(
+        'Invalid iRacePlan plannings limit'
+      )
+    }
+
+    for (const teamId of [0, -330966, 12.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(fetchIRacePlanPlannings('secret-token', mockFetch, { teamId })).rejects.toThrow(
+        'Invalid iRacePlan team ID'
+      )
+    }
+
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it('logs a warning without leaking the API key when meta.total exceeds meta.count', async () => {
+    const secret = 'irp_secret_do_not_log'
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(makeJsonResponse({ plannings: [], meta: { count: 100, total: 142 } }))
+
+    await fetchIRacePlanPlannings(secret, mockFetch, {
+      period: 'past',
+      limit: 100,
+      teamId: 330966,
+    })
+
+    expect(mockLoggerWarn).toHaveBeenCalledTimes(1)
+    expect(mockLoggerWarn).toHaveBeenCalledWith(
+      {
+        period: 'past',
+        limit: 100,
+        count: 100,
+        total: 142,
+        teamId: 330966,
+      },
+      'iRacePlan headquarter plannings response was truncated by the API limit'
+    )
+    expect(JSON.stringify(mockLoggerWarn.mock.calls)).not.toContain(secret)
   })
 
   it('throws clear IRacePlanApiError without leaking the API key on 401, 429, 500, and invalid schema', async () => {

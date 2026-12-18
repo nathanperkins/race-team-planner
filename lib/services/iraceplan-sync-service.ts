@@ -923,6 +923,8 @@ async function revalidateIRacePlanPaths(
 /**
  * Syncs missing iRacePlan strategy links for upcoming race team slots.
  *
+ * - Fetches upcoming plannings from the headquarter endpoint
+ *   (`GET /api/v1/headquarter/plannings?period=upcoming&limit=100`, requires a Headquarter API key).
  * - Returns a silent no-op (`status: 'unconfigured'`) when `IRACEPLAN_API_KEY` is unset.
  * - Never overwrites manually entered or previously synced `iracePlanUrl` values
  *   (guarded in both the matcher and atomic `where: { id, iracePlanUrl: null }` DB updates).
@@ -953,7 +955,9 @@ export async function syncUpcomingIRacePlanLinks(
   }
 
   const db = options.db ?? createDefaultDbAdapter()
-  const fetchPlanningsFn = options.fetchPlanningsFn ?? fetchIRacePlanPlannings
+  const fetchPlanningsFn =
+    options.fetchPlanningsFn ??
+    ((key: string) => fetchIRacePlanPlannings(key, undefined, { period: 'upcoming', limit: 100 }))
   const notifyTeamThreadFn =
     options.notifyTeamThreadFn ?? ((params) => defaultNotifyTeamThread(params, db))
   const evaluateFailureAlertFn =
@@ -1203,9 +1207,12 @@ function defaultSleep(ms: number): Promise<void> {
 /**
  * One-time historical backfill for completed past race team slots.
  *
+ * - Fetches past plannings from the headquarter endpoint
+ *   (`GET /api/v1/headquarter/plannings?period=past&limit=100`, requires a Headquarter API key).
  * - Supports dry-run preview (default) and apply modes.
- * - Verifies each matched planning via `GET /api/v1/plannings/<id>` and skips empty
- *   post-race shells (`strategies.length === 0`) before finalizing ambiguity resolution.
+ * - Verifies each matched planning via `GET /api/v1/plannings/<id>` (supports both Personal and
+ *   Headquarter API keys) and skips empty post-race shells (`strategies.length === 0`) before
+ *   finalizing ambiguity resolution.
  * - Never overwrites existing manually entered or previously synced links.
  * - Never refreshes Discord threads or posts Discord notifications.
  */
@@ -1232,7 +1239,9 @@ export async function backfillHistoricalIRacePlanLinks(
   }
 
   const db = options.db ?? createDefaultBackfillDbAdapter()
-  const fetchPlanningsFn = options.fetchPlanningsFn ?? fetchIRacePlanPlannings
+  const fetchPlanningsFn =
+    options.fetchPlanningsFn ??
+    ((key: string) => fetchIRacePlanPlannings(key, undefined, { period: 'past', limit: 100 }))
   const fetchPlanningDetailFn = options.fetchPlanningDetailFn ?? fetchIRacePlanPlanningDetail
   const sleepFn = options.sleepFn ?? defaultSleep
   const paceDelayMs = Math.max(0, options.paceDelayMs ?? 0)

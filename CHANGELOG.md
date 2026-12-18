@@ -22,6 +22,10 @@ Version 1.12 expands manual community event promotion and race duration visibili
 - **Race duration on notifications** - Signup announcements, event discussion threads, and weekly schedule summaries now display the event's race duration when known so drivers can gauge race length at a glance ([#551](https://github.com/nathanperkins/race-team-planner/issues/551) by [Nathan])
 - **Accurate car class change notifications** - Fixed false "Car Class Changed" Discord roster alerts after adding or editing a car class alias by comparing underlying car class IDs rather than display names ([#558](https://github.com/nathanperkins/race-team-planner/issues/558) by [Nathan])
 
+### Registrations & Sync
+
+- **iRacePlan headquarter API compatibility** - Updated automatic strategy link syncing and historical backfill to use iRacePlan's headquarter plannings endpoint with separate upcoming and past queries so team strategy links continue to sync reliably ([#559](https://github.com/nathanperkins/race-team-planner/issues/559) by [Nathan])
+
 ## Version 1.11 {#version-1.11}
 
 **Released on <time datetime="2026-12-15">December 15, 2026</time>**

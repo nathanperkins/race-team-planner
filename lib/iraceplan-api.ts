@@ -1,10 +1,25 @@
 import { z } from 'zod'
 import { getIRacePlanApiKey } from './config'
 import { validateIRacePlanUrl } from './iraceplan-utils'
+import { createLogger } from './logger'
+
+const logger = createLogger('iraceplan-api')
 
 export const IRACEPLAN_API_BASE_URL = 'https://iraceplan.com/api/v1'
 export const IRACEPLAN_API_TIMEOUT_MS = 15_000
+export const IRACEPLAN_DEFAULT_PLANNINGS_LIMIT = 100
+export const IRACEPLAN_MAX_PLANNINGS_LIMIT = 100
 const MAX_SANITIZED_ERROR_LENGTH = 300
+
+export type IRacePlanPlanningsPeriod = 'upcoming' | 'past' | 'all'
+
+export interface FetchIRacePlanPlanningsOptions {
+  period?: IRacePlanPlanningsPeriod
+  limit?: number
+  teamId?: number
+}
+
+const VALID_PLANNINGS_PERIODS = new Set<IRacePlanPlanningsPeriod>(['upcoming', 'past', 'all'])
 
 const iraceplanSessionSchema = z.object({
   start_at: z.string().min(1),
@@ -192,24 +207,72 @@ async function requestIRacePlanJson(
 }
 
 /**
- * Fetches the newest plannings from the iRacePlan Public API v1 (`GET /api/v1/plannings`).
+ * Fetches plannings from the iRacePlan Public API v1 headquarter endpoint
+ * (`GET /api/v1/headquarter/plannings`).
+ *
+ * Requires a Headquarter API key (the legacy `GET /api/v1/plannings` endpoint only accepts
+ * Personal keys). Responses are capped at 100 items and are not paginated; a warning is logged
+ * when `meta.total > meta.count`.
  */
 export async function fetchIRacePlanPlannings(
   apiKey?: string,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  options?: FetchIRacePlanPlanningsOptions
 ): Promise<IRacePlanPlanningListItem[]> {
+  const period = options?.period ?? 'upcoming'
+  if (!VALID_PLANNINGS_PERIODS.has(period)) {
+    throw new IRacePlanApiError('Invalid iRacePlan plannings period')
+  }
+
+  const limit = options?.limit ?? IRACEPLAN_DEFAULT_PLANNINGS_LIMIT
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > IRACEPLAN_MAX_PLANNINGS_LIMIT) {
+    throw new IRacePlanApiError('Invalid iRacePlan plannings limit')
+  }
+
+  const teamId = options?.teamId
+  if (teamId !== undefined && (!Number.isSafeInteger(teamId) || teamId <= 0)) {
+    throw new IRacePlanApiError('Invalid iRacePlan team ID')
+  }
+
   const token = resolveRequiredApiKey(apiKey)
-  const raw = await requestIRacePlanJson('/plannings', token, fetchFn)
+  const params = new URLSearchParams()
+  params.set('period', period)
+  params.set('limit', String(limit))
+  if (teamId !== undefined) {
+    params.set('team_id', String(teamId))
+  }
+
+  const raw = await requestIRacePlanJson(
+    `/headquarter/plannings?${params.toString()}`,
+    token,
+    fetchFn
+  )
   const parsed = iraceplanPlanningsResponseSchema.safeParse(raw)
   if (!parsed.success) {
     throw new IRacePlanApiError('iRacePlan API returned an unexpected plannings payload')
   }
+
+  if (parsed.data.meta && parsed.data.meta.total > parsed.data.meta.count) {
+    logger.warn(
+      {
+        period,
+        limit,
+        count: parsed.data.meta.count,
+        total: parsed.data.meta.total,
+        ...(teamId !== undefined ? { teamId } : {}),
+      },
+      'iRacePlan headquarter plannings response was truncated by the API limit'
+    )
+  }
+
   return parsed.data.plannings
 }
 
 /**
  * Fetches full planning details (including configured strategies) from the
  * iRacePlan Public API v1 (`GET /api/v1/plannings/<id>`).
+ *
+ * Accepts both Personal and Headquarter API keys.
  */
 export async function fetchIRacePlanPlanningDetail(
   planningId: number,
