@@ -127,6 +127,7 @@ export async function GET(request: NextRequest) {
       return {
         name: event.name,
         track: event.track,
+        durationMins: event.durationMins,
         startTime: event.startTime,
         endTime: event.endTime,
         raceTimes: raceTimes,

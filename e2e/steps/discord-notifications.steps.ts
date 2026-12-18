@@ -68,6 +68,7 @@ interface DiscordNotificationState {
   rosterChangesInput?: RosterChange[]
   onboardingInput?: OnboardingNotificationData
   registrationEmbed?: ReturnType<typeof buildRegistrationEmbed>
+  unsetRegistrationEmbed?: ReturnType<typeof buildRegistrationEmbed>
   rosterChangesEmbed?: ReturnType<typeof buildRosterChangesEmbed>
   onboardingEmbed?: ReturnType<typeof buildOnboardingEmbed>
   strategyLinkTransitions?: {
@@ -605,11 +606,11 @@ When(
     const state = getState($testInfo)
     expect(state.eventThreadInput).toBeDefined()
     state.knownRulesetEventEmbeds = buildTeamsAssignedEmbeds(
-      { ...state.eventThreadInput!, sportingRuleset: ruleset },
+      { ...state.eventThreadInput!, durationMins: 240, sportingRuleset: ruleset },
       APP_TITLE
     )
     state.unsetRulesetEventEmbeds = buildTeamsAssignedEmbeds(
-      { ...state.eventThreadInput!, sportingRuleset: null },
+      { ...state.eventThreadInput!, durationMins: null, sportingRuleset: null },
       APP_TITLE
     )
     state.generatedEmbeds = [...state.knownRulesetEventEmbeds, ...state.unsetRulesetEventEmbeds]
@@ -617,7 +618,7 @@ When(
 )
 
 Then(
-  'the known-ruleset event overview includes the sporting pit rules summary alongside track, timeslots, classes, and rosters',
+  'the known-ruleset event overview includes the race duration and sporting pit rules summary alongside track, timeslots, classes, and rosters',
   async ({ $testInfo }) => {
     const embeds = getState($testInfo).knownRulesetEventEmbeds ?? []
     expect(embeds).toHaveLength(1)
@@ -625,7 +626,10 @@ Then(
     const desc = embeds[0].description
     expect(embeds[0].title).toBe('🏁 Event Thread: Nürburgring Endurance Championship')
     expect(desc).toContain('**🏟️ Track:** Nürburgring Combined (Gesamtstrecke VLN)')
+    expect(desc).toContain('**⏱️ Duration:** 4h')
     expect(desc).toContain('**🌤️ Weather:** 64°F, 25% Rain')
+    expect(desc.indexOf('**🏟️ Track:**')).toBeLessThan(desc.indexOf('**⏱️ Duration:**'))
+    expect(desc.indexOf('**⏱️ Duration:**')).toBeLessThan(desc.indexOf('**🌤️ Weather:**'))
     expect(desc).toContain(
       '**⛽ Pit Rules:** **NEC** — Simultaneous fuel & tires • Slow Nürburgring fuel pumps'
     )
@@ -639,11 +643,15 @@ Then(
   }
 )
 
-Then('the unset-ruleset event overview omits the Pit Rules section', async ({ $testInfo }) => {
-  const embeds = getState($testInfo).unsetRulesetEventEmbeds ?? []
-  expect(embeds).toHaveLength(1)
-  expect(embeds[0].description).not.toContain('Pit Rules')
-})
+Then(
+  'the unset-ruleset event overview omits the Duration and Pit Rules sections',
+  async ({ $testInfo }) => {
+    const embeds = getState($testInfo).unsetRulesetEventEmbeds ?? []
+    expect(embeds).toHaveLength(1)
+    expect(embeds[0].description).not.toContain('Duration')
+    expect(embeds[0].description).not.toContain('Pit Rules')
+  }
+)
 
 Given(
   'a team thread payload for crew members with an iRacePlan strategy link and sporting ruleset {string}',
@@ -847,6 +855,7 @@ Given(
       {
         name: 'IMSA Endurance Series',
         track: 'Daytona International Speedway',
+        durationMins: 160,
         startTime: new Date('2026-04-11T12:00:00Z'),
         endTime: new Date('2026-04-11T18:00:00Z'),
         raceTimes: [new Date('2026-04-11T18:00:00Z'), new Date('2026-04-11T12:00:00Z')],
@@ -863,6 +872,7 @@ Given(
       {
         name: 'Global Endurance Tour',
         track: 'Circuit de Spa-Francorchamps',
+        durationMins: null,
         startTime: new Date('2026-04-12T12:00:00Z'),
         endTime: new Date('2026-04-12T18:00:00Z'),
         raceTimes: [new Date('2026-04-12T12:00:00Z')],
@@ -884,7 +894,7 @@ When('the weekly schedule Discord summary is built', async ({ $testInfo }) => {
 })
 
 Then(
-  'it produces {int} weekly schedule embeds with sorted race times, sorted car classes, and event links',
+  'it produces {int} weekly schedule embeds with race duration when known, sorted race times, sorted car classes, and event links',
   async ({ $testInfo }, expectedCount: number) => {
     const embeds = getState($testInfo).weeklyEmbeds ?? []
     expect(embeds).toHaveLength(expectedCount)
@@ -892,7 +902,16 @@ Then(
     const first = embeds[0]
     expect(first.title).toBe('📅 IMSA Endurance Series')
     expect(first.url).toBe('https://planner.example.com/events?eventId=evt_imsa')
+    expect(first.description).toContain('⏱️ **Duration:** 2h 40m')
     expect(first.description).toContain('🌤️ **Weather:** 72°F, 20% Rain')
+    expect(first.description.indexOf('🏟️ **Track:**')).toBeLessThan(
+      first.description.indexOf('⏱️ **Duration:**')
+    )
+    expect(first.description.indexOf('⏱️ **Duration:**')).toBeLessThan(
+      first.description.indexOf('🌤️ **Weather:**')
+    )
+
+    expect(embeds[1].description).not.toContain('Duration')
 
     const earlyUnix = Math.floor(Date.parse('2026-04-11T12:00:00Z') / 1000)
     const lateUnix = Math.floor(Date.parse('2026-04-11T18:00:00Z') / 1000)
@@ -922,6 +941,7 @@ Given(
       userName: 'Alice',
       eventName: 'Watkins Glen 6 Hours',
       raceStartTime: new Date('2026-06-20T12:00:00Z'),
+      durationMins: 360,
       carClassId: 'class_gt3',
       carClassName: 'GT3',
       eventUrl: 'https://planner.example.com/events?eventId=evt_glen',
@@ -965,6 +985,15 @@ When(
       includeDiscussionLink: false,
       includeHowToSignUp: true,
     })
+    state.unsetRegistrationEmbed = buildRegistrationEmbed(
+      { ...state.registrationInput!, durationMins: null },
+      APP_TITLE,
+      {
+        includeRegisteredDrivers: true,
+        includeDiscussionLink: false,
+        includeHowToSignUp: true,
+      }
+    )
     state.rosterChangesEmbed = buildRosterChangesEmbed(
       state.rosterChangesInput!,
       APP_TITLE,
@@ -974,6 +1003,7 @@ When(
     state.onboardingEmbed = buildOnboardingEmbed(state.onboardingInput!, APP_TITLE)
     state.generatedEmbeds = [
       state.registrationEmbed,
+      state.unsetRegistrationEmbed,
       state.rosterChangesEmbed,
       state.onboardingEmbed,
     ]
@@ -981,15 +1011,20 @@ When(
 )
 
 Then(
-  'the registration embed lists same-class drivers and How to Sign Up instructions',
+  'the registration embed lists race duration when known, same-class drivers, and How to Sign Up instructions',
   async ({ $testInfo }) => {
-    const embed = getState($testInfo).registrationEmbed!
+    const { registrationEmbed, unsetRegistrationEmbed } = getState($testInfo)
+    const embed = registrationEmbed!
     expect(embed.title).toBe('🚦 Alice registered for a race!')
+    expect(embed.description).toContain('⏱️ 6h')
+    expect(embed.description.indexOf('📅')).toBeLessThan(embed.description.indexOf('⏱️ 6h'))
+    expect(embed.description.indexOf('⏱️ 6h')).toBeLessThan(embed.description.indexOf('🏎️ GT3'))
     expect(embed.description).toContain('<@3001>')
     expect(embed.description).toContain('<@3002>')
     expect(embed.description).not.toContain('<@3003>')
     expect(embed.description).toContain('📝 **How to Sign Up**')
     expect(embed.description).toContain('[User Guide](https://guide.example.com/signup)')
+    expect(unsetRegistrationEmbed!.description).not.toContain('⏱️')
   }
 )
 

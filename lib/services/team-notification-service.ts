@@ -142,6 +142,7 @@ export type RaceAssignmentData = {
       name: string
       track: string | null
       trackConfig: string | null
+      durationMins?: number | null
       tempValue: number | null
       precipChance: number | null
       sportingRuleset?: string | null
@@ -337,6 +338,7 @@ export async function refreshEventDiscussionThread(options: {
   eventName?: string
   track?: string | null
   trackConfig?: string | null
+  durationMins?: number | null
   tempValue?: number | null
   precipChance?: number | null
   sportingRuleset?: string | null
@@ -349,6 +351,7 @@ export async function refreshEventDiscussionThread(options: {
       name: string
       track: string | null
       trackConfig: string | null
+      durationMins?: number | null
       tempValue: number | null
       precipChance: number | null
       sportingRuleset?: string | null
@@ -377,6 +380,7 @@ export async function refreshEventDiscussionThread(options: {
           name: true,
           track: true,
           trackConfig: true,
+          durationMins: true,
           tempValue: true,
           precipChance: true,
           sportingRuleset: true,
@@ -468,12 +472,15 @@ export async function refreshEventDiscussionThread(options: {
   const timeslots = buildEventTimeslots(allRaces, eventData?.discordTeamThreads, guildId)
   const resolvedSportingRuleset =
     options.sportingRuleset !== undefined ? options.sportingRuleset : eventData?.sportingRuleset
+  const resolvedDurationMins =
+    options.durationMins !== undefined ? options.durationMins : eventData?.durationMins
 
   const result = await createOrUpdateEventThread({
     eventName: options.eventName ?? eventData?.name ?? '',
     raceUrl: `${baseUrl}/events?eventId=${options.eventId}`,
     track: options.track ?? eventData?.track ?? undefined,
     trackConfig: options.trackConfig ?? eventData?.trackConfig ?? undefined,
+    ...(resolvedDurationMins !== undefined ? { durationMins: resolvedDurationMins } : {}),
     tempValue: options.tempValue !== undefined ? options.tempValue : eventData?.tempValue,
     precipChance:
       options.precipChance !== undefined ? options.precipChance : eventData?.precipChance,
@@ -572,6 +579,7 @@ export async function loadRaceAssignmentData(raceId: string): Promise<RaceAssign
           name: true,
           track: true,
           trackConfig: true,
+          durationMins: true,
           tempValue: true,
           precipChance: true,
           sportingRuleset: true,
@@ -1034,6 +1042,7 @@ export async function sendTeamsAssignmentNotificationWithData(
       raceUrl,
       track: event.track ?? undefined,
       trackConfig: event.trackConfig ?? undefined,
+      ...(event.durationMins !== undefined ? { durationMins: event.durationMins } : {}),
       tempValue: event.tempValue,
       precipChance: event.precipChance,
       ...(event.sportingRuleset !== undefined ? { sportingRuleset: event.sportingRuleset } : {}),
@@ -1210,6 +1219,7 @@ export async function refreshMergedEventDiscordThreads(
       endTime: true,
       track: true,
       trackConfig: true,
+      durationMins: true,
       tempValue: true,
       precipChance: true,
       sportingRuleset: true,
@@ -1748,6 +1758,7 @@ export async function refreshAllEventDiscordThreads(
         endTime: true,
         track: true,
         trackConfig: true,
+        durationMins: true,
         tempValue: true,
         precipChance: true,
         sportingRuleset: true,

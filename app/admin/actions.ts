@@ -733,6 +733,7 @@ export async function triggerWeeklyReportAction() {
       return {
         name: event.name,
         track: event.track,
+        durationMins: event.durationMins,
         startTime: event.startTime,
         endTime: event.endTime,
         raceTimes: raceTimes,

@@ -105,4 +105,59 @@ describe('GET /api/cron/weekly-notification', () => {
     expect(mockSendWeeklyNotification).not.toHaveBeenCalled()
     expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
   })
+
+  it('forwards event durationMins and formatted schedule fields to sendWeeklyScheduleNotification', async () => {
+    mockEventFindMany.mockResolvedValueOnce([
+      {
+        id: 'evt-imsa',
+        name: 'IMSA Endurance Series',
+        track: 'Sebring International Raceway',
+        durationMins: 160,
+        startTime: new Date('2026-04-11T12:00:00Z'),
+        endTime: new Date('2026-04-11T18:00:00Z'),
+        tempValue: 75,
+        precipChance: 10,
+        carClasses: [{ name: 'GT3 Class', shortName: 'GT3', alias: null }],
+        races: [
+          {
+            startTime: new Date('2026-04-11T12:00:00Z'),
+            registrations: [],
+          },
+        ],
+      },
+      {
+        id: 'evt-open',
+        name: 'Club Endurance',
+        track: 'Daytona',
+        durationMins: null,
+        startTime: new Date('2026-04-12T12:00:00Z'),
+        endTime: new Date('2026-04-12T14:00:00Z'),
+        tempValue: null,
+        precipChance: null,
+        carClasses: [],
+        races: [],
+      },
+    ])
+    mockSendWeeklyNotification.mockResolvedValueOnce(true)
+    const req = new NextRequest('http://localhost/api/cron/weekly-notification', {
+      headers: { authorization: 'Bearer weekly-secret' },
+    })
+
+    const res = await GET(req)
+
+    expect(res.status).toBe(200)
+    expect(mockSendWeeklyNotification).toHaveBeenCalledWith([
+      expect.objectContaining({
+        name: 'IMSA Endurance Series',
+        track: 'Sebring International Raceway',
+        durationMins: 160,
+      }),
+      expect.objectContaining({
+        name: 'Club Endurance',
+        track: 'Daytona',
+        durationMins: null,
+      }),
+    ])
+    expect(mockFlushTelemetry).toHaveBeenCalledTimes(1)
+  })
 })

@@ -19,6 +19,7 @@ import {
   buildEventThreadName,
   resolveTeamThreadLabel,
   buildTeamThreadName,
+  buildTeamThreadEmbed,
   buildTeamsAssignedEmbeds,
   collectDiscordIds,
   formatISODate,
@@ -363,9 +364,12 @@ describe('Discord Utils', () => {
         {
           name: 'Sunday Cup',
           track: 'Spa',
+          durationMins: 160,
           startTime: new Date('2024-01-01T20:00:00Z'),
           endTime: new Date('2024-01-01T22:00:00Z'),
           raceTimes: [new Date('2024-01-01T20:00:00Z')],
+          tempValue: 72,
+          precipChance: 15,
           carClasses: ['GT3'],
           registeredUsers: [{ name: 'Dave', discordId: '456' }],
           eventUrl: 'http://example.com',
@@ -375,7 +379,47 @@ describe('Discord Utils', () => {
       expect(embeds).toHaveLength(1)
       expect(embeds[0].title).toBe('📅 Sunday Cup')
       expect(embeds[0].description).toContain('**Track:** Spa')
+      expect(embeds[0].description).toContain('⏱️ **Duration:** 2h 40m')
+      expect(embeds[0].description.indexOf('🏟️ **Track:**')).toBeLessThan(
+        embeds[0].description.indexOf('⏱️ **Duration:**')
+      )
+      expect(embeds[0].description.indexOf('⏱️ **Duration:**')).toBeLessThan(
+        embeds[0].description.indexOf('🌤️ **Weather:**')
+      )
       expect(embeds[0].description).toContain('<@456>')
+    })
+
+    it('formats hour-only and minute-only durations and omits invalid or unset values', () => {
+      const baseEvent = {
+        name: 'Endurance Test',
+        track: 'Watkins Glen',
+        startTime: new Date('2024-01-01T20:00:00Z'),
+        endTime: new Date('2024-01-01T22:00:00Z'),
+        raceTimes: [new Date('2024-01-01T20:00:00Z')],
+        carClasses: ['GT3'],
+        registeredUsers: [],
+        eventUrl: 'http://example.com',
+      }
+
+      const [sixHour, sprint] = buildWeeklyScheduleEmbeds([
+        { ...baseEvent, durationMins: 360 },
+        { ...baseEvent, durationMins: 45 },
+      ])
+      expect(sixHour.description).toContain('⏱️ **Duration:** 6h')
+      expect(sprint.description).toContain('⏱️ **Duration:** 45m')
+
+      const omitted = buildWeeklyScheduleEmbeds([
+        { ...baseEvent, durationMins: null },
+        { ...baseEvent, durationMins: undefined },
+        { ...baseEvent, durationMins: 0 },
+        { ...baseEvent, durationMins: -30 },
+        { ...baseEvent, durationMins: 0.4 },
+        { ...baseEvent, durationMins: Number.NaN },
+      ])
+      for (const embed of omitted) {
+        expect(embed.description).not.toContain('Duration')
+        expect(embed.description).not.toContain('⏱️')
+      }
     })
   })
 
@@ -622,6 +666,57 @@ describe('Discord Utils', () => {
         '1. Open the [event page](https://planner.example.com/events?eventId=evt-42) and sign in with Discord.'
       )
       expect(signUpField?.value).not.toContain('Click **View Event** below')
+    })
+
+    it('renders race duration in simplified and legacy formats and omits invalid or unset values', () => {
+      const simplified = buildRegistrationEmbed({ ...data, durationMins: 160 }, appTitle, {
+        includeRegisteredDrivers: true,
+      })
+      expect(simplified.description).toContain('⏱️ 2h 40m')
+      expect(simplified.description.indexOf('📅')).toBeLessThan(
+        simplified.description.indexOf('⏱️ 2h 40m')
+      )
+      expect(simplified.description.indexOf('⏱️ 2h 40m')).toBeLessThan(
+        simplified.description.indexOf('🏎️ GT3')
+      )
+
+      const simplifiedHours = buildRegistrationEmbed({ ...data, durationMins: 360 }, appTitle, {
+        includeRegisteredDrivers: true,
+      })
+      expect(simplifiedHours.description).toContain('⏱️ 6h')
+
+      const simplifiedMinutes = buildRegistrationEmbed({ ...data, durationMins: 45 }, appTitle, {
+        includeRegisteredDrivers: true,
+      })
+      expect(simplifiedMinutes.description).toContain('⏱️ 45m')
+
+      const legacy = buildRegistrationEmbed({ ...data, durationMins: 160 }, appTitle)
+      expect(legacy.fields[0]).toEqual({ name: '🏎️ Car Class', value: 'GT3', inline: true })
+      expect(legacy.fields[1]).toEqual({
+        name: '🕐 Race Time',
+        value: '<t:1714593600:F>',
+        inline: true,
+      })
+      expect(legacy.fields[2]).toEqual({
+        name: '⏱️ Duration',
+        value: '2h 40m',
+        inline: true,
+      })
+
+      for (const badDuration of [null, undefined, 0, -10, 0.4, Number.NaN]) {
+        const omittedSimplified = buildRegistrationEmbed(
+          { ...data, durationMins: badDuration },
+          appTitle,
+          { includeRegisteredDrivers: true }
+        )
+        expect(omittedSimplified.description).not.toContain('⏱️')
+
+        const omittedLegacy = buildRegistrationEmbed(
+          { ...data, durationMins: badDuration },
+          appTitle
+        )
+        expect(omittedLegacy.fields.some((field) => field.name === '⏱️ Duration')).toBe(false)
+      }
     })
   })
 
@@ -1245,6 +1340,55 @@ describe('Discord Utils', () => {
       expect(futureCodeWithoutWeather[0].description).toContain(
         '**🏟️ Track:** Nürburgring Combined\n\n**⛽ Pit Rules:** **WEC\\_2027**'
       )
+    })
+
+    it('includes Duration after Track when valid, omits invalid values, and keeps team thread embeds unchanged', () => {
+      const baseData = {
+        eventName: 'IMSA Endurance Series',
+        raceUrl: 'http://example.com/events/1',
+        track: 'Sebring International Raceway',
+        tempValue: 74,
+        precipChance: 10,
+        carClasses: ['GT3'],
+        timeslots: [{ raceStartTime: new Date('2026-06-14T12:00:00Z'), teams: [] }],
+      }
+
+      const [withDuration] = buildTeamsAssignedEmbeds(
+        { ...baseData, durationMins: 160 },
+        'Test App'
+      )
+      expect(withDuration.description).toContain('**⏱️ Duration:** 2h 40m')
+      expect(withDuration.description.indexOf('**🏟️ Track:**')).toBeLessThan(
+        withDuration.description.indexOf('**⏱️ Duration:**')
+      )
+      expect(withDuration.description.indexOf('**⏱️ Duration:**')).toBeLessThan(
+        withDuration.description.indexOf('**🌤️ Weather:**')
+      )
+
+      for (const badDuration of [null, undefined, 0, -15, 0.4, Number.NaN]) {
+        const [omitted] = buildTeamsAssignedEmbeds(
+          { ...baseData, durationMins: badDuration },
+          'Test App'
+        )
+        expect(omitted.description).not.toContain('Duration')
+        expect(omitted.description).not.toContain('⏱️')
+      }
+
+      const teamThreadEmbed = buildTeamThreadEmbed(
+        {
+          teamName: 'Official Team',
+          teamAlias: 'Team Alpha',
+          eventName: 'IMSA Endurance Series',
+          raceStartTime: new Date('2026-06-14T12:00:00Z'),
+          carClassName: 'GT3',
+          members: ['Alice'],
+          track: 'Sebring International Raceway',
+          tempValue: 74,
+          precipChance: 10,
+        },
+        'Test App'
+      )
+      expect(JSON.stringify(teamThreadEmbed)).not.toContain('Duration')
     })
   })
 
