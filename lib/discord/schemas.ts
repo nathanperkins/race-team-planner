@@ -6,12 +6,12 @@ export const discordErrorBodySchema = z.object({
 export type DiscordErrorBody = z.infer<typeof discordErrorBodySchema>
 
 export const discordEmbedFieldSchema = z.object({
-  name: z.string().optional(),
-  value: z.string().optional(),
+  name: z.string().nullish(),
+  value: z.string().nullish(),
 })
 
 export const discordMessageEmbedSchema = z.object({
-  fields: z.array(discordEmbedFieldSchema).optional(),
+  fields: z.array(discordEmbedFieldSchema).nullish(),
 })
 
 export const discordMessageAuthorSchema = z.object({
@@ -21,8 +21,8 @@ export type DiscordMessageAuthor = z.infer<typeof discordMessageAuthorSchema>
 
 export const discordMessageSchema = z.object({
   id: z.string().optional(),
-  author: discordMessageAuthorSchema.optional(),
-  embeds: z.array(discordMessageEmbedSchema).optional(),
+  author: discordMessageAuthorSchema.nullish(),
+  embeds: z.array(discordMessageEmbedSchema).nullish(),
 })
 export type DiscordMessage = z.infer<typeof discordMessageSchema>
 
@@ -35,6 +35,11 @@ export const discordChannelInfoSchema = z.object({
 })
 export type DiscordChannelInfo = z.infer<typeof discordChannelInfoSchema>
 
+export const discordChannelWithNameSchema = discordChannelInfoSchema.extend({
+  name: z.string().min(1),
+})
+export type DiscordChannelWithName = z.infer<typeof discordChannelWithNameSchema>
+
 export const discordCreatedThreadSchema = z.object({
   id: z.string().optional(),
   message: z.object({ id: z.string().optional() }).nullish(),
@@ -42,8 +47,8 @@ export const discordCreatedThreadSchema = z.object({
 export type DiscordCreatedThread = z.infer<typeof discordCreatedThreadSchema>
 
 export const discordBotUserSchema = z.object({
-  id: z.string(),
-  username: z.string(),
+  id: z.string().min(1),
+  username: z.string().min(1),
 })
 export type DiscordBotUser = z.infer<typeof discordBotUserSchema>
 
@@ -53,13 +58,13 @@ export const discordBotUserIdSchema = z.object({
 export type DiscordBotUserId = z.infer<typeof discordBotUserIdSchema>
 
 export const discordGuildSchema = z.object({
-  name: z.string(),
+  name: z.string().min(1),
 })
 export type DiscordGuild = z.infer<typeof discordGuildSchema>
 
 export const discordUserSchema = z.object({
-  id: z.string(),
-  username: z.string(),
+  id: z.string().min(1),
+  username: z.string().min(1),
   discriminator: z.string().optional(),
   avatar: z.string().nullish(),
   global_name: z.string().nullish(),
@@ -67,15 +72,15 @@ export const discordUserSchema = z.object({
 export type DiscordUser = z.infer<typeof discordUserSchema>
 
 export const discordGuildMemberSchema = z.object({
-  roles: z.array(z.string()).optional(),
+  roles: z.array(z.string()),
   nick: z.string().nullish(),
-  user: discordUserSchema.nullish(),
+  user: discordUserSchema,
 })
 export type DiscordGuildMember = z.infer<typeof discordGuildMemberSchema>
 
 export const discordRoleSchema = z.object({
-  id: z.string(),
-  name: z.string(),
+  id: z.string().min(1),
+  name: z.string().min(1),
 })
 export type DiscordRole = z.infer<typeof discordRoleSchema>
 

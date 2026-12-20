@@ -3,7 +3,7 @@ import { createLogger } from '@/lib/logger'
 import { DISCORD_API_BASE, discordFetch } from './client'
 import {
   discordBotUserSchema,
-  discordChannelInfoSchema,
+  discordChannelWithNameSchema,
   discordGuildMemberSchema,
   discordGuildSchema,
   discordRolesArraySchema,
@@ -59,21 +59,19 @@ export async function checkGuildMembership(userId: string): Promise<GuildMembers
         logger.error({ userId }, 'Invalid Discord API payload checking guild membership')
         return { status: GuildMembershipStatus.API_ERROR }
       }
-      const user = data.user
-        ? {
-            id: data.user.id,
-            username: data.user.username,
-            ...(data.user.discriminator !== undefined
-              ? { discriminator: data.user.discriminator }
-              : {}),
-            ...(data.user.avatar != null ? { avatar: data.user.avatar } : {}),
-            ...(data.user.global_name != null ? { global_name: data.user.global_name } : {}),
-          }
-        : null
+      const user = {
+        id: data.user.id,
+        username: data.user.username,
+        ...(data.user.discriminator !== undefined
+          ? { discriminator: data.user.discriminator }
+          : {}),
+        ...(data.user.avatar != null ? { avatar: data.user.avatar } : {}),
+        ...(data.user.global_name != null ? { global_name: data.user.global_name } : {}),
+      }
       return {
         status: GuildMembershipStatus.MEMBER,
-        roles: data.roles ?? [],
-        nick: data.nick || user?.global_name || user?.username || null,
+        roles: data.roles,
+        nick: data.nick || user.global_name || user.username || null,
         user,
       }
     } else if (response.status === 404) {
@@ -172,7 +170,10 @@ export async function verifyAdminRoles(): Promise<string[]> {
 
   if (!botToken || !guildId || !adminRoleIdsStr) return []
 
-  const adminRoleIds = adminRoleIdsStr.split(',').map((id) => id.trim())
+  const adminRoleIds = adminRoleIdsStr
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
 
   try {
     const response = await discordFetch(`${DISCORD_API_BASE}/guilds/${guildId}/roles`, {
@@ -216,8 +217,8 @@ export async function verifyNotificationsChannel(): Promise<{ name: string } | n
     })
 
     if (response.ok) {
-      const data = await parseDiscordJson(response, discordChannelInfoSchema)
-      if (data?.name === undefined) {
+      const data = await parseDiscordJson(response, discordChannelWithNameSchema)
+      if (!data) {
         logger.error('❌ Invalid Discord channel payload during channel verification')
         return null
       }
@@ -253,8 +254,8 @@ export async function verifyEventsForum(): Promise<{ name: string } | null> {
     })
 
     if (response.ok) {
-      const data = await parseDiscordJson(response, discordChannelInfoSchema)
-      if (data?.name === undefined) {
+      const data = await parseDiscordJson(response, discordChannelWithNameSchema)
+      if (!data) {
         logger.error('❌ Invalid Discord forum payload during forum verification')
         return null
       }

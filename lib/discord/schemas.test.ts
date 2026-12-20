@@ -3,6 +3,7 @@ import {
   discordBotUserIdSchema,
   discordBotUserSchema,
   discordChannelInfoSchema,
+  discordChannelWithNameSchema,
   discordCreatedThreadSchema,
   discordErrorBodySchema,
   discordGuildMemberSchema,
@@ -29,7 +30,7 @@ describe('discord REST response schemas', () => {
   })
 
   describe('discordMessageSchema & discordMessagesArraySchema', () => {
-    it('parses full, partial, and empty message payloads', () => {
+    it('parses full, partial, empty, and nullish message payloads', () => {
       const full = {
         id: '123456',
         author: { id: 'bot-1', username: 'Bot', bot: true },
@@ -48,8 +49,27 @@ describe('discord REST response schemas', () => {
           embeds: [{ fields: [{ name: 'Created By', value: 'Alice' }] }],
         },
       })
+      const nullishMessage = {
+        id: '789',
+        author: null,
+        embeds: [{ fields: [{ name: null, value: null }] }],
+      }
+      expect(discordMessageSchema.safeParse(nullishMessage)).toEqual({
+        success: true,
+        data: nullishMessage,
+      })
+      expect(discordMessageSchema.safeParse({ embeds: null })).toEqual({
+        success: true,
+        data: { embeds: null },
+      })
+      expect(discordMessageSchema.safeParse({ embeds: [{ fields: null }] })).toEqual({
+        success: true,
+        data: { embeds: [{ fields: null }] },
+      })
       expect(discordMessageSchema.safeParse({})).toEqual({ success: true, data: {} })
-      expect(discordMessagesArraySchema.safeParse([full, {}])).toMatchObject({ success: true })
+      expect(discordMessagesArraySchema.safeParse([full, nullishMessage, {}])).toMatchObject({
+        success: true,
+      })
     })
 
     it('rejects malformed message shapes and non-arrays', () => {
@@ -63,7 +83,7 @@ describe('discord REST response schemas', () => {
     })
   })
 
-  describe('discordChannelInfoSchema', () => {
+  describe('discordChannelInfoSchema & discordChannelWithNameSchema', () => {
     it('parses channel info with nullable parent_id and partial fields', () => {
       expect(
         discordChannelInfoSchema.safeParse({ id: 'c1', name: 'general', parent_id: null })
@@ -79,6 +99,15 @@ describe('discord REST response schemas', () => {
         success: true,
         data: { parent_id: 'forum-1' },
       })
+    })
+
+    it('requires a non-empty name in discordChannelWithNameSchema', () => {
+      expect(discordChannelWithNameSchema.safeParse({ name: 'events-forum' })).toEqual({
+        success: true,
+        data: { name: 'events-forum' },
+      })
+      expect(discordChannelWithNameSchema.safeParse({}).success).toBe(false)
+      expect(discordChannelWithNameSchema.safeParse({ name: '' }).success).toBe(false)
     })
 
     it('rejects wrong field types', () => {
@@ -112,12 +141,14 @@ describe('discord REST response schemas', () => {
   })
 
   describe('discordBotUserSchema & discordBotUserIdSchema', () => {
-    it('validates full bot user and minimal bot user id payloads', () => {
+    it('validates full bot user and minimal bot user id payloads with non-empty fields', () => {
       expect(discordBotUserSchema.safeParse({ id: 'bot-1', username: 'RaceBot' })).toEqual({
         success: true,
         data: { id: 'bot-1', username: 'RaceBot' },
       })
       expect(discordBotUserSchema.safeParse({ id: 'bot-1' }).success).toBe(false)
+      expect(discordBotUserSchema.safeParse({ id: '', username: 'RaceBot' }).success).toBe(false)
+      expect(discordBotUserSchema.safeParse({ id: 'bot-1', username: '' }).success).toBe(false)
       expect(discordBotUserIdSchema.safeParse({ id: 'bot-1' })).toEqual({
         success: true,
         data: { id: 'bot-1' },
@@ -127,12 +158,13 @@ describe('discord REST response schemas', () => {
   })
 
   describe('discordGuildSchema', () => {
-    it('requires string name', () => {
+    it('requires non-empty string name', () => {
       expect(discordGuildSchema.safeParse({ name: 'My Guild' })).toEqual({
         success: true,
         data: { name: 'My Guild' },
       })
       expect(discordGuildSchema.safeParse({}).success).toBe(false)
+      expect(discordGuildSchema.safeParse({ name: '' }).success).toBe(false)
       expect(discordGuildSchema.safeParse({ name: 123 }).success).toBe(false)
     })
   })
@@ -154,17 +186,32 @@ describe('discord REST response schemas', () => {
         success: true,
         data: payload,
       })
-      expect(discordGuildMemberSchema.safeParse({})).toEqual({ success: true, data: {} })
     })
 
-    it('rejects malformed roles or user objects', () => {
-      expect(discordGuildMemberSchema.safeParse({ roles: [1, 2] }).success).toBe(false)
-      expect(discordGuildMemberSchema.safeParse({ user: { id: 'u1' } }).success).toBe(false)
+    it('rejects empty, missing required fields, empty IDs/usernames, and malformed roles/user', () => {
+      expect(discordGuildMemberSchema.safeParse({}).success).toBe(false)
+      expect(discordGuildMemberSchema.safeParse({ roles: ['r1'] }).success).toBe(false)
+      expect(
+        discordGuildMemberSchema.safeParse({ user: { id: 'u1', username: 'driver1' } }).success
+      ).toBe(false)
+      expect(
+        discordGuildMemberSchema.safeParse({ roles: [1, 2], user: { id: 'u1', username: 'd' } })
+          .success
+      ).toBe(false)
+      expect(discordGuildMemberSchema.safeParse({ roles: [], user: { id: 'u1' } }).success).toBe(
+        false
+      )
+      expect(
+        discordGuildMemberSchema.safeParse({ roles: [], user: { id: '', username: 'd' } }).success
+      ).toBe(false)
+      expect(
+        discordGuildMemberSchema.safeParse({ roles: [], user: { id: 'u1', username: '' } }).success
+      ).toBe(false)
     })
   })
 
   describe('discordRolesArraySchema', () => {
-    it('parses valid role arrays and rejects malformed entries', () => {
+    it('parses valid role arrays and rejects malformed or empty-string entries', () => {
       expect(
         discordRolesArraySchema.safeParse([
           { id: 'r1', name: 'Admin', color: 123 },
@@ -178,6 +225,8 @@ describe('discord REST response schemas', () => {
         ],
       })
       expect(discordRolesArraySchema.safeParse([{ id: 'r1' }]).success).toBe(false)
+      expect(discordRolesArraySchema.safeParse([{ id: '', name: 'Admin' }]).success).toBe(false)
+      expect(discordRolesArraySchema.safeParse([{ id: 'r1', name: '' }]).success).toBe(false)
       expect(discordRolesArraySchema.safeParse('not-array').success).toBe(false)
     })
   })
@@ -192,6 +241,7 @@ describe('parseDiscordJson', () => {
 
     const parsed = await parseDiscordJson(response, discordBotUserSchema)
     expect(parsed).toEqual({ id: 'bot-1', username: 'RaceBot' })
+    expect(response.bodyUsed).toBe(false)
     expect(await response.json()).toEqual({ id: 'bot-1', username: 'RaceBot' })
   })
 
@@ -205,14 +255,16 @@ describe('parseDiscordJson', () => {
     expect(await parseDiscordJson(response, discordGuildSchema)).toEqual({ name: 'Race Guild' })
   })
 
-  it('returns null when schema validation fails', async () => {
+  it('returns null without consuming body when schema validation fails', async () => {
     const response = new Response(JSON.stringify({ id: 123 }), { status: 200 })
     expect(await parseDiscordJson(response, discordBotUserSchema)).toBeNull()
+    expect(response.bodyUsed).toBe(false)
   })
 
-  it('returns null when response body is invalid JSON', async () => {
+  it('returns null without consuming body when response body is invalid JSON', async () => {
     const response = new Response('not json', { status: 200 })
     expect(await parseDiscordJson(response, discordErrorBodySchema)).toBeNull()
+    expect(response.bodyUsed).toBe(false)
   })
 
   it('returns null when response.json() rejects', async () => {

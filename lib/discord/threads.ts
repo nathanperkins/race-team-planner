@@ -234,6 +234,7 @@ export async function createOrUpdateEventThread(data: {
       const thread = await parseDiscordJson(threadResponse, discordCreatedThreadSchema)
       const newId = thread?.id && thread.id.length > 0 ? thread.id : null
       if (!newId) {
+        logger.error({ status: threadResponse.status }, 'Invalid Discord thread creation response')
         return null
       }
 
@@ -770,6 +771,7 @@ export async function createOrUpdateTeamThread(options: {
   const thread = await parseDiscordJson(threadResponse, discordCreatedThreadSchema)
   const threadId = thread?.id && thread.id.length > 0 ? thread.id : null
   if (!threadId) {
+    logger.error({ status: threadResponse.status }, 'Invalid Discord thread creation response')
     return null
   }
 

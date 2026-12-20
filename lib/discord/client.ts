@@ -68,7 +68,10 @@ export async function getDiscordThreadParentInfo(options: { threadId: string; bo
     }
 
     const body = await parseDiscordJson(response, discordChannelInfoSchema)
-    return { exists: true as const, parentId: body?.parent_id ?? null }
+    if (!body) {
+      throw new Error(`Invalid Discord channel payload for thread ${options.threadId}`)
+    }
+    return { exists: true as const, parentId: body.parent_id ?? null }
   }, DISCORD_RETRY_CONFIG)
 }
 
@@ -184,10 +187,13 @@ export async function findBotMessageInThread(
     }
 
     const messages = await parseDiscordJson(messagesResponse, discordMessagesArraySchema)
+    if (!messages) {
+      throw new Error('Invalid Discord messages payload')
+    }
 
     // Find the first message authored by this bot.
     // No reversal needed — after=0 already returns messages oldest-first.
-    const existingMessage = messages?.find((message) => message.author?.id === botUserId) ?? null
+    const existingMessage = messages.find((message) => message.author?.id === botUserId) ?? null
 
     return existingMessage?.id ?? null
   }, DISCORD_RETRY_CONFIG)
