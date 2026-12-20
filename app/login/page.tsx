@@ -32,11 +32,7 @@ function getLoginElements() {
   }
 
   // Remove the last separator if we added any elements
-  if (elements.length > 0) {
-    elements.pop()
-  }
-
-  return elements
+  return elements.length > 0 ? elements.slice(0, -1) : elements
 }
 
 import { auth } from '@/lib/auth'

@@ -3,6 +3,7 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { computeEventHorizonCutoff } from '@/lib/event-horizon'
+import type * as QueriesModule from '@/lib/queries'
 import EventsPage from './page'
 
 const mockEventFilters = vi.fn()
@@ -46,7 +47,7 @@ vi.mock('@/lib/prisma', () => ({
 }))
 
 vi.mock('@/lib/queries', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/queries')>()
+  const actual = await importOriginal<typeof QueriesModule>()
   return {
     ...actual,
     getEvent: vi.fn().mockResolvedValue(null),

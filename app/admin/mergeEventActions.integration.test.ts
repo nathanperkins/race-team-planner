@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/lib/generated/prisma/client'
+import type * as ConfigModule from '@/lib/config'
 import {
   RaceResultSource,
   ResultsSyncStatus,
@@ -28,7 +29,7 @@ const mockFeatures = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/config', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/config')>()
+  const actual = await importOriginal<typeof ConfigModule>()
   return {
     ...actual,
     get features() {

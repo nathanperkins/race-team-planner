@@ -779,7 +779,7 @@ export function resolveDriverLicenseLevel(
     stats.licenseGroup >= LicenseLevel.ROOKIE &&
     stats.licenseGroup <= LicenseLevel.PWC
   ) {
-    return stats.licenseGroup as LicenseLevel
+    return stats.licenseGroup
   }
   return getLicenseLevelFromName(stats.groupName)
 }

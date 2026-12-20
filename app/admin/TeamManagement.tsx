@@ -76,7 +76,7 @@ export default function TeamManagement() {
   const [pendingDeleteTeam, setPendingDeleteTeam] = useState<Team | null>(null)
 
   useEffect(() => {
-    fetchTeams()
+    void fetchTeams()
   }, [])
 
   async function fetchTeams() {

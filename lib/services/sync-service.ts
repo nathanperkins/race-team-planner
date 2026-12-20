@@ -320,7 +320,7 @@ function haveTeamRolesChanged(
     ReadonlyArray<{ teamMemberId: string; isOwner: boolean; isAdmin: boolean }> | undefined,
   desiredRoles: ReadonlyArray<{ teamMemberId: string; isOwner: boolean; isAdmin: boolean }>
 ): boolean {
-  if (!Array.isArray(existingRoles)) return true
+  if (!existingRoles) return true
   if (existingRoles.length !== desiredRoles.length) return true
 
   const existingByMemberId = new Map(existingRoles.map((r) => [r.teamMemberId, r]))

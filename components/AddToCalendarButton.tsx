@@ -8,7 +8,7 @@ import {
   buildGoogleCalendarUrl,
   buildOutlookCalendarUrl,
   buildCalendarDescription,
-  CalendarEventInput,
+  type CalendarEventInput,
 } from '@/lib/calendar-utils'
 import PortalDropdown from './PortalDropdown'
 import { useTimeZone } from './TimeZoneProvider'

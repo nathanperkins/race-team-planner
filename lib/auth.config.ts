@@ -83,10 +83,10 @@ export const authConfig = {
       // Transfer fields from token to session object
       if (session.user) {
         session.user.id = (token.id as string) || (token.sub as string)
-        session.user.role = (token.role as UserRole) || UserRole.USER
-        session.user.iracingCustomerId = token.iracingCustomerId as number
-        session.user.expectationsVersion = (token.expectationsVersion as number) || 0
-        session.version = (token.version as number) || 0
+        session.user.role = token.role || UserRole.USER
+        session.user.iracingCustomerId = token.iracingCustomerId
+        session.user.expectationsVersion = token.expectationsVersion || 0
+        session.version = token.version || 0
         if (token.needsCookieRefresh) {
           session.needsCookieRefresh = true
         }

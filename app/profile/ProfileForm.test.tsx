@@ -5,7 +5,7 @@ import { updateProfile, validateCustomerId } from '../actions/update-profile'
 import { syncUserTeams } from '@/app/actions/sync-user-teams'
 import { getOnboardingStatus, OnboardingStatus } from '@/lib/onboarding'
 import { IRACING_MY_TEAMS_URL } from '@/lib/team-onboarding-utils'
-import { SessionContextValue, useSession } from 'next-auth/react'
+import { type SessionContextValue, useSession } from 'next-auth/react'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({

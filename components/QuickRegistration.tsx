@@ -5,7 +5,12 @@ import { createPortal } from 'react-dom'
 import { registerForRace } from '@/app/actions'
 import { ChevronDown, AlertTriangle, Clock } from 'lucide-react'
 import styles from './QuickRegistration.module.css'
-import { isLicenseEligible, getLicenseForGroup, getSeriesNameOnly, LicenseLevel } from '@/lib/utils'
+import {
+  isLicenseEligible,
+  getLicenseForGroup,
+  getSeriesNameOnly,
+  type LicenseLevel,
+} from '@/lib/utils'
 import { formatOverlapTimeRange, type OverlappingRaceInfo } from '@/lib/registration-utils'
 import { useTimeZone } from './TimeZoneProvider'
 import OverlapWarningBanner from './OverlapWarningBanner'

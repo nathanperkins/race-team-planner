@@ -4,6 +4,7 @@ import { config as loadDotenv } from 'dotenv'
 import { createLogger } from '../lib/logger'
 import { fetchTrackCatalog, type IRacingTrackCatalogEntry } from '../lib/iracing'
 import { buildTrackCatalogIndex, matchEventToTrackId } from '../lib/track-id-backfill'
+import type defaultPrisma from '../lib/prisma'
 
 const logger = createLogger('backfill-event-track-ids')
 
@@ -156,7 +157,7 @@ export function parseEventTrackIdBackfillArgs(
  * - Skips ambiguous collisions rather than guessing.
  */
 async function createDefaultEventTrackIdBackfillDb(
-  client?: typeof import('../lib/prisma').default
+  client?: typeof defaultPrisma
 ): Promise<EventTrackIdBackfillDb> {
   const prisma = client ?? (await import('../lib/prisma')).default
   return {

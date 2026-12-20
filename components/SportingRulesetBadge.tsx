@@ -50,7 +50,7 @@ function getStatToneClasses(tone: RulesetVisualTone): {
         value: `${styles.statValue} ${styles.statValueMuted}`,
         badge: styles.popoverBadge,
       }
-    default:
+    case 'default':
       return {
         icon: styles.statIcon,
         value: styles.statValue,

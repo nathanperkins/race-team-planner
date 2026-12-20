@@ -871,7 +871,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
       parallelWork.push(
         prisma.race.update({
           where: { id: registration.race.id },
-          data: { discordTeamsSnapshot: updatedSnapshot as Prisma.InputJsonValue },
+          data: { discordTeamsSnapshot: updatedSnapshot },
         })
       )
     }
@@ -1013,7 +1013,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
           }
         })
 
-        parallelWork.push(updateEventThread as Promise<void>)
+        parallelWork.push(updateEventThread)
 
         // Update team discussion posts strictly for the dropped race timeslot
         if (teamThreadIds.length > 0) {
@@ -1511,7 +1511,7 @@ async function loadTeamsData(
       }
     : {}
 
-  return await prisma.team.findMany({
+  return prisma.team.findMany({
     where: whereClause,
     select: {
       id: true,
@@ -1526,7 +1526,7 @@ async function loadTeamsData(
  */
 async function loadUsersByIds(userIds: string[]): Promise<Array<{ id: string }>> {
   if (userIds.length === 0) return []
-  return await prisma.user.findMany({
+  return prisma.user.findMany({
     where: { id: { in: userIds } },
     select: { id: true },
   })
@@ -1537,7 +1537,7 @@ async function loadUsersByIds(userIds: string[]): Promise<Array<{ id: string }>>
  */
 async function loadManualDriversByIds(manualDriverIds: string[]): Promise<Array<{ id: string }>> {
   if (manualDriverIds.length === 0) return []
-  return await prisma.manualDriver.findMany({
+  return prisma.manualDriver.findMany({
     where: { id: { in: manualDriverIds } },
     select: { id: true },
   })
@@ -1548,7 +1548,7 @@ async function loadManualDriversByIds(manualDriverIds: string[]): Promise<Array<
  */
 async function loadRegistrationsByIds(registrationIds: string[]) {
   if (registrationIds.length === 0) return []
-  return await prisma.registration.findMany({
+  return prisma.registration.findMany({
     where: { id: { in: registrationIds } },
     select: {
       id: true,
@@ -1564,7 +1564,7 @@ async function loadRegistrationsByIds(registrationIds: string[]) {
  * Loads car class IDs for a race
  */
 async function loadCarClassIdsForRace(raceId: string) {
-  return await prisma.registration.findMany({
+  return prisma.registration.findMany({
     where: { raceId },
     select: { carClassId: true },
     distinct: ['carClassId'],

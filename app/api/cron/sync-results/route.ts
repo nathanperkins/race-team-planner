@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
 import { verifyCronAuthorization } from '@/lib/cron-auth'
 import { createLogger } from '@/lib/logger'
 import { runRaceResultsSync } from '@/lib/services/results-sync-service'

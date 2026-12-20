@@ -2369,7 +2369,7 @@ export default function RaceDetails({
   const queueDirectAddDriver = useCallback(
     (driver: Driver, teamId: string | null, carClassId: string) => {
       if (!teamId) {
-        handleLocalAddDriver(driver, null, carClassId)
+        void handleLocalAddDriver(driver, null, carClassId)
         setAddDriverMessage(driver.name || 'Driver')
         setTimeout(() => setAddDriverMessage(''), 3000)
         return
@@ -2399,7 +2399,7 @@ export default function RaceDetails({
         return
       }
 
-      handleLocalAddDriver(driver, teamId, carClassId)
+      void handleLocalAddDriver(driver, teamId, carClassId)
       setAddDriverMessage(driver.name || 'Driver')
       setTimeout(() => setAddDriverMessage(''), 3000)
     },
@@ -3899,7 +3899,7 @@ export default function RaceDetails({
                                 return
                               }
                               if (warning.mode === 'direct-add') {
-                                handleLocalAddDriver(
+                                void handleLocalAddDriver(
                                   warning.driver,
                                   warning.teamId,
                                   warning.carClassId

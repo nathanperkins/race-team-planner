@@ -1,6 +1,6 @@
 import {
   ParticipationQualification,
-  RaceResultSource,
+  type RaceResultSource,
   RegistrationOutcome,
   ResultsSyncStatus,
 } from '@/lib/generated/prisma/enums'

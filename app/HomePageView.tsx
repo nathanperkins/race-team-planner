@@ -67,7 +67,8 @@ function getRulesetToneClass(tone: HomeRulesetBadge['tone']): string {
       return styles.rulesetWarning
     case 'info':
       return styles.rulesetInfo
-    default:
+    case 'default':
+    case 'muted':
       return styles.rulesetDefault
   }
 }

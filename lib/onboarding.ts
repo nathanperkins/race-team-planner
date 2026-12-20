@@ -1,4 +1,4 @@
-import { Session } from 'next-auth'
+import { type Session } from 'next-auth'
 import { CURRENT_EXPECTATIONS_VERSION } from './config'
 import { isMockUser } from './utils'
 

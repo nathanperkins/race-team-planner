@@ -65,7 +65,8 @@ function getRulesetPillClass(tone: NonNullable<DriverHubUpcomingEntry['ruleset']
       return styles.pillAmber
     case 'info':
       return styles.pillCyan
-    default:
+    case 'default':
+    case 'muted':
       return styles.pillSlate
   }
 }
