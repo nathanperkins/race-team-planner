@@ -24,6 +24,7 @@ import {
   postSilentThreadMessage,
   archiveAndLockDiscordThread,
 } from './discord'
+import { getDiscordThreadParentInfo } from './discord/client'
 import {
   getDiscordEmbedCharCount,
   type NewEventNotificationData,
@@ -5038,5 +5039,138 @@ describe('sendEventSpotlightNotification', () => {
       ok: false,
       error: 'Failed to update Discord thread',
     })
+  })
+})
+
+describe('malformed 200 OK Discord API payloads', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    vi.stubEnv('DISCORD_BOT_TOKEN', 'fake-bot-token')
+    vi.stubEnv('DISCORD_GUILD_ID', 'fake-guild-id')
+    vi.stubEnv('DISCORD_NOTIFICATIONS_CHANNEL_ID', 'fake-channel-id')
+    vi.stubEnv('DISCORD_EVENTS_FORUM_ID', 'fake-forum-id')
+    vi.stubEnv('DISCORD_ADMIN_ROLE_IDS', 'role1, , role2,')
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('checkGuildMembership returns API_ERROR for empty {} 200 OK payload', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    } as Response)
+
+    const result = await checkGuildMembership('123456789')
+    expect(result.status).toBe(GuildMembershipStatus.API_ERROR)
+    expect(mockLogger.error).toHaveBeenCalled()
+  })
+
+  it('verifyBotToken returns null for malformed 200 OK payload', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ id: 'bot-1' }),
+    } as Response)
+
+    await expect(verifyBotToken()).resolves.toBeNull()
+    expect(mockLogger.error).toHaveBeenCalled()
+  })
+
+  it('verifyGuildAccess returns null for empty name 200 OK payload', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ name: '' }),
+    } as Response)
+
+    await expect(verifyGuildAccess()).resolves.toBeNull()
+    expect(mockLogger.error).toHaveBeenCalled()
+  })
+
+  it('verifyAdminRoles returns [] for malformed 200 OK payload and ignores trailing/empty commas', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ roles: [] }),
+    } as Response)
+
+    await expect(verifyAdminRoles()).resolves.toEqual([])
+    expect(mockLogger.error).toHaveBeenCalled()
+
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => [
+        { id: 'role1', name: 'Admin' },
+        { id: 'role2', name: 'Moderator' },
+        { id: 'role3', name: 'Driver' },
+      ],
+    } as Response)
+
+    await expect(verifyAdminRoles()).resolves.toEqual(['Admin', 'Moderator'])
+  })
+
+  it('verifyNotificationsChannel and verifyEventsForum return null for missing or empty name', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ name: '' }),
+    } as Response)
+    await expect(verifyNotificationsChannel()).resolves.toBeNull()
+
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    } as Response)
+    await expect(verifyEventsForum()).resolves.toBeNull()
+    expect(mockLogger.error).toHaveBeenCalledTimes(2)
+  })
+
+  it('getDiscordThreadParentInfo throws on invalid 200 OK payload instead of returning parentId null', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ parent_id: 12345 }),
+    } as Response)
+
+    await expect(
+      getDiscordThreadParentInfo({ threadId: 'thread-123', botToken: 'fake-bot-token' })
+    ).rejects.toThrow('Invalid Discord channel payload for thread thread-123')
+  })
+
+  it('findBotMessageInThread throws on invalid 200 OK messages payload', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/users/@me')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: 'bot-user-123' }),
+        } as Response
+      }
+      if (url.includes('/messages/thread-123')) {
+        return {
+          ok: false,
+          status: 404,
+          statusText: 'Not Found',
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ messages: [] }),
+      } as Response
+    })
+
+    await expect(findBotMessageInThread('thread-123', 'fake-bot-token')).rejects.toThrow(
+      'Invalid Discord messages payload'
+    )
   })
 })
