@@ -6,7 +6,7 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-20">December 20, 2026</time>**
 
-[0 issues completed][Milestone 26] by **[Nathan]**.
+[1 issue completed][Milestone 26] by **[Nathan]**.
 
 ### Highlights
 
@@ -16,6 +16,7 @@ Version 1.13 strengthens internal TypeScript safety and runtime reliability acro
 
 ### Code Quality & Reliability
 
+- **Faster, more resilient iRacePlan strategy syncs** - Scheduled iRacePlan syncs and historical backfills now skip external API calls and heavy database queries when every team slot is already linked, and historical backfills retry transient rate limits automatically before aborting ([#570](https://github.com/nathanperkins/race-team-planner/issues/570) by [Nathan])
 - **Removed unchecked non-null assertions and double type casts** - Replaced unchecked assumptions with explicit runtime guards and typed database adapters across application code and maintenance scripts, preventing silent crashes when optional records are missing ([#561](https://github.com/nathanperkins/race-team-planner/issues/561) by [Nathan])
 
 ## Version 1.12 {#version-1.12}

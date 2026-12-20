@@ -9,9 +9,11 @@ vi.mock('@/lib/logger', () => ({
 import {
   IRACEPLAN_API_BASE_URL,
   IRacePlanApiError,
+  MAX_RETRY_AFTER_MS,
   buildIRacePlanPlanningUrl,
   fetchIRacePlanPlanningDetail,
   fetchIRacePlanPlannings,
+  parseRetryAfterMs,
   sanitizeIRacePlanError,
 } from './iraceplan-api'
 
@@ -52,6 +54,42 @@ describe('sanitizeIRacePlanError', () => {
     const err = new Error('The operation was aborted due to timeout')
     err.name = 'TimeoutError'
     expect(sanitizeIRacePlanError(err)).toBe('iRacePlan API request timed out')
+  })
+})
+
+describe('parseRetryAfterMs', () => {
+  const nowMs = Date.parse('2026-12-20T12:00:00Z')
+
+  it('parses integer delay-seconds values into milliseconds', () => {
+    expect(parseRetryAfterMs('60', nowMs)).toBe(60_000)
+    expect(parseRetryAfterMs('  5  ', nowMs)).toBe(5_000)
+    expect(parseRetryAfterMs('0', nowMs)).toBe(0)
+  })
+
+  it('parses future HTTP-dates into relative milliseconds and clamps past and far-future dates', () => {
+    expect(parseRetryAfterMs('Sun, 20 Dec 2026 12:00:15 GMT', nowMs)).toBe(15_000)
+    expect(parseRetryAfterMs('Sun, 20 Dec 2026 11:59:30 GMT', nowMs)).toBe(0)
+    expect(parseRetryAfterMs('Sun, 20 Dec 2030 12:00:00 GMT', nowMs)).toBe(MAX_RETRY_AFTER_MS)
+  })
+
+  it('returns undefined for empty, missing, negative, overflowing, or invalid values', () => {
+    for (const value of [
+      null,
+      undefined,
+      '',
+      '   ',
+      'not-a-date',
+      '-10',
+      '10.',
+      '.5',
+      '10 20',
+      '1-2',
+      '1, 2',
+      '2147484',
+      '9'.repeat(400),
+    ]) {
+      expect(parseRetryAfterMs(value, nowMs)).toBeUndefined()
+    }
   })
 })
 
@@ -336,6 +374,7 @@ describe('fetchIRacePlanPlannings', () => {
     await expect(fetchIRacePlanPlannings(secret, fetch429)).rejects.toMatchObject({
       name: 'IRacePlanApiError',
       status: 429,
+      retryAfterMs: 60_000,
       isRateLimited: true,
       message: 'iRacePlan API rate-limited (HTTP 429) (retry after 60s)',
     })
@@ -366,6 +405,44 @@ describe('fetchIRacePlanPlannings', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(IRacePlanApiError)
       expect((error as Error).message).not.toContain(secret)
+      expect((error as Error).cause).toBeUndefined()
+    }
+  })
+
+  it('cancels unread response bodies on non-OK HTTP responses', async () => {
+    const cancelSpy = vi.fn(async () => {})
+    const mockResponse = {
+      ok: false,
+      status: 503,
+      headers: new Headers(),
+      body: { cancel: cancelSpy },
+    } as unknown as Response
+    const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(mockResponse)
+
+    await expect(fetchIRacePlanPlannings('secret-token', mockFetch)).rejects.toMatchObject({
+      name: 'IRacePlanApiError',
+      status: 503,
+    })
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops raw cause when response.json() fails on invalid JSON', async () => {
+    const secret = 'irp_secret_json_leak'
+    const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(`invalid-json ${secret}`, {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    )
+
+    try {
+      await fetchIRacePlanPlannings(secret, mockFetch)
+      expect.unreachable('should have thrown')
+    } catch (error) {
+      expect(error).toBeInstanceOf(IRacePlanApiError)
+      expect((error as IRacePlanApiError).status).toBe(200)
+      expect((error as Error).message).toBe('iRacePlan API returned invalid JSON')
+      expect((error as Error).cause).toBeUndefined()
     }
   })
 })
