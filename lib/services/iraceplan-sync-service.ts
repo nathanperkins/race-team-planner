@@ -411,7 +411,9 @@ function collectMatchingPairs(
   const pairsByCandidateId = new Map<string, CandidatePlanningPair[]>()
 
   for (const candidate of participatingCandidates) {
-    const candidateAbsTeamId = Math.abs(candidate.team.iracingTeamId!)
+    const teamId = candidate.team.iracingTeamId
+    if (teamId === null) continue
+    const candidateAbsTeamId = Math.abs(teamId)
     const raceStartMs = candidate.raceStartTime.getTime()
     if (!Number.isFinite(raceStartMs)) continue
 

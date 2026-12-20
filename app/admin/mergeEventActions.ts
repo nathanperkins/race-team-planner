@@ -930,8 +930,11 @@ export async function mergeCustomEventIntoSyncedEvent(
 
       for (const sourceRace of sourceEvent.races) {
         const targetRaceId = orderedRaceMapping[sourceRace.id]
-        const userMap = liveByUserId.get(targetRaceId)!
-        const manualMap = liveByManualDriverId.get(targetRaceId)!
+        const userMap = liveByUserId.get(targetRaceId)
+        const manualMap = liveByManualDriverId.get(targetRaceId)
+        if (!userMap || !manualMap) {
+          throw new Error(`Missing target race registration maps for race ${targetRaceId}`)
+        }
 
         for (const srcReg of sourceRace.registrations) {
           const mappedCarClassId = validatedCarClassMapping[srcReg.carClassId]
@@ -1027,7 +1030,10 @@ export async function mergeCustomEventIntoSyncedEvent(
       }
 
       for (const [targetRaceId, mappedSourceRaces] of sourceRacesByTargetRaceId.entries()) {
-        const targetRace = targetRaceById.get(targetRaceId)!
+        const targetRace = targetRaceById.get(targetRaceId)
+        if (!targetRace) {
+          throw new Error(`Missing target race ${targetRaceId} during merge`)
+        }
         const mergedTeamsAssigned =
           targetRace.teamsAssigned || mappedSourceRaces.some((r) => r.teamsAssigned)
         const mergedMaxDriversPerTeam =

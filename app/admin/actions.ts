@@ -787,7 +787,9 @@ export async function backfillDiscordNicknamesAction() {
 
     const { checkGuildMembership } = await import('@/lib/discord')
 
-    const validAccounts = accounts.filter((a) => a.providerAccountId)
+    const validAccounts = accounts.filter((a): a is typeof a & { providerAccountId: string } =>
+      Boolean(a.providerAccountId)
+    )
     let skipped = accounts.length - validAccounts.length
     let failed = 0
 
@@ -795,7 +797,7 @@ export async function backfillDiscordNicknamesAction() {
     const toUpdate: { userId: string; nick: string }[] = []
     for (const account of validAccounts) {
       try {
-        const res = await checkGuildMembership(account.providerAccountId!)
+        const res = await checkGuildMembership(account.providerAccountId)
         if (res.nick && res.nick !== account.user.name) {
           toUpdate.push({ userId: account.userId, nick: res.nick })
         } else {

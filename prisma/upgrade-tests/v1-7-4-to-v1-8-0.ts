@@ -360,8 +360,11 @@ export const v174ToV180UpgradeSpec: MigrationUpgradeSpec = {
     })
     expect(updatedTeam.requiredForOnboarding).toBe(true)
 
+    if (!daytona1Blue) {
+      throw new Error('Expected daytona1Blue raceTeam to exist')
+    }
     const updatedRaceTeam = await prisma.raceTeam.update({
-      where: { id: daytona1Blue!.id },
+      where: { id: daytona1Blue.id },
       data: { iracePlanUrl: 'https://iraceplan.com/plan/123' },
     })
     expect(updatedRaceTeam.iracePlanUrl).toBe('https://iraceplan.com/plan/123')

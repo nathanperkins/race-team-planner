@@ -2,6 +2,22 @@
 
 The most notable changes to this project are documented here.
 
+## Version 1.13 {#version-1.13}
+
+**Released on <time datetime="2026-12-20">December 20, 2026</time>**
+
+[0 issues completed][Milestone 26] by **[Nathan]**.
+
+### Highlights
+
+Version 1.13 strengthens internal TypeScript safety and runtime reliability across team notifications, race registration flows, and maintenance scripts:
+
+- **Stricter null-safety checks** eliminate unchecked assumptions across server actions, Discord notifications, and UI modals so unexpected missing data fails gracefully.
+
+### Code Quality & Reliability
+
+- **Removed unchecked non-null assertions and double type casts** - Replaced unchecked assumptions with explicit runtime guards and typed database adapters across application code and maintenance scripts, preventing silent crashes when optional records are missing ([#561](https://github.com/nathanperkins/race-team-planner/issues/561) by [Nathan])
+
 ## Version 1.12 {#version-1.12}
 
 **Released on <time datetime="2026-12-18">December 18, 2026</time>**
@@ -784,5 +800,6 @@ Thanks to our testers for these suggestions and bug reports!
 [Milestone 22]: https://github.com/nathanperkins/race-team-planner/milestone/22
 [Milestone 23]: https://github.com/nathanperkins/race-team-planner/milestone/23
 [Milestone 24]: https://github.com/nathanperkins/race-team-planner/milestone/24
+[Milestone 26]: https://github.com/nathanperkins/race-team-planner/milestone/26
 [Feedback 1]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.1%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback
 [Feedback 2]: https://github.com/nathanperkins/race-team-planner/issues?q=milestone%3A1.2%20is%3Aclosed%20reason%3Acompleted%20label%3Afeedback

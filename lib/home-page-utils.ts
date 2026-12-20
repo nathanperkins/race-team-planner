@@ -623,7 +623,8 @@ export function buildHomeOpenSignups(
       if (!eventEnd || eventEnd.getTime() <= nowMs || !eventStart) continue
     }
 
-    const nextStart = upcomingRaces[0]?.start ?? eventStart!
+    const nextStart = upcomingRaces[0]?.start ?? eventStart
+    if (!nextStart) continue
     const uniqueDrivers = new Set<string>()
     let isSignedUp = false
 

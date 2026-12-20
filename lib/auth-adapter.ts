@@ -27,8 +27,12 @@ export function stripOAuthTokens(account: AdapterAccountInput): AdapterAccountIn
  */
 export function createAuthAdapter(client: PrismaClient) {
   const baseAdapter = PrismaAdapter(client)
+  const baseLinkAccount = baseAdapter.linkAccount
+  if (!baseLinkAccount) {
+    throw new Error('PrismaAdapter does not implement linkAccount')
+  }
   return {
     ...baseAdapter,
-    linkAccount: (data: AdapterAccountInput) => baseAdapter.linkAccount!(stripOAuthTokens(data)),
+    linkAccount: (data: AdapterAccountInput) => baseLinkAccount(stripOAuthTokens(data)),
   }
 }

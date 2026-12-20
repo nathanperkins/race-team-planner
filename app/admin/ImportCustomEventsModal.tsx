@@ -411,25 +411,28 @@ export default function ImportCustomEventsModal({
     setIsImporting(true)
 
     try {
-      const payload: ImportCustomEventSubmission[] = selectedValidItems.map((item) => {
-        const ev = item.event!
-        return {
-          name: ev.name,
-          track: ev.track,
-          trackConfig: ev.trackConfig,
-          description: ev.description,
-          carClassIds: ev.carClassIds,
-          customCarClasses: ev.customCarClasses,
-          startTimesIso: ev.startTimesIso,
-          durationMins: ev.durationMins,
-          licenseGroup: ev.licenseGroup,
-          sportingRuleset: ev.sportingRuleset,
-          tempValue: ev.tempValue,
-          tempUnits: ev.tempUnits,
-          relHumidity: ev.relHumidity,
-          skies: ev.skies,
-          precipChance: ev.precipChance,
-        }
+      const payload: ImportCustomEventSubmission[] = selectedValidItems.flatMap((item) => {
+        const ev = item.event
+        if (!ev) return []
+        return [
+          {
+            name: ev.name,
+            track: ev.track,
+            trackConfig: ev.trackConfig,
+            description: ev.description,
+            carClassIds: ev.carClassIds,
+            customCarClasses: ev.customCarClasses,
+            startTimesIso: ev.startTimesIso,
+            durationMins: ev.durationMins,
+            licenseGroup: ev.licenseGroup,
+            sportingRuleset: ev.sportingRuleset,
+            tempValue: ev.tempValue,
+            tempUnits: ev.tempUnits,
+            relHumidity: ev.relHumidity,
+            skies: ev.skies,
+            precipChance: ev.precipChance,
+          },
+        ]
       })
 
       const response = await importCustomEvents({ events: payload })

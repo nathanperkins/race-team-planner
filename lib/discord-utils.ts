@@ -307,7 +307,8 @@ export function formatTeamLines(
     const sortedClasses = [...byClass.keys()].sort()
     for (const carClass of sortedClasses) {
       lines.push(`**Unassigned - ${carClass}**`)
-      const members = byClass.get(carClass)!
+      const members = byClass.get(carClass)
+      if (!members) continue
       members.sort((a, b) => {
         const labelA = a.discordId ? `<@${a.discordId}>` : a.name
         const labelB = b.discordId ? `<@${b.discordId}>` : b.name

@@ -110,7 +110,7 @@ export function computeClassPillsLayout({
   let totalAllWidth = chromeWidth
   for (let i = 0; i < count; i++) {
     if (i > 0) totalAllWidth += separatorWidth
-    totalAllWidth += itemWidths[i]!
+    totalAllWidth += itemWidths[i] ?? 0
   }
   if (totalAllWidth <= budget) {
     return { visibleCount: count, isSingleOverflow: false }
@@ -126,7 +126,7 @@ export function computeClassPillsLayout({
   let bestFit = 0
   for (let k = 1; k < count; k++) {
     if (k > 1) prefixWidth += separatorWidth
-    prefixWidth += itemWidths[k - 1]!
+    prefixWidth += itemWidths[k - 1] ?? 0
     const hiddenCount = count - k
     const moreWidth =
       hiddenCount >= 100

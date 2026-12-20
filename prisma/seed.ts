@@ -579,7 +579,10 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
     })
 
     for (const entry of teamSpec.roster) {
-      const tm = teamMemberByCustId.get(entry.custId)!
+      const tm = teamMemberByCustId.get(entry.custId)
+      if (!tm) {
+        throw new Error(`Expected seeded teamMember for custId ${entry.custId}`)
+      }
       await prisma.teamMemberRole.upsert({
         where: { teamMemberId_teamId: { teamMemberId: tm.id, teamId: teamSpec.id } },
         update: {
