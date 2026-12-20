@@ -7,9 +7,11 @@ import {
   saveRaceEdits,
   sendTeamsAssignmentNotification,
   updateRaceTeamIRacePlanUrl,
+  updateRaceTeamSettings,
   updateRegistrationCarClass,
   updateRegistrationRaceTime,
 } from './actions'
+import { TeamAssignmentStrategy, UserRole } from '@/lib/generated/prisma/enums'
 import { revalidatePath } from 'next/cache'
 import type * as DiscordModule from '@/lib/discord'
 import { loadRaceAssignmentData } from '@/lib/services/team-notification-service'
@@ -5276,5 +5278,145 @@ describe('refreshEventDiscordThreads', () => {
     })
     expect(errorResult.error).not.toContain('supersecret')
     expect(revalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe('updateRaceTeamSettings', () => {
+  const adminSession = {
+    user: { id: 'admin-1', role: UserRole.ADMIN },
+    expires: '2099-01-01T00:00:00.000Z',
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(auth).mockResolvedValue(adminSession as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: UserRole.ADMIN } as any)
+    vi.mocked(prisma.race.update).mockResolvedValue({ eventId: 'evt-1' } as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+  })
+
+  it('returns Unauthorized when unauthenticated without updating the race', async () => {
+    vi.mocked(auth).mockResolvedValueOnce(null as any)
+    const formData = new FormData()
+    formData.set('raceId', 'race-1')
+
+    await expect(updateRaceTeamSettings(formData)).resolves.toEqual({ message: 'Unauthorized' })
+    expect(prisma.race.update).not.toHaveBeenCalled()
+  })
+
+  it('rejects non-admin JWT and stale ADMIN JWT whose DB role is USER', async () => {
+    const formData = new FormData()
+    formData.set('raceId', 'race-1')
+
+    vi.mocked(auth).mockResolvedValueOnce({
+      user: { id: 'user-1', role: UserRole.USER },
+      expires: '2099-01-01T00:00:00.000Z',
+    } as any)
+    await expect(updateRaceTeamSettings(formData)).resolves.toEqual({
+      message: 'Only admins can update max drivers',
+    })
+    expect(prisma.user.findUnique).not.toHaveBeenCalled()
+    expect(prisma.race.update).not.toHaveBeenCalled()
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({ role: UserRole.USER } as any)
+    await expect(updateRaceTeamSettings(formData)).resolves.toEqual({
+      message: 'Only admins can update max drivers',
+    })
+    expect(prisma.race.update).not.toHaveBeenCalled()
+  })
+
+  it('rejects missing, whitespace-only, and File raceId values', async () => {
+    const missing = new FormData()
+    await expect(updateRaceTeamSettings(missing)).resolves.toEqual({
+      message: 'Race ID required',
+    })
+
+    const whitespace = new FormData()
+    whitespace.set('raceId', '   ')
+    await expect(updateRaceTeamSettings(whitespace)).resolves.toEqual({
+      message: 'Race ID required',
+    })
+
+    const fileRaceId = new FormData()
+    fileRaceId.set('raceId', new File(['race-1'], 'race.txt', { type: 'text/plain' }))
+    await expect(updateRaceTeamSettings(fileRaceId)).resolves.toEqual({
+      message: 'Race ID required',
+    })
+
+    expect(prisma.race.update).not.toHaveBeenCalled()
+  })
+
+  it.each(['0', '-1', '101', 'abc'])(
+    'rejects invalid maxDriversPerTeam value %s',
+    async (rawValue) => {
+      const formData = new FormData()
+      formData.set('raceId', 'race-1')
+      formData.set('maxDriversPerTeam', rawValue)
+
+      await expect(updateRaceTeamSettings(formData)).resolves.toEqual({
+        message: 'Max drivers must be a positive number',
+      })
+      expect(prisma.race.update).not.toHaveBeenCalled()
+    }
+  )
+
+  it('floors valid decimal maxDriversPerTeam and rebalances each distinct car class', async () => {
+    vi.mocked(prisma.registration.findMany)
+      .mockResolvedValueOnce([{ carClassId: 'class-gt3' }, { carClassId: 'class-gtp' }] as any)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+
+    const formData = new FormData()
+    formData.set('raceId', '  race-1  ')
+    formData.set('maxDriversPerTeam', '2.9')
+
+    await expect(updateRaceTeamSettings(formData)).resolves.toEqual({ message: 'Success' })
+    expect(prisma.race.update).toHaveBeenCalledWith({
+      where: { id: 'race-1' },
+      data: {
+        maxDriversPerTeam: 2,
+        teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+      },
+      select: { eventId: true },
+    })
+    expect(prisma.registration.findMany).toHaveBeenNthCalledWith(1, {
+      where: { raceId: 'race-1' },
+      select: { carClassId: true },
+      distinct: ['carClassId'],
+    })
+    expect(prisma.registration.findMany).toHaveBeenCalledTimes(3)
+    expect(revalidatePath).toHaveBeenCalledWith('/events')
+    expect(revalidatePath).toHaveBeenCalledWith('/events/evt-1')
+  })
+
+  it('stores null and skips rebalancing for empty or File maxDriversPerTeam values', async () => {
+    const empty = new FormData()
+    empty.set('raceId', 'race-1')
+    empty.set('maxDriversPerTeam', '   ')
+
+    await expect(updateRaceTeamSettings(empty)).resolves.toEqual({ message: 'Success' })
+    expect(prisma.race.update).toHaveBeenLastCalledWith({
+      where: { id: 'race-1' },
+      data: {
+        maxDriversPerTeam: null,
+        teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+      },
+      select: { eventId: true },
+    })
+
+    const fileValue = new FormData()
+    fileValue.set('raceId', 'race-1')
+    fileValue.set('maxDriversPerTeam', new File(['4'], 'max.txt', { type: 'text/plain' }))
+
+    await expect(updateRaceTeamSettings(fileValue)).resolves.toEqual({ message: 'Success' })
+    expect(prisma.race.update).toHaveBeenLastCalledWith({
+      where: { id: 'race-1' },
+      data: {
+        maxDriversPerTeam: null,
+        teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+      },
+      select: { eventId: true },
+    })
+    expect(prisma.registration.findMany).not.toHaveBeenCalled()
   })
 })

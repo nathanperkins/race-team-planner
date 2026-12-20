@@ -39,7 +39,7 @@ export async function updateRaceTeamSettingsImpl(formData: FormData) {
   }
 
   const rawRaceId = formData.get('raceId')
-  const raceId = typeof rawRaceId === 'string' ? rawRaceId : ''
+  const raceId = typeof rawRaceId === 'string' ? rawRaceId.trim() : ''
   const rawMaxDrivers = formData.get('maxDriversPerTeam')
   const rawValue = typeof rawMaxDrivers === 'string' ? rawMaxDrivers : ''
   const rawStrategyEntry = formData.get('teamAssignmentStrategy')
