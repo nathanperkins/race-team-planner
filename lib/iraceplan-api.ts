@@ -89,9 +89,13 @@ export type IRacePlanPlanningListItem = z.infer<typeof iraceplanPlanningListItem
 export type IRacePlanPlanningsResponse = z.infer<typeof iraceplanPlanningsResponseSchema>
 export type IRacePlanPlanningDetail = z.infer<typeof iraceplanPlanningDetailSchema>
 
+/** Maximum safe 32-bit signed timer delay (ms) accepted by Node's `setTimeout`. */
+export const MAX_RETRY_AFTER_MS = 2_147_483_647
+
 /**
  * Parses an HTTP `Retry-After` header (delay-seconds or HTTP-date) into milliseconds.
- * Returns `undefined` when missing, empty, or invalid; clamps past HTTP-dates to `0`.
+ * Returns `undefined` when missing, empty, overflowing, or invalid; clamps past
+ * HTTP-dates to `0` and future HTTP-dates to `MAX_RETRY_AFTER_MS`.
  */
 export function parseRetryAfterMs(
   header: string | null | undefined,
@@ -104,16 +108,18 @@ export function parseRetryAfterMs(
   if (/^\d+$/.test(trimmed)) {
     const seconds = Number.parseInt(trimmed, 10)
     const ms = seconds * 1000
-    return Number.isFinite(ms) && ms >= 0 ? ms : undefined
+    return Number.isSafeInteger(ms) && ms >= 0 && ms <= MAX_RETRY_AFTER_MS ? ms : undefined
   }
-  if (/^[+-]?\d+(\.\d+)?$/.test(trimmed)) {
+  // Require letters so non-date numeric fragments (e.g. "-10", "10.", ".5", "10 20", "1-2", "1, 2")
+  // aren't misinterpreted as year-2001 past dates by V8's Date.parse.
+  if (!/[a-zA-Z]/.test(trimmed)) {
     return undefined
   }
   const parsedMs = Date.parse(trimmed)
   if (!Number.isFinite(parsedMs)) {
     return undefined
   }
-  return Math.max(0, parsedMs - nowMs)
+  return Math.min(Math.max(0, parsedMs - nowMs), MAX_RETRY_AFTER_MS)
 }
 
 export class IRacePlanApiError extends Error {
@@ -240,10 +246,9 @@ async function requestIRacePlanJson(
 
   try {
     return await response.json()
-  } catch (error: unknown) {
+  } catch {
     throw new IRacePlanApiError('iRacePlan API returned invalid JSON', {
       status: response.status,
-      cause: error,
     })
   }
 }

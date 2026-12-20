@@ -9,6 +9,7 @@ import {
   fetchIRacePlanPlannings,
   IRACEPLAN_DEFAULT_PLANNINGS_LIMIT,
   IRacePlanApiError,
+  MAX_RETRY_AFTER_MS,
   sanitizeIRacePlanError,
   type IRacePlanPlanningDetail,
   type IRacePlanPlanningListItem,
@@ -398,7 +399,6 @@ function collectMatchingPairs(
   interface EligiblePlanning {
     planning: IRacePlanPlanningListItem
     iracePlanUrl: string
-    absTeamId: number
     startMs: number
   }
 
@@ -412,7 +412,6 @@ function collectMatchingPairs(
     const entry: EligiblePlanning = {
       planning,
       iracePlanUrl: check.iracePlanUrl,
-      absTeamId: check.absTeamId,
       startMs: check.startMs,
     }
     if (bucket) {
@@ -566,6 +565,11 @@ export interface IRacePlanSyncDb {
       where: { id: string }
       data: { status: SyncStatus; endTime: Date; count?: number; error?: string }
     }) => Promise<unknown>
+    findFirst?: (args: {
+      where: { source: SyncSource; status: { in: SyncStatus[] } }
+      orderBy: Array<{ endTime: 'desc' } | { startTime: 'desc' }>
+      select: { status: true }
+    }) => Promise<{ status: SyncStatus } | null>
   }
   raceTeam: {
     findMany: (args: {
@@ -832,6 +836,10 @@ function createDefaultDbAdapter(): IRacePlanSyncDb {
         const { default: prisma } = await import('../prisma')
         return prisma.syncLog.update(args)
       },
+      findFirst: async (args) => {
+        const { default: prisma } = await import('../prisma')
+        return prisma.syncLog.findFirst(args)
+      },
     },
     raceTeam: {
       findMany: async (args) => {
@@ -1055,56 +1063,83 @@ export async function syncUpcomingIRacePlanLinks(
     })
     syncLogId = log.id
 
-    const candidates = await db.raceTeam.findMany({
+    const raceTeamQueryArgs = {
       where: {
         race: { endTime: { gte: now } },
         team: { isManualPlaceholder: false },
       },
       select: RACE_TEAM_SYNC_MATCH_SELECT,
-    })
+    } as const
 
-    candidatesChecked = candidates.length
-    const hasUnlinkedCandidates = candidates.some((c) => !c.iracePlanUrl?.trim())
+    let candidates: IRacePlanCandidateRaceTeam[]
+    let plannings: IRacePlanPlanningListItem[]
 
-    if (trigger === 'cron' && !hasUnlinkedCandidates) {
-      skippedAlreadyLinked = candidates.length
+    if (trigger === 'manual') {
+      const [fetchedPlannings, fetchedCandidates] = await Promise.all([
+        fetchPlanningsFn(apiKey),
+        db.raceTeam.findMany(raceTeamQueryArgs),
+      ])
+      plannings = fetchedPlannings
+      candidates = fetchedCandidates
+      candidatesChecked = candidates.length
+    } else {
+      candidates = await db.raceTeam.findMany(raceTeamQueryArgs)
+      candidatesChecked = candidates.length
+      const hasUnlinkedCandidates = candidates.some((c) => !c.iracePlanUrl?.trim())
 
-      await db.syncLog.update({
-        where: { id: syncLogId },
-        data: {
-          status: SyncStatus.SUCCESS,
-          endTime: new Date(),
-          count: 0,
-        },
-      })
+      if (!hasUnlinkedCandidates) {
+        const latestCompleted = db.syncLog.findFirst
+          ? await db.syncLog.findFirst({
+              where: {
+                source: SyncSource.IRACEPLAN_CRON,
+                status: { in: [SyncStatus.SUCCESS, SyncStatus.FAILURE] },
+              },
+              orderBy: [{ endTime: 'desc' }, { startTime: 'desc' }],
+              select: { status: true },
+            })
+          : null
 
-      if (!options.skipRevalidate) {
-        await revalidateIRacePlanPaths([], false)
+        if (latestCompleted?.status !== SyncStatus.FAILURE) {
+          skippedAlreadyLinked = candidates.length
+
+          await db.syncLog.update({
+            where: { id: syncLogId },
+            data: {
+              status: SyncStatus.SUCCESS,
+              endTime: new Date(),
+              count: 0,
+            },
+          })
+
+          if (!options.skipRevalidate) {
+            await revalidateIRacePlanPaths([], false)
+          }
+
+          logger.info(
+            {
+              trigger,
+              source: syncSource,
+              candidatesChecked: candidates.length,
+              skippedAlreadyLinked: candidates.length,
+              fastPathSkippedApi: true,
+            },
+            `[${syncSource}] Skipped iRacePlan API fetch (no unlinked upcoming team slots)`
+          )
+
+          return {
+            status: 'no_changes',
+            success: true,
+            linkedCount: 0,
+            candidatesChecked: candidates.length,
+            skippedAlreadyLinked: candidates.length,
+            skippedAmbiguous: 0,
+            notificationsSent: 0,
+          }
+        }
       }
 
-      logger.info(
-        {
-          trigger,
-          source: syncSource,
-          candidatesChecked: candidates.length,
-          skippedAlreadyLinked: candidates.length,
-          fastPathSkippedApi: true,
-        },
-        `[${syncSource}] Skipped iRacePlan API fetch (no unlinked upcoming team slots)`
-      )
-
-      return {
-        status: 'no_changes',
-        success: true,
-        linkedCount: 0,
-        candidatesChecked: candidates.length,
-        skippedAlreadyLinked: candidates.length,
-        skippedAmbiguous: 0,
-        notificationsSent: 0,
-      }
+      plannings = await fetchPlanningsFn(apiKey)
     }
-
-    const plannings = await fetchPlanningsFn(apiKey)
 
     const matchResult = matchIRacePlanPlanningsToRaceTeams(plannings, candidates, {
       timeslotWindowMs: options.timeslotWindowMs,
@@ -1140,8 +1175,16 @@ export async function syncUpcomingIRacePlanLinks(
       const existingThreadId = resolvedThreads[match.candidate.team.id]
       if (existingThreadId) {
         try {
-          const fullCandidate =
-            (await db.raceTeam.findNotificationContext?.(match.raceTeamId)) ?? match.candidate
+          const fullCandidate = db.raceTeam.findNotificationContext
+            ? await db.raceTeam.findNotificationContext(match.raceTeamId)
+            : match.candidate
+          if (!fullCandidate) {
+            logger.warn(
+              { raceTeamId: match.raceTeamId, existingThreadId },
+              'Skipping Discord notification: race team slot no longer exists'
+            )
+            continue
+          }
           const notified = await notifyTeamThreadFn({
             candidate: fullCandidate,
             iracePlanUrl: match.iracePlanUrl,
@@ -1333,9 +1376,7 @@ async function fetchPlanningDetailWithRateLimitRetry(params: {
       return await fetchPlanningDetailFn(planningId, apiKey)
     } catch (error: unknown) {
       if (error instanceof IRacePlanApiError && error.isRateLimited) {
-        const delayMs =
-          error.retryAfterMs ??
-          Math.min(DEFAULT_BACKFILL_RETRY_BASE_MS * 2 ** attempt, maxRetryAfterMs)
+        const delayMs = error.retryAfterMs ?? DEFAULT_BACKFILL_RETRY_BASE_MS * 2 ** attempt
         if (attempt < maxRateLimitRetries && delayMs <= maxRetryAfterMs) {
           logger.warn(
             { planningId, attempt: attempt + 1, delayMs },
@@ -1395,14 +1436,14 @@ export async function backfillHistoricalIRacePlanLinks(
   const fetchPlanningDetailFn = options.fetchPlanningDetailFn ?? fetchIRacePlanPlanningDetail
   const sleepFn = options.sleepFn ?? defaultSleep
   const paceDelayMs = Math.max(0, options.paceDelayMs ?? 0)
-  const maxRateLimitRetries = Math.max(
-    0,
-    options.maxRateLimitRetries ?? DEFAULT_BACKFILL_MAX_RATE_LIMIT_RETRIES
-  )
-  const maxRetryAfterMs = Math.max(
-    0,
-    options.maxRetryAfterMs ?? DEFAULT_BACKFILL_MAX_RETRY_AFTER_MS
-  )
+  const rawMaxRetries = options.maxRateLimitRetries ?? DEFAULT_BACKFILL_MAX_RATE_LIMIT_RETRIES
+  const maxRateLimitRetries = Number.isFinite(rawMaxRetries)
+    ? Math.max(0, Math.floor(rawMaxRetries))
+    : 0
+  const rawMaxRetryAfterMs = options.maxRetryAfterMs ?? DEFAULT_BACKFILL_MAX_RETRY_AFTER_MS
+  const maxRetryAfterMs = Number.isFinite(rawMaxRetryAfterMs)
+    ? Math.min(Math.max(0, rawMaxRetryAfterMs), MAX_RETRY_AFTER_MS)
+    : DEFAULT_BACKFILL_MAX_RETRY_AFTER_MS
   const now = options.now ?? new Date()
   const timeslotWindowMs = options.timeslotWindowMs ?? DEFAULT_TIMESLOT_WINDOW_MS
 
