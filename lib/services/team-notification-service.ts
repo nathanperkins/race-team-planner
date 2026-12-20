@@ -1618,7 +1618,7 @@ export async function refreshMergedEventDiscordThreads(
         preloaded: {
           event: {
             ...event,
-            discordTeamThreads: effectiveEventTeamThreads as Prisma.JsonValue,
+            discordTeamThreads: effectiveEventTeamThreads,
           },
           races: updatedRaces,
         },

@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { SessionContextValue, useSession } from 'next-auth/react'
+import { type SessionContextValue, useSession } from 'next-auth/react'
 import ExpectationsAgreement from './ExpectationsAgreement'
 import { agreeToExpectations } from '@/app/actions'
 

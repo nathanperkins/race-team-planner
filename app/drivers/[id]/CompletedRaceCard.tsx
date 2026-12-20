@@ -75,7 +75,7 @@ function getFinishTileClass(tone: DriverHubFinishTile['tone']): string {
       return styles.finishPending
     case 'muted':
       return styles.finishMuted
-    default:
+    case 'neutral':
       return styles.finishNeutral
   }
 }

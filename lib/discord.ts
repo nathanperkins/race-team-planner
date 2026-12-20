@@ -2,13 +2,15 @@ import pRetry, { AbortError } from 'p-retry'
 import { getCarClassDisplayName } from '@/lib/car-class-utils'
 import { appTitle, appLocale, appTimeZone } from './config'
 import {
-  EventSpotlightNotificationData,
-  NewEventNotificationData,
-  OnboardingNotificationData,
-  RaceResultNotificationData,
-  RegistrationNotificationData,
-  StrategyLinkThreadNotificationData,
-  WeeklyScheduleEvent,
+  type EventSpotlightNotificationData,
+  type NewEventNotificationData,
+  type OnboardingNotificationData,
+  type RaceResultNotificationData,
+  type RaceTimeslotData,
+  type RegistrationNotificationData,
+  type RosterChange,
+  type StrategyLinkThreadNotificationData,
+  type WeeklyScheduleEvent,
   buildDiscordWebLink,
   buildEventSpotlightButtons,
   buildEventSpotlightEmbed,
@@ -548,7 +550,7 @@ export async function upsertThreadMessage(
   // Post new message if no existing message or edit failed
   // pRetry will only retry network errors (fetch throws) not HTTP errors (response.ok = false)
   const resp = await pRetry(async () => {
-    return await discordFetch(`${DISCORD_API_BASE}/channels/${encodedThreadId}/messages`, {
+    return discordFetch(`${DISCORD_API_BASE}/channels/${encodedThreadId}/messages`, {
       method: 'POST',
       headers: {
         Authorization: `Bot ${botToken}`,
@@ -1161,7 +1163,7 @@ export async function sendRaceResultNotification(
  */
 export async function postRosterChangeNotifications(
   eventThreadId: string,
-  rosterChanges: import('./discord-utils').RosterChange[],
+  rosterChanges: RosterChange[],
   botToken: string,
   adminName: string,
   raceStartTime: Date,
@@ -1228,7 +1230,7 @@ export async function postRosterChangeNotifications(
     }
 
     // Group changes by affected teams
-    const changesByTeam = new Map<string, import('./discord-utils').RosterChange[]>()
+    const changesByTeam = new Map<string, RosterChange[]>()
 
     for (const change of rosterChanges) {
       const affectedTeams: string[] = []
@@ -1393,7 +1395,7 @@ export async function createOrUpdateEventThread(data: {
   precipChance?: number | null
   sportingRuleset?: string | null
   carClasses: string[]
-  timeslots: import('./discord-utils').RaceTimeslotData[]
+  timeslots: RaceTimeslotData[]
   threadId?: string | null
   mainMessageId?: string | null
   mentionRegistrationIds?: string[]

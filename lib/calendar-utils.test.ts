@@ -8,8 +8,8 @@ import {
   buildOutlookCalendarUrl,
   buildCalendarDescription,
   ceilTo15Minutes,
-  CalendarEventInput,
-  CalendarDescriptionInput,
+  type CalendarEventInput,
+  type CalendarDescriptionInput,
 } from './calendar-utils'
 
 const sampleEvent: CalendarEventInput = {

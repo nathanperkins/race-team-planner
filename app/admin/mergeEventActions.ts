@@ -2,7 +2,6 @@
 
 import { revalidatePath } from 'next/cache'
 import { features } from '@/lib/config'
-import type { Prisma } from '@/lib/generated/prisma/client'
 import { RaceResultSource, ResultsSyncStatus } from '@/lib/generated/prisma/enums'
 import { verifyAdminSession } from '@/lib/auth-guards'
 import { UserFacingError } from '@/lib/errors'
@@ -1059,9 +1058,7 @@ export async function mergeCustomEventIntoSyncedEvent(
             teamsAssigned: mergedTeamsAssigned,
             maxDriversPerTeam: mergedMaxDriversPerTeam,
             teamAssignmentStrategy: mergedTeamAssignmentStrategy,
-            ...(mergedSnapshot !== null
-              ? { discordTeamsSnapshot: mergedSnapshot as Prisma.InputJsonValue }
-              : {}),
+            ...(mergedSnapshot !== null ? { discordTeamsSnapshot: mergedSnapshot } : {}),
           },
         })
       }
@@ -1132,9 +1129,7 @@ export async function mergeCustomEventIntoSyncedEvent(
             ...(eventMainMessageIdChanged
               ? { discordMainMessageId: mergedEventMainMessageId }
               : {}),
-            ...(hasMergedTeamThreads
-              ? { discordTeamThreads: mergedTeamThreads as Prisma.InputJsonValue }
-              : {}),
+            ...(hasMergedTeamThreads ? { discordTeamThreads: mergedTeamThreads } : {}),
             ...(sportingRulesetChange.shouldUpdateTarget
               ? { sportingRuleset: sportingRulesetChange.effectiveRuleset }
               : {}),

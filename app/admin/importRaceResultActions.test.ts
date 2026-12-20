@@ -8,6 +8,7 @@ import {
   refreshFinalizedOutcomesForEvent,
   upsertRaceResultFromSubsession,
 } from '@/lib/services/results-sync-service'
+import type * as ResultsSyncServiceModule from '@/lib/services/results-sync-service'
 import {
   importSubsessionResultAction,
   previewSubsessionResultAction,
@@ -22,7 +23,7 @@ vi.mock('@/lib/iracing', () => ({
 }))
 
 vi.mock('@/lib/services/results-sync-service', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/services/results-sync-service')>()
+  const actual = await importOriginal<typeof ResultsSyncServiceModule>()
   return {
     REAL_TEAM_WHERE: actual.REAL_TEAM_WHERE,
     evaluateParticipationQualification: actual.evaluateParticipationQualification,

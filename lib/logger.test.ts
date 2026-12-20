@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TraceFlags } from '@opentelemetry/api'
+import type * as OtelApiModule from '@opentelemetry/api'
 
 const mockGetActiveSpan = vi.fn()
 
 vi.mock('@opentelemetry/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@opentelemetry/api')>()
+  const actual = await importOriginal<typeof OtelApiModule>()
   return {
     ...actual,
     trace: {

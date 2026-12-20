@@ -20,7 +20,7 @@ if (!fs.existsSync(examplePath)) {
 }
 
 logger.info('Generating secure keys...')
-;(async () => {
+;(() => {
   try {
     // Generate AUTH_SECRET (32 bytes base64)
     const authSecret = crypto.randomBytes(32).toString('base64')

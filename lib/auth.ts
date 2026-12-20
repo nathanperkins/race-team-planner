@@ -111,9 +111,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return `/not-found?error=${AUTH_ERROR_EMAIL_REQUIRED}`
         }
 
-        const check = await verifyGuildMembership(profile.id as string)
+        const check = await verifyGuildMembership(profile.id)
         if (!check.granted) return check.redirectUrl
-        setPendingMembership(profile.id as string, check.data)
+        setPendingMembership(profile.id, check.data)
         return true
       }
 
@@ -121,14 +121,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       logger.warn({ provider: account?.provider }, 'Sign-in denied for unsupported provider')
       return false
     },
-    async jwt({ token, user, account, profile, trigger, session }) {
+    async jwt({ token, user, account, profile, trigger }) {
       // 1. Run base mapping from authConfig
       if (authConfig.callbacks?.jwt) {
         const baseToken = await authConfig.callbacks.jwt({
           token,
           user,
           trigger,
-          session,
+          session: undefined,
           account,
           profile,
         })
@@ -140,7 +140,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // below if this request actually performs an expired-token revalidation.
       token.needsCookieRefresh = false
 
-      const userId = (token.id as string | undefined) || token.sub
+      const userId = token.id || token.sub
 
       // 2. Access Token Expiration: Re-verify Discord guild membership and refresh roles after 1 hour
       if (userId && shouldRevalidateAccess(token, trigger)) {

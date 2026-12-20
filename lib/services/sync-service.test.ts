@@ -22,12 +22,14 @@ import { revalidatePath } from 'next/cache'
 import { mockLogger, resetMockLogger } from '@/lib/test-helpers/mock-logger'
 import { getDatePartsInTimeZone, wallTimeToUtcDate } from '@/lib/timezone-utils'
 
+import type * as ConfigModule from '@/lib/config'
+
 const mockFeatures = {
   iracingSync: true,
 }
 
 vi.mock('@/lib/config', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/config')>()
+  const actual = await importOriginal<typeof ConfigModule>()
   return {
     ...actual,
     get features() {

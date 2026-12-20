@@ -44,7 +44,7 @@ import {
   formatDuration,
   getSeriesNameOnly,
   isLicenseEligible,
-  LicenseLevel,
+  type LicenseLevel,
 } from '@/lib/utils'
 import type { Prisma } from '@/lib/generated/prisma/client'
 import { getIracingSeasonInfo } from '@/lib/season-utils'
@@ -387,8 +387,15 @@ export default function EventDetailModal({
   useEffect(() => {
     if (isAdmin) {
       fetch('/api/drivers')
-        .then((res) => res.json())
-        .then((data) => setAllDrivers(data))
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          return res.json() as Promise<unknown>
+        })
+        .then((data) => {
+          if (Array.isArray(data)) {
+            setAllDrivers(data as Driver[])
+          }
+        })
         .catch((err) => logger.error({ err }, 'Failed to fetch drivers'))
     }
   }, [isAdmin])

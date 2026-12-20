@@ -11,7 +11,7 @@ import {
   formatDuration,
   getSeriesNameOnly,
   isLicenseEligible,
-  LicenseLevel,
+  type LicenseLevel,
 } from '@/lib/utils'
 import {
   DEFAULT_EVENT_SORT,

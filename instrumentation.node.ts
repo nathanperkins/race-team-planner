@@ -180,6 +180,13 @@ if (!isCloudRun && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
     process.exit(0)
   }
 
-  process.on('SIGTERM', () => shutdown('SIGTERM'))
-  process.on('SIGINT', () => shutdown('SIGINT'))
+  const handleSignal = (signal: string) => {
+    void shutdown(signal).catch((err: unknown) => {
+      logger.error({ err }, 'Telemetry shutdown failed')
+      process.exit(1)
+    })
+  }
+
+  process.on('SIGTERM', () => handleSignal('SIGTERM'))
+  process.on('SIGINT', () => handleSignal('SIGINT'))
 }

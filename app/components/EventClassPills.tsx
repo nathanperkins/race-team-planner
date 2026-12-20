@@ -355,12 +355,12 @@ export default function EventClassPills({ classNames, classBadges }: EventClassP
         }))
       : (classNames ?? []).map((label) => ({ label }))
   )
-  const stableBadges: EventClassPillItem[] = useMemo(() => JSON.parse(badgesKey), [badgesKey])
+  const stableBadges = useMemo(() => JSON.parse(badgesKey) as EventClassPillItem[], [badgesKey])
   const labelsKey = useMemo(
     () => JSON.stringify(stableBadges.map((badge) => badge.label)),
     [stableBadges]
   )
-  const stableClassNames: string[] = useMemo(() => JSON.parse(labelsKey), [labelsKey])
+  const stableClassNames = useMemo(() => JSON.parse(labelsKey) as string[], [labelsKey])
 
   const slotRef = useRef<HTMLDivElement>(null)
   const pillsRef = useRef<HTMLDivElement>(null)

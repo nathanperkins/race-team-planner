@@ -28,7 +28,9 @@ export default function ChangelogContent({ contentHtml }: ChangelogContentProps)
       if (href && href.startsWith('#')) {
         const id = href.replace('#', '')
         url.hash = id
-        navigator.clipboard.writeText(url.toString())
+        void navigator.clipboard.writeText(url.toString()).catch(() => {
+          // Clipboard access can fail in restricted or non-secure contexts
+        })
         setCopiedId(id)
 
         // Show feedback

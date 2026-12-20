@@ -11,6 +11,7 @@ import {
   updateRegistrationRaceTime,
 } from './actions'
 import { revalidatePath } from 'next/cache'
+import type * as DiscordModule from '@/lib/discord'
 import { loadRaceAssignmentData } from '@/lib/services/team-notification-service'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
@@ -95,7 +96,7 @@ vi.mock('next/cache', () => ({
 
 // Mock discord
 vi.mock('@/lib/discord', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/discord')>()),
+  ...(await importOriginal<typeof DiscordModule>()),
   createOrUpdateEventThread: vi.fn(),
   createOrUpdateTeamThread: vi.fn(),
   addUsersToThread: vi.fn(),

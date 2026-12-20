@@ -112,10 +112,10 @@ export function shouldRefreshUser(token: JWT, trigger?: string): boolean {
   if (trigger) return true
 
   // 2. Refresh if the session schema/version is outdated
-  if (((token.version as number) || 0) < SESSION_VERSION) return true
+  if ((token.version || 0) < SESSION_VERSION) return true
 
   // 3. Refresh if expectations are outdated (user needs to re-agree)
-  if (((token.expectationsVersion as number) || 0) < CURRENT_EXPECTATIONS_VERSION) return true
+  if ((token.expectationsVersion || 0) < CURRENT_EXPECTATIONS_VERSION) return true
 
   // 4. Refresh if iracingCustomerId is missing (may have just been saved)
   if (!token.iracingCustomerId) return true
@@ -133,7 +133,7 @@ export function shouldRefreshUser(token: JWT, trigger?: string): boolean {
  * Fetches the latest user data for JWT refreshing.
  */
 export async function refreshUserData(userId: string): Promise<UserRefreshData | null> {
-  return await prisma.user.findUnique({
+  return prisma.user.findUnique({
     where: { id: userId },
     select: { role: true, iracingCustomerId: true, expectationsVersion: true },
   })
