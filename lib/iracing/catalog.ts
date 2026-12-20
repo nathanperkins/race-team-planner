@@ -13,10 +13,12 @@ import {
 } from './client'
 import { fetchMockEvents, getMockMemberInfo } from './mocks'
 import {
-  iracingCarClassListSchema,
+  iracingCarClassSchema,
   iracingMemberGetResponseSchema,
+  iracingRawSeasonScheduleSchema,
   iracingRawSeasonSchema,
   iracingTeamInfoResponseSchema,
+  iracingTeamMemberSchema,
   iracingTeamMembersResponseSchema,
 } from './schemas'
 import type {
@@ -26,6 +28,7 @@ import type {
   IRacingLicense,
   IRacingMemberInfo,
   IRacingRace,
+  IRacingRawScheduleWeek,
   IRacingRawSeason,
   IRacingTeam,
   IRacingTeamMember,
@@ -33,6 +36,14 @@ import type {
 } from './types'
 
 const logger = createLogger('iracing')
+
+function collectIssuePaths(issues: readonly { path: readonly PropertyKey[] }[]): string[] {
+  const paths = new Set<string>()
+  for (const issue of issues) {
+    paths.add(issue.path.map(String).join('.'))
+  }
+  return Array.from(paths)
+}
 
 /**
  * Main entry point for fetching events.
@@ -76,14 +87,37 @@ export async function fetchCarClasses(): Promise<IRacingCarClass[]> {
   }
 
   const data = await fetchFromIRacing('/data/carclass/get', token)
-  const parsed = iracingCarClassListSchema.safeParse(data)
-  if (!parsed.success) return []
+  if (!Array.isArray(data)) {
+    logger.warn('Unexpected iRacing car classes response: expected array')
+    return []
+  }
 
-  return parsed.data.map((item) => ({
-    carClassId: item.car_class_id,
-    name: item.name,
-    shortName: item.short_name,
-  }))
+  const classes: IRacingCarClass[] = []
+  let skippedCount = 0
+  const issuePaths = new Set<string>()
+  for (const item of data) {
+    const parsed = iracingCarClassSchema.safeParse(item)
+    if (parsed.success) {
+      classes.push({
+        carClassId: parsed.data.car_class_id,
+        name: parsed.data.name,
+        shortName: parsed.data.short_name,
+      })
+    } else {
+      skippedCount += 1
+      for (const pathKey of collectIssuePaths(parsed.error.issues)) {
+        issuePaths.add(pathKey)
+      }
+    }
+  }
+  if (skippedCount > 0) {
+    logger.warn(
+      { skippedCount, issuePaths: Array.from(issuePaths) },
+      'Skipped malformed iRacing car class entries'
+    )
+  }
+
+  return classes
 }
 
 /**
@@ -107,7 +141,10 @@ export async function fetchTeamInfo(teamId: number): Promise<IRacingTeam | null>
 
     const parsed = iracingTeamInfoResponseSchema.safeParse(raw)
     if (!parsed.success) {
-      logger.warn({ teamId }, 'Invalid iRacing team info payload')
+      logger.warn(
+        { teamId, issuePaths: collectIssuePaths(parsed.error.issues) },
+        'Invalid iRacing team info payload'
+      )
       return null
     }
 
@@ -151,17 +188,46 @@ export async function fetchTeamMembers(teamId: number): Promise<IRacingTeamMembe
     if (!raw) return []
 
     const parsed = iracingTeamMembersResponseSchema.safeParse(raw)
-    if (!parsed.success || !parsed.data.roster) return []
+    if (!parsed.success) {
+      logger.warn(
+        { teamId, issuePaths: collectIssuePaths(parsed.error.issues) },
+        'Invalid iRacing team members payload'
+      )
+      return []
+    }
+    if (!parsed.data.roster) return []
 
     const { team_name: teamName, owner_display_name: ownerName, roster } = parsed.data
-    return roster.map((member) => ({
-      custId: member.cust_id,
-      displayName: member.display_name || member.name || `Member ${member.cust_id}`,
-      teamName: teamName ?? undefined,
-      ownerName: ownerName ?? undefined,
-      owner: member.owner ?? false,
-      admin: member.admin ?? false,
-    }))
+    const members: IRacingTeamMember[] = []
+    let skippedCount = 0
+    const issuePaths = new Set<string>()
+    for (const entry of roster) {
+      const parsedMember = iracingTeamMemberSchema.safeParse(entry)
+      if (parsedMember.success) {
+        const member = parsedMember.data
+        members.push({
+          custId: member.cust_id,
+          displayName: member.display_name || member.name || `Member ${member.cust_id}`,
+          teamName: teamName ?? undefined,
+          ownerName: ownerName ?? undefined,
+          owner: member.owner ?? false,
+          admin: member.admin ?? false,
+        })
+      } else {
+        skippedCount += 1
+        for (const pathKey of collectIssuePaths(parsedMember.error.issues)) {
+          issuePaths.add(pathKey)
+        }
+      }
+    }
+    if (skippedCount > 0) {
+      logger.warn(
+        { teamId, skippedCount, issuePaths: Array.from(issuePaths) },
+        'Skipped malformed iRacing team member entries'
+      )
+    }
+
+    return members
   } catch {
     // Silently return empty array for failed fetches (team might not exist or be private)
     return []
@@ -187,7 +253,14 @@ export async function fetchDriverStats(custId: number): Promise<IRacingMemberInf
     token
   )
   const parsed = iracingMemberGetResponseSchema.safeParse(raw)
-  if (!parsed.success || !parsed.data.members || !parsed.data.members[0]) return null
+  if (!parsed.success) {
+    logger.warn(
+      { custId, issuePaths: collectIssuePaths(parsed.error.issues) },
+      'Invalid iRacing member payload'
+    )
+    return null
+  }
+  if (!parsed.data.members || !parsed.data.members[0]) return null
 
   const member = parsed.data.members[0]
 
@@ -381,7 +454,10 @@ export function transformSeasonsToEvents(
 
 async function fetchRealEvents(token: string): Promise<IRacingEvent[]> {
   const seasons = await fetchFromIRacing('/data/series/seasons', token)
-  if (!seasons || !Array.isArray(seasons)) return []
+  if (!Array.isArray(seasons)) {
+    logger.warn('Unexpected iRacing seasons response: expected array')
+    return []
+  }
   if (process.env.NODE_ENV === 'development' && process.env.IRACING_DEBUG_SEASONS === 'true') {
     const dump = JSON.stringify(seasons, null, 2)
     const outPath = path.join(process.cwd(), 'iracing-seasons.json')
@@ -389,21 +465,82 @@ async function fetchRealEvents(token: string): Promise<IRacingEvent[]> {
     logger.info('iRacing seasons raw written to: %s', outPath)
   }
 
-  const validSeasons: IRacingRawSeason[] = []
-  let skippedCount = 0
+  const events: IRacingEvent[] = []
+  let validSeasonCount = 0
+  let skippedSeasons = 0
+  const seasonIssuePaths = new Set<string>()
+  let skippedWeeks = 0
+  const weekIssuePaths = new Set<string>()
+
   for (const item of seasons) {
-    const parsed = iracingRawSeasonSchema.safeParse(item)
-    if (parsed.success) {
-      validSeasons.push(parsed.data)
-    } else {
-      skippedCount += 1
+    const parsedSeason = iracingRawSeasonSchema.safeParse(item)
+    if (!parsedSeason.success) {
+      skippedSeasons += 1
+      for (const pathKey of collectIssuePaths(parsedSeason.error.issues)) {
+        seasonIssuePaths.add(pathKey)
+      }
+      continue
     }
-  }
-  if (skippedCount > 0) {
-    logger.warn({ skippedCount }, 'Skipped malformed iRacing season entries')
+
+    validSeasonCount += 1
+    let validSchedules: IRacingRawScheduleWeek[] | null | undefined = undefined
+    if (parsedSeason.data.schedules === null) {
+      validSchedules = null
+    } else if (parsedSeason.data.schedules !== undefined) {
+      validSchedules = []
+      for (const rawWeek of parsedSeason.data.schedules) {
+        const parsedWeek = iracingRawSeasonScheduleSchema.safeParse(rawWeek)
+        if (parsedWeek.success) {
+          validSchedules.push(parsedWeek.data)
+        } else {
+          skippedWeeks += 1
+          for (const pathKey of collectIssuePaths(parsedWeek.error.issues)) {
+            weekIssuePaths.add(pathKey)
+          }
+        }
+      }
+    }
+
+    const rawRuleset = parsedSeason.data.car_ruleset
+    const hasInvalidRuleset =
+      rawRuleset !== undefined && rawRuleset !== null && typeof rawRuleset !== 'string'
+    const safeRuleset =
+      rawRuleset === undefined || rawRuleset === null || typeof rawRuleset === 'string'
+        ? rawRuleset
+        : null
+
+    const normalizedSeason: IRacingRawSeason = {
+      ...parsedSeason.data,
+      car_ruleset: safeRuleset,
+      schedules: validSchedules,
+    }
+
+    const seasonEvents = transformSeasonsToEvents([normalizedSeason])
+    if (hasInvalidRuleset) {
+      for (const event of seasonEvents) {
+        event.sportingRuleset = null
+      }
+    }
+    events.push(...seasonEvents)
   }
 
-  return transformSeasonsToEvents(validSeasons)
+  if (skippedSeasons > 0) {
+    logger.warn(
+      { skippedCount: skippedSeasons, issuePaths: Array.from(seasonIssuePaths) },
+      'Skipped malformed iRacing season entries'
+    )
+  }
+  if (seasons.length > 0 && validSeasonCount === 0) {
+    logger.warn({ totalCount: seasons.length }, 'All iRacing season entries failed validation')
+  }
+  if (skippedWeeks > 0) {
+    logger.warn(
+      { skippedCount: skippedWeeks, issuePaths: Array.from(weekIssuePaths) },
+      'Skipped malformed iRacing season schedule weeks'
+    )
+  }
+
+  return events.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
 }
 
 /**

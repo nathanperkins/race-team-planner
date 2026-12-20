@@ -147,7 +147,11 @@ export async function searchSeriesResults(
       token
     )
 
-    const envelopeRaw = isRecord(response) ? ('data' in response ? response.data : response) : null
+    const envelopeRaw = isRecord(response)
+      ? isRecord(response.data)
+        ? response.data
+        : response
+      : null
     const parsedEnvelope = iracingSearchSeriesEnvelopeSchema.safeParse(envelopeRaw)
 
     if (!parsedEnvelope.success) {

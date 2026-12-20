@@ -231,6 +231,15 @@ let cachedToken: string | null = null
 let tokenExpiry: number = 0
 let inFlightTokenPromise: Promise<string | null> | null = null
 
+function sanitizeOAuthErrorText(raw: string): string {
+  let cleaned = ''
+  for (let i = 0; i < raw.length && cleaned.length < 200; i += 1) {
+    const code = raw.charCodeAt(i)
+    cleaned += code <= 0x1f || code === 0x7f ? ' ' : raw[i]
+  }
+  return cleaned.trim()
+}
+
 export async function fetchAccessToken(
   clientId: string,
   clientSecret: string,
@@ -253,12 +262,16 @@ export async function fetchAccessToken(
       method: 'POST',
       body: params,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      redirect: 'error',
       signal: AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS),
     })
 
     if (!response.ok) {
       const errorText = await response.text()
-      logger.error({ status: response.status, errorText }, 'iRacing OAuth failed')
+      logger.error(
+        { status: response.status, errorText: sanitizeOAuthErrorText(errorText) },
+        'iRacing OAuth failed'
+      )
 
       // Parse rate limit error
       try {
@@ -282,14 +295,22 @@ export async function fetchAccessToken(
     const parsedData = iracingOAuthTokenResponseSchema.safeParse(rawData)
 
     if (!parsedData.success) {
-      logger.error('iRacing OAuth response missing access_token')
+      logger.error(
+        { issuePaths: parsedData.error.issues.map((issue) => issue.path.join('.')) },
+        'iRacing OAuth response failed schema validation'
+      )
       return null
     }
 
-    const expiresInSeconds =
-      parsedData.data.expires_in && parsedData.data.expires_in > 0
-        ? parsedData.data.expires_in
-        : 3600
+    const rawExpiresIn = parsedData.data.expires_in
+    if (rawExpiresIn === 0) {
+      cachedToken = null
+      tokenExpiry = 0
+      logger.info({ expiresInSeconds: 0 }, 'Token received without caching')
+      return parsedData.data.access_token
+    }
+
+    const expiresInSeconds = rawExpiresIn ?? 3600
 
     // Cache the token with expiry (iRacing tokens typically last 1 hour)
     cachedToken = parsedData.data.access_token
@@ -501,15 +522,26 @@ export async function fetchFromIRacing(
   token: string,
   options?: { allowNotFound?: boolean }
 ): Promise<unknown> {
-  const endpointPath = endpoint.split('?')[0]
-  const data = await fetchIRacingJsonWithRetry(() => `https://members-ng.iracing.com${endpoint}`, {
+  if (!endpoint.startsWith('/data/')) {
+    throw new Error('Invalid iRacing API endpoint: must start with /data/')
+  }
+  const resolvedEndpoint = new URL(endpoint, 'https://members-ng.iracing.com')
+  if (
+    resolvedEndpoint.origin !== 'https://members-ng.iracing.com' ||
+    !resolvedEndpoint.pathname.startsWith('/data/')
+  ) {
+    throw new Error('Invalid iRacing API endpoint: must start with /data/')
+  }
+
+  const endpointPath = resolvedEndpoint.pathname
+  const data = await fetchIRacingJsonWithRetry(() => resolvedEndpoint.toString(), {
     logTarget: endpointPath,
     headers: { Authorization: `Bearer ${token}` },
     errorPrefix: 'iRacing API Request Failed',
     allowNotFound: options?.allowNotFound,
   })
 
-  if (isRecord(data) && 'link' in data && data.link) {
+  if (isRecord(data) && 'link' in data && data.link !== undefined && data.link !== null) {
     const parsedLink = iracingLinkWrapperSchema.safeParse(data)
     if (!parsedLink.success) {
       throw new Error('Invalid iRacing data link URL')
@@ -691,10 +723,15 @@ export async function fetchIRacingChunks<T = unknown>(
     )
   }
 
-  if (typeof chunkInfo.rows === 'number' && chunkInfo.rows > maxRows) {
-    throw new Error(
-      `iRacing chunk row count (${chunkInfo.rows}) exceeds maximum allowed (${maxRows})`
-    )
+  if (chunkInfo.rows != null) {
+    if (!Number.isSafeInteger(chunkInfo.rows) || chunkInfo.rows < 0) {
+      throw new Error('Invalid iRacing chunk_info: rows must be a non-negative integer')
+    }
+    if (chunkInfo.rows > maxRows) {
+      throw new Error(
+        `iRacing chunk row count (${chunkInfo.rows}) exceeds maximum allowed (${maxRows})`
+      )
+    }
   }
 
   if (chunkFileNames.length === 0) {
