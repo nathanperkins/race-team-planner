@@ -19,6 +19,7 @@ import type {
   RaceAssignmentData,
   RaceAssignmentRegistration,
   RosterSnapshot,
+  TeamRosterEntry,
   TeamThreadUpdatePayload,
 } from './types'
 
@@ -62,24 +63,7 @@ export function planAssignmentTeamThreads(input: {
   existingEventThreadId: string | null
   existingEventMainMessageId: string | null
   normalizedPreviousSnapshot: NormalizedTeamsSnapshot | null
-  activeTeams: Array<
-    [
-      string,
-      {
-        name: string
-        alias: string | null
-        officialName: string
-        members: Array<{
-          name: string
-          carClass: string
-          discordId?: string
-          registrationId?: string
-          rating: number
-        }>
-        carClassName?: string
-      },
-    ]
-  >
+  activeTeams: Array<[string, TeamRosterEntry]>
   activeTeamPlans: PlannedAssignmentTeamThread[]
   emptiedTeamPlans: PlannedAssignmentEmptiedThread[]
 } {

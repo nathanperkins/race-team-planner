@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildCurrentSnapshot,
   buildStillRegisteredCountByRegId,
   collectDroppedUserIds,
   computeEffectiveDrops,
@@ -258,6 +259,7 @@ describe('roster-planner', () => {
     expect(teamsList[0].avgSof).toBe(2500)
     expect(teamsList[0].members.map((m) => m.name)).toEqual(['Bob', 'Zoe'])
     expect(teamsList[0].members[0].carClass).toBe('GT3 Pro')
+    expect(teamsList[0].members[1].carClass).toBe('GT3 Pro')
     expect(teamsList[0].threadUrl).toBe(`https://discord.com/channels/${GUILD_ID}/${TEAM_THREAD_A}`)
 
     expect(teamsList[1].members).toEqual([])
@@ -336,6 +338,26 @@ describe('roster-planner', () => {
       )
       expect(mismatchedPlan.payload.carClasses).toEqual(['GT3', 'LMP2'])
     }
+
+    const noThreadCreatePlan = planEventDiscussionThreadRefresh({
+      options: {
+        eventId: 'evt-1',
+        updateOnly: false,
+        existingThreadId: null,
+        existingMainMessageId: 'explicit-msg',
+      },
+      eventData: { ...baseEvent, discordTeamsThreadId: null, discordMainMessageId: null },
+      races: [],
+      baseUrl: 'https://planner.example.com',
+    })
+    expect(noThreadCreatePlan.skip).toBe(false)
+    if (!noThreadCreatePlan.skip) {
+      expect(noThreadCreatePlan.previousThreadId).toBeNull()
+      expect(noThreadCreatePlan.previousMainMessageId).toBe('explicit-msg')
+      expect(noThreadCreatePlan.payload.threadId).toBeUndefined()
+      expect(noThreadCreatePlan.payload.mainMessageId).toBe('explicit-msg')
+      expect(noThreadCreatePlan.payload.updateOnly).toBeUndefined()
+    }
   })
 
   it('planEventDiscussionPersistence resets mainMessageId to null on replacement and preserves on reuse', () => {
@@ -373,10 +395,98 @@ describe('roster-planner', () => {
       shouldPersist: false,
       updateData: {},
     })
+
+    const driftedWithExplicitMsg = planEventDiscussionPersistence({
+      previousThreadId: EVENT_THREAD_ID,
+      previousMainMessageId: 'old-msg',
+      storedThreadId: 'stale-db-thread',
+      storedMainMessageId: 'old-msg',
+      resultThreadId: EVENT_THREAD_ID,
+      resultMainMessageId: 'new-explicit-msg',
+    })
+    expect(driftedWithExplicitMsg).toEqual({
+      createdOrReplaced: false,
+      nextMainMessageId: 'new-explicit-msg',
+      threadIdChanged: true,
+      mainMessageIdChanged: true,
+      shouldPersist: true,
+      updateData: {
+        discordTeamsThreadId: EVENT_THREAD_ID,
+        discordMainMessageId: 'new-explicit-msg',
+      },
+    })
+
+    const reusedExplicitNull = planEventDiscussionPersistence({
+      previousThreadId: EVENT_THREAD_ID,
+      previousMainMessageId: 'old-msg',
+      storedThreadId: EVENT_THREAD_ID,
+      storedMainMessageId: 'old-msg',
+      resultThreadId: EVENT_THREAD_ID,
+      resultMainMessageId: null,
+    })
+    expect(reusedExplicitNull).toEqual({
+      createdOrReplaced: false,
+      nextMainMessageId: null,
+      threadIdChanged: false,
+      mainMessageIdChanged: true,
+      shouldPersist: true,
+      updateData: {
+        discordMainMessageId: null,
+      },
+    })
   })
 })
 
 describe('assignment-planner', () => {
+  it('buildCurrentSnapshot resolves teamId fallback, driver name fallback, and car class display name', () => {
+    const snapshot = buildCurrentSnapshot([
+      makeAssignmentReg({
+        id: 'reg-team-id',
+        teamId: 'team-1',
+        team: { id: 'team-other', name: 'Other', alias: null },
+        carClass: { id: 'cc-1', name: 'GT3 Full', shortName: 'GT3', alias: 'GT3 Pro' },
+        user: { name: 'Alice', accounts: [], racerStats: [] },
+      }),
+      makeAssignmentReg({
+        id: 'reg-team-rel',
+        teamId: null,
+        team: { id: 'team-2', name: 'Bravo', alias: null },
+        carClass: { id: 'cc-2', name: 'LMP2', shortName: null, alias: null },
+        user: null,
+        manualDriver: { name: 'Manual Dan', irating: 1800 },
+      }),
+      makeAssignmentReg({
+        id: 'reg-fallback',
+        teamId: null,
+        team: null,
+        carClass: { id: 'cc-3', name: 'Porsche Cup', shortName: 'PCup', alias: null },
+        user: null,
+        manualDriver: null,
+      }),
+    ])
+
+    expect(snapshot).toEqual({
+      'reg-team-id': {
+        teamId: 'team-1',
+        driverName: 'Alice',
+        carClassId: 'cc-1',
+        carClassName: 'GT3 Pro',
+      },
+      'reg-team-rel': {
+        teamId: 'team-2',
+        driverName: 'Manual Dan',
+        carClassId: 'cc-2',
+        carClassName: 'LMP2',
+      },
+      'reg-fallback': {
+        teamId: null,
+        driverName: 'Driver',
+        carClassId: 'cc-3',
+        carClassName: 'PCup',
+      },
+    })
+  })
+
   it('computeEffectiveDrops filters by id, non-null userId, or non-null manualDriverId', () => {
     const regs = [
       makeAssignmentReg({ id: 'reg-keep', userId: 'u-readded', manualDriverId: null }),
@@ -450,7 +560,82 @@ describe('assignment-planner', () => {
     expect(counts.get('d-u')).toBe(2)
   })
 
-  it('planAssignmentTeamThreads preserves emptied threads with snapshot carClass fallback and path raceUrl', () => {
+  it('planAssignmentTeamThreads plans activeTeamPlans and preserves emptied threads with snapshot carClass fallback and path raceUrl', () => {
+    const activeData = makeAssignmentData({
+      registrations: [
+        makeAssignmentReg({
+          id: 'reg-a1',
+          teamId: 'team-1',
+          user: {
+            name: 'Alice',
+            accounts: [{ providerAccountId: 'discord-alice' }],
+            racerStats: [{ categoryId: 5, category: 'Sports Car', irating: 2500 }],
+          },
+        }),
+        makeAssignmentReg({
+          id: 'reg-a2',
+          teamId: 'team-1',
+          user: {
+            name: 'Bob',
+            accounts: [],
+            racerStats: [],
+          },
+        }),
+        makeAssignmentReg({
+          id: 'reg-b1',
+          teamId: 'team-2',
+          team: { id: 'team-2', name: 'Bravo Squad', alias: null },
+          user: {
+            name: 'Cara',
+            accounts: [{ providerAccountId: 'discord-cara' }],
+            racerStats: [],
+          },
+        }),
+      ],
+      raceWithEvent: {
+        ...makeAssignmentData().raceWithEvent,
+        raceTeams: [
+          makeRaceTeam({
+            teamId: 'team-1',
+            discordThreadId: TEAM_THREAD_A,
+            discordMainMessageId: 'msg-match',
+            iracePlanUrl: 'https://iraceplan.com/plan/1',
+          }),
+          makeRaceTeam({
+            id: 'rt-2',
+            teamId: 'team-2',
+            discordThreadId: null,
+            discordMainMessageId: 'msg-mismatch',
+            team: { id: 'team-2', name: 'Bravo Squad', alias: null },
+          }),
+        ],
+        event: {
+          ...makeAssignmentData().raceWithEvent.event,
+          sportingRuleset: 'IMSA 2026',
+          discordTeamThreads: {
+            'race-1': { 'team-2': TEAM_THREAD_B },
+          },
+        },
+      },
+    })
+
+    const activePlan = planAssignmentTeamThreads({
+      data: activeData,
+      actorName: 'Race Admin',
+      baseUrl: 'https://planner.example.com',
+      guildId: GUILD_ID,
+    })
+    expect(activePlan.activeTeamPlans).toHaveLength(2)
+    const team1Plan = activePlan.activeTeamPlans.find((p) => p.teamId === 'team-1')
+    const team2Plan = activePlan.activeTeamPlans.find((p) => p.teamId === 'team-2')
+    expect(team1Plan?.memberDiscordIds).toEqual(['discord-alice'])
+    expect(team1Plan?.payload.existingMainMessageId).toBe('msg-match')
+    expect(team1Plan?.payload.iracePlanUrl).toBe('https://iraceplan.com/plan/1')
+    expect(team1Plan?.payload.sportingRuleset).toBe('IMSA 2026')
+    expect(team2Plan?.memberDiscordIds).toEqual(['discord-cara'])
+    expect(team2Plan?.payload.existingMainMessageId).toBeNull()
+    expect(team2Plan?.payload.sportingRuleset).toBe('IMSA 2026')
+
     const data = makeAssignmentData({
       registrations: [],
       allTeams: [
@@ -492,9 +677,11 @@ describe('assignment-planner', () => {
     expect(plan.raceUrl).toBe('https://planner.example.com/events/evt-1')
     expect(plan.activeTeamPlans).toEqual([])
     expect(plan.emptiedTeamPlans).toHaveLength(2)
-    expect(plan.emptiedTeamPlans.find((p) => p.teamId === 'team-1')?.payload.carClassName).toBe(
-      'GT3'
-    )
+    const emptiedTeam1 = plan.emptiedTeamPlans.find((p) => p.teamId === 'team-1')
+    expect(emptiedTeam1?.payload.carClassName).toBe('GT3')
+    expect(emptiedTeam1?.payload.existingMainMessageId).toBe('msg-a')
+    expect(emptiedTeam1?.payload.members).toEqual([])
+    expect(emptiedTeam1?.payload.memberDiscordIds).toEqual([])
     expect(
       plan.emptiedTeamPlans.find((p) => p.teamId === 'team-legacy')?.payload.carClassName
     ).toBe('LMP3')
@@ -503,7 +690,7 @@ describe('assignment-planner', () => {
     ).toBeNull()
   })
 
-  it('suppresses event-thread mentions and skips snapshot on empty first assignment', () => {
+  it('suppresses event-thread mentions and skips snapshot on empty first assignment, and reports sorted drops on first save', () => {
     const data = makeAssignmentData({ registrations: [] })
     const planned = planAssignmentEventAndNotifications({
       data,
@@ -524,6 +711,208 @@ describe('assignment-planner', () => {
     expect(shouldPersistAssignmentSnapshot(true, 0)).toBe(false)
     expect(shouldPersistAssignmentSnapshot(true, 1)).toBe(true)
     expect(shouldPersistAssignmentSnapshot(false, 0)).toBe(true)
+
+    const firstSaveWithDrops = planAssignmentEventAndNotifications({
+      data,
+      currentSnapshot: {},
+      normalizedPreviousSnapshot: null,
+      effectiveDrops: [
+        {
+          id: 'drop-z',
+          userId: 'u-z',
+          manualDriverId: null,
+          teamId: 'team-1',
+          teamName: 'Apex',
+          driverName: 'Zara',
+          carClassName: 'GT3',
+        },
+        {
+          id: 'drop-a',
+          userId: 'u-a',
+          manualDriverId: null,
+          teamId: null,
+          teamName: null,
+          driverName: 'Aaron',
+          carClassName: 'Unknown',
+        },
+      ],
+      stillRegisteredCountByRegId: new Map([
+        ['drop-z', 2],
+        ['drop-a', 0],
+      ]),
+      teamThreads: {},
+      teamMainMessageIds: {},
+      clearedThreadTeamIds: new Set(),
+      raceUrl: 'https://planner.example.com/events/evt-1',
+      guildId: GUILD_ID,
+    })
+
+    expect(firstSaveWithDrops.rosterChangesForNotification).toEqual([
+      {
+        type: 'dropped',
+        driverName: 'Aaron',
+        fromTeam: 'Unassigned',
+        stillRegisteredCount: 0,
+      },
+      {
+        type: 'dropped',
+        driverName: 'Zara',
+        fromTeam: 'Apex',
+        stillRegisteredCount: 2,
+        carClassName: 'GT3',
+      },
+    ])
+  })
+
+  it('plans subsequent-save roster changes, event/team mentions, effectiveDrops merge, and sibling timeslots', () => {
+    const regMoved = makeAssignmentReg({
+      id: 'reg-moved',
+      teamId: 'team-2',
+      team: { id: 'team-2', name: 'Bravo Racing', alias: 'Bravo' },
+      user: {
+        name: 'Alice',
+        accounts: [{ providerAccountId: 'discord-alice' }],
+        racerStats: [{ categoryId: 5, category: 'Sports Car', irating: 2500 }],
+      },
+    })
+    const regAdded = makeAssignmentReg({
+      id: 'reg-added',
+      teamId: 'team-2',
+      team: { id: 'team-2', name: 'Bravo Racing', alias: 'Bravo' },
+      user: {
+        name: 'Bob',
+        accounts: [{ providerAccountId: 'discord-bob' }],
+        racerStats: [{ categoryId: 5, category: 'Sports Car', irating: 2200 }],
+      },
+    })
+    const siblingAssignedReg = makeAssignmentReg({
+      id: 'reg-sib-assigned',
+      teamId: 'team-1',
+      user: {
+        name: 'Sibling Assigned',
+        accounts: [],
+        racerStats: [],
+      },
+    })
+    const siblingUnassignedReg = makeAssignmentReg({
+      id: 'reg-sib-unassigned',
+      teamId: 'team-1',
+      user: {
+        name: 'Should Stay Hidden',
+        accounts: [],
+        racerStats: [],
+      },
+    })
+
+    const data = makeAssignmentData({
+      registrations: [regMoved, regAdded],
+      allTeams: [
+        { id: 'team-1', name: 'Apex Racing', alias: 'Apex' },
+        { id: 'team-2', name: 'Bravo Racing', alias: 'Bravo' },
+      ],
+      siblingRaces: [
+        {
+          id: 'race-sib-assigned',
+          startTime: LATER_TIME,
+          teamsAssigned: true,
+          raceTeams: [makeRaceTeam({ teamId: 'team-1', discordThreadId: TEAM_THREAD_A })],
+        },
+        {
+          id: 'race-sib-unassigned',
+          startTime: new Date('2026-07-12T12:00:00Z'),
+          teamsAssigned: false,
+          raceTeams: [makeRaceTeam({ teamId: 'team-1', discordThreadId: TEAM_THREAD_B })],
+        },
+      ],
+      siblingRaceRegistrations: [
+        {
+          raceId: 'race-sib-assigned',
+          registrations: [siblingAssignedReg],
+        },
+        {
+          raceId: 'race-sib-unassigned',
+          registrations: [siblingUnassignedReg],
+        },
+      ],
+      raceWithEvent: {
+        ...makeAssignmentData().raceWithEvent,
+        raceTeams: [
+          makeRaceTeam({
+            teamId: 'team-2',
+            discordThreadId: TEAM_THREAD_B,
+            discordMainMessageId: 'old-msg-b',
+            team: { id: 'team-2', name: 'Bravo Racing', alias: 'Bravo' },
+          }),
+        ],
+      },
+    })
+
+    const planned = planAssignmentEventAndNotifications({
+      data,
+      currentSnapshot: buildCurrentSnapshot([regMoved, regAdded]),
+      normalizedPreviousSnapshot: {
+        'reg-moved': {
+          teamId: 'team-1',
+          driverName: 'Alice',
+          carClassId: 'cc-gt3',
+          carClassName: 'GT3',
+        },
+      },
+      effectiveDrops: [
+        {
+          id: 'reg-dropped',
+          userId: 'u-dropped',
+          manualDriverId: null,
+          teamId: 'team-1',
+          teamName: 'Apex',
+          driverName: 'Charlie',
+          carClassId: 'cc-gt3',
+          carClassName: 'GT3',
+        },
+      ],
+      stillRegisteredCountByRegId: new Map([['reg-dropped', 1]]),
+      teamThreads: { 'team-2': TEAM_THREAD_NEW },
+      teamMainMessageIds: { 'team-2': 'updated-msg-b' },
+      clearedThreadTeamIds: new Set(),
+      raceUrl: 'https://planner.example.com/events/evt-1',
+      guildId: GUILD_ID,
+    })
+
+    expect(planned.isFirstAssignment).toBe(false)
+    // Event-thread mentions include only newly added registrations, not moved ones
+    expect(planned.eventThreadPayload.mentionRegistrationIds).toEqual(['reg-added'])
+    // Team-thread mentions include both added and moved drivers entering team-2
+    expect(planned.teamMentionDiscordIdsRecord).toEqual({
+      'team-2': ['discord-bob', 'discord-alice'],
+    })
+    expect(planned.rosterChangesForNotification).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'added', driverName: 'Bob', teamName: 'Bravo' }),
+        expect.objectContaining({
+          type: 'moved',
+          driverName: 'Alice',
+          fromTeam: 'Apex',
+          toTeam: 'Bravo',
+        }),
+        expect.objectContaining({
+          type: 'dropped',
+          driverName: 'Charlie',
+          fromTeam: 'Apex',
+          stillRegisteredCount: 1,
+        }),
+      ])
+    )
+
+    // Updated current RaceTeam thread URL overrides legacy/stale thread ID
+    const currentSlot = planned.eventThreadPayload.timeslots[0]
+    expect(currentSlot.teams[0].threadUrl).toBe(
+      `https://discord.com/channels/${GUILD_ID}/${TEAM_THREAD_NEW}`
+    )
+    // Assigned sibling shows its drivers; unassigned sibling shows empty teams
+    expect(planned.eventThreadPayload.timeslots[1].teams[0].members.map((m) => m.name)).toEqual([
+      'Sibling Assigned',
+    ])
+    expect(planned.eventThreadPayload.timeslots[2].teams).toEqual([])
   })
 
   it('planAssignmentRaceTeamUpdates uses Object.hasOwn to distinguish explicit null from untouched entries', () => {
@@ -590,11 +979,52 @@ describe('assignment-planner', () => {
       nextEventMainMessageId: null,
       eventMainMessageIdChanged: true,
     })
+
+    expect(
+      planAssignmentEventThreadResult({
+        existingEventThreadId: EVENT_THREAD_ID,
+        existingEventMainMessageId: 'evt-msg-1',
+        resultThreadId: EVENT_THREAD_ID,
+        resultMainMessageId: 'evt-msg-2',
+      })
+    ).toEqual({
+      eventThreadReplaced: false,
+      nextEventMainMessageId: 'evt-msg-2',
+      eventMainMessageIdChanged: true,
+    })
+
+    expect(
+      planAssignmentEventThreadResult({
+        existingEventThreadId: EVENT_THREAD_ID,
+        existingEventMainMessageId: 'evt-msg-1',
+        resultThreadId: EVENT_THREAD_ID,
+        resultMainMessageId: null,
+      })
+    ).toEqual({
+      eventThreadReplaced: false,
+      nextEventMainMessageId: null,
+      eventMainMessageIdChanged: true,
+    })
   })
 })
 
 describe('merge-refresh-planner', () => {
   it('discovers targets, builds refresh plans with explicit formatting, and classifies outcomes', () => {
+    const emptyTargets = discoverMergeRefreshTargets(
+      makeRefreshEvent({
+        discordTeamsThreadId: null,
+        discordTeamThreads: null,
+        races: [],
+      }),
+      []
+    )
+    expect(emptyTargets).toEqual({
+      combinedEventTeamThreads: {},
+      raceTeamThreadEntries: [],
+      hasWork: false,
+      referencedTeamIds: [],
+    })
+
     const dropped: DroppedMergeDiscordThread[] = [
       {
         kind: 'team',
@@ -621,8 +1051,8 @@ describe('merge-refresh-planner', () => {
       formatting,
     })
     expect(plans).toHaveLength(1)
-    expect(plans[0].teamThreadName).toContain('Apex')
-    expect(computeMergeEventThreadName(event, formatting)).toContain('Daytona 24')
+    expect(plans[0].teamThreadName).toBe('Apex • Daytona 24 (7/11 12:00 PM)')
+    expect(computeMergeEventThreadName(event, formatting)).toBe('Daytona 24 (7/11)')
 
     expect(
       classifyMergeTeamRefreshOutcome({
@@ -703,15 +1133,25 @@ describe('merge-refresh-planner', () => {
             nextThreadId: TEAM_THREAD_NEW,
             nextMainMessageId: 'msg-new',
           },
+          'team-inserted': {
+            prevThreadId: '777777777777777770',
+            nextThreadId: DROPPED_THREAD_1,
+            nextMainMessageId: 'msg-ins',
+          },
           'team-pruned': {
             prevThreadId: TEAM_THREAD_B,
             nextThreadId: null,
             nextMainMessageId: null,
           },
-          'team-stale': {
+          'team-stale-clear': {
             prevThreadId: '888888888888888888',
             nextThreadId: null,
             nextMainMessageId: null,
+          },
+          'team-stale-replace': {
+            prevThreadId: '888888888888888889',
+            nextThreadId: '999999999999999998',
+            nextMainMessageId: 'msg-stale',
           },
         },
       ],
@@ -722,7 +1162,8 @@ describe('merge-refresh-planner', () => {
         'race-1': {
           'team-replaced': TEAM_THREAD_A,
           'team-pruned': TEAM_THREAD_B,
-          'team-stale': '999999999999999999',
+          'team-stale-clear': '999999999999999999',
+          'team-stale-replace': '999999999999999997',
         },
         'race-other': {
           'team-other': DROPPED_THREAD_2,
@@ -734,13 +1175,52 @@ describe('merge-refresh-planner', () => {
     expect(merged.persistedTeamThreads).toEqual({
       'race-1': {
         'team-replaced': TEAM_THREAD_NEW,
-        'team-stale': '999999999999999999',
+        'team-inserted': DROPPED_THREAD_1,
+        'team-stale-clear': '999999999999999999',
+        'team-stale-replace': '999999999999999997',
       },
       'race-other': {
         'team-other': DROPPED_THREAD_2,
       },
     })
-    expect(merged.raceTeamOps).toHaveLength(3)
+    expect(merged.raceTeamOps).toEqual([
+      {
+        kind: 'replace',
+        raceId: 'race-1',
+        teamId: 'team-replaced',
+        prevThreadId: TEAM_THREAD_A,
+        nextThreadId: TEAM_THREAD_NEW,
+        nextMainMessageId: 'msg-new',
+      },
+      {
+        kind: 'replace',
+        raceId: 'race-1',
+        teamId: 'team-inserted',
+        prevThreadId: '777777777777777770',
+        nextThreadId: DROPPED_THREAD_1,
+        nextMainMessageId: 'msg-ins',
+      },
+      {
+        kind: 'clear',
+        raceId: 'race-1',
+        teamId: 'team-pruned',
+        prevThreadId: TEAM_THREAD_B,
+      },
+      {
+        kind: 'clear',
+        raceId: 'race-1',
+        teamId: 'team-stale-clear',
+        prevThreadId: '888888888888888888',
+      },
+      {
+        kind: 'replace',
+        raceId: 'race-1',
+        teamId: 'team-stale-replace',
+        prevThreadId: '888888888888888889',
+        nextThreadId: '999999999999999998',
+        nextMainMessageId: 'msg-stale',
+      },
+    ])
 
     const patchedRaces = patchMergeEventRaces(
       [
@@ -771,6 +1251,61 @@ describe('merge-refresh-planner', () => {
         teamRecordById,
       })
     ).toBeNull()
+
+    // Post-refresh self-link is also skipped
+    expect(
+      resolveMergeDroppedRedirect({
+        dropped: {
+          kind: 'team',
+          droppedThreadId: TEAM_THREAD_NEW,
+          keptThreadId: TEAM_THREAD_A,
+          raceId: 'race-1',
+          teamId: 'team-1',
+        },
+        eventName: 'Daytona 24',
+        effectiveEventThreadId: EVENT_THREAD_ID,
+        effectiveTeamThreadIdByKey: new Map([['race-1:team-1', TEAM_THREAD_NEW]]),
+        teamRecordById,
+      })
+    ).toBeNull()
+
+    // Event-level redirect
+    expect(
+      resolveMergeDroppedRedirect({
+        dropped: {
+          kind: 'event',
+          droppedThreadId: DROPPED_THREAD_1,
+          keptThreadId: TEAM_THREAD_A,
+        },
+        eventName: 'Daytona 24',
+        effectiveEventThreadId: EVENT_THREAD_ID,
+        effectiveTeamThreadIdByKey: new Map(),
+        teamRecordById,
+      })
+    ).toEqual({
+      liveKeptThreadId: EVENT_THREAD_ID,
+      redirectMessage: `This event was merged into **Daytona 24**. Discussion has moved to <#${EVENT_THREAD_ID}> — this thread is now closed.`,
+    })
+
+    // Team-level redirect without matching team record falls back to generic wording
+    expect(
+      resolveMergeDroppedRedirect({
+        dropped: {
+          kind: 'team',
+          droppedThreadId: DROPPED_THREAD_1,
+          keptThreadId: TEAM_THREAD_A,
+          raceId: 'race-1',
+          teamId: 'team-unknown',
+        },
+        eventName: 'Daytona 24',
+        effectiveEventThreadId: EVENT_THREAD_ID,
+        effectiveTeamThreadIdByKey: new Map(),
+        teamRecordById,
+      })
+    ).toEqual({
+      liveKeptThreadId: TEAM_THREAD_A,
+      redirectMessage: `This event was merged into **Daytona 24**. Discussion has moved to <#${TEAM_THREAD_A}> — this thread is now closed.`,
+    })
 
     expect(
       resolveMergeDroppedRedirect({
@@ -888,6 +1423,7 @@ describe('bulk-refresh-planner', () => {
       expect(firstPlan.label).toBe('Apex (Race 1)')
       expect(firstPlan.rawCanonicalThreadId).toBe(` ${TEAM_THREAD_A} `)
       expect(firstPlan.canonicalThreadId).toBe(TEAM_THREAD_A)
+      expect(firstPlan.payload.existingMainMessageId).toBe('msg-1')
       expect(firstPlan.payload.updateOnly).toBe(true)
       expect(firstPlan.payload.memberDiscordIds).toEqual([])
 
@@ -906,6 +1442,79 @@ describe('bulk-refresh-planner', () => {
           teamId: 'team-1',
           threadId: ` ${TEAM_THREAD_A} `,
           mainMessageId: 'msg-updated',
+        },
+      })
+
+      // No-op persistence paths: unchanged, empty/null rawCanonicalThreadId, mismatched canonicalThreadId
+      expect(
+        evaluateBulkTeamRefreshOutcome({
+          target: race1Team1Target,
+          label: firstPlan.label,
+          rawCanonicalThreadId: firstPlan.rawCanonicalThreadId,
+          canonicalThreadId: firstPlan.canonicalThreadId,
+          resultThreadId: TEAM_THREAD_A,
+          resultMainMessageId: 'msg-1',
+        })
+      ).toEqual({ ok: true })
+
+      expect(
+        evaluateBulkTeamRefreshOutcome({
+          target: race1Team1Target,
+          label: firstPlan.label,
+          rawCanonicalThreadId: null,
+          canonicalThreadId: firstPlan.canonicalThreadId,
+          resultThreadId: TEAM_THREAD_A,
+          resultMainMessageId: 'msg-updated',
+        })
+      ).toEqual({ ok: true })
+
+      expect(
+        evaluateBulkTeamRefreshOutcome({
+          target: race1Team1Target,
+          label: firstPlan.label,
+          rawCanonicalThreadId: ` ${TEAM_THREAD_B} `,
+          canonicalThreadId: TEAM_THREAD_B,
+          resultThreadId: TEAM_THREAD_A,
+          resultMainMessageId: 'msg-updated',
+        })
+      ).toEqual({ ok: true })
+
+      // Failure paths: mismatched and undefined resultThreadId
+      expect(
+        evaluateBulkTeamRefreshOutcome({
+          target: race1Team1Target,
+          label: firstPlan.label,
+          rawCanonicalThreadId: firstPlan.rawCanonicalThreadId,
+          canonicalThreadId: firstPlan.canonicalThreadId,
+          resultThreadId: TEAM_THREAD_B,
+          resultMainMessageId: 'msg-updated',
+        })
+      ).toEqual({
+        ok: false,
+        failure: {
+          kind: 'team',
+          label: 'Apex (Race 1)',
+          threadId: TEAM_THREAD_A,
+          error: 'Failed to update Discord thread',
+        },
+      })
+
+      expect(
+        evaluateBulkTeamRefreshOutcome({
+          target: race1Team1Target,
+          label: firstPlan.label,
+          rawCanonicalThreadId: firstPlan.rawCanonicalThreadId,
+          canonicalThreadId: firstPlan.canonicalThreadId,
+          resultThreadId: undefined,
+          resultMainMessageId: null,
+        })
+      ).toEqual({
+        ok: false,
+        failure: {
+          kind: 'team',
+          label: 'Apex (Race 1)',
+          threadId: TEAM_THREAD_A,
+          error: 'Failed to update Discord thread',
         },
       })
     }
@@ -942,6 +1551,23 @@ describe('bulk-refresh-planner', () => {
         threadId: 'unsafe/id?x=1',
         error: 'Invalid Discord thread ID',
       },
+    })
+
+    expect(
+      aggregateBulkRefreshResult({
+        discussionThreadRefreshed: false,
+        teamThreadsRefreshed: 2,
+        failures: [],
+      })
+    ).toEqual({
+      success: true,
+      eventFound: true,
+      refreshedCount: 2,
+      failedCount: 0,
+      totalAttempted: 2,
+      discussionThreadRefreshed: false,
+      teamThreadsRefreshed: 2,
+      failures: [],
     })
 
     expect(

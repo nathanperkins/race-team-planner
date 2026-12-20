@@ -47,7 +47,6 @@ export async function sendTeamsAssignmentNotificationWithData(
       existingEventThreadId,
       existingEventMainMessageId,
       normalizedPreviousSnapshot,
-      activeTeams,
       activeTeamPlans,
       emptiedTeamPlans,
     } = planAssignmentTeamThreads({
@@ -97,14 +96,10 @@ export async function sendTeamsAssignmentNotificationWithData(
     ])
 
     await Promise.all(
-      activeTeams.map(async ([teamId, team]) => {
-        const threadId = teamThreads[teamId]
-        if (!threadId) return
-        const memberDiscordIds = team.members
-          .map((member) => member.discordId)
-          .filter((id): id is string => Boolean(id))
-        if (memberDiscordIds.length === 0) return
-        await addUsersToThread(threadId, memberDiscordIds)
+      activeTeamPlans.map(async (plan) => {
+        const threadId = teamThreads[plan.teamId]
+        if (!threadId || plan.memberDiscordIds.length === 0) return
+        await addUsersToThread(threadId, plan.memberDiscordIds)
       })
     )
 
