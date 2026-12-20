@@ -1,12 +1,15 @@
 'use server'
 
-import { auth } from '@/lib/auth'
+import { actionErr, runAuthedAction } from '@/lib/action-helpers'
+import { createLogger } from '@/lib/logger'
 import prisma from '@/lib/prisma'
 import { syncAllTeamMembersForUser } from '@/lib/services/sync-service'
 import {
   getUserTeamMembershipOverview,
   type UserTeamMembershipOverview,
 } from '@/lib/team-onboarding'
+
+const logger = createLogger('sync-user-teams')
 
 export type SyncUserTeamsActionResult =
   | {
@@ -30,46 +33,48 @@ export type SyncUserTeamsActionResult =
     }
 
 export async function syncUserTeams(): Promise<SyncUserTeamsActionResult> {
-  const session = await auth()
-  if (!session?.user?.id) {
-    return { success: false, error: 'Not authenticated.' }
-  }
+  return runAuthedAction(
+    {
+      unauthorizedError: 'Not authenticated.',
+      fallbackError: 'Could not sync teams from iRacing right now. Please try again shortly.',
+      errorLogMessage: 'Failed to sync user teams',
+      logger,
+    },
+    async (ctx): Promise<SyncUserTeamsActionResult> => {
+      const user = await prisma.user.findUnique({
+        where: { id: ctx.userId },
+        select: { iracingCustomerId: true },
+      })
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { iracingCustomerId: true },
-  })
+      if (!user?.iracingCustomerId) {
+        return actionErr('Please save your iRacing Customer ID before syncing teams.')
+      }
 
-  if (!user?.iracingCustomerId) {
-    return {
-      success: false,
-      error: 'Please save your iRacing Customer ID before syncing teams.',
+      const syncResult = await syncAllTeamMembersForUser()
+      if (!syncResult.success) {
+        return syncResult
+      }
+
+      const overview = await getUserTeamMembershipOverview(ctx.userId)
+
+      if (syncResult.skippedCooldown) {
+        return {
+          success: true,
+          skippedCooldown: true,
+          retryAfterSeconds: syncResult.retryAfterSeconds,
+          lastSyncedAt: syncResult.lastSyncedAt,
+          overview,
+        }
+      }
+
+      return {
+        success: true,
+        skippedCooldown: false,
+        syncedTeamsCount: syncResult.syncedTeamsCount,
+        totalTeamsCount: syncResult.totalTeamsCount,
+        lastSyncedAt: syncResult.lastSyncedAt,
+        overview,
+      }
     }
-  }
-
-  const syncResult = await syncAllTeamMembersForUser()
-  if (!syncResult.success) {
-    return syncResult
-  }
-
-  const overview = await getUserTeamMembershipOverview(session.user.id)
-
-  if (syncResult.skippedCooldown) {
-    return {
-      success: true,
-      skippedCooldown: true,
-      retryAfterSeconds: syncResult.retryAfterSeconds,
-      lastSyncedAt: syncResult.lastSyncedAt,
-      overview,
-    }
-  }
-
-  return {
-    success: true,
-    skippedCooldown: false,
-    syncedTeamsCount: syncResult.syncedTeamsCount,
-    totalTeamsCount: syncResult.totalTeamsCount,
-    lastSyncedAt: syncResult.lastSyncedAt,
-    overview,
-  }
+  )
 }

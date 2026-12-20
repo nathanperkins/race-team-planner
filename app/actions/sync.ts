@@ -1,6 +1,6 @@
 'use server'
 
-import { auth } from '@/lib/auth'
+import { runAdminAction, runAuthedAction } from '@/lib/action-helpers'
 import { verifyAdminSession } from '@/lib/auth-guards'
 import { SyncSource } from '@/lib/generated/prisma/enums'
 import { runIRacingSync, syncUserStats } from '@/lib/services/sync-service'
@@ -9,7 +9,6 @@ import {
   type SyncUpcomingIRacePlanResult,
 } from '@/lib/services/iraceplan-sync-service'
 import { createLogger } from '@/lib/logger'
-import { UserFacingError } from '@/lib/errors'
 
 const logger = createLogger('sync')
 
@@ -18,12 +17,15 @@ const logger = createLogger('sync')
  * Restricted to ADMIN role.
  */
 export async function syncGlobalDataAction() {
-  const guard = await verifyAdminSession()
-  if (!guard.authorized) {
-    return { success: false as const, error: 'Unauthorized: Admin role required' }
-  }
-
-  return runIRacingSync(SyncSource.MANUAL)
+  return runAdminAction(
+    {
+      unauthorizedError: 'Unauthorized: Admin role required',
+      fallbackError: 'Failed to sync global iRacing data.',
+      errorLogMessage: 'Failed to run global iRacing sync',
+      logger,
+    },
+    async () => runIRacingSync(SyncSource.MANUAL)
+  )
 }
 
 /**
@@ -49,19 +51,13 @@ export async function syncIRacePlanLinksAction(): Promise<
  * Syncs iRacing stats for the currently authenticated user.
  */
 export async function syncCurrentUserAction() {
-  const session = await auth()
-  if (!session || !session.user?.id) {
-    return { success: false, error: 'Not authenticated' }
-  }
-
-  try {
-    const result = await syncUserStats(session.user.id)
-    return result
-  } catch (error: unknown) {
-    logger.error({ err: error }, 'Failed to sync user stats')
-    return {
-      success: false,
-      error: error instanceof UserFacingError ? error.message : 'Failed to sync iRacing stats.',
-    }
-  }
+  return runAuthedAction(
+    {
+      unauthorizedError: 'Not authenticated',
+      fallbackError: 'Failed to sync iRacing stats.',
+      errorLogMessage: 'Failed to sync user stats',
+      logger,
+    },
+    async (ctx) => syncUserStats(ctx.userId)
+  )
 }
