@@ -295,8 +295,9 @@ export function computeMergePreview(
       if (!isValidTarget) continue
 
       const driverKey = getDriverKey(reg)
-      const liveSet = liveDriversByTargetRace.get(targetRaceId)!
-      const targetExistingSet = existingTargetDriversByRace.get(targetRaceId)!
+      const liveSet = liveDriversByTargetRace.get(targetRaceId)
+      const targetExistingSet = existingTargetDriversByRace.get(targetRaceId)
+      if (!liveSet || !targetExistingSet) continue
 
       if (driverKey && liveSet.has(driverKey)) {
         duplicateConflicts.push({

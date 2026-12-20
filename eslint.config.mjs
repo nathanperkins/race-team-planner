@@ -24,6 +24,7 @@ const eslintConfig = defineConfig([
     rules: {
       // Use pino logger.info() and related methods instead of console.log().
       'no-console': 'error',
+      '@typescript-eslint/no-non-null-assertion': 'error',
     },
   },
   {
@@ -31,6 +32,13 @@ const eslintConfig = defineConfig([
     rules: {
       '@next/next/no-img-element': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-non-null-assertion': 'off',
+    },
+  },
+  {
+    files: ['e2e/**/*.steps.ts'],
+    rules: {
+      '@typescript-eslint/no-non-null-assertion': 'off',
     },
   },
   eslintConfigPrettier,

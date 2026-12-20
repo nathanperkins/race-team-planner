@@ -1192,7 +1192,8 @@ export function buildDriverHubUpcomingEntries(
         ? 'BACKUP'
         : 'FORMING'
 
-    const hasTeamMemberCount = typeof reg.team?._count?.teamMembers === 'number'
+    const teamMemberCount = reg.team?._count?.teamMembers
+    const hasTeamMemberCount = typeof teamMemberCount === 'number'
     const teamMemberIds =
       !hasTeamMemberCount && reg.team?.teamMembers && reg.team.teamMembers.length > 0
         ? new Set(reg.team.teamMembers.map((m) => m.custId))
@@ -1216,7 +1217,7 @@ export function buildDriverHubUpcomingEntries(
             teamMemberCustomerIds: teamMemberIds,
             ...(hasTeamMemberCount
               ? {
-                  syncedTeamMemberCount: reg.team._count!.teamMembers,
+                  syncedTeamMemberCount: teamMemberCount,
                   driverIsTeamMember,
                 }
               : {}),

@@ -155,6 +155,18 @@ export function parseEventTrackIdBackfillArgs(
  * - Never overwrites an already-populated `iracingTrackId` unless `force: true` (`--force`).
  * - Skips ambiguous collisions rather than guessing.
  */
+async function createDefaultEventTrackIdBackfillDb(
+  client?: typeof import('../lib/prisma').default
+): Promise<EventTrackIdBackfillDb> {
+  const prisma = client ?? (await import('../lib/prisma')).default
+  return {
+    event: {
+      findMany: (args) => prisma.event.findMany(args),
+      updateMany: (args) => prisma.event.updateMany(args),
+    },
+  }
+}
+
 export async function backfillEventTrackIds(
   options?: EventTrackIdBackfillOptions
 ): Promise<EventTrackIdBackfillResult> {
@@ -162,8 +174,7 @@ export async function backfillEventTrackIds(
   const dryRun = options?.dryRun ?? true
   const force = options?.force ?? false
   const syncedOnly = options?.syncedOnly ?? true
-  const db: EventTrackIdBackfillDb =
-    options?.db ?? ((await import('../lib/prisma')).default as unknown as EventTrackIdBackfillDb)
+  const db: EventTrackIdBackfillDb = options?.db ?? (await createDefaultEventTrackIdBackfillDb())
   const fetchCatalog = options?.fetchTrackCatalogFn ?? fetchTrackCatalog
 
   const candidates = await db.event.findMany({
@@ -472,13 +483,14 @@ if (isDirectRun) {
     }
 
     const { default: prisma } = await import('../lib/prisma')
+    const db = await createDefaultEventTrackIdBackfillDb(prisma)
     let exitCode = 1
     try {
       exitCode = await runEventTrackIdBackfill(argv, {
         backfillFn: (opts) =>
           backfillEventTrackIds({
             ...opts,
-            db: prisma as unknown as EventTrackIdBackfillDb,
+            db,
           }),
       })
     } catch (error) {

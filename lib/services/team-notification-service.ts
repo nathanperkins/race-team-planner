@@ -253,9 +253,10 @@ function buildTeamsFromRegistrations(
     const rating = getPreferredRating(reg.user?.racerStats) ?? reg.manualDriver?.irating ?? 0
     const resolvedTeamId = reg.teamId ?? reg.team?.id ?? null
 
-    if (resolvedTeamId && (reg.team || raceTeamByTeamId.has(resolvedTeamId))) {
-      const canonicalRaceTeam = raceTeamByTeamId.get(resolvedTeamId)
-      const teamInfo = canonicalRaceTeam?.team ?? reg.team!
+    const canonicalRaceTeam = resolvedTeamId ? raceTeamByTeamId.get(resolvedTeamId) : undefined
+    const teamInfo = canonicalRaceTeam?.team ?? reg.team
+
+    if (resolvedTeamId && teamInfo) {
       const canonicalClassName = getCarClassDisplayName(canonicalRaceTeam?.carClass) || undefined
 
       const existing = teamsMap.get(resolvedTeamId) || {
@@ -1072,12 +1073,12 @@ export async function sendTeamsAssignmentNotificationWithData(
       mentionRegistrationIds: Array.from(mentionRegistrationIds),
     })
 
-    if (!threadResult.ok) {
+    if (!threadResult.ok || !threadResult.threadId) {
       logger.error('Failed to create/update event thread')
       return { message: 'Failed to create event thread' }
     }
 
-    const threadId = threadResult.threadId!
+    const threadId = threadResult.threadId
     const eventThreadReplaced = threadId !== existingEventThreadId
     const nextEventMainMessageId =
       threadResult.mainMessageId !== undefined
@@ -1384,10 +1385,15 @@ export async function refreshMergedEventDiscordThreads(
           const activeTeam = teamsMap.get(teamId)
           const canonicalRaceTeam = raceTeamByTeamId.get(teamId)
           const fallbackTeam = canonicalRaceTeam?.team ?? teamRecordById.get(teamId)
-          if (!activeTeam && !fallbackTeam) return
+          const resolvedTeam = activeTeam
+            ? { officialName: activeTeam.officialName, alias: activeTeam.alias }
+            : fallbackTeam
+              ? { officialName: fallbackTeam.name, alias: fallbackTeam.alias ?? null }
+              : null
+          if (!resolvedTeam) return
 
-          const teamOfficialName = activeTeam?.officialName ?? fallbackTeam!.name
-          const teamAlias = activeTeam ? activeTeam.alias : (fallbackTeam!.alias ?? null)
+          const teamOfficialName = resolvedTeam.officialName
+          const teamAlias = resolvedTeam.alias
           const teamName = teamAlias || teamOfficialName
           const carClassName =
             activeTeam?.carClassName ||
@@ -2021,7 +2027,12 @@ export async function refreshAllEventDiscordThreads(
           target
         ): Promise<{ ok: true } | { ok: false; failure: RefreshDiscordThreadFailure }> => {
           const fallbackTeam = target.canonicalRaceTeam?.team ?? fallbackTeamById.get(target.teamId)
-          if (!target.activeTeam && !fallbackTeam) {
+          const resolvedTeam = target.activeTeam
+            ? { officialName: target.activeTeam.officialName, alias: target.activeTeam.alias }
+            : fallbackTeam
+              ? { officialName: fallbackTeam.name, alias: fallbackTeam.alias ?? null }
+              : null
+          if (!resolvedTeam) {
             return {
               ok: false,
               failure: {
@@ -2033,10 +2044,8 @@ export async function refreshAllEventDiscordThreads(
             }
           }
 
-          const teamOfficialName = target.activeTeam?.officialName ?? fallbackTeam!.name
-          const teamAlias = target.activeTeam
-            ? target.activeTeam.alias
-            : (fallbackTeam!.alias ?? null)
+          const teamOfficialName = resolvedTeam.officialName
+          const teamAlias = resolvedTeam.alias
           const teamName = teamAlias || teamOfficialName
           const label =
             (teamNameCounts.get(teamName) ?? 0) > 1
@@ -2060,7 +2069,8 @@ export async function refreshAllEventDiscordThreads(
             getCarClassDisplayName(target.canonicalRaceTeam?.carClass) ||
             target.snapshotCarClass
           const memberNames = target.activeTeam ? target.activeTeam.members.map((m) => m.name) : []
-          const canonicalThreadId = target.canonicalRaceTeam?.discordThreadId?.trim() || null
+          const rawCanonicalThreadId = target.canonicalRaceTeam?.discordThreadId
+          const canonicalThreadId = rawCanonicalThreadId?.trim() || null
           const existingMainMessageId =
             canonicalThreadId === target.threadId
               ? (target.canonicalRaceTeam?.discordMainMessageId ?? null)
@@ -2097,6 +2107,7 @@ export async function refreshAllEventDiscordThreads(
             if (teamThreadResult?.threadId === target.threadId) {
               if (
                 target.canonicalRaceTeam &&
+                rawCanonicalThreadId &&
                 canonicalThreadId === target.threadId &&
                 teamThreadResult.mainMessageId !==
                   (target.canonicalRaceTeam.discordMainMessageId ?? null)
@@ -2104,7 +2115,7 @@ export async function refreshAllEventDiscordThreads(
                 updatedMainMessageIdsToPersist.push({
                   raceId: target.race.id,
                   teamId: target.teamId,
-                  threadId: target.canonicalRaceTeam.discordThreadId!,
+                  threadId: rawCanonicalThreadId,
                   mainMessageId: teamThreadResult.mainMessageId,
                 })
               }

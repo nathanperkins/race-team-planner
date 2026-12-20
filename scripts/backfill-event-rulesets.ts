@@ -213,6 +213,16 @@ function sortQuarterKeysDesc(keys: Iterable<string>): string[] {
  *   `/data/series/seasons` with a valid non-null ruleset (`'IMSA'`, `'NEC'`, `'NONE'`, etc.).
  * - Never defaults unmatched events or unparseable API values to `'NONE'`.
  */
+async function createDefaultEventRulesetBackfillDb(): Promise<EventRulesetBackfillDb> {
+  const { default: prisma } = await import('../lib/prisma')
+  return {
+    event: {
+      findMany: (args) => prisma.event.findMany(args),
+      updateMany: (args) => prisma.event.updateMany(args),
+    },
+  }
+}
+
 export async function backfillEventSportingRulesets(
   options?: EventRulesetBackfillOptions
 ): Promise<EventRulesetBackfillResult> {
@@ -220,8 +230,7 @@ export async function backfillEventSportingRulesets(
   const dryRun = options?.dryRun ?? false
   const overwrite = options?.overwrite ?? false
   const paceDelayMs = Math.max(0, Math.floor(options?.paceDelayMs ?? DEFAULT_BACKFILL_PACE_MS))
-  const db: EventRulesetBackfillDb =
-    options?.db ?? ((await import('../lib/prisma')).default as unknown as EventRulesetBackfillDb)
+  const db: EventRulesetBackfillDb = options?.db ?? (await createDefaultEventRulesetBackfillDb())
   const fetchSeasons = options?.fetchSeasonsFn ?? fetchSeasonsSportingRulesets
   const sleep = options?.sleepFn ?? defaultSleep
 

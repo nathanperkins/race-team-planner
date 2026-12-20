@@ -484,8 +484,9 @@ export default async function EventsPage({ searchParams }: PageProps) {
 
     const weekKey = `S${seasonInfo.seasonYear}-Q${seasonInfo.seasonQuarter}-W${seasonInfo.raceWeek}`
 
-    if (!weekMap.has(weekKey)) {
-      weekMap.set(weekKey, {
+    let week = weekMap.get(weekKey)
+    if (!week) {
+      week = {
         weekStart: seasonInfo.weekStart,
         weekEnd: seasonInfo.weekEnd,
         weekNumber: seasonInfo.raceWeek,
@@ -498,10 +499,10 @@ export default async function EventsPage({ searchParams }: PageProps) {
           tracks: new Set(),
           classes: new Set(),
         },
-      })
+      }
+      weekMap.set(weekKey, week)
     }
 
-    const week = weekMap.get(weekKey)!
     week.events.push(event)
     week.meta.events++
     week.meta.tracks.add(event.track)

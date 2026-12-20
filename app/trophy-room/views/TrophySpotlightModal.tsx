@@ -146,13 +146,17 @@ export default function TrophySpotlightModal({
 
   const isCopied = Boolean(item && copiedItemId === item.itemId)
   const isShared = Boolean(item && sharedItemId === item.itemId)
-  const showNavigation =
+  const navigation =
     typeof currentIndex === 'number' &&
     currentIndex >= 0 &&
     typeof totalCount === 'number' &&
     totalCount > 1
-  const hasPrevious = Boolean(showNavigation && currentIndex! > 0 && onNavigatePrevious)
-  const hasNext = Boolean(showNavigation && currentIndex! < totalCount! - 1 && onNavigateNext)
+      ? { currentIndex, totalCount }
+      : null
+  const hasPrevious = Boolean(navigation && navigation.currentIndex > 0 && onNavigatePrevious)
+  const hasNext = Boolean(
+    navigation && navigation.currentIndex < navigation.totalCount - 1 && onNavigateNext
+  )
 
   // Lock body scroll and manage initial/restore focus strictly on modal open/close transitions
   useEffect(() => {
@@ -315,7 +319,7 @@ export default function TrophySpotlightModal({
         className={`${styles.dialog} ${DIALOG_TIER_CLASS[item.primaryTier]} ${SURFACE_CLASSES[surfaceStyle]}`}
       >
         <div className={`${styles.hero} ${HERO_TIER_CLASS[item.primaryTier]}`}>
-          {showNavigation && (
+          {navigation && (
             <div className={styles.headerNav} role="group" aria-label="Browse trophies">
               <button
                 type="button"
@@ -328,7 +332,7 @@ export default function TrophySpotlightModal({
                 <ChevronLeft size={15} aria-hidden="true" />
               </button>
               <span className={styles.navCounter} aria-live="polite">
-                {currentIndex! + 1} / {totalCount}
+                {navigation.currentIndex + 1} / {navigation.totalCount}
               </span>
               <button
                 type="button"

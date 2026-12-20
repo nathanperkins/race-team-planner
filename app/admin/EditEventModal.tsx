@@ -91,7 +91,12 @@ export default function EditEventModal({
     setIsDeleting(true)
     setDeleteError('')
 
-    const result = await deleteCustomEvent(event.id!)
+    if (!event.id) {
+      setDeleteError('Event ID is missing.')
+      setIsDeleting(false)
+      return
+    }
+    const result = await deleteCustomEvent(event.id)
 
     if (result.success) {
       onClose()

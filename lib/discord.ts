@@ -2160,11 +2160,12 @@ export async function refreshAllTeamThreads(
   const teamThreadUpdates = Object.entries(teamThreads).map(async ([teamId, threadId]) => {
     const team = teamsById.get(teamId)
     const fallbackTeam = fallbackTeamById.get(teamId)
-    if (!team && !fallbackTeam) return
+    const resolvedTeam = team ? { name: team.name, alias: team.alias } : fallbackTeam
+    if (!resolvedTeam) return
 
     const event = primaryRace.event
-    const teamOfficialName = team?.name ?? fallbackTeam!.name
-    const teamAlias = team ? team.alias : fallbackTeam!.alias
+    const teamOfficialName = resolvedTeam.name
+    const teamAlias = resolvedTeam.alias
     const raceStartTime = team?.raceStartTime ?? primaryRace.startTime
     const carClassName =
       getCarClassDisplayName(team?.carClass) || options?.fallbackCarClassByTeamId?.[teamId]

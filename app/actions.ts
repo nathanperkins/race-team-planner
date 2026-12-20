@@ -860,7 +860,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
       },
     })
 
-    const parallelWork = [deletePromise as unknown as Promise<void>]
+    const parallelWork: Array<Promise<unknown>> = [deletePromise]
 
     // Keep race.discordTeamsSnapshot in sync so subsequent Team Modal saves do not emit a
     // duplicate drop notification for a registration that already dropped here.
@@ -872,12 +872,13 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
         prisma.race.update({
           where: { id: registration.race.id },
           data: { discordTeamsSnapshot: updatedSnapshot as Prisma.InputJsonValue },
-        }) as unknown as Promise<void>
+        })
       )
     }
 
     // Emit roster-change notifications for user/admin drops without blocking the drop flow.
     try {
+      const raceStartTime = registration.race.startTime
       const eventThreadId = registration.race.event?.discordTeamsThreadId ?? null
       const teamThreads = resolveRaceTeamThreads(
         registration.race.raceTeams,
@@ -926,7 +927,7 @@ export async function deleteRegistration(registrationId: string): Promise<void> 
             ],
             process.env.DISCORD_BOT_TOKEN || '',
             actorName,
-            registration.race!.startTime,
+            raceStartTime,
             teamThreads,
             teamNameById
           )
@@ -1587,7 +1588,9 @@ async function loadUserRegistrationExistenceBatch(
   })
   const resultMap = new Map<string, string>()
   userIds.forEach((userId) => resultMap.set(userId, ''))
-  registrations.forEach((reg) => resultMap.set(reg.userId!, reg.id))
+  registrations.forEach((reg) => {
+    if (reg.userId) resultMap.set(reg.userId, reg.id)
+  })
   return userIds.map((userId) => {
     const result = resultMap.get(userId)
     return result !== undefined ? result : ''
@@ -1611,7 +1614,9 @@ async function loadManualDriverRegistrationExistenceBatch(
   })
   const resultMap = new Map<string, string>()
   manualDriverIds.forEach((manualDriverId) => resultMap.set(manualDriverId, ''))
-  registrations.forEach((reg) => resultMap.set(reg.manualDriverId!, reg.id))
+  registrations.forEach((reg) => {
+    if (reg.manualDriverId) resultMap.set(reg.manualDriverId, reg.id)
+  })
   return manualDriverIds.map((manualDriverId) => {
     const result = resultMap.get(manualDriverId)
     return result !== undefined ? result : ''
@@ -1851,11 +1856,15 @@ async function processRegistrationEdits(
   }> = []
 
   if (isAdmin && pendingAdditions.length > 0) {
-    const userAdditions = pendingAdditions.filter((a) => a.userId)
-    const manualDriverAdditions = pendingAdditions.filter((a) => a.manualDriverId)
+    const userAdditions = pendingAdditions.filter((a): a is typeof a & { userId: string } =>
+      Boolean(a.userId)
+    )
+    const manualDriverAdditions = pendingAdditions.filter(
+      (a): a is typeof a & { manualDriverId: string } => Boolean(a.manualDriverId)
+    )
 
-    const userIds = userAdditions.map((a) => a.userId!)
-    const manualDriverIds = manualDriverAdditions.map((a) => a.manualDriverId!)
+    const userIds = userAdditions.map((a) => a.userId)
+    const manualDriverIds = manualDriverAdditions.map((a) => a.manualDriverId)
 
     // Fetch all required data in a single parallel call
     const [existingUsers, existingManualDrivers, userExistingRegs, manualDriverExistingRegs] =
@@ -1891,17 +1900,18 @@ async function processRegistrationEdits(
 
     for (const addition of userAdditions) {
       const resolvedTeamId = resolveTeamId(addition.teamId)
+      let effectiveCarClassId = addition.carClassId
       if (resolvedTeamId) {
         teamsWereAssigned = true
-        if (!canonicalClassByTeamId.has(resolvedTeamId)) {
+        const existingCanonical = canonicalClassByTeamId.get(resolvedTeamId)
+        if (existingCanonical !== undefined) {
+          effectiveCarClassId = existingCanonical
+        } else {
           canonicalClassByTeamId.set(resolvedTeamId, addition.carClassId)
         }
       }
-      const effectiveCarClassId = resolvedTeamId
-        ? canonicalClassByTeamId.get(resolvedTeamId)!
-        : addition.carClassId
 
-      const existingId = userExistingMap.get(addition.userId!)
+      const existingId = userExistingMap.get(addition.userId)
       if (existingId) {
         pendingAdditionUpdates.push({
           id: existingId,
@@ -1919,17 +1929,18 @@ async function processRegistrationEdits(
 
     for (const addition of manualDriverAdditions) {
       const resolvedTeamId = resolveTeamId(addition.teamId)
+      let effectiveCarClassId = addition.carClassId
       if (resolvedTeamId) {
         teamsWereAssigned = true
-        if (!canonicalClassByTeamId.has(resolvedTeamId)) {
+        const existingCanonical = canonicalClassByTeamId.get(resolvedTeamId)
+        if (existingCanonical !== undefined) {
+          effectiveCarClassId = existingCanonical
+        } else {
           canonicalClassByTeamId.set(resolvedTeamId, addition.carClassId)
         }
       }
-      const effectiveCarClassId = resolvedTeamId
-        ? canonicalClassByTeamId.get(resolvedTeamId)!
-        : addition.carClassId
 
-      const existingId = manualDriverExistingMap.get(addition.manualDriverId!)
+      const existingId = manualDriverExistingMap.get(addition.manualDriverId)
       if (existingId) {
         pendingAdditionUpdates.push({
           id: existingId,
@@ -1979,15 +1990,16 @@ async function processRegistrationEdits(
       }
 
       const resolvedTeamId = isAdmin ? resolveTeamId(update.teamId) : reg.teamId
+      let effectiveCarClassId = update.carClassId
       if (isAdmin && resolvedTeamId) {
         teamsWereAssigned = true
-        if (!canonicalClassByTeamId.has(resolvedTeamId)) {
+        const existingCanonical = canonicalClassByTeamId.get(resolvedTeamId)
+        if (existingCanonical !== undefined) {
+          effectiveCarClassId = existingCanonical
+        } else {
           canonicalClassByTeamId.set(resolvedTeamId, update.carClassId)
         }
       }
-
-      const effectiveCarClassId =
-        isAdmin && resolvedTeamId ? canonicalClassByTeamId.get(resolvedTeamId)! : update.carClassId
 
       preparedUpdates.push({
         id: update.id,
@@ -2519,16 +2531,18 @@ function racesWithTeams(races: RaceWithTeamsInput[]): RaceWithTeamsOutput[] {
 
     race.registrations.forEach((reg) => {
       if (reg.team && reg.teamId) {
-        if (!teamMap.has(reg.teamId)) {
-          teamMap.set(reg.teamId, {
+        let teamEntry = teamMap.get(reg.teamId)
+        if (!teamEntry) {
+          teamEntry = {
             id: reg.team.id,
             name: reg.team.name,
             alias: reg.team.alias ?? null,
             carClass: reg.carClass,
             registrations: [],
-          })
+          }
+          teamMap.set(reg.teamId, teamEntry)
         }
-        teamMap.get(reg.teamId)!.registrations.push({
+        teamEntry.registrations.push({
           id: reg.id,
           user: reg.user
             ? {
@@ -2546,11 +2560,11 @@ function racesWithTeams(races: RaceWithTeamsInput[]): RaceWithTeamsOutput[] {
       id: race.id,
       startTime: race.startTime,
       event: {
-        ...race.event!,
-        track: race.event!.track ?? null,
-        trackConfig: race.event!.trackConfig ?? null,
-        tempValue: race.event!.tempValue ?? null,
-        precipChance: race.event!.precipChance ?? null,
+        ...race.event,
+        track: race.event.track ?? null,
+        trackConfig: race.event.trackConfig ?? null,
+        tempValue: race.event.tempValue ?? null,
+        precipChance: race.event.precipChance ?? null,
       },
       teams: Array.from(teamMap.values()),
     }
