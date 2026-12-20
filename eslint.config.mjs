@@ -89,17 +89,6 @@ const eslintConfig = defineConfig([
       '@typescript-eslint/no-unnecessary-type-assertion': 'off',
     },
   },
-  {
-    // TODO(#567): Remove once Zod boundary schemas replace untyped external API responses.
-    files: ['scripts/pull-iracing-data.ts'],
-    rules: {
-      '@typescript-eslint/no-unsafe-argument': 'off',
-      '@typescript-eslint/no-unsafe-assignment': 'off',
-      '@typescript-eslint/no-unsafe-call': 'off',
-      '@typescript-eslint/no-unsafe-member-access': 'off',
-      '@typescript-eslint/no-unsafe-return': 'off',
-    },
-  },
   eslintConfigPrettier,
 ])
 

@@ -6,16 +6,18 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-20">December 20, 2026</time>**
 
-[1 issue completed][Milestone 26] by **[Nathan]**.
+[2 issues completed][Milestone 26] by **[Nathan]**.
 
 ### Highlights
 
 Version 1.13 strengthens internal TypeScript safety and runtime reliability across team notifications, race registration flows, and maintenance scripts:
 
 - **Stricter null-safety checks** eliminate unchecked assumptions across server actions, Discord notifications, and UI modals so unexpected missing data fails gracefully.
+- **Validated external API responses** ensure malformed upstream Discord and iRacing responses fail safely with clearer diagnostics.
 
 ### Code Quality & Reliability
 
+- **Hardened Discord and iRacing API boundaries** - Split external API integrations into focused modules with runtime response validation so malformed upstream responses fail safely with clearer diagnostics ([#567](https://github.com/nathanperkins/race-team-planner/issues/567), [#561](https://github.com/nathanperkins/race-team-planner/issues/561) by [Nathan])
 - **Faster, more resilient iRacePlan strategy syncs** - Scheduled iRacePlan syncs and historical backfills now skip external API calls and heavy database queries when every team slot is already linked, and historical backfills retry transient rate limits automatically before aborting ([#570](https://github.com/nathanperkins/race-team-planner/issues/570) by [Nathan])
 - **Removed unchecked non-null assertions and double type casts** - Replaced unchecked assumptions with explicit runtime guards and typed database adapters across application code and maintenance scripts, preventing silent crashes when optional records are missing ([#561](https://github.com/nathanperkins/race-team-planner/issues/561) by [Nathan])
 - **Modularized race and team server actions** - Separated race registration, team editing, notification, and strategy link flows into dedicated internal modules for clearer boundaries and easier maintenance ([#561](https://github.com/nathanperkins/race-team-planner/issues/561), [#564](https://github.com/nathanperkins/race-team-planner/issues/564), [#566](https://github.com/nathanperkins/race-team-planner/issues/566) by [Nathan])

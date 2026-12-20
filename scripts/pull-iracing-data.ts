@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { logger } from '../lib/logger'
+import { validateIRacingDataLink } from '../lib/iracing'
+import { iracingLinkWrapperSchema, iracingOAuthTokenResponseSchema } from '../lib/iracing/schemas'
 
 /**
  * iRacing Masking Logic
@@ -44,14 +46,23 @@ async function getAccessToken(): Promise<string | null> {
       method: 'POST',
       body: params,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      redirect: 'error',
     })
 
     if (!response.ok) {
       logger.error('Auth failed: %d %s', response.status, response.statusText)
       return null
     }
-    const data = await response.json()
-    return data.access_token
+    const data: unknown = await response.json()
+    const parsed = iracingOAuthTokenResponseSchema.safeParse(data)
+    if (!parsed.success) {
+      logger.error(
+        { issuePaths: parsed.error.issues.map((issue) => issue.path.join('.')) },
+        'iRacing OAuth response failed schema validation'
+      )
+      return null
+    }
+    return parsed.data.access_token
   } catch (error) {
     logger.error({ err: error }, 'Auth error')
     return null
@@ -61,26 +72,51 @@ async function getAccessToken(): Promise<string | null> {
 /**
  * Self-contained Fetch with Link following
  */
-async function fetchFromIRacing(endpoint: string, token: string) {
-  const response = await fetch(`https://members-ng.iracing.com${endpoint}`, {
+async function fetchFromIRacing(endpoint: string, token: string): Promise<unknown> {
+  if (!endpoint.startsWith('/data/')) {
+    throw new Error('Invalid iRacing API endpoint: must start with /data/')
+  }
+  const resolvedEndpoint = new URL(endpoint, 'https://members-ng.iracing.com')
+  if (
+    resolvedEndpoint.origin !== 'https://members-ng.iracing.com' ||
+    !resolvedEndpoint.pathname.startsWith('/data/')
+  ) {
+    throw new Error('Invalid iRacing API endpoint: must start with /data/')
+  }
+
+  const response = await fetch(resolvedEndpoint.toString(), {
     headers: { Authorization: `Bearer ${token}` },
+    redirect: 'error',
   })
 
   if (!response.ok) {
     throw new Error(`iRacing API Request Failed: ${response.status} ${response.statusText}`)
   }
 
-  const data = await response.json()
+  const data: unknown = await response.json()
   // iRacing often returns a wrapper with a 'link' property where the JSON actually resides
-  if (data.link) {
-    logger.info(`  ...following link: ${data.link.split('?')[0]}`)
-    const dataResponse = await fetch(data.link)
+  if (
+    typeof data === 'object' &&
+    data !== null &&
+    !Array.isArray(data) &&
+    'link' in data &&
+    data.link !== undefined &&
+    data.link !== null
+  ) {
+    const parsed = iracingLinkWrapperSchema.safeParse(data)
+    if (!parsed.success) {
+      throw new Error('Invalid iRacing data link URL')
+    }
+    const validatedLink = validateIRacingDataLink(parsed.data.link)
+    logger.info(`  ...following link: ${parsed.data.link.split('?')[0]}`)
+    const dataResponse = await fetch(validatedLink.toString(), { redirect: 'error' })
     if (!dataResponse.ok) {
       throw new Error(
         `iRacing Link Request Failed: ${dataResponse.status} ${dataResponse.statusText}`
       )
     }
-    return dataResponse.json()
+    const linkData: unknown = await dataResponse.json()
+    return linkData
   }
   return data
 }
