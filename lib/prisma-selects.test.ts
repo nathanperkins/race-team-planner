@@ -96,4 +96,18 @@ describe('prisma-selects projections', () => {
       discordTeamThreads: true,
     })
   })
+
+  it('excludes sensitive user fields from RACE_WITH_TEAMS_SELECT', () => {
+    const userSelectKeys = Object.keys(RACE_WITH_TEAMS_SELECT.registrations.select.user.select)
+
+    for (const field of [
+      'email',
+      'emailVerified',
+      'role',
+      'iracingCustomerId',
+      'expectationsVersion',
+    ]) {
+      expect(userSelectKeys).not.toContain(field)
+    }
+  })
 })

@@ -34,8 +34,6 @@ export type ActionLogger = {
 export interface ActionExecutionOptions {
   /** Custom error message returned when authentication or authorization fails. */
   unauthorizedError?: string
-  /** Fallback message when Zod validation fails without a specific issue message. */
-  validationError?: string
   /** Generic message returned for unexpected (non-`UserFacingError`) failures. */
   fallbackError?: string
   /** Structured log message emitted when an unexpected error is caught. */
@@ -48,6 +46,8 @@ export interface ActionExecutionOptions {
 export interface ActionExecutionOptionsWithSchema<TInput> extends ActionExecutionOptions {
   schema: z.ZodType<TInput>
   input: unknown
+  /** Fallback message when Zod validation fails without a specific issue message. */
+  validationError?: string
 }
 
 /** Result returned by {@link requireAuthenticatedSession}. */
@@ -96,31 +96,39 @@ function handleActionError(
   options: ActionExecutionOptions,
   defaultErrorLogMessage: string
 ): ActionFailure {
+  // UserFacingError represents an expected domain/validation refusal, so return it
+  // without emitting an error log (which would create Cloud Error Reporting groups).
+  if (error instanceof UserFacingError) {
+    return actionErr(error.message)
+  }
+
   const log = options.logger ?? defaultLogger
   log.error({ err: error, userId: ctx.userId }, options.errorLogMessage ?? defaultErrorLogMessage)
 
-  return actionErr(
-    error instanceof UserFacingError ? error.message : (options.fallbackError ?? 'Action failed')
-  )
+  return actionErr(options.fallbackError ?? 'Action failed')
 }
 
 async function executeActionHandler<TResult, TInput>(
   ctx: AuthActionContext,
-  options: ActionExecutionOptions & { schema?: z.ZodType<TInput>; input?: unknown },
+  options: ActionExecutionOptions & {
+    schema?: z.ZodType<TInput>
+    input?: unknown
+    validationError?: string
+  },
   handler:
     | ((ctx: AuthActionContext, input: TInput) => Promise<TResult>)
     | ((ctx: AuthActionContext) => Promise<TResult>),
   defaultErrorLogMessage: string
 ): Promise<TResult | ActionFailure> {
   if (options.schema) {
-    const parsed = options.schema.safeParse(options.input)
-    if (!parsed.success) {
-      return actionErr(
-        parsed.error.issues[0]?.message ?? options.validationError ?? 'Invalid input'
-      )
-    }
-
     try {
+      const parsed = options.schema.safeParse(options.input)
+      if (!parsed.success) {
+        return actionErr(
+          parsed.error.issues[0]?.message || options.validationError || 'Invalid input'
+        )
+      }
+
       return await handler(ctx, parsed.data)
     } catch (error: unknown) {
       return handleActionError(error, ctx, options, defaultErrorLogMessage)
@@ -155,11 +163,15 @@ export async function runAuthedAction<TResult, TInput>(
   handler: (ctx: AuthActionContext, input: TInput) => Promise<TResult>
 ): Promise<TResult | ActionFailure>
 export async function runAuthedAction<TResult>(
-  options: ActionExecutionOptions,
+  options: ActionExecutionOptions & { schema?: never; input?: never },
   handler: (ctx: AuthActionContext) => Promise<TResult>
 ): Promise<TResult | ActionFailure>
 export async function runAuthedAction<TResult, TInput = undefined>(
-  options: ActionExecutionOptions & { schema?: z.ZodType<TInput>; input?: unknown },
+  options: ActionExecutionOptions & {
+    schema?: z.ZodType<TInput>
+    input?: unknown
+    validationError?: string
+  },
   handler:
     | ((ctx: AuthActionContext, input: TInput) => Promise<TResult>)
     | ((ctx: AuthActionContext) => Promise<TResult>)
@@ -199,11 +211,15 @@ export async function runAdminAction<TResult, TInput>(
   handler: (ctx: AuthActionContext, input: TInput) => Promise<TResult>
 ): Promise<TResult | ActionFailure>
 export async function runAdminAction<TResult>(
-  options: ActionExecutionOptions,
+  options: ActionExecutionOptions & { schema?: never; input?: never },
   handler: (ctx: AuthActionContext) => Promise<TResult>
 ): Promise<TResult | ActionFailure>
 export async function runAdminAction<TResult, TInput = undefined>(
-  options: ActionExecutionOptions & { schema?: z.ZodType<TInput>; input?: unknown },
+  options: ActionExecutionOptions & {
+    schema?: z.ZodType<TInput>
+    input?: unknown
+    validationError?: string
+  },
   handler:
     | ((ctx: AuthActionContext, input: TInput) => Promise<TResult>)
     | ((ctx: AuthActionContext) => Promise<TResult>)

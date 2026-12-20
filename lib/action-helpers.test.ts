@@ -46,12 +46,15 @@ describe('actionOk and actionErr', () => {
     })
   })
 
-  it('preserves explicit undefined data when passed as an argument', () => {
-    const result = actionOk(undefined)
+  it.each([0, false, '', null, undefined])(
+    'preserves explicit falsy payload %j when passed to actionOk',
+    (value) => {
+      const result = actionOk(value)
 
-    expect(result).toEqual({ success: true, data: undefined })
-    expect('data' in result).toBe(true)
-  })
+      expect(result).toEqual({ success: true, data: value })
+      expect('data' in result).toBe(true)
+    }
+  )
 
   it('builds a standardized failure result', () => {
     expect(actionErr('Something went wrong')).toEqual({
@@ -97,14 +100,20 @@ describe('runAuthedAction', () => {
     vi.clearAllMocks()
   })
 
-  it('short-circuits without invoking handler when unauthenticated', async () => {
+  it('short-circuits without invoking handler or logging error when unauthenticated', async () => {
     mockAuth.mockResolvedValue(null)
+    const customLogger = { error: vi.fn() }
     const handler = vi.fn()
 
-    const result = await runAuthedAction({ unauthorizedError: 'Sign in required' }, handler)
+    const result = await runAuthedAction(
+      { unauthorizedError: 'Sign in required', logger: customLogger },
+      handler
+    )
 
     expect(result).toEqual({ success: false, error: 'Sign in required' })
     expect(handler).not.toHaveBeenCalled()
+    expect(customLogger.error).not.toHaveBeenCalled()
+    expect(mockDefaultLoggerError).not.toHaveBeenCalled()
   })
 
   it('passes parsed schema output to handler when input is valid', async () => {
@@ -126,23 +135,105 @@ describe('runAuthedAction', () => {
     expect(result).toEqual({ success: true, data: { name: 'Daytona', laps: 24 } })
   })
 
-  it('returns the first Zod validation issue without calling handler', async () => {
+  it.each<{ schema: z.ZodType<unknown>; input: unknown }>([
+    { schema: z.number(), input: 0 },
+    { schema: z.boolean(), input: false },
+    { schema: z.string(), input: '' },
+    { schema: z.null(), input: null },
+  ])('passes falsy validated input $input through cleanly', async ({ schema, input }) => {
     mockAuth.mockResolvedValue({ user: { id: 'user-1' } })
+
+    const result = await runAuthedAction({ schema, input }, async (_ctx, validated) =>
+      actionOk(validated)
+    )
+
+    expect(result).toEqual({ success: true, data: input })
+  })
+
+  it('returns the first Zod validation issue without calling handler or logging error', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'user-1' } })
+    const customLogger = { error: vi.fn() }
     const handler = vi.fn()
     const schema = z.object({
       name: z.string().trim().min(2, 'Name must be at least 2 characters'),
     })
 
     const result = await runAuthedAction(
-      { schema, input: { name: 'a' }, validationError: 'Bad payload' },
+      { schema, input: { name: 'a' }, validationError: 'Bad payload', logger: customLogger },
       handler
     )
 
     expect(result).toEqual({ success: false, error: 'Name must be at least 2 characters' })
     expect(handler).not.toHaveBeenCalled()
+    expect(customLogger.error).not.toHaveBeenCalled()
+    expect(mockDefaultLoggerError).not.toHaveBeenCalled()
   })
 
-  it('surfaces UserFacingError messages safely and logs with provided logger', async () => {
+  it('falls back to validationError and then "Invalid input" when Zod issue message is empty', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'user-1' } })
+    const handler = vi.fn()
+    const emptyMessageSchema = {
+      safeParse: () => ({
+        success: false as const,
+        error: { issues: [{ message: '' }] },
+      }),
+    } as unknown as z.ZodType<string>
+
+    const withCustomFallback = await runAuthedAction(
+      { schema: emptyMessageSchema, input: 'x', validationError: 'Custom validation error' },
+      handler
+    )
+    expect(withCustomFallback).toEqual({ success: false, error: 'Custom validation error' })
+
+    const withDefaultFallback = await runAuthedAction(
+      { schema: emptyMessageSchema, input: 'x' },
+      handler
+    )
+    expect(withDefaultFallback).toEqual({ success: false, error: 'Invalid input' })
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('catches and masks unexpected errors thrown by a schema transform', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'user-1' } })
+    const transformErr = new Error('Transform exploded')
+    const schema = z.string().transform(() => {
+      throw transformErr
+    })
+    const handler = vi.fn()
+
+    const result = await runAuthedAction(
+      { schema, input: 'abc', fallbackError: 'Could not process input.' },
+      handler
+    )
+
+    expect(result).toEqual({ success: false, error: 'Could not process input.' })
+    expect(handler).not.toHaveBeenCalled()
+    expect(mockDefaultLoggerError).toHaveBeenCalledWith(
+      { err: transformErr, userId: 'user-1' },
+      'Authenticated action failed'
+    )
+  })
+
+  it('catches and masks unexpected errors thrown inside handler after schema validation', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'user-1' } })
+    const handlerErr = new Error('DB insert failed')
+    const schema = z.object({ name: z.string().min(1) })
+
+    const result = await runAuthedAction(
+      { schema, input: { name: 'Spa' }, fallbackError: 'Failed after validation.' },
+      async () => {
+        throw handlerErr
+      }
+    )
+
+    expect(result).toEqual({ success: false, error: 'Failed after validation.' })
+    expect(mockDefaultLoggerError).toHaveBeenCalledWith(
+      { err: handlerErr, userId: 'user-1' },
+      'Authenticated action failed'
+    )
+  })
+
+  it('surfaces UserFacingError messages safely without calling logger.error', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'user-1' } })
     const customLogger = { error: vi.fn() }
     const err = new UserFacingError('You are already registered for this race.')
@@ -159,7 +250,7 @@ describe('runAuthedAction', () => {
     )
 
     expect(result).toEqual({ success: false, error: 'You are already registered for this race.' })
-    expect(customLogger.error).toHaveBeenCalledWith({ err, userId: 'user-1' }, 'Register error')
+    expect(customLogger.error).not.toHaveBeenCalled()
     expect(mockDefaultLoggerError).not.toHaveBeenCalled()
   })
 
@@ -198,35 +289,41 @@ describe('runAdminAction', () => {
     vi.clearAllMocks()
   })
 
-  it('fails closed on 401 unauthenticated responses without calling handler', async () => {
+  it('fails closed on 401 unauthenticated responses without calling handler or logging error', async () => {
     mockVerifyAdminSession.mockResolvedValue({
       authorized: false,
       status: 401,
       error: 'Unauthorized',
     })
+    const customLogger = { error: vi.fn() }
     const handler = vi.fn()
 
-    const result = await runAdminAction({}, handler)
+    const result = await runAdminAction({ logger: customLogger }, handler)
 
     expect(result).toEqual({ success: false, error: 'Unauthorized: Admin role required' })
     expect(handler).not.toHaveBeenCalled()
+    expect(customLogger.error).not.toHaveBeenCalled()
+    expect(mockDefaultLoggerError).not.toHaveBeenCalled()
   })
 
-  it('fails closed on 403 non-admin responses with custom message without calling handler', async () => {
+  it('fails closed on 403 non-admin responses with custom message without calling handler or logging error', async () => {
     mockVerifyAdminSession.mockResolvedValue({
       authorized: false,
       status: 403,
       error: 'Forbidden',
     })
+    const customLogger = { error: vi.fn() }
     const handler = vi.fn()
 
     const result = await runAdminAction(
-      { unauthorizedError: 'Admin access required to sync.' },
+      { unauthorizedError: 'Admin access required to sync.', logger: customLogger },
       handler
     )
 
     expect(result).toEqual({ success: false, error: 'Admin access required to sync.' })
     expect(handler).not.toHaveBeenCalled()
+    expect(customLogger.error).not.toHaveBeenCalled()
+    expect(mockDefaultLoggerError).not.toHaveBeenCalled()
   })
 
   it('runs handler with verified admin context and validated input', async () => {
@@ -265,9 +362,30 @@ describe('runAdminAction', () => {
 
     expect(result).toEqual({ success: false, error: 'Event ID is required' })
     expect(handler).not.toHaveBeenCalled()
+    expect(mockDefaultLoggerError).not.toHaveBeenCalled()
   })
 
-  it('surfaces UserFacingError and masks unexpected errors for admins', async () => {
+  it('catches and masks unexpected errors thrown after validation in admin handler', async () => {
+    mockVerifyAdminSession.mockResolvedValue({
+      authorized: true,
+      session: { user: { id: 'admin-1', role: 'ADMIN' } },
+      userId: 'admin-1',
+    })
+    const schema = z.object({ eventId: z.string().min(1) })
+    const err = new Error('Upstream timeout')
+
+    const result = await runAdminAction({ schema, input: { eventId: 'evt-1' } }, async () => {
+      throw err
+    })
+
+    expect(result).toEqual({ success: false, error: 'Action failed' })
+    expect(mockDefaultLoggerError).toHaveBeenCalledWith(
+      { err, userId: 'admin-1' },
+      'Admin action failed'
+    )
+  })
+
+  it('surfaces UserFacingError without logging and masks unexpected errors for admins', async () => {
     mockVerifyAdminSession.mockResolvedValue({
       authorized: true,
       session: { user: { id: 'admin-1', role: 'ADMIN' } },
@@ -278,6 +396,17 @@ describe('runAdminAction', () => {
       throw new UserFacingError('Event cannot be pinned.')
     })
     expect(userFacingResult).toEqual({ success: false, error: 'Event cannot be pinned.' })
+    expect(mockDefaultLoggerError).not.toHaveBeenCalled()
+
+    const defaultFallbackErr = new Error('Unexpected failure')
+    const defaultFallbackResult = await runAdminAction({}, async () => {
+      throw defaultFallbackErr
+    })
+    expect(defaultFallbackResult).toEqual({ success: false, error: 'Action failed' })
+    expect(mockDefaultLoggerError).toHaveBeenLastCalledWith(
+      { err: defaultFallbackErr, userId: 'admin-1' },
+      'Admin action failed'
+    )
 
     const unexpectedErr = new Error('DB connection dropped')
     const maskedResult = await runAdminAction(
