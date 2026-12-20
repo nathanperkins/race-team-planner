@@ -95,6 +95,9 @@ jobs:
       - name: Run Lint
         run: npm run lint
 
+      - name: Run Typecheck
+        run: npm run typecheck
+
   unit-tests:
     runs-on: ubuntu-latest
     steps:
