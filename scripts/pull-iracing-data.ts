@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { logger } from '../lib/logger'
-import { validateIRacingDataLink } from '../lib/iracing'
+import { IRACING_FETCH_TIMEOUT_MS, isRecord, validateIRacingDataLink } from '../lib/iracing/client'
 import { iracingLinkWrapperSchema, iracingOAuthTokenResponseSchema } from '../lib/iracing/schemas'
 
 /**
@@ -47,6 +47,7 @@ async function getAccessToken(): Promise<string | null> {
       body: params,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       redirect: 'error',
+      signal: AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS),
     })
 
     if (!response.ok) {
@@ -64,7 +65,7 @@ async function getAccessToken(): Promise<string | null> {
     }
     return parsed.data.access_token
   } catch (error) {
-    logger.error({ err: error }, 'Auth error')
+    logger.error({ errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Auth error')
     return null
   }
 }
@@ -87,6 +88,7 @@ async function fetchFromIRacing(endpoint: string, token: string): Promise<unknow
   const response = await fetch(resolvedEndpoint.toString(), {
     headers: { Authorization: `Bearer ${token}` },
     redirect: 'error',
+    signal: AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS),
   })
 
   if (!response.ok) {
@@ -95,21 +97,20 @@ async function fetchFromIRacing(endpoint: string, token: string): Promise<unknow
 
   const data: unknown = await response.json()
   // iRacing often returns a wrapper with a 'link' property where the JSON actually resides
-  if (
-    typeof data === 'object' &&
-    data !== null &&
-    !Array.isArray(data) &&
-    'link' in data &&
-    data.link !== undefined &&
-    data.link !== null
-  ) {
+  if (isRecord(data) && 'link' in data && data.link !== undefined && data.link !== null) {
     const parsed = iracingLinkWrapperSchema.safeParse(data)
     if (!parsed.success) {
       throw new Error('Invalid iRacing data link URL')
     }
     const validatedLink = validateIRacingDataLink(parsed.data.link)
-    logger.info(`  ...following link: ${parsed.data.link.split('?')[0]}`)
-    const dataResponse = await fetch(validatedLink.toString(), { redirect: 'error' })
+    logger.info(
+      { target: `${validatedLink.origin}${validatedLink.pathname}` },
+      'Following iRacing data link'
+    )
+    const dataResponse = await fetch(validatedLink.toString(), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(IRACING_FETCH_TIMEOUT_MS),
+    })
     if (!dataResponse.ok) {
       throw new Error(
         `iRacing Link Request Failed: ${dataResponse.status} ${dataResponse.statusText}`
