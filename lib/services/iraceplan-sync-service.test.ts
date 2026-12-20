@@ -467,6 +467,150 @@ describe('syncUpcomingIRacePlanLinks', () => {
       fetchSpy.mockRestore()
     }
   })
+
+  it('skips fetchPlanningsFn and evaluateRecoveryAlertFn on cron when all upcoming slots are linked, while manual still calls fetchPlanningsFn', async () => {
+    const linked = makeCandidate({
+      iracePlanUrl: 'https://iraceplan.com/plannings/9412',
+    })
+    const { db, syncLogs } = createInMemoryDb([linked])
+    const fetchPlanningsFn = vi.fn(async () => [makePlanning({ id: 9412 })])
+    const evaluateRecoveryAlertFn = vi.fn(async () => {})
+
+    const cronResult = await syncUpcomingIRacePlanLinks({
+      trigger: 'cron',
+      apiKey: 'irp_test_token',
+      now: new Date('2026-07-17T00:00:00Z'),
+      db,
+      fetchPlanningsFn,
+      evaluateRecoveryAlertFn,
+      skipRevalidate: true,
+    })
+
+    expect(cronResult).toEqual({
+      status: 'no_changes',
+      success: true,
+      linkedCount: 0,
+      candidatesChecked: 1,
+      skippedAlreadyLinked: 1,
+      skippedAmbiguous: 0,
+      notificationsSent: 0,
+    })
+    expect(fetchPlanningsFn).not.toHaveBeenCalled()
+    expect(evaluateRecoveryAlertFn).not.toHaveBeenCalled()
+    expect(syncLogs[0]).toMatchObject({
+      source: SyncSource.IRACEPLAN_CRON,
+      status: SyncStatus.SUCCESS,
+      count: 0,
+    })
+
+    const manualResult = await syncUpcomingIRacePlanLinks({
+      trigger: 'manual',
+      apiKey: 'irp_test_token',
+      now: new Date('2026-07-17T01:00:00Z'),
+      db,
+      fetchPlanningsFn,
+      evaluateRecoveryAlertFn,
+      skipRevalidate: true,
+    })
+
+    expect(manualResult).toMatchObject({
+      status: 'no_changes',
+      success: true,
+      candidatesChecked: 1,
+      skippedAlreadyLinked: 1,
+    })
+    expect(fetchPlanningsFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls findNotificationContext lazily only for newly linked matches with an existing Discord thread and falls back to match.candidate', async () => {
+    const withThread = makeCandidate({
+      raceTeamId: 'rt-with-thread',
+      discordThreadId: 'thread-1',
+      registrations: [],
+    })
+    const withoutThread = makeCandidate({
+      raceTeamId: 'rt-no-thread',
+      discordThreadId: null,
+      team: {
+        id: 'team-red',
+        name: 'SRG Red',
+        alias: 'SRG Red',
+        iracingTeamId: -330961,
+        isManualPlaceholder: false,
+      },
+    })
+    const alreadyLinked = makeCandidate({
+      raceTeamId: 'rt-already-linked',
+      discordThreadId: 'thread-existing',
+      iracePlanUrl: 'https://iraceplan.com/plannings/777',
+      team: {
+        id: 'team-green',
+        name: 'SRG Green',
+        alias: 'SRG Green',
+        iracingTeamId: -330962,
+        isManualPlaceholder: false,
+      },
+    })
+    const enrichedCandidate: IRacePlanCandidateRaceTeam = {
+      ...withThread,
+      carClass: { id: 'class-gt3', name: 'GT3 Full', shortName: 'GT3' },
+      registrations: [{ raceTeamId: 'rt-with-thread', user: { name: 'Alice' } }],
+    }
+
+    const { db } = createInMemoryDb([withThread, withoutThread, alreadyLinked])
+    const findNotificationContext = vi.fn(async (id: string) =>
+      id === 'rt-with-thread' ? enrichedCandidate : null
+    )
+    db.raceTeam.findNotificationContext = findNotificationContext
+    const notifyTeamThreadFn = vi.fn(async () => true)
+
+    await syncUpcomingIRacePlanLinks({
+      trigger: 'manual',
+      apiKey: 'irp_test_token',
+      now: new Date('2026-07-17T00:00:00Z'),
+      db,
+      fetchPlanningsFn: async () => [
+        makePlanning({ id: 9412, registrable: { iracing_id: 330966, name: 'SRG Blue' } }),
+        makePlanning({ id: 9413, registrable: { iracing_id: 330961, name: 'SRG Red' } }),
+      ],
+      notifyTeamThreadFn,
+      skipRevalidate: true,
+    })
+
+    expect(findNotificationContext).toHaveBeenCalledTimes(1)
+    expect(findNotificationContext).toHaveBeenCalledWith('rt-with-thread')
+    expect(notifyTeamThreadFn).toHaveBeenCalledTimes(1)
+    expect(notifyTeamThreadFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidate: enrichedCandidate,
+        existingThreadId: 'thread-1',
+      })
+    )
+
+    // Falls back to match.candidate when findNotificationContext returns null
+    const { db: fallbackDb } = createInMemoryDb([withThread])
+    const nullContextFn = vi.fn(async () => null)
+    fallbackDb.raceTeam.findNotificationContext = nullContextFn
+    const fallbackNotify = vi.fn(async () => true)
+
+    await syncUpcomingIRacePlanLinks({
+      trigger: 'manual',
+      apiKey: 'irp_test_token',
+      now: new Date('2026-07-17T00:00:00Z'),
+      db: fallbackDb,
+      fetchPlanningsFn: async () => [makePlanning({ id: 9412 })],
+      notifyTeamThreadFn: fallbackNotify,
+      skipRevalidate: true,
+    })
+
+    expect(nullContextFn).toHaveBeenCalledWith('rt-with-thread')
+    expect(fallbackNotify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidate: withThread,
+        existingThreadId: 'thread-1',
+      })
+    )
+  })
 })
 
 describe('backfillHistoricalIRacePlanLinks', () => {
@@ -673,6 +817,7 @@ describe('backfillHistoricalIRacePlanLinks', () => {
       apiKey: 'irp_key',
       now: new Date('2026-06-01T00:00:00Z'),
       db,
+      sleepFn: vi.fn(async () => {}),
       fetchPlanningsFn: async () => plannings,
       fetchPlanningDetailFn: async () => {
         throw new IRacePlanApiError('iRacePlan API rate-limited (HTTP 429)', { status: 429 })
@@ -739,5 +884,217 @@ describe('backfillHistoricalIRacePlanLinks', () => {
     } finally {
       fetchSpy.mockRestore()
     }
+  })
+
+  it('skips fetchPlanningsFn when all past race team slots are already linked', async () => {
+    const alreadyLinked = makeCandidate({
+      raceTeamId: 'rt-past-linked',
+      raceStartTime: new Date('2026-01-18T12:00:00Z'),
+      raceEndTime: new Date('2026-01-19T12:00:00Z'),
+      iracePlanUrl: 'https://iraceplan.com/plannings/5001',
+    })
+    const db = {
+      raceTeam: {
+        findMany: vi.fn(async () => [alreadyLinked]),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+    }
+    const fetchPlanningsFn = vi.fn(async () => [])
+    const fetchPlanningDetailFn = vi.fn()
+
+    const result = await backfillHistoricalIRacePlanLinks({
+      dryRun: false,
+      apiKey: 'irp_backfill_key',
+      now: new Date('2026-06-01T00:00:00Z'),
+      db,
+      fetchPlanningsFn,
+      fetchPlanningDetailFn,
+    })
+
+    expect(result).toEqual({
+      success: true,
+      dryRun: false,
+      candidatesChecked: 1,
+      skippedAlreadyLinked: 1,
+      matchedWithStrategies: 0,
+      skippedEmptyShell: 0,
+      skippedAmbiguous: 0,
+      updatedCount: 0,
+      plannedLinks: [],
+    })
+    expect(fetchPlanningsFn).not.toHaveBeenCalled()
+    expect(fetchPlanningDetailFn).not.toHaveBeenCalled()
+  })
+
+  it('retries transient HTTP 429 honoring retryAfterMs without discarding earlier fetches', async () => {
+    const slotFirst = makeCandidate({
+      raceTeamId: 'rt-first',
+      raceStartTime: new Date('2026-01-18T12:00:00Z'),
+      raceEndTime: new Date('2026-01-19T12:00:00Z'),
+      event: {
+        id: 'evt-daytona',
+        name: 'Daytona 24',
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: 192,
+      },
+    })
+    const slotSecond = makeCandidate({
+      raceTeamId: 'rt-second',
+      raceStartTime: new Date('2026-02-15T12:00:00Z'),
+      raceEndTime: new Date('2026-02-16T00:00:00Z'),
+      event: {
+        id: 'evt-bathurst',
+        name: 'Bathurst 12 Hour',
+        track: 'Mount Panorama Circuit',
+        trackConfig: null,
+        iracingTrackId: 219,
+      },
+    })
+    const plannings: IRacePlanPlanningListItem[] = [
+      makePlanning({
+        id: 7001,
+        session: { start_at: '2026-01-18T12:00:00Z', name: 'Daytona 24' },
+        track: { iracing_id: 192, name: 'Daytona International Speedway - Road Course' },
+      }),
+      makePlanning({
+        id: 7002,
+        session: { start_at: '2026-02-15T12:00:00Z', name: 'Bathurst 12 Hour' },
+        track: { iracing_id: 219, name: 'Mount Panorama Circuit' },
+      }),
+    ]
+    const db = {
+      raceTeam: {
+        findMany: vi.fn(async () => [slotFirst, slotSecond]),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+    }
+    const sleepFn = vi.fn(async () => {})
+    let secondAttempts = 0
+    const fetchPlanningDetailFn = vi.fn(async (id: number) => {
+      if (id === 7002 && secondAttempts === 0) {
+        secondAttempts += 1
+        throw new IRacePlanApiError('iRacePlan API rate-limited (HTTP 429) (retry after 2s)', {
+          status: 429,
+          retryAfterMs: 2_000,
+        })
+      }
+      const planning = plannings.find((p) => p.id === id)!
+      return { ...planning, strategies: [{ id: 1, name: 'Race Plan' }] }
+    })
+
+    const result = await backfillHistoricalIRacePlanLinks({
+      dryRun: false,
+      apiKey: 'irp_key',
+      now: new Date('2026-06-01T00:00:00Z'),
+      db,
+      sleepFn,
+      fetchPlanningsFn: async () => plannings,
+      fetchPlanningDetailFn,
+    })
+
+    expect(result).toMatchObject({
+      success: true,
+      matchedWithStrategies: 2,
+      updatedCount: 2,
+    })
+    expect(sleepFn).toHaveBeenCalledTimes(1)
+    expect(sleepFn).toHaveBeenCalledWith(2_000)
+    expect(fetchPlanningDetailFn).toHaveBeenCalledTimes(3)
+  })
+
+  it('fails fast with zero retries or sleeps when retryAfterMs exceeds maxRetryAfterMs', async () => {
+    const candidate = makeCandidate({
+      raceTeamId: 'rt-long-wait',
+      raceStartTime: new Date('2026-01-18T12:00:00Z'),
+      raceEndTime: new Date('2026-01-19T12:00:00Z'),
+      event: {
+        id: 'evt-daytona',
+        name: 'Daytona 24',
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: 192,
+      },
+    })
+    const planning = makePlanning({
+      id: 7101,
+      session: { start_at: '2026-01-18T12:00:00Z', name: 'Daytona 24' },
+      track: { iracing_id: 192, name: 'Daytona International Speedway - Road Course' },
+    })
+    const db = {
+      raceTeam: {
+        findMany: vi.fn(async () => [candidate]),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+    }
+    const sleepFn = vi.fn(async () => {})
+    const fetchPlanningDetailFn = vi.fn(async () => {
+      throw new IRacePlanApiError('iRacePlan API rate-limited (HTTP 429) (retry after 60s)', {
+        status: 429,
+        retryAfterMs: 60_000,
+      })
+    })
+
+    const result = await backfillHistoricalIRacePlanLinks({
+      dryRun: false,
+      apiKey: 'irp_key',
+      now: new Date('2026-06-01T00:00:00Z'),
+      maxRetryAfterMs: 10_000,
+      db,
+      sleepFn,
+      fetchPlanningsFn: async () => [planning],
+      fetchPlanningDetailFn,
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('HTTP 429')
+    expect(fetchPlanningDetailFn).toHaveBeenCalledTimes(1)
+    expect(sleepFn).not.toHaveBeenCalled()
+  })
+
+  it('aborts cleanly with exponential backoff once maxRateLimitRetries is exhausted', async () => {
+    const candidate = makeCandidate({
+      raceTeamId: 'rt-exhausted',
+      raceStartTime: new Date('2026-01-18T12:00:00Z'),
+      raceEndTime: new Date('2026-01-19T12:00:00Z'),
+      event: {
+        id: 'evt-daytona',
+        name: 'Daytona 24',
+        track: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        iracingTrackId: 192,
+      },
+    })
+    const planning = makePlanning({
+      id: 7201,
+      session: { start_at: '2026-01-18T12:00:00Z', name: 'Daytona 24' },
+      track: { iracing_id: 192, name: 'Daytona International Speedway - Road Course' },
+    })
+    const db = {
+      raceTeam: {
+        findMany: vi.fn(async () => [candidate]),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+    }
+    const sleepFn = vi.fn(async () => {})
+    const fetchPlanningDetailFn = vi.fn(async () => {
+      throw new IRacePlanApiError('iRacePlan API rate-limited (HTTP 429)', { status: 429 })
+    })
+
+    const result = await backfillHistoricalIRacePlanLinks({
+      dryRun: false,
+      apiKey: 'irp_key',
+      now: new Date('2026-06-01T00:00:00Z'),
+      maxRateLimitRetries: 2,
+      db,
+      sleepFn,
+      fetchPlanningsFn: async () => [planning],
+      fetchPlanningDetailFn,
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('HTTP 429')
+    expect(fetchPlanningDetailFn).toHaveBeenCalledTimes(3)
+    expect(sleepFn.mock.calls).toEqual([[1_000], [2_000]])
   })
 })

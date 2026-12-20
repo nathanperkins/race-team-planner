@@ -20,6 +20,12 @@ const logger = createLogger('iraceplan-sync-service')
 
 /** Default ±30 minute window for matching iRacePlan session start times to race timeslots. */
 export const DEFAULT_TIMESLOT_WINDOW_MS = 30 * 60 * 1000
+/** Maximum number of retries per planning detail fetch after HTTP 429 during historical backfill. */
+export const DEFAULT_BACKFILL_MAX_RATE_LIMIT_RETRIES = 2
+/** Maximum retry delay (ms) allowed during historical backfill before aborting cleanly. */
+export const DEFAULT_BACKFILL_MAX_RETRY_AFTER_MS = 10_000
+/** Base exponential backoff delay (ms) when HTTP 429 omits a valid `Retry-After` header. */
+export const DEFAULT_BACKFILL_RETRY_BASE_MS = 1_000
 
 const EVENT_NAME_STOP_WORDS = new Set([
   'the',
@@ -389,37 +395,45 @@ function collectMatchingPairs(
     }
   }
 
-  const eligiblePlannings = plannings
-    .map((planning) => {
-      const check = isEligiblePlanningForMatching(planning)
-      if (!check.valid) return null
-      if (claimedCanonicalUrls.has(check.iracePlanUrl)) return null
-      return { planning, ...check }
-    })
-    .filter(
-      (
-        entry
-      ): entry is {
-        planning: IRacePlanPlanningListItem
-        valid: true
-        iracePlanUrl: string
-        absTeamId: number
-        startMs: number
-      } => entry !== null
-    )
+  interface EligiblePlanning {
+    planning: IRacePlanPlanningListItem
+    iracePlanUrl: string
+    absTeamId: number
+    startMs: number
+  }
+
+  const eligiblePlanningsByTeamId = new Map<number, EligiblePlanning[]>()
+  for (const planning of plannings) {
+    const check = isEligiblePlanningForMatching(planning)
+    if (!check.valid || claimedCanonicalUrls.has(check.iracePlanUrl)) {
+      continue
+    }
+    const bucket = eligiblePlanningsByTeamId.get(check.absTeamId)
+    const entry: EligiblePlanning = {
+      planning,
+      iracePlanUrl: check.iracePlanUrl,
+      absTeamId: check.absTeamId,
+      startMs: check.startMs,
+    }
+    if (bucket) {
+      bucket.push(entry)
+    } else {
+      eligiblePlanningsByTeamId.set(check.absTeamId, [entry])
+    }
+  }
 
   const pairsByCandidateId = new Map<string, CandidatePlanningPair[]>()
 
   for (const candidate of participatingCandidates) {
     const teamId = candidate.team.iracingTeamId
     if (teamId === null) continue
-    const candidateAbsTeamId = Math.abs(teamId)
+    const teamPlannings = eligiblePlanningsByTeamId.get(Math.abs(teamId))
+    if (!teamPlannings) continue
     const raceStartMs = candidate.raceStartTime.getTime()
     if (!Number.isFinite(raceStartMs)) continue
 
     const matchedPairs: CandidatePlanningPair[] = []
-    for (const entry of eligiblePlannings) {
-      if (entry.absTeamId !== candidateAbsTeamId) continue
+    for (const entry of teamPlannings) {
       if (Math.abs(raceStartMs - entry.startMs) > timeslotWindowMs) continue
       if (!doesIRacePlanTrackMatch(candidate.event, entry.planning.track)) continue
 
@@ -561,6 +575,7 @@ export interface IRacePlanSyncDb {
       }
       select: Record<string, unknown>
     }) => Promise<IRacePlanCandidateRaceTeam[]>
+    findNotificationContext?: (raceTeamId: string) => Promise<IRacePlanCandidateRaceTeam | null>
     updateMany: (args: {
       where: { id: string; iracePlanUrl: null }
       data: { iracePlanUrl: string }
@@ -614,6 +629,41 @@ export type SyncUpcomingIRacePlanResult =
       skippedAmbiguous: number
       notificationsSent: number
     }
+
+const RACE_TEAM_SYNC_MATCH_SELECT = {
+  id: true,
+  raceId: true,
+  iracePlanUrl: true,
+  discordThreadId: true,
+  discordMainMessageId: true,
+  team: {
+    select: {
+      id: true,
+      name: true,
+      alias: true,
+      iracingTeamId: true,
+      isManualPlaceholder: true,
+    },
+  },
+  race: {
+    select: {
+      id: true,
+      startTime: true,
+      endTime: true,
+      event: {
+        select: {
+          id: true,
+          name: true,
+          track: true,
+          trackConfig: true,
+          iracingTrackId: true,
+          discordTeamsThreadId: true,
+          discordTeamThreads: true,
+        },
+      },
+    },
+  },
+} as const
 
 const RACE_TEAM_SYNC_SELECT = {
   id: true,
@@ -788,9 +838,17 @@ function createDefaultDbAdapter(): IRacePlanSyncDb {
         const { default: prisma } = await import('../prisma')
         const rows = await prisma.raceTeam.findMany({
           where: args.where,
-          select: RACE_TEAM_SYNC_SELECT,
+          select: RACE_TEAM_SYNC_MATCH_SELECT,
         })
         return rows.map(mapPrismaRowToCandidate)
+      },
+      findNotificationContext: async (raceTeamId) => {
+        const { default: prisma } = await import('../prisma')
+        const row = await prisma.raceTeam.findUnique({
+          where: { id: raceTeamId },
+          select: RACE_TEAM_SYNC_SELECT,
+        })
+        return row ? mapPrismaRowToCandidate(row) : null
       },
       updateMany: async (args) => {
         const { default: prisma } = await import('../prisma')
@@ -997,18 +1055,56 @@ export async function syncUpcomingIRacePlanLinks(
     })
     syncLogId = log.id
 
-    const [plannings, candidates] = await Promise.all([
-      fetchPlanningsFn(apiKey),
-      db.raceTeam.findMany({
-        where: {
-          race: { endTime: { gte: now } },
-          team: { isManualPlaceholder: false },
-        },
-        select: RACE_TEAM_SYNC_SELECT,
-      }),
-    ])
+    const candidates = await db.raceTeam.findMany({
+      where: {
+        race: { endTime: { gte: now } },
+        team: { isManualPlaceholder: false },
+      },
+      select: RACE_TEAM_SYNC_MATCH_SELECT,
+    })
 
     candidatesChecked = candidates.length
+    const hasUnlinkedCandidates = candidates.some((c) => !c.iracePlanUrl?.trim())
+
+    if (trigger === 'cron' && !hasUnlinkedCandidates) {
+      skippedAlreadyLinked = candidates.length
+
+      await db.syncLog.update({
+        where: { id: syncLogId },
+        data: {
+          status: SyncStatus.SUCCESS,
+          endTime: new Date(),
+          count: 0,
+        },
+      })
+
+      if (!options.skipRevalidate) {
+        await revalidateIRacePlanPaths([], false)
+      }
+
+      logger.info(
+        {
+          trigger,
+          source: syncSource,
+          candidatesChecked: candidates.length,
+          skippedAlreadyLinked: candidates.length,
+          fastPathSkippedApi: true,
+        },
+        `[${syncSource}] Skipped iRacePlan API fetch (no unlinked upcoming team slots)`
+      )
+
+      return {
+        status: 'no_changes',
+        success: true,
+        linkedCount: 0,
+        candidatesChecked: candidates.length,
+        skippedAlreadyLinked: candidates.length,
+        skippedAmbiguous: 0,
+        notificationsSent: 0,
+      }
+    }
+
+    const plannings = await fetchPlanningsFn(apiKey)
 
     const matchResult = matchIRacePlanPlanningsToRaceTeams(plannings, candidates, {
       timeslotWindowMs: options.timeslotWindowMs,
@@ -1044,8 +1140,10 @@ export async function syncUpcomingIRacePlanLinks(
       const existingThreadId = resolvedThreads[match.candidate.team.id]
       if (existingThreadId) {
         try {
+          const fullCandidate =
+            (await db.raceTeam.findNotificationContext?.(match.raceTeamId)) ?? match.candidate
           const notified = await notifyTeamThreadFn({
-            candidate: match.candidate,
+            candidate: fullCandidate,
             iracePlanUrl: match.iracePlanUrl,
             existingThreadId,
           })
@@ -1182,6 +1280,8 @@ export interface BackfillHistoricalIRacePlanOptions {
   apiKey?: string | null
   timeslotWindowMs?: number
   paceDelayMs?: number
+  maxRateLimitRetries?: number
+  maxRetryAfterMs?: number
   db?: HistoricalBackfillDb
   fetchPlanningsFn?: (apiKey: string) => Promise<IRacePlanPlanningListItem[]>
   fetchPlanningDetailFn?: (planningId: number, apiKey: string) => Promise<IRacePlanPlanningDetail>
@@ -1209,6 +1309,45 @@ export interface BackfillHistoricalIRacePlanResult {
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function fetchPlanningDetailWithRateLimitRetry(params: {
+  planningId: number
+  apiKey: string
+  fetchPlanningDetailFn: (planningId: number, apiKey: string) => Promise<IRacePlanPlanningDetail>
+  sleepFn: (ms: number) => Promise<void>
+  maxRateLimitRetries: number
+  maxRetryAfterMs: number
+}): Promise<IRacePlanPlanningDetail> {
+  const {
+    planningId,
+    apiKey,
+    fetchPlanningDetailFn,
+    sleepFn,
+    maxRateLimitRetries,
+    maxRetryAfterMs,
+  } = params
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fetchPlanningDetailFn(planningId, apiKey)
+    } catch (error: unknown) {
+      if (error instanceof IRacePlanApiError && error.isRateLimited) {
+        const delayMs =
+          error.retryAfterMs ??
+          Math.min(DEFAULT_BACKFILL_RETRY_BASE_MS * 2 ** attempt, maxRetryAfterMs)
+        if (attempt < maxRateLimitRetries && delayMs <= maxRetryAfterMs) {
+          logger.warn(
+            { planningId, attempt: attempt + 1, delayMs },
+            'iRacePlan API rate-limited during historical backfill; retrying'
+          )
+          await sleepFn(delayMs)
+          continue
+        }
+      }
+      throw error
+    }
+  }
 }
 
 /**
@@ -1256,20 +1395,41 @@ export async function backfillHistoricalIRacePlanLinks(
   const fetchPlanningDetailFn = options.fetchPlanningDetailFn ?? fetchIRacePlanPlanningDetail
   const sleepFn = options.sleepFn ?? defaultSleep
   const paceDelayMs = Math.max(0, options.paceDelayMs ?? 0)
+  const maxRateLimitRetries = Math.max(
+    0,
+    options.maxRateLimitRetries ?? DEFAULT_BACKFILL_MAX_RATE_LIMIT_RETRIES
+  )
+  const maxRetryAfterMs = Math.max(
+    0,
+    options.maxRetryAfterMs ?? DEFAULT_BACKFILL_MAX_RETRY_AFTER_MS
+  )
   const now = options.now ?? new Date()
   const timeslotWindowMs = options.timeslotWindowMs ?? DEFAULT_TIMESLOT_WINDOW_MS
 
   try {
-    const [plannings, candidates] = await Promise.all([
-      fetchPlanningsFn(apiKey),
-      db.raceTeam.findMany({
-        where: {
-          race: { endTime: { lt: now } },
-          team: { isManualPlaceholder: false },
-        },
-        select: RACE_TEAM_BACKFILL_SELECT,
-      }),
-    ])
+    const candidates = await db.raceTeam.findMany({
+      where: {
+        race: { endTime: { lt: now } },
+        team: { isManualPlaceholder: false },
+      },
+      select: RACE_TEAM_BACKFILL_SELECT,
+    })
+
+    if (!candidates.some((c) => !c.iracePlanUrl?.trim())) {
+      return {
+        success: true,
+        dryRun,
+        candidatesChecked: candidates.length,
+        skippedAlreadyLinked: candidates.length,
+        matchedWithStrategies: 0,
+        skippedEmptyShell: 0,
+        skippedAmbiguous: 0,
+        updatedCount: 0,
+        plannedLinks: [],
+      }
+    }
+
+    const plannings = await fetchPlanningsFn(apiKey)
 
     // Collect all candidate-to-planning pairs passing deterministic team/timeslot/track criteria
     const { pairsByCandidateId, alreadyLinkedIds, skippedAlreadyLinkedIds } = collectMatchingPairs(
@@ -1300,7 +1460,14 @@ export async function backfillHistoricalIRacePlanLinks(
 
       let detail: IRacePlanPlanningDetail
       try {
-        detail = await fetchPlanningDetailFn(planningId, apiKey)
+        detail = await fetchPlanningDetailWithRateLimitRetry({
+          planningId,
+          apiKey,
+          fetchPlanningDetailFn,
+          sleepFn,
+          maxRateLimitRetries,
+          maxRetryAfterMs,
+        })
       } catch (detailError: unknown) {
         if (detailError instanceof IRacePlanApiError && detailError.status === 404) {
           logger.warn(

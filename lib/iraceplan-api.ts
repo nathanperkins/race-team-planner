@@ -89,14 +89,46 @@ export type IRacePlanPlanningListItem = z.infer<typeof iraceplanPlanningListItem
 export type IRacePlanPlanningsResponse = z.infer<typeof iraceplanPlanningsResponseSchema>
 export type IRacePlanPlanningDetail = z.infer<typeof iraceplanPlanningDetailSchema>
 
+/**
+ * Parses an HTTP `Retry-After` header (delay-seconds or HTTP-date) into milliseconds.
+ * Returns `undefined` when missing, empty, or invalid; clamps past HTTP-dates to `0`.
+ */
+export function parseRetryAfterMs(
+  header: string | null | undefined,
+  nowMs = Date.now()
+): number | undefined {
+  const trimmed = header?.trim()
+  if (!trimmed) {
+    return undefined
+  }
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number.parseInt(trimmed, 10)
+    const ms = seconds * 1000
+    return Number.isFinite(ms) && ms >= 0 ? ms : undefined
+  }
+  if (/^[+-]?\d+(\.\d+)?$/.test(trimmed)) {
+    return undefined
+  }
+  const parsedMs = Date.parse(trimmed)
+  if (!Number.isFinite(parsedMs)) {
+    return undefined
+  }
+  return Math.max(0, parsedMs - nowMs)
+}
+
 export class IRacePlanApiError extends Error {
   readonly status?: number
+  readonly retryAfterMs?: number
   readonly isRateLimited: boolean
 
-  constructor(message: string, options?: { status?: number; cause?: unknown }) {
+  constructor(
+    message: string,
+    options?: { status?: number; retryAfterMs?: number; cause?: unknown }
+  ) {
     super(message, options?.cause !== undefined ? { cause: options.cause } : undefined)
     this.name = 'IRacePlanApiError'
     this.status = options?.status
+    this.retryAfterMs = options?.retryAfterMs
     this.isRateLimited = options?.status === 429
   }
 }
@@ -168,9 +200,13 @@ function buildHttpStatusError(status: number, retryAfterHeader: string | null): 
     })
   }
   if (status === 429) {
-    const retryAfter = retryAfterHeader?.trim()
-    const suffix = retryAfter && /^\d+$/.test(retryAfter) ? ` (retry after ${retryAfter}s)` : ''
-    return new IRacePlanApiError(`iRacePlan API rate-limited (HTTP 429)${suffix}`, { status })
+    const retryAfterMs = parseRetryAfterMs(retryAfterHeader)
+    const suffix =
+      retryAfterMs !== undefined ? ` (retry after ${Math.ceil(retryAfterMs / 1000)}s)` : ''
+    return new IRacePlanApiError(`iRacePlan API rate-limited (HTTP 429)${suffix}`, {
+      status,
+      retryAfterMs,
+    })
   }
   return new IRacePlanApiError(`iRacePlan API request failed (HTTP ${status})`, { status })
 }
@@ -194,10 +230,11 @@ async function requestIRacePlanJson(
     if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
       throw new IRacePlanApiError('iRacePlan API request timed out', { cause: error })
     }
-    throw new IRacePlanApiError(sanitizeIRacePlanError(error, apiKey), { cause: error })
+    throw new IRacePlanApiError(sanitizeIRacePlanError(error, apiKey))
   }
 
   if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
     throw buildHttpStatusError(response.status, response.headers?.get?.('retry-after') ?? null)
   }
 

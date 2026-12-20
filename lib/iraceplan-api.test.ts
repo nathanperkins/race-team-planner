@@ -12,6 +12,7 @@ import {
   buildIRacePlanPlanningUrl,
   fetchIRacePlanPlanningDetail,
   fetchIRacePlanPlannings,
+  parseRetryAfterMs,
   sanitizeIRacePlanError,
 } from './iraceplan-api'
 
@@ -52,6 +53,30 @@ describe('sanitizeIRacePlanError', () => {
     const err = new Error('The operation was aborted due to timeout')
     err.name = 'TimeoutError'
     expect(sanitizeIRacePlanError(err)).toBe('iRacePlan API request timed out')
+  })
+})
+
+describe('parseRetryAfterMs', () => {
+  const nowMs = Date.parse('2026-12-20T12:00:00Z')
+
+  it('parses integer delay-seconds values into milliseconds', () => {
+    expect(parseRetryAfterMs('60', nowMs)).toBe(60_000)
+    expect(parseRetryAfterMs('  5  ', nowMs)).toBe(5_000)
+    expect(parseRetryAfterMs('0', nowMs)).toBe(0)
+  })
+
+  it('parses future HTTP-dates into relative milliseconds and clamps past dates to 0', () => {
+    expect(parseRetryAfterMs('Sun, 20 Dec 2026 12:00:15 GMT', nowMs)).toBe(15_000)
+    expect(parseRetryAfterMs('Sun, 20 Dec 2026 11:59:30 GMT', nowMs)).toBe(0)
+  })
+
+  it('returns undefined for empty, missing, negative, or invalid values', () => {
+    expect(parseRetryAfterMs(null, nowMs)).toBeUndefined()
+    expect(parseRetryAfterMs(undefined, nowMs)).toBeUndefined()
+    expect(parseRetryAfterMs('', nowMs)).toBeUndefined()
+    expect(parseRetryAfterMs('   ', nowMs)).toBeUndefined()
+    expect(parseRetryAfterMs('not-a-date', nowMs)).toBeUndefined()
+    expect(parseRetryAfterMs('-10', nowMs)).toBeUndefined()
   })
 })
 
@@ -336,6 +361,7 @@ describe('fetchIRacePlanPlannings', () => {
     await expect(fetchIRacePlanPlannings(secret, fetch429)).rejects.toMatchObject({
       name: 'IRacePlanApiError',
       status: 429,
+      retryAfterMs: 60_000,
       isRateLimited: true,
       message: 'iRacePlan API rate-limited (HTTP 429) (retry after 60s)',
     })
@@ -366,7 +392,25 @@ describe('fetchIRacePlanPlannings', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(IRacePlanApiError)
       expect((error as Error).message).not.toContain(secret)
+      expect((error as Error).cause).toBeUndefined()
     }
+  })
+
+  it('cancels unread response bodies on non-OK HTTP responses', async () => {
+    const cancelSpy = vi.fn(async () => {})
+    const mockResponse = {
+      ok: false,
+      status: 503,
+      headers: new Headers(),
+      body: { cancel: cancelSpy },
+    } as unknown as Response
+    const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(mockResponse)
+
+    await expect(fetchIRacePlanPlannings('secret-token', mockFetch)).rejects.toMatchObject({
+      name: 'IRacePlanApiError',
+      status: 503,
+    })
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
   })
 })
 
