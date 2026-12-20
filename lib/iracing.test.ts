@@ -603,11 +603,16 @@ describe('getAccessToken coalescing', () => {
     const oauthDeferred = new Promise<Response>((resolve) => {
       resolveOAuth = resolve
     })
+    let resolveOAuthStarted!: () => void
+    const oauthStarted = new Promise<void>((resolve) => {
+      resolveOAuthStarted = resolve
+    })
 
     globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       if (url === 'https://oauth.iracing.com/oauth2/token') {
         oauthCalls += 1
+        resolveOAuthStarted()
         return oauthDeferred
       }
       if (url.includes('/data/carclass/get')) {
@@ -617,9 +622,11 @@ describe('getAccessToken coalescing', () => {
         })
       }
       if (url.includes('/data/member/get')) {
+        const parsed = new URL(url)
+        const custId = Number(parsed.searchParams.get('cust_ids'))
         return new Response(
           JSON.stringify({
-            members: [{ cust_id: 101, display_name: 'Driver', licenses: [] }],
+            members: [{ cust_id: custId, display_name: `Driver ${custId}`, licenses: [] }],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )
@@ -635,8 +642,8 @@ describe('getAccessToken coalescing', () => {
       iracing.fetchDriverStats(102),
     ])
 
-    // Flush microtasks so all three callers reach getAccessToken before resolving OAuth
-    await new Promise((r) => setTimeout(r, 10))
+    await oauthStarted
+    await Promise.resolve()
     expect(oauthCalls).toBe(1)
 
     resolveOAuth(
@@ -649,8 +656,8 @@ describe('getAccessToken coalescing', () => {
     const [carClasses, driver1, driver2] = await pending
     expect(oauthCalls).toBe(1)
     expect(carClasses).toEqual([{ carClassId: 1, name: 'GT3', shortName: 'GT3' }])
-    expect(driver1?.displayName).toBe('Driver')
-    expect(driver2?.displayName).toBe('Driver')
+    expect(driver1?.displayName).toBe('Driver 101')
+    expect(driver2?.displayName).toBe('Driver 102')
   })
 
   it('clears in-flight token promise after an OAuth failure so subsequent calls can retry', async () => {
@@ -2841,5 +2848,357 @@ describe('extractTrackCatalog & fetchTrackCatalog', () => {
 
     vi.stubEnv('IRACING_PASSWORD', '')
     await expect(fetchTrackCatalog()).rejects.toThrow(/Missing iRacing credentials/i)
+  })
+})
+
+describe('runtime validation seams', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    resetMockLogger()
+    vi.stubEnv('IRACING_CLIENT_ID', 'cid')
+    vi.stubEnv('IRACING_CLIENT_SECRET', 'csecret')
+    vi.stubEnv('IRACING_USERNAME', 'driver@example.com')
+    vi.stubEnv('IRACING_PASSWORD', 'pw')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('validates OAuth responses, does not cache expires_in=0 tokens, sanitizes error logs, and parses rate limits', async () => {
+    let oauthCalls = 0
+    const modeQueue: Array<'empty' | 'whitespace' | 'zero-expiry' | 'rate-limit' | 'bad-json'> = [
+      'empty',
+      'whitespace',
+      'zero-expiry',
+      'zero-expiry',
+      'rate-limit',
+      'bad-json',
+    ]
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        expect(init?.redirect).toBe('error')
+        const mode = modeQueue[oauthCalls]
+        oauthCalls += 1
+        if (mode === 'empty') return jsonResponse({ access_token: '' })
+        if (mode === 'whitespace') return jsonResponse({ access_token: '   ' })
+        if (mode === 'zero-expiry')
+          return jsonResponse({ access_token: 'tok-ephemeral', expires_in: 0 })
+        if (mode === 'rate-limit') {
+          return new Response(
+            JSON.stringify({
+              error: 'unauthorized_client',
+              error_description: 'rate limit hit\nplease retry after 45 seconds',
+            }),
+            { status: 400, statusText: 'Bad Request' }
+          )
+        }
+        return new Response('line1\nline2\u0007' + 'x'.repeat(250), {
+          status: 500,
+          statusText: 'Internal Server Error',
+        })
+      })
+    )
+
+    const { fetchAccessToken, getAccessToken } = await import('./iracing/client')
+
+    expect(await fetchAccessToken('cid', 'csecret', 'u', 'p')).toBeNull()
+    expect(await fetchAccessToken('cid', 'csecret', 'u', 'p')).toBeNull()
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ issuePaths: ['access_token'] }),
+      'iRacing OAuth response failed schema validation'
+    )
+
+    // expires_in: 0 returns token without caching for 3600s
+    expect(await getAccessToken()).toBe('tok-ephemeral')
+    expect(await getAccessToken()).toBe('tok-ephemeral')
+    expect(oauthCalls).toBe(4)
+
+    // Rate limit parsed from non-OK OAuth JSON
+    resetMockLogger()
+    expect(await fetchAccessToken('cid', 'csecret', 'u', 'p')).toBeNull()
+    expect(mockLogger.error).toHaveBeenCalledWith({ retryAfterSeconds: '45' }, 'RATE LIMITED')
+
+    // Malformed non-OK body truncated & stripped of control chars
+    resetMockLogger()
+    expect(await fetchAccessToken('cid', 'csecret', 'u', 'p')).toBeNull()
+    const logCall = mockLogger.error.mock.calls.find((c) => c[1] === 'iRacing OAuth failed')
+    expect(logCall).toBeDefined()
+    const loggedText = (logCall?.[0] as { errorText: string }).errorText
+    expect(loggedText.length).toBeLessThanOrEqual(200)
+    expect(loggedText).not.toMatch(/[\n\u0007]/)
+  })
+
+  it('rejects non-/data/ endpoints and malformed/falsy link values in fetchFromIRacing', async () => {
+    const responses: unknown[] = [
+      { link: 123 },
+      { link: '' },
+      { link: false },
+      { link: 0 },
+      { link: '   ' },
+      { link: null, payload: 'direct' },
+    ]
+    let idx = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(responses[idx++]))
+    )
+
+    const { fetchFromIRacing } = await import('./iracing/client')
+
+    await expect(fetchFromIRacing('/oauth2/token', 'tok')).rejects.toThrow('must start with /data/')
+    await expect(fetchFromIRacing('https://evil.example/data/x', 'tok')).rejects.toThrow(
+      'must start with /data/'
+    )
+    await expect(fetchFromIRacing('/data/../secret', 'tok')).rejects.toThrow(
+      'must start with /data/'
+    )
+
+    for (let i = 0; i < 5; i += 1) {
+      await expect(fetchFromIRacing('/data/carclass/get', 'tok')).rejects.toThrow(
+        'Invalid iRacing data link URL'
+      )
+    }
+
+    // Explicit null link is treated as absent link and returned directly
+    await expect(fetchFromIRacing('/data/carclass/get', 'tok')).resolves.toEqual({
+      link: null,
+      payload: 'direct',
+    })
+  })
+
+  it('validates car classes, team info, team members, and driver stats per-item with safe warnings', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        if (url === 'https://oauth.iracing.com/oauth2/token') {
+          return jsonResponse({ access_token: 'tok-catalog', expires_in: 3600 })
+        }
+        if (url === 'https://members-ng.iracing.com/data/carclass/get') {
+          return jsonResponse([
+            { car_class_id: 1, name: 'GT3', short_name: 'GT3' },
+            { car_class_id: 'bad', name: 'Broken' },
+          ])
+        }
+        if (url.includes('/data/team/get?team_id=-330963&include_licenses=true')) {
+          return jsonResponse({
+            team_name: 'Apex',
+            owner_display_name: 'Owner',
+            roster: [
+              { cust_id: 10, display_name: 'Alice', owner: true },
+              { cust_id: 11, display_name: null, name: 'Bob' },
+              { cust_id: 12 },
+              { cust_id: 0, display_name: 'Bad' },
+            ],
+          })
+        }
+        if (url.includes('/data/team/get?team_id=-404000&include_licenses=true')) {
+          return jsonResponse({ roster: null })
+        }
+        if (url.includes('/data/team/get?team_id=-330963')) {
+          return jsonResponse({ team_id: -330963, team_name: 'Apex' })
+        }
+        if (url.includes('/data/team/get?team_id=-999999')) {
+          return jsonResponse({ team_id: 0, team_name: 'Invalid Zero' })
+        }
+        if (url.includes('/data/member/get?cust_ids=101')) {
+          return jsonResponse({
+            members: [
+              {
+                cust_id: 101,
+                display_name: 'Driver',
+                licenses: [
+                  {
+                    category_id: 5,
+                    category_name: 'Sports Car',
+                    license_level: 19,
+                    safety_rating: 3.5,
+                    cpi: null,
+                    irating: null,
+                    color: '0153db',
+                    group_name: 'Class A',
+                    group_id: 5,
+                  },
+                ],
+              },
+            ],
+          })
+        }
+        if (url.includes('/data/member/get?cust_ids=999')) {
+          return jsonResponse({ members: [{ cust_id: 0, display_name: 'Bad' }] })
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`)
+      })
+    )
+
+    const { fetchCarClasses, fetchDriverStats, fetchTeamInfo, fetchTeamMembers } =
+      await import('./iracing')
+
+    // Car classes mixed valid/invalid
+    expect(await fetchCarClasses()).toEqual([{ carClassId: 1, name: 'GT3', shortName: 'GT3' }])
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ skippedCount: 1 }),
+      'Skipped malformed iRacing car class entries'
+    )
+
+    // Team info negative ID accepted, team_id=0 rejected
+    expect(await fetchTeamInfo(-330963)).toEqual({ teamId: -330963, teamName: 'Apex' })
+    resetMockLogger()
+    expect(await fetchTeamInfo(-999999)).toBeNull()
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: -999999, issuePaths: ['team_id'] }),
+      'Invalid iRacing team info payload'
+    )
+
+    // Team members roster: null and mixed valid/invalid
+    expect(await fetchTeamMembers(-404000)).toEqual([])
+    resetMockLogger()
+    expect(await fetchTeamMembers(-330963)).toEqual([
+      {
+        custId: 10,
+        displayName: 'Alice',
+        teamName: 'Apex',
+        ownerName: 'Owner',
+        owner: true,
+        admin: false,
+      },
+      {
+        custId: 11,
+        displayName: 'Bob',
+        teamName: 'Apex',
+        ownerName: 'Owner',
+        owner: false,
+        admin: false,
+      },
+      {
+        custId: 12,
+        displayName: 'Member 12',
+        teamName: 'Apex',
+        ownerName: 'Owner',
+        owner: false,
+        admin: false,
+      },
+    ])
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: -330963, skippedCount: 1, issuePaths: ['cust_id'] }),
+      'Skipped malformed iRacing team member entries'
+    )
+
+    // Driver stats nullish non-essential license fields accepted, invalid member warns
+    const stats = await fetchDriverStats(101)
+    expect(stats?.licenses.sports_car.irating).toBe(0)
+    expect(stats?.licenses.sports_car.proPromotable).toBe(false)
+    resetMockLogger()
+    expect(await fetchDriverStats(999)).toBeNull()
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ custId: 999, issuePaths: ['members.0.cust_id'] }),
+      'Invalid iRacing member payload'
+    )
+  })
+
+  it('validates car classes non-array returns empty array with warning', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        if (String(input) === 'https://oauth.iracing.com/oauth2/token') {
+          return jsonResponse({ access_token: 'tok-cc', expires_in: 3600 })
+        }
+        return jsonResponse({ unexpected: true })
+      })
+    )
+
+    const { fetchCarClasses } = await import('./iracing')
+    expect(await fetchCarClasses()).toEqual([])
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      'Unexpected iRacing car classes response: expected array'
+    )
+  })
+
+  it('validates seasons and individual schedule weeks in fetchSpecialEvents and preserves null ruleset on non-string car_ruleset', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        if (url === 'https://oauth.iracing.com/oauth2/token') {
+          return jsonResponse({ access_token: 'tok-ev', expires_in: 3600 })
+        }
+        return jsonResponse([
+          {}, // malformed empty season
+          {
+            series_id: 444,
+            season_id: 5100,
+            season_name: 'Endurance Series',
+            driver_changes: true,
+            car_ruleset: 12345,
+            schedules: [
+              { race_week_num: 0 }, // malformed week (missing start_date)
+              {
+                race_week_num: 1,
+                start_date: '2099-01-01T00:00:00Z',
+                week_end_time: '2099-01-08T00:00:00Z',
+                race_time_limit: 120,
+                track: { track_id: 192, track_name: 'Daytona' },
+              },
+            ],
+          },
+        ])
+      })
+    )
+
+    const { fetchSpecialEvents } = await import('./iracing')
+    const events = await fetchSpecialEvents()
+    expect(events).toHaveLength(1)
+    expect(events[0].track).toBe('Daytona')
+    expect(events[0].sportingRuleset).toBeNull()
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ skippedCount: 1 }),
+      'Skipped malformed iRacing season entries'
+    )
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ skippedCount: 1, issuePaths: ['start_date'] }),
+      'Skipped malformed iRacing season schedule weeks'
+    )
+  })
+
+  it('accepts unwrapped searchSeriesResults envelopes and rejects empty/null/invalid chunk_info envelopes', async () => {
+    const payloads: unknown[] = [
+      { success: true, chunk_info: { num_chunks: 0, rows: 0, chunk_file_names: [] } },
+      { success: true, chunk_info: {} },
+      {},
+      { data: null },
+    ]
+    let idx = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        if (String(input) === 'https://oauth.iracing.com/oauth2/token') {
+          return jsonResponse({ access_token: 'tok-search', expires_in: 3600 })
+        }
+        return jsonResponse(payloads[idx++])
+      })
+    )
+
+    const { searchSeriesResults } = await import('./iracing')
+    const params = {
+      seriesId: 444,
+      startRangeBegin: '2026-01-01T00:00:00Z',
+      startRangeEnd: '2026-01-02T00:00:00Z',
+    }
+
+    await expect(searchSeriesResults(params)).resolves.toEqual([])
+    await expect(searchSeriesResults(params)).rejects.toThrow(
+      'Invalid iRacing series results search response'
+    )
+    await expect(searchSeriesResults(params)).rejects.toThrow(
+      'Invalid iRacing series results search response'
+    )
+    await expect(searchSeriesResults(params)).rejects.toThrow(
+      'Invalid iRacing series results search response'
+    )
   })
 })
