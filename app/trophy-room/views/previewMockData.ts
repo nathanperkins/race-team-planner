@@ -1,5 +1,5 @@
 import type { TrophyDriverInput } from '@/lib/trophy-utils'
-import type { SerializedTrophyRaceResult } from '../TrophyRoomClient'
+import type { SerializedTrophyRaceResult } from '../types'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
