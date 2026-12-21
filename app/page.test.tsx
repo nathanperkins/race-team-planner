@@ -54,6 +54,7 @@ vi.mock('@/components/FormattedDate', () => ({
 }))
 
 import { auth } from '@/lib/auth'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { UserRole } from '@/lib/generated/prisma/enums'
 import {
   PINNED_EVENTS_DISMISSED_STORAGE_KEY,
@@ -61,8 +62,39 @@ import {
 } from '@/lib/pinned-events'
 import prisma from '@/lib/prisma'
 import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
-import { mockResolvedPartial, mockResolvedPartialOnce } from '@/lib/test-helpers/prisma-mock'
+import {
+  mockResolvedPartialOnce,
+  mockResolvedPayload,
+  mockResolvedPayloadOnce,
+} from '@/lib/test-helpers/prisma-mock'
 import HomePage from './page'
+
+type HomeRegistrationPayload = Prisma.RegistrationGetPayload<{
+  include: {
+    carClass: true
+    team: true
+    raceTeam: {
+      include: {
+        registrations: {
+          include: { user: true; manualDriver: true }
+        }
+      }
+    }
+    race: { include: { event: true } }
+  }
+}>
+
+type HomeEventPayload = Prisma.EventGetPayload<{
+  include: { races: { include: { registrations: true } } }
+}>
+
+type HomeRaceResultPayload = Prisma.RaceResultGetPayload<{
+  include: { drivers: true }
+}>
+
+type HomeRaceResultDriverPayload = Prisma.RaceResultDriverGetPayload<{
+  include: { raceResult: true }
+}>
 
 describe('HomePage (Pit Wall)', () => {
   const aliceSession = makeSession({
@@ -166,7 +198,7 @@ describe('HomePage (Pit Wall)', () => {
   it('renders populated Next Up hero, schedule with overlaps, open signups, two-step honors, and HoF standing', async () => {
     asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    mockResolvedPartial(prisma.registration.findMany, [
+    mockResolvedPayload<HomeRegistrationPayload[]>(prisma.registration.findMany, [
       makeSebringRegistration(),
       {
         id: 'reg-atlanta',
@@ -192,7 +224,7 @@ describe('HomePage (Pit Wall)', () => {
       },
     ])
 
-    mockResolvedPartial(prisma.event.findMany, [
+    mockResolvedPayload<HomeEventPayload[]>(prisma.event.findMany, [
       {
         id: 'evt-sebring',
         name: 'Sebring 12hr',
@@ -254,7 +286,7 @@ describe('HomePage (Pit Wall)', () => {
       },
     ])
     // Step 2: hydrate only the trophy-eligible IDs (no drivers.user join)
-    mockResolvedPartialOnce(prisma.raceResult.findMany, [
+    mockResolvedPayloadOnce<HomeRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         id: 'rr-daytona',
         subsessionId: 88001,
@@ -277,7 +309,7 @@ describe('HomePage (Pit Wall)', () => {
       },
     ])
 
-    mockResolvedPartial(prisma.raceResultDriver.findMany, [
+    mockResolvedPayload<HomeRaceResultDriverPayload[]>(prisma.raceResultDriver.findMany, [
       {
         userId: 'user-alice',
         raceResultId: 'rr-daytona',
@@ -382,7 +414,9 @@ describe('HomePage (Pit Wall)', () => {
       })
     )
 
-    mockResolvedPartial(prisma.registration.findMany, [makeSebringRegistration()])
+    mockResolvedPayload<HomeRegistrationPayload[]>(prisma.registration.findMany, [
+      makeSebringRegistration(),
+    ])
     vi.mocked(prisma.event.findMany).mockResolvedValue([])
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
     vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
@@ -400,7 +434,7 @@ describe('HomePage (Pit Wall)', () => {
   it('renders unassigned Next Up Pit Box (Awaiting Team Placement / Open) when no team is assigned', async () => {
     asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    mockResolvedPartial(prisma.registration.findMany, [
+    mockResolvedPayload<HomeRegistrationPayload[]>(prisma.registration.findMany, [
       {
         ...makeSebringRegistration(),
         teamId: null,
@@ -426,7 +460,7 @@ describe('HomePage (Pit Wall)', () => {
     asAuthMock(auth).mockResolvedValue(aliceSession)
 
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
-    mockResolvedPartial(prisma.event.findMany, [
+    mockResolvedPayload<HomeEventPayload[]>(prisma.event.findMany, [
       {
         id: 'evt-watkins',
         name: 'Watkins Glen 6hr',
@@ -627,7 +661,9 @@ describe('HomePage (Pit Wall)', () => {
   it('renders Pinned Events strip above Next Up in chronological order, supports dismissal, and omits strip when all dismissed', async () => {
     asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    mockResolvedPartial(prisma.registration.findMany, [makeSebringRegistration()])
+    mockResolvedPayload<HomeRegistrationPayload[]>(prisma.registration.findMany, [
+      makeSebringRegistration(),
+    ])
     vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
     vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
 
@@ -673,8 +709,8 @@ describe('HomePage (Pit Wall)', () => {
       ],
     }
 
-    mockResolvedPartialOnce(prisma.event.findMany, [sebringPinned, monzaPinned])
-    mockResolvedPartialOnce(prisma.event.findMany, [monzaPinned, sebringPinned])
+    mockResolvedPayloadOnce<HomeEventPayload[]>(prisma.event.findMany, [sebringPinned, monzaPinned])
+    mockResolvedPayloadOnce<HomeEventPayload[]>(prisma.event.findMany, [monzaPinned, sebringPinned])
 
     const ui = await HomePage()
     render(ui)

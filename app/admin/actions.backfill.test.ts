@@ -4,9 +4,17 @@ import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
 import { GuildMembershipStatus } from '@/lib/discord'
 import type * as DiscordModule from '@/lib/discord'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { UserRole } from '@/lib/generated/prisma/enums'
 import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
-import { mockResolvedPartial } from '@/lib/test-helpers/prisma-mock'
+import { mockResolvedPartial, mockResolvedPayload } from '@/lib/test-helpers/prisma-mock'
+
+type AccountWithUser = Omit<
+  Prisma.AccountGetPayload<{ include: { user: true } }>,
+  'providerAccountId'
+> & {
+  providerAccountId: string | null
+}
 
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -77,7 +85,7 @@ describe('backfillDiscordNicknamesAction', () => {
   })
 
   it('batches DB updates in a single transaction for users with outdated names', async () => {
-    mockResolvedPartial(prisma.account.findMany, [
+    mockResolvedPayload<AccountWithUser[]>(prisma.account.findMany, [
       { providerAccountId: 'discord-1', userId: 'user-1', user: { name: 'OldName' } },
       { providerAccountId: 'discord-2', userId: 'user-2', user: { name: null } },
       { providerAccountId: 'discord-3', userId: 'user-3', user: { name: 'RacerThree' } },
@@ -107,7 +115,7 @@ describe('backfillDiscordNicknamesAction', () => {
   })
 
   it('skips users whose name already matches their server nickname', async () => {
-    mockResolvedPartial(prisma.account.findMany, [
+    mockResolvedPayload<AccountWithUser[]>(prisma.account.findMany, [
       { providerAccountId: 'discord-1', userId: 'user-1', user: { name: 'RacerNick' } },
     ])
 
@@ -127,7 +135,7 @@ describe('backfillDiscordNicknamesAction', () => {
   })
 
   it('skips accounts with no providerAccountId', async () => {
-    mockResolvedPartial(prisma.account.findMany, [
+    mockResolvedPayload<AccountWithUser[]>(prisma.account.findMany, [
       { providerAccountId: null, userId: 'user-1', user: { name: 'SomeName' } },
     ])
 
@@ -144,7 +152,7 @@ describe('backfillDiscordNicknamesAction', () => {
   })
 
   it('counts failures when checkGuildMembership throws', async () => {
-    mockResolvedPartial(prisma.account.findMany, [
+    mockResolvedPayload<AccountWithUser[]>(prisma.account.findMany, [
       { providerAccountId: 'discord-1', userId: 'user-1', user: { name: 'SomeName' } },
     ])
 
@@ -161,7 +169,7 @@ describe('backfillDiscordNicknamesAction', () => {
   })
 
   it('does not call $transaction when no users need updating', async () => {
-    mockResolvedPartial(prisma.account.findMany, [
+    mockResolvedPayload<AccountWithUser[]>(prisma.account.findMany, [
       { providerAccountId: 'discord-1', userId: 'user-1', user: { name: 'SomeName' } },
     ])
 

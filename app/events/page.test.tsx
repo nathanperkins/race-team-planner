@@ -3,11 +3,25 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { computeEventHorizonCutoff } from '@/lib/event-horizon'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { UserRole } from '@/lib/generated/prisma/enums'
 import type * as QueriesModule from '@/lib/queries'
 import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
-import { mockResolvedPartial, mockResolvedPartialOnce } from '@/lib/test-helpers/prisma-mock'
+import {
+  mockResolvedPartial,
+  mockResolvedPartialOnce,
+  mockResolvedPayload,
+  mockResolvedPayloadOnce,
+} from '@/lib/test-helpers/prisma-mock'
 import EventsPage from './page'
+
+type UserWithStats = Prisma.UserGetPayload<{ include: { racerStats: true } }>
+type EventWithRacesPayload = Prisma.EventGetPayload<{
+  include: {
+    carClasses: true
+    races: { include: { registrations: true } }
+  }
+}>
 
 const mockEventFilters = vi.fn()
 const mockEventsClient = vi.fn()
@@ -129,7 +143,7 @@ describe('EventsPage sorting integration', () => {
       })
     )
 
-    mockResolvedPartial(prisma.user.findUnique, {
+    mockResolvedPayload<UserWithStats | null>(prisma.user.findUnique, {
       id: 'user-1',
       iracingCustomerId: null,
       racerStats: [],
@@ -138,7 +152,7 @@ describe('EventsPage sorting integration', () => {
     vi.mocked(prisma.team.findMany).mockResolvedValue([])
     vi.mocked(prisma.carClass.findMany).mockResolvedValue([])
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
-    mockResolvedPartial(prisma.event.findMany, [
+    mockResolvedPayload<EventWithRacesPayload[]>(prisma.event.findMany, [
       makeDbEvent({
         id: 'ev-w1',
         name: 'Early Endurance - 2026 Season 4 - Week 12',
@@ -323,7 +337,7 @@ describe('EventsPage sorting integration', () => {
     }
 
     vi.mocked(prisma.event.findMany).mockResolvedValueOnce([]) // filtered query returns 0 matches
-    mockResolvedPartialOnce(prisma.event.findMany, [pinnedEvent]) // filter-independent pinned query
+    mockResolvedPayloadOnce<EventWithRacesPayload[]>(prisma.event.findMany, [pinnedEvent]) // filter-independent pinned query
     vi.mocked(prisma.event.findMany).mockResolvedValueOnce([]) // beyond-horizon rows query
 
     const jsx = await EventsPage({
@@ -357,7 +371,7 @@ describe('EventsPage sorting integration', () => {
     vi.setSystemTime(fixedNow)
 
     const prisma = (await import('@/lib/prisma')).default
-    mockResolvedPartial(prisma.user.findUnique, {
+    mockResolvedPayload<UserWithStats | null>(prisma.user.findUnique, {
       id: 'user-1',
       iracingCustomerId: null,
       racerStats: [{ categoryId: 5, groupName: 'Class B' }],
@@ -369,7 +383,7 @@ describe('EventsPage sorting integration', () => {
     const in50Days = new Date('2027-02-03T12:00:00Z')
     const in80Days = new Date('2027-03-05T12:00:00Z')
 
-    mockResolvedPartialOnce(prisma.event.findMany, [
+    mockResolvedPayloadOnce<EventWithRacesPayload[]>(prisma.event.findMany, [
       makeDbEvent({
         id: 'ev-near',
         name: 'Near GT3 Sprint',

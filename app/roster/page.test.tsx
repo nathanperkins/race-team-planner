@@ -1,10 +1,20 @@
 import React from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { RegistrationOutcome, UserRole } from '@/lib/generated/prisma/enums'
 import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
-import { mockResolvedPartial } from '@/lib/test-helpers/prisma-mock'
+import { mockResolvedPayload } from '@/lib/test-helpers/prisma-mock'
 import RosterPage from './page'
+
+type RosterUserPayload = Prisma.UserGetPayload<{
+  include: {
+    racerStats: true
+    registrations: { include: { race: true } }
+    raceResultDrivers: { include: { raceResult: true } }
+    teams: true
+  }
+}>
 
 vi.mock('next/navigation', () => ({
   redirect: vi.fn(),
@@ -64,7 +74,7 @@ describe('RosterPage', () => {
       })
     )
 
-    mockResolvedPartial(prisma.user.findMany, [
+    mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
       {
         id: 'u1',
         name: 'Sim Racer',
@@ -191,7 +201,7 @@ describe('RosterPage', () => {
       })
     )
 
-    mockResolvedPartial(prisma.user.findMany, [
+    mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
       {
         id: 'u2',
         name: 'Another Racer',
@@ -221,7 +231,7 @@ describe('RosterPage', () => {
       })
     )
 
-    mockResolvedPartial(prisma.user.findMany, [
+    mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
       {
         id: 'u1',
         name: 'Sim Racer',
@@ -275,7 +285,7 @@ describe('RosterPage', () => {
       })
     )
 
-    mockResolvedPartial(prisma.user.findMany, [
+    mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
       {
         id: 'u-reg-only',
         name: 'Alpha RegOnly',
@@ -343,7 +353,7 @@ describe('RosterPage', () => {
         })
       )
 
-      mockResolvedPartial(prisma.user.findMany, [
+      mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
         {
           id: 'u-1',
           name: 'Driver One',

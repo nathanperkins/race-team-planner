@@ -1,13 +1,51 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import {
   ParticipationQualification,
   RaceResultSource,
   ResultsSyncStatus,
 } from '@/lib/generated/prisma/enums'
 import { getRollingCutoffDate } from '@/lib/results-timeframe-utils'
-import { mockResolvedPartial, mockResolvedPartialOnce } from '@/lib/test-helpers/prisma-mock'
+import { mockResolvedPayload, mockResolvedPayloadOnce } from '@/lib/test-helpers/prisma-mock'
 import { LicenseLevel } from '@/lib/utils'
 import { loadDriverHubData } from '@/lib/driver-hub-data'
+
+type DriverHubUserPayload = Prisma.UserGetPayload<{ include: { racerStats: true } }>
+type DriverHubUpcomingRegPayload = Prisma.RegistrationGetPayload<{
+  include: {
+    carClass: true
+    team: {
+      include: {
+        _count: { select: { teamMembers: true } }
+        teamMembers: true
+      }
+    }
+    raceTeam: {
+      include: {
+        registrations: { include: { user: true; manualDriver: true } }
+      }
+    }
+    race: {
+      include: {
+        event: { include: { carClasses: true; races: true } }
+      }
+    }
+  }
+}>
+type DriverHubRaceResultDriverPayload = Prisma.RaceResultDriverGetPayload<{
+  include: {
+    raceResult: {
+      include: {
+        team: true
+        carClass: true
+        drivers: { include: { user: true } }
+      }
+    }
+  }
+}>
+type DriverHubEventPayload = Prisma.EventGetPayload<{
+  include: { races: { include: { registrations: true } } }
+}>
 
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -55,7 +93,7 @@ describe('loadDriverHubData', () => {
   it('splits upcoming/completed queries with O(1) teamMembers, slims HoF query without User/RacerStats joins, enforces non-PII selects and strict own-profile editability', async () => {
     const prisma = (await import('@/lib/prisma')).default
 
-    mockResolvedPartial(prisma.user.findUnique, {
+    mockResolvedPayload<DriverHubUserPayload | null>(prisma.user.findUnique, {
       id: 'user-alice',
       name: 'Alice',
       image: 'https://cdn.discordapp.com/avatars/123/alice.png',
@@ -74,7 +112,7 @@ describe('loadDriverHubData', () => {
     })
 
     // 1st registration.findMany = upcoming (gt: now); 2nd = completed (lte: now)
-    mockResolvedPartialOnce(prisma.registration.findMany, [
+    mockResolvedPayloadOnce<DriverHubUpcomingRegPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-upcoming',
         raceId: 'race-up-1',
@@ -136,7 +174,7 @@ describe('loadDriverHubData', () => {
     vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([])
 
     // 1st raceResultDriver.findMany = target driver participations; 2nd = slim rolling 1y HoF
-    mockResolvedPartialOnce(prisma.raceResultDriver.findMany, [
+    mockResolvedPayloadOnce<DriverHubRaceResultDriverPayload[]>(prisma.raceResultDriver.findMany, [
       {
         id: 'rrd-1',
         custId: 1001,
@@ -195,7 +233,7 @@ describe('loadDriverHubData', () => {
         },
       },
     ])
-    mockResolvedPartialOnce(prisma.raceResultDriver.findMany, [
+    mockResolvedPayloadOnce<DriverHubRaceResultDriverPayload[]>(prisma.raceResultDriver.findMany, [
       {
         userId: 'user-alice',
         raceResultId: 'rr-1',
@@ -237,6 +275,7 @@ describe('loadDriverHubData', () => {
 
     // Verify user query never selects PII (email, accounts)
     const userQueryArg = vi.mocked(prisma.user.findUnique).mock.calls[0]?.[0]
+    expect(userQueryArg?.select).toBeDefined()
     expect(userQueryArg?.select).not.toHaveProperty('email')
     expect(userQueryArg?.select).not.toHaveProperty('accounts')
 
@@ -264,6 +303,7 @@ describe('loadDriverHubData', () => {
       userId: 'user-alice',
       race: { endTime: { lte: NOW } },
     })
+    expect(completedRegQuery?.select).toBeDefined()
     expect(completedRegQuery?.select).not.toHaveProperty('raceTeam')
 
     // Verify slim HoF query filters countsForParticipation + rolling 1y cutoff without User/RacerStats joins
@@ -305,7 +345,7 @@ describe('loadDriverHubData', () => {
   it('fetches and formats active pinned events in chronological order on own Driver Hub while skipping the query on teammate hubs', async () => {
     const prisma = (await import('@/lib/prisma')).default
 
-    mockResolvedPartial(prisma.user.findUnique, {
+    mockResolvedPayload<DriverHubUserPayload | null>(prisma.user.findUnique, {
       id: 'user-alice',
       name: 'Alice',
       image: null,
@@ -360,7 +400,10 @@ describe('loadDriverHubData', () => {
       ],
     }
 
-    mockResolvedPartialOnce(prisma.event.findMany, [monzaLater, sebringSooner])
+    mockResolvedPayloadOnce<DriverHubEventPayload[]>(prisma.event.findMany, [
+      monzaLater,
+      sebringSooner,
+    ])
 
     const ownData = await loadDriverHubData({
       targetUserId: 'user-alice',
@@ -438,7 +481,7 @@ describe('loadDriverHubData', () => {
   it('handles iracingCustomerId: null cleanly without custId: null filter on race results or upcoming teamMembers', async () => {
     const prisma = (await import('@/lib/prisma')).default
 
-    mockResolvedPartial(prisma.user.findUnique, {
+    mockResolvedPayload<DriverHubUserPayload | null>(prisma.user.findUnique, {
       id: 'user-no-cid',
       name: 'No CustId Driver',
       image: null,

@@ -2,11 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { deleteTeam, getTeams, setTeamRequiredForOnboarding, syncTeamMembers } from './actions'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { UserRole } from '@/lib/generated/prisma/enums'
 import { syncSingleTeamMembers } from '@/lib/services/sync-service'
 import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
-import { mockResolvedPartial } from '@/lib/test-helpers/prisma-mock'
+import { mockResolvedPartial, mockResolvedPayload } from '@/lib/test-helpers/prisma-mock'
 import { revalidatePath } from 'next/cache'
+
+type TeamWithMembers = Prisma.TeamGetPayload<{
+  include: { teamMembers: { select: { id: true } } }
+}>
 
 // Mock dependencies
 vi.mock('@/lib/prisma', () => ({
@@ -125,7 +130,7 @@ describe('getTeams', () => {
     )
     mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
     const now = new Date('2026-01-01T00:00:00Z')
-    mockResolvedPartial(prisma.team.findMany, [
+    mockResolvedPayload<TeamWithMembers[]>(prisma.team.findMany, [
       {
         id: 'team-1',
         name: 'SRG GT3',
