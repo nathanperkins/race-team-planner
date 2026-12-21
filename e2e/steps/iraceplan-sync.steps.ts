@@ -16,11 +16,12 @@ import {
   type IRacePlanSyncDb,
   type SyncUpcomingIRacePlanResult,
 } from '../../lib/services/iraceplan-sync-service'
+import { SEED_IDS } from '@/prisma/seed/ids'
 import { restoreE2eDatabaseState, snapshotEventRaceTeamIRacePlanUrls } from './e2e-db'
 
 const { Given, When, Then, After } = createBdd()
 
-const SEEDED_UPCOMING_EVENT_ID = 'cmk4taiyi0000kko837utrgwg'
+const SEEDED_UPCOMING_EVENT_ID = SEED_IDS.events.sebringUpcoming
 const UPCOMING_NOW = new Date('2026-07-17T00:00:00Z')
 const BACKFILL_NOW = new Date('2026-06-01T00:00:00Z')
 const MANUAL_EXISTING_URL = 'https://iraceplan.com/plannings/1111'
@@ -341,10 +342,10 @@ Given(
         raceTeamId: 'rt-empty',
         iracePlanUrl: null,
         team: {
-          id: 'team-red',
+          id: SEED_IDS.teams.red,
           name: 'SRG Red',
           alias: 'Red',
-          iracingTeamId: -330961,
+          iracingTeamId: SEED_IDS.iracingTeamIds.red,
           isManualPlaceholder: false,
         },
       }),

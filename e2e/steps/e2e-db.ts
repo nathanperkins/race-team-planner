@@ -1,5 +1,6 @@
 import { config as loadDotenv } from 'dotenv'
 import { Client } from 'pg'
+import { SEED_IDS } from '@/prisma/seed/ids'
 import { CURRENT_EXPECTATIONS_VERSION } from '../../lib/config'
 
 export const E2E_USER_IDS = {
@@ -524,8 +525,9 @@ export async function temporarilyConfigureDriverHubReadinessWarnings(): Promise<
         SELECT j."A", j."B"
         FROM "_TeamToTeamMember" j
         INNER JOIN "TeamMember" tm ON tm."id" = j."B"
-        WHERE j."A" = 'team_red' AND tm."custId" = 100001
-      `
+        WHERE j."A" = $1 AND tm."custId" = $2
+      `,
+      [SEED_IDS.teams.red, SEED_IDS.iracingCustIds.alice]
     )
     const removedLink = memberLinkResult.rows[0] ?? null
     if (removedLink) {
@@ -539,22 +541,24 @@ export async function temporarilyConfigureDriverHubReadinessWarnings(): Promise<
       `
         SELECT "id", "licenseGroup"
         FROM "Event"
-        WHERE "id" = 'seed_event_atlanta_6hr'
-      `
+        WHERE "id" = $1
+      `,
+      [SEED_IDS.events.atlantaUpcoming]
     )
     const atlantaEvent = eventResult.rows[0] ?? null
     if (atlantaEvent) {
-      await client.query(
-        `UPDATE "Event" SET "licenseGroup" = 5 WHERE "id" = 'seed_event_atlanta_6hr'`
-      )
+      await client.query(`UPDATE "Event" SET "licenseGroup" = 5 WHERE "id" = $1`, [
+        SEED_IDS.events.atlantaUpcoming,
+      ])
     }
 
     const statsResult = await client.query<RacerStatsSnapshotRow>(
       `
         SELECT "id", "licenseGroup", "groupName", "safetyRating"
         FROM "RacerStats"
-        WHERE "userId" = 'user_alice'
-      `
+        WHERE "userId" = $1
+      `,
+      [SEED_IDS.users.alice]
     )
     const aliceStats = statsResult.rows
     if (aliceStats.length > 0) {
@@ -564,8 +568,9 @@ export async function temporarilyConfigureDriverHubReadinessWarnings(): Promise<
           SET "licenseGroup" = 4,
               "groupName" = 'Class B',
               "safetyRating" = 1.25
-          WHERE "userId" = 'user_alice'
-        `
+          WHERE "userId" = $1
+        `,
+        [SEED_IDS.users.alice]
       )
     }
 

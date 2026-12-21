@@ -8,7 +8,19 @@
  * Run with: npm run test:integration
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PrismaClient } from '@/lib/generated/prisma/client'
+import type { Prisma, PrismaClient } from '@/lib/generated/prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
+import {
+  type EventFactoryInput,
+  type RaceFactoryInput,
+  buildEventCreateInput,
+  buildRaceCreateInput,
+  createCarClass,
+  createRaceTeam,
+  createRegistration,
+  createTeam,
+  createUser,
+} from '@/prisma/seed/factories'
 import { createTestPrisma, truncateAll } from './test-db'
 import {
   loadRaceAssignmentData,
@@ -75,59 +87,70 @@ afterAll(async () => {
 // Seed helpers
 // ---------------------------------------------------------------------------
 
-async function seedEvent(overrides: Record<string, unknown> = {}) {
+async function seedEvent(
+  overrides: EventFactoryInput &
+    Pick<
+      Prisma.EventCreateInput,
+      'discordTeamsThreadId' | 'discordMainMessageId' | 'discordTeamThreads'
+    > = {}
+) {
+  const { discordTeamsThreadId, discordMainMessageId, discordTeamThreads, ...factoryOverrides } =
+    overrides
   return testPrisma.event.create({
     data: {
-      name: 'GT3 Challenge',
-      track: 'Spa-Francorchamps',
-      trackConfig: 'Grand Prix',
-      startTime: new Date('2026-05-01T20:00:00Z'),
-      endTime: new Date('2026-05-01T23:00:00Z'),
-      customCarClasses: [],
-      ...overrides,
+      ...buildEventCreateInput({
+        name: 'GT3 Challenge',
+        track: 'Spa-Francorchamps',
+        trackConfig: 'Grand Prix',
+        startTime: new Date('2026-05-01T20:00:00Z'),
+        endTime: new Date('2026-05-01T23:00:00Z'),
+        customCarClasses: [],
+        ...factoryOverrides,
+      }),
+      ...(discordTeamsThreadId !== undefined ? { discordTeamsThreadId } : {}),
+      ...(discordMainMessageId !== undefined ? { discordMainMessageId } : {}),
+      ...(discordTeamThreads !== undefined ? { discordTeamThreads } : {}),
     },
   })
 }
 
-async function seedRace(eventId: string, overrides: Record<string, unknown> = {}) {
+async function seedRace(
+  eventId: string,
+  overrides: Omit<RaceFactoryInput, 'eventId'> &
+    Pick<Prisma.RaceUncheckedCreateInput, 'discordTeamsSnapshot'> = {}
+) {
+  const { discordTeamsSnapshot, ...factoryOverrides } = overrides
   return testPrisma.race.create({
     data: {
-      eventId,
-      startTime: new Date('2026-05-01T20:00:00Z'),
-      endTime: new Date('2026-05-01T23:00:00Z'),
-      teamsAssigned: false,
-      ...overrides,
+      ...buildRaceCreateInput({
+        eventId,
+        startTime: new Date('2026-05-01T20:00:00Z'),
+        endTime: new Date('2026-05-01T23:00:00Z'),
+        teamsAssigned: false,
+        ...factoryOverrides,
+      }),
+      ...(discordTeamsSnapshot !== undefined ? { discordTeamsSnapshot } : {}),
     },
   })
 }
 
 async function seedCarClass() {
-  return testPrisma.carClass.create({
-    data: { name: 'GT3', shortName: 'GT3', externalId: 1 },
-  })
+  return createCarClass(testPrisma, { name: 'GT3', shortName: 'GT3', externalId: 1 })
 }
 
 async function seedUser(name: string, discordId?: string) {
-  const user = await testPrisma.user.create({
-    data: { email: `${name.toLowerCase()}@test.com`, name, role: 'USER' },
+  return createUser(testPrisma, {
+    email: `${name.toLowerCase()}@test.com`,
+    name,
+    iracingName: null,
+    iracingCustomerId: null,
+    role: UserRole.USER,
+    ...(discordId !== undefined ? { account: { providerAccountId: discordId } } : {}),
   })
-  if (discordId) {
-    await testPrisma.account.create({
-      data: {
-        userId: user.id,
-        type: 'oauth',
-        provider: 'discord',
-        providerAccountId: discordId,
-      },
-    })
-  }
-  return user
 }
 
 async function seedTeam(name = 'Team Alpha') {
-  return testPrisma.team.create({
-    data: { name, iracingTeamId: Math.floor(Math.random() * 100000) },
-  })
+  return createTeam(testPrisma, { name })
 }
 
 async function seedRegistration(
@@ -136,8 +159,11 @@ async function seedRegistration(
   userId: string,
   teamId?: string
 ) {
-  return testPrisma.registration.create({
-    data: { raceId, carClassId, userId, teamId: teamId ?? null },
+  return createRegistration(testPrisma, {
+    raceId,
+    carClassId,
+    userId,
+    teamId: teamId ?? null,
   })
 }
 
@@ -334,21 +360,15 @@ describe('sendTeamsAssignmentNotificationWithData', () => {
     const team = await seedTeam('Direct Patch Squad')
     const alice = await seedUser('Alice', 'alice-discord-435')
 
-    const raceTeam = await testPrisma.raceTeam.create({
-      data: {
-        raceId: race.id,
-        teamId: team.id,
-        carClassId: carClass.id,
-      },
+    const raceTeam = await createRaceTeam(testPrisma, {
+      raceId: race.id,
+      teamId: team.id,
+      carClassId: carClass.id,
     })
-    await testPrisma.registration.create({
-      data: {
-        raceId: race.id,
-        carClassId: carClass.id,
-        userId: alice.id,
-        teamId: team.id,
-        raceTeamId: raceTeam.id,
-      },
+    await createRegistration(testPrisma, {
+      raceId: race.id,
+      userId: alice.id,
+      raceTeam,
     })
 
     // 1. Initial creation returns explicit starter message IDs
@@ -573,23 +593,17 @@ describe('sendTeamsAssignmentNotificationWithData', () => {
     const team = await seedTeam('Upgrade Path Squad')
     const alice = await seedUser('Alice', 'alice-discord-upgrade')
 
-    const raceTeam = await testPrisma.raceTeam.create({
-      data: {
-        raceId: race.id,
-        teamId: team.id,
-        carClassId: carClass.id,
-        discordThreadId: 'preexisting-team-thread',
-        discordMainMessageId: null,
-      },
+    const raceTeam = await createRaceTeam(testPrisma, {
+      raceId: race.id,
+      teamId: team.id,
+      carClassId: carClass.id,
+      discordThreadId: 'preexisting-team-thread',
+      discordMainMessageId: null,
     })
-    await testPrisma.registration.create({
-      data: {
-        raceId: race.id,
-        carClassId: carClass.id,
-        userId: alice.id,
-        teamId: team.id,
-        raceTeamId: raceTeam.id,
-      },
+    await createRegistration(testPrisma, {
+      raceId: race.id,
+      userId: alice.id,
+      raceTeam,
     })
 
     // 1. First update with null discordMainMessageId discovers bot messages via fallback and persists them

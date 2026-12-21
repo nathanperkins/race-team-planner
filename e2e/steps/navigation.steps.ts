@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
+import { SEED_IDS } from '@/prisma/seed/ids'
 import { escapeRegExp } from './helpers'
 
 const { When, Then } = createBdd()
@@ -356,7 +357,7 @@ Then('I am redirected to my Driver Hub', async ({ page }) => {
 
 When("I open another member's Driver Hub", async ({ page }) => {
   const user = await getActiveSessionUser(page)
-  const otherUserId = user.id === 'user_alice' ? 'user_bob' : 'user_alice'
+  const otherUserId = user.id === SEED_IDS.users.alice ? SEED_IDS.users.bob : SEED_IDS.users.alice
   await page.goto(`/drivers/${encodeURIComponent(otherUserId)}`)
   await expect(page).toHaveURL(
     new RegExp(

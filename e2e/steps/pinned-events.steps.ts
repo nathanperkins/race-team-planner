@@ -21,6 +21,7 @@ import {
   type PinnedEventsDb,
   type UnpinEventActionResult,
 } from '../../lib/services/pinned-events-service'
+import { SEED_IDS } from '@/prisma/seed/ids'
 import {
   getEventPinState,
   restoreE2eDatabaseState,
@@ -34,28 +35,28 @@ const SCENARIO_NOW = new Date('2026-07-15T12:00:00.000Z')
 const UPCOMING_EVENT_END = new Date('2026-07-25T18:00:00.000Z')
 
 const SEED_SEBRING_EVENT = {
-  id: 'cmk4taiyi0000kko837utrgwg',
+  id: SEED_IDS.events.sebringUpcoming,
   name: '[MOCK] Sebring 12hr',
   shortName: 'Sebring 12hr',
   ruleset: 'IMSA',
 } as const
 
 const SEED_ATLANTA_EVENT = {
-  id: 'seed_event_atlanta_6hr',
+  id: SEED_IDS.events.atlantaUpcoming,
   name: '[MOCK] Atlanta 6hr Endurance',
   shortName: 'Atlanta 6hr Endurance',
   ruleset: 'IMSA',
 } as const
 
 const SEED_MONZA_EVENT = {
-  id: 'seed_event_monza_24hr',
+  id: SEED_IDS.events.monzaUpcoming,
   name: '[MOCK] Monza 24hr Special',
   shortName: 'Monza 24hr Special',
   ruleset: 'DTM',
 } as const
 
 const SEED_COMPLETED_PETIT_EVENT = {
-  id: 'seed_event_petit_2026',
+  id: SEED_IDS.events.petitCompleted,
   name: '[MOCK] Petit Le Mans 6hr',
   shortName: 'Petit Le Mans 6hr',
 } as const
@@ -1035,8 +1036,8 @@ Then(
 )
 
 const DRIVER_HUB_SEEDED_USERS: Record<string, { id: string; displayName: string }> = {
-  alice: { id: 'user_alice', displayName: 'Mock Alice (AI)' },
-  bob: { id: 'user_bob', displayName: 'Mock Bob (Builder)' },
+  alice: { id: SEED_IDS.users.alice, displayName: 'Mock Alice (AI)' },
+  bob: { id: SEED_IDS.users.bob, displayName: 'Mock Bob (Builder)' },
 }
 
 When('I dismiss the first pinned event from my Driver Hub', async ({ page, $testInfo }) => {

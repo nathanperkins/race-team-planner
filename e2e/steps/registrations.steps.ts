@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
+import { SEED_IDS } from '@/prisma/seed/ids'
 import {
   cleanupE2eUsers,
   restoreE2eDatabaseState,
@@ -10,16 +11,7 @@ import { escapeRegExp, signInByUserId } from './helpers'
 
 const { Given, When, Then, After } = createBdd()
 
-const SEEDED_USER_IDS: Record<string, string> = {
-  alice: 'user_alice',
-  bob: 'user_bob',
-  charlie: 'user_charlie',
-  david: 'user_david',
-  emma: 'user_emma',
-  frank: 'user_frank',
-  grace: 'user_grace',
-  henry: 'user_henry',
-}
+const SEEDED_USER_IDS: Record<string, string> = SEED_IDS.users
 
 const SEEDED_DISPLAY_NAMES: Record<string, string> = {
   alice: 'Mock Alice (AI)',
@@ -79,8 +71,8 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 Given('I have upcoming races both within and beyond the next 14 days', async ({ $testInfo }) => {
   dbMutatedTests.add($testInfo)
   await temporarilyShiftUpcomingEventsIntoWindow([
-    { eventId: 'cmk4taiyi0000kko837utrgwg', daysFromNow: 4 },
-    { eventId: 'seed_event_atlanta_6hr', daysFromNow: 7 },
+    { eventId: SEED_IDS.events.sebringUpcoming, daysFromNow: 4 },
+    { eventId: SEED_IDS.events.atlantaUpcoming, daysFromNow: 7 },
   ])
 })
 
@@ -93,19 +85,19 @@ Given(
 )
 
 When('I open my legacy registrations bookmark with an upcoming filter', async ({ page }) => {
-  const legacyPath = '/users/user_alice/registrations?filter=upcoming'
+  const legacyPath = `/users/${SEED_IDS.users.alice}/registrations?filter=upcoming`
   const probe = await page.request.get(legacyPath, { maxRedirects: 0 })
   lastRedirectStatus.set(page, probe.status())
-  expect(probe.headers()['location']).toBe('/drivers/user_alice?filter=upcoming')
+  expect(probe.headers()['location']).toBe(`/drivers/${SEED_IDS.users.alice}?filter=upcoming`)
 
   await page.goto(legacyPath)
 })
 
 When('I open my legacy signups bookmark', async ({ page }) => {
-  const legacyPath = '/users/user_alice/signups'
+  const legacyPath = `/users/${SEED_IDS.users.alice}/signups`
   const probe = await page.request.get(legacyPath, { maxRedirects: 0 })
   lastRedirectStatus.set(page, probe.status())
-  expect(probe.headers()['location']).toBe('/drivers/user_alice')
+  expect(probe.headers()['location']).toBe(`/drivers/${SEED_IDS.users.alice}`)
 
   await page.goto(legacyPath)
 })
@@ -153,8 +145,8 @@ When('I switch to the {string} Driver Hub tab', async ({ page }, tabLabel: strin
 })
 
 When('another club member views my Driver Hub', async ({ context, page }) => {
-  await signInByUserId(context, page, 'user_bob')
-  await page.goto('/drivers/user_alice?tab=scheduled')
+  await signInByUserId(context, page, SEED_IDS.users.bob)
+  await page.goto(`/drivers/${SEED_IDS.users.alice}?tab=scheduled`)
   await expect(
     page.getByRole('heading', { name: "Mock Alice (AI)'s Driver Hub", exact: true })
   ).toBeVisible()
@@ -203,8 +195,10 @@ When(
 )
 
 When('I open my Driver Hub using a legacy all-registrations bookmark', async ({ page }) => {
-  await page.goto('/users/user_alice/registrations?filter=all')
-  await expect(page).toHaveURL(/\/drivers\/user_alice\?filter=all$/)
+  await page.goto(`/users/${SEED_IDS.users.alice}/registrations?filter=all`)
+  await expect(page).toHaveURL(
+    new RegExp(`/drivers/${escapeRegExp(SEED_IDS.users.alice)}\\?filter=all$`)
+  )
 })
 
 When(
@@ -294,7 +288,9 @@ Then(
   'I am permanently redirected to my canonical Driver Hub on the {string} tab',
   async ({ page }, tabLabel: string) => {
     expect(lastRedirectStatus.get(page)).toBe(308)
-    await expect(page).toHaveURL(/\/drivers\/user_alice\?filter=upcoming$/)
+    await expect(page).toHaveURL(
+      new RegExp(`/drivers/${escapeRegExp(SEED_IDS.users.alice)}\\?filter=upcoming$`)
+    )
     await expect(
       page.getByRole('tab', { name: new RegExp(`^${escapeRegExp(tabLabel)}`) })
     ).toHaveAttribute('aria-selected', 'true')
@@ -305,7 +301,7 @@ Then(
   'I am permanently redirected to my canonical Driver Hub with the {string} heading',
   async ({ page }, heading: string) => {
     expect(lastRedirectStatus.get(page)).toBe(308)
-    await expect(page).toHaveURL(/\/drivers\/user_alice$/)
+    await expect(page).toHaveURL(new RegExp(`/drivers/${escapeRegExp(SEED_IDS.users.alice)}$`))
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
   }
 )
@@ -649,7 +645,9 @@ Then(
       (el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? ''
     )
     expect(selectedLabel).toBe(windowLabel)
-    await expect(page).toHaveURL(/\/drivers\/user_alice\?tab=completed$/)
+    await expect(page).toHaveURL(
+      new RegExp(`/drivers/${escapeRegExp(SEED_IDS.users.alice)}\\?tab=completed$`)
+    )
   }
 )
 
