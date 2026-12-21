@@ -3,7 +3,10 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { computeEventHorizonCutoff } from '@/lib/event-horizon'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import type * as QueriesModule from '@/lib/queries'
+import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
+import { mockResolvedPartial, mockResolvedPartialOnce } from '@/lib/test-helpers/prisma-mock'
 import EventsPage from './page'
 
 const mockEventFilters = vi.fn()
@@ -119,21 +122,23 @@ describe('EventsPage sorting integration', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER' },
-      expires: '2026-12-31T23:59:59.999Z',
-    } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2026-12-31T23:59:59.999Z',
+      })
+    )
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    mockResolvedPartial(prisma.user.findUnique, {
       id: 'user-1',
       iracingCustomerId: null,
       racerStats: [],
-    } as any)
-    vi.mocked(prisma.user.findMany).mockResolvedValue([] as any)
-    vi.mocked(prisma.team.findMany).mockResolvedValue([] as any)
-    vi.mocked(prisma.carClass.findMany).mockResolvedValue([] as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as any)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([
+    })
+    vi.mocked(prisma.user.findMany).mockResolvedValue([])
+    vi.mocked(prisma.team.findMany).mockResolvedValue([])
+    vi.mocked(prisma.carClass.findMany).mockResolvedValue([])
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+    mockResolvedPartial(prisma.event.findMany, [
       makeDbEvent({
         id: 'ev-w1',
         name: 'Early Endurance - 2026 Season 4 - Week 12',
@@ -148,7 +153,7 @@ describe('EventsPage sorting integration', () => {
         durationMins: 1440,
         registrationCount: 5,
       }),
-    ] as any)
+    ])
   })
 
   it('passes activeSort and active filters to EventFilters and EventsClient when sort=durationDesc', async () => {
@@ -232,10 +237,10 @@ describe('EventsPage sorting integration', () => {
 
   it('expands combined car class aliases to all matching IDs and searches carClass aliases', async () => {
     const prisma = (await import('@/lib/prisma')).default
-    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+    mockResolvedPartial(prisma.carClass.findMany, [
       { id: 'cc-a', name: 'IMSA23', shortName: 'IMSA23', alias: 'GT3' },
       { id: 'cc-b', name: 'GT3 2025', shortName: 'GT3 25', alias: 'GT3' },
-    ] as never)
+    ])
 
     const jsx = await EventsPage({
       searchParams: Promise.resolve({ carClass: 'GT3', name: 'GT3' }),
@@ -269,14 +274,14 @@ describe('EventsPage sorting integration', () => {
 
   it('resolves rolled-off carClass ID bookmarks to sibling combined classes via DB lookup', async () => {
     const prisma = (await import('@/lib/prisma')).default
-    vi.mocked(prisma.carClass.findMany).mockResolvedValue([
+    mockResolvedPartial(prisma.carClass.findMany, [
       { id: 'cc-gt3-2025', name: 'GT3 2025', shortName: 'GT3 25', alias: 'GT3' },
-    ] as never)
-    vi.mocked(prisma.carClass.findUnique).mockResolvedValueOnce({
+    ])
+    mockResolvedPartialOnce(prisma.carClass.findUnique, {
       name: 'IMSA23',
       shortName: 'IMSA23',
       alias: 'GT3',
-    } as never)
+    })
 
     const jsx = await EventsPage({
       searchParams: Promise.resolve({ carClass: 'cc-imsa23-retired' }),
@@ -317,10 +322,9 @@ describe('EventsPage sorting integration', () => {
       pinNote: 'Need 2 more GT3 drivers',
     }
 
-    vi.mocked(prisma.event.findMany)
-      .mockResolvedValueOnce([] as never) // filtered query returns 0 matches
-      .mockResolvedValueOnce([pinnedEvent] as never) // filter-independent pinned query
-      .mockResolvedValueOnce([] as never) // beyond-horizon rows query
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([]) // filtered query returns 0 matches
+    mockResolvedPartialOnce(prisma.event.findMany, [pinnedEvent]) // filter-independent pinned query
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([]) // beyond-horizon rows query
 
     const jsx = await EventsPage({
       searchParams: Promise.resolve({ name: 'NonMatchingFilter' }),
@@ -353,11 +357,11 @@ describe('EventsPage sorting integration', () => {
     vi.setSystemTime(fixedNow)
 
     const prisma = (await import('@/lib/prisma')).default
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    mockResolvedPartial(prisma.user.findUnique, {
       id: 'user-1',
       iracingCustomerId: null,
       racerStats: [{ categoryId: 5, groupName: 'Class B' }],
-    } as any)
+    })
 
     const expectedCutoff30 = computeEventHorizonCutoff(fixedNow, 30)
     const in5Days = new Date('2026-12-20T12:00:00Z')
@@ -365,24 +369,23 @@ describe('EventsPage sorting integration', () => {
     const in50Days = new Date('2027-02-03T12:00:00Z')
     const in80Days = new Date('2027-03-05T12:00:00Z')
 
-    vi.mocked(prisma.event.findMany)
-      .mockResolvedValueOnce([
-        makeDbEvent({
-          id: 'ev-near',
-          name: 'Near GT3 Sprint',
-          startTime: in5Days,
-          durationMins: 120,
-        }),
-      ] as never)
-      .mockResolvedValueOnce([] as never) // pinned
-      .mockResolvedValueOnce([
-        // B license eligible (+41d -> inside +60d step)
-        { id: 'beyond-b-41', startTime: in41Days, licenseGroup: 4 },
-        // A license INELIGIBLE (+50d -> filtered out when eligible=true)
-        { id: 'beyond-a-50', startTime: in50Days, licenseGroup: 5 },
-        // Rookie eligible (+80d -> outside +60d step)
-        { id: 'beyond-r-80', startTime: in80Days, licenseGroup: 1 },
-      ] as never)
+    mockResolvedPartialOnce(prisma.event.findMany, [
+      makeDbEvent({
+        id: 'ev-near',
+        name: 'Near GT3 Sprint',
+        startTime: in5Days,
+        durationMins: 120,
+      }),
+    ])
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([]) // pinned
+    mockResolvedPartialOnce(prisma.event.findMany, [
+      // B license eligible (+41d -> inside +60d step)
+      { id: 'beyond-b-41', startTime: in41Days, licenseGroup: 4 },
+      // A license INELIGIBLE (+50d -> filtered out when eligible=true)
+      { id: 'beyond-a-50', startTime: in50Days, licenseGroup: 5 },
+      // Rookie eligible (+80d -> outside +60d step)
+      { id: 'beyond-r-80', startTime: in80Days, licenseGroup: 1 },
+    ])
 
     const jsx = await EventsPage({
       searchParams: Promise.resolve({ eligible: 'true', name: 'GT3' }),
@@ -435,13 +438,11 @@ describe('EventsPage sorting integration', () => {
 
     // 1. ?days=60 with active name filter sets isExpanded: true and nextDays: 90
     const expectedCutoff60 = computeEventHorizonCutoff(fixedNow, 60)
-    vi.mocked(prisma.event.findMany)
-      .mockResolvedValueOnce([] as never)
-      .mockResolvedValueOnce([] as never)
-      .mockResolvedValueOnce([
-        { id: 'beyond-80', startTime: new Date('2027-03-05T12:00:00Z'), licenseGroup: 1 },
-        { id: 'beyond-120', startTime: new Date('2027-04-14T12:00:00Z'), licenseGroup: 1 },
-      ] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    mockResolvedPartialOnce(prisma.event.findMany, [
+      { id: 'beyond-80', startTime: new Date('2027-03-05T12:00:00Z'), licenseGroup: 1 },
+      { id: 'beyond-120', startTime: new Date('2027-04-14T12:00:00Z'), licenseGroup: 1 },
+    ])
 
     render(
       await EventsPage({
@@ -480,9 +481,9 @@ describe('EventsPage sorting integration', () => {
     const futureAnchor = new Date('2099-06-01T00:00:00.000Z')
     const expectedFutureCutoff = computeEventHorizonCutoff(futureAnchor, 30)
     vi.mocked(prisma.event.findMany)
-      .mockResolvedValueOnce([] as never)
-      .mockResolvedValueOnce([] as never)
-      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
 
     render(
       await EventsPage({
@@ -504,11 +505,11 @@ describe('EventsPage sorting integration', () => {
       startTime: new Date('2027-06-01T12:00:00Z'),
       durationMins: 600,
     })
-    vi.mocked(getEvent).mockResolvedValueOnce(beyondEvent as never)
+    mockResolvedPartialOnce(getEvent, beyondEvent)
     vi.mocked(prisma.event.findMany)
-      .mockResolvedValueOnce([] as never)
-      .mockResolvedValueOnce([] as never)
-      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
 
     render(
       await EventsPage({
@@ -530,9 +531,7 @@ describe('EventsPage sorting integration', () => {
 
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(prisma.event.findMany)
-      .mockResolvedValueOnce([] as never)
-      .mockResolvedValueOnce([] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([]).mockResolvedValueOnce([])
     render(
       await EventsPage({
         searchParams: Promise.resolve({ days: 'all' }),
@@ -554,9 +553,7 @@ describe('EventsPage sorting integration', () => {
 
     vi.mocked(prisma.event.findMany).mockClear()
     mockEventsClient.mockClear()
-    vi.mocked(prisma.event.findMany)
-      .mockResolvedValueOnce([] as never)
-      .mockResolvedValueOnce([] as never)
+    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([]).mockResolvedValueOnce([])
     render(
       await EventsPage({
         searchParams: Promise.resolve({ days: '30', to: '2099-09-01' }),

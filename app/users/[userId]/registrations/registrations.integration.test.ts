@@ -53,13 +53,15 @@ vi.mock('@/lib/auth', () => ({
   })),
 }))
 
-vi.mock('next/link', () => ({
-  default: (props: any) => React.createElement('a', { href: props.href }, props.children),
-}))
+vi.mock('next/link', async () => {
+  const { MockNextLink } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextLink }
+})
 
-vi.mock('next/image', () => ({
-  default: (props: any) => React.createElement('img', { src: props.src, alt: props.alt }),
-}))
+vi.mock('next/image', async () => {
+  const { MockNextImage } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextImage }
+})
 
 vi.mock('@/components/DropRegistrationButton', () => ({
   default: () =>

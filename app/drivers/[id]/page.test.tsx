@@ -28,7 +28,11 @@ vi.mock('@/lib/driver-hub-data', () => ({
   loadDriverHubData: vi.fn(),
 }))
 
-const mockDriverHubClient = vi.fn((props: any) => (
+import type { DriverHubClientProps } from './DriverHubClient'
+import { auth } from '@/lib/auth'
+import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
+
+const mockDriverHubClient = vi.fn((props: DriverHubClientProps) => (
   <div
     data-testid="driver-hub-client"
     data-can-edit={String(props.data.canEdit)}
@@ -43,7 +47,7 @@ const mockDriverHubClient = vi.fn((props: any) => (
 ))
 
 vi.mock('./DriverHubClient', () => ({
-  default: (props: any) => mockDriverHubClient(props),
+  default: (props: DriverHubClientProps) => mockDriverHubClient(props),
 }))
 
 function makeDriverHubData(overrides: Partial<DriverHubData> = {}): DriverHubData {
@@ -104,8 +108,7 @@ describe('DriverHubPage (/drivers/[id])', () => {
   })
 
   it('redirects unauthenticated visitors to /login', async () => {
-    const { auth } = await import('@/lib/auth')
-    vi.mocked(auth as any).mockResolvedValue(null)
+    asAuthMock(auth).mockResolvedValue(null)
 
     const DriverHubPage = (await import('./page')).default
     await expect(DriverHubPage({ params: Promise.resolve({ id: 'user-alice' }) })).rejects.toThrow(
@@ -114,9 +117,10 @@ describe('DriverHubPage (/drivers/[id])', () => {
   })
 
   it('returns notFound() for malformed route IDs without querying the database', async () => {
-    const { auth } = await import('@/lib/auth')
     const { loadDriverHubData } = await import('@/lib/driver-hub-data')
-    vi.mocked(auth as any).mockResolvedValue({ user: { id: 'user-alice', role: UserRole.USER } })
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'user-alice', role: UserRole.USER } })
+    )
 
     const DriverHubPage = (await import('./page')).default
     await expect(DriverHubPage({ params: Promise.resolve({ id: '../evil' }) })).rejects.toThrow(
@@ -126,9 +130,10 @@ describe('DriverHubPage (/drivers/[id])', () => {
   })
 
   it('returns notFound() when target driver does not exist', async () => {
-    const { auth } = await import('@/lib/auth')
     const { loadDriverHubData } = await import('@/lib/driver-hub-data')
-    vi.mocked(auth as any).mockResolvedValue({ user: { id: 'user-alice', role: UserRole.USER } })
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'user-alice', role: UserRole.USER } })
+    )
     vi.mocked(loadDriverHubData).mockResolvedValue(null)
 
     const DriverHubPage = (await import('./page')).default
@@ -138,9 +143,10 @@ describe('DriverHubPage (/drivers/[id])', () => {
   })
 
   it('renders DriverHubClient with own-profile context and canEdit=true', async () => {
-    const { auth } = await import('@/lib/auth')
     const { loadDriverHubData } = await import('@/lib/driver-hub-data')
-    vi.mocked(auth as any).mockResolvedValue({ user: { id: 'user-alice', role: UserRole.USER } })
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'user-alice', role: UserRole.USER } })
+    )
     vi.mocked(loadDriverHubData).mockResolvedValue(
       makeDriverHubData({ isOwnProfile: true, canEdit: true })
     )
@@ -156,10 +162,11 @@ describe('DriverHubPage (/drivers/[id])', () => {
   })
 
   it('enforces strictly read-only teammate view for both regular members and club admins', async () => {
-    const { auth } = await import('@/lib/auth')
     const { loadDriverHubData } = await import('@/lib/driver-hub-data')
 
-    vi.mocked(auth as any).mockResolvedValue({ user: { id: 'user-admin', role: UserRole.ADMIN } })
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'user-admin', role: UserRole.ADMIN } })
+    )
     vi.mocked(loadDriverHubData).mockResolvedValue(
       makeDriverHubData({ isOwnProfile: false, canEdit: false })
     )
@@ -179,9 +186,10 @@ describe('DriverHubPage (/drivers/[id])', () => {
   })
 
   it('parses canonical tabs and legacy ?filter=upcoming / ?filter=all bookmarks cleanly', async () => {
-    const { auth } = await import('@/lib/auth')
     const { loadDriverHubData } = await import('@/lib/driver-hub-data')
-    vi.mocked(auth as any).mockResolvedValue({ user: { id: 'user-alice', role: UserRole.USER } })
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'user-alice', role: UserRole.USER } })
+    )
     vi.mocked(loadDriverHubData).mockResolvedValue(makeDriverHubData())
 
     const DriverHubPage = (await import('./page')).default

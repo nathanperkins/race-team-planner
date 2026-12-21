@@ -10,6 +10,7 @@ import {
   PINNED_EVENTS_DISMISSED_STORAGE_KEY,
   resetDismissedPinnedEventsCacheForTests,
 } from '@/lib/pinned-events'
+import { makeRouter, makeSearchParams } from '@/lib/test-helpers/next-mocks'
 import { LicenseLevel } from '@/lib/utils'
 
 vi.mock('next/navigation', () => ({
@@ -21,8 +22,8 @@ beforeEach(() => {
   resetClassPillsMetricsCache()
   window.localStorage.removeItem(PINNED_EVENTS_DISMISSED_STORAGE_KEY)
   resetDismissedPinnedEventsCacheForTests()
-  vi.mocked(useRouter).mockReturnValue({ push: vi.fn() } as any)
-  vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams() as any)
+  vi.mocked(useRouter).mockReturnValue(makeRouter())
+  vi.mocked(useSearchParams).mockReturnValue(makeSearchParams())
 })
 
 vi.mock('./EventDetailModal', () => ({
@@ -791,9 +792,9 @@ describe('EventsClient license eligibility', () => {
 describe('EventsClient handleCloseModal URL cleanup', () => {
   it('removes eventId param and preserves other filters when modal is closed', () => {
     const push = vi.fn()
-    vi.mocked(useRouter).mockReturnValue({ push } as any)
+    vi.mocked(useRouter).mockReturnValue(makeRouter({ push }))
     vi.mocked(useSearchParams).mockReturnValue(
-      new URLSearchParams('eventId=event-1&from=2026-01-01&name=test') as any
+      makeSearchParams('eventId=event-1&from=2026-01-01&name=test')
     )
 
     const weeks = [makeWeek()]
@@ -854,10 +855,8 @@ describe('EventsClient merge navigation', () => {
     const push = vi.fn()
     const replace = vi.fn()
     const refresh = vi.fn()
-    vi.mocked(useRouter).mockReturnValue({ push, replace, refresh } as any)
-    vi.mocked(useSearchParams).mockReturnValue(
-      new URLSearchParams('eventId=manual-1&name=daytona') as any
-    )
+    vi.mocked(useRouter).mockReturnValue(makeRouter({ push, replace, refresh }))
+    vi.mocked(useSearchParams).mockReturnValue(makeSearchParams('eventId=manual-1&name=daytona'))
 
     const weeks = [makeWeek()]
     render(
@@ -884,8 +883,8 @@ describe('EventsClient merge navigation', () => {
     const push = vi.fn()
     const replace = vi.fn()
     const refresh = vi.fn()
-    vi.mocked(useRouter).mockReturnValue({ push, replace, refresh } as any)
-    vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('eventId=manual-1') as any)
+    vi.mocked(useRouter).mockReturnValue(makeRouter({ push, replace, refresh }))
+    vi.mocked(useSearchParams).mockReturnValue(makeSearchParams('eventId=manual-1'))
 
     const weeks = [makeWeek()]
     render(
@@ -1263,10 +1262,8 @@ describe('EventsClient sorting (issue #19)', () => {
 
   it('preserves active sort param when opening and closing the event detail modal', () => {
     const push = vi.fn()
-    vi.mocked(useRouter).mockReturnValue({ push } as any)
-    vi.mocked(useSearchParams).mockReturnValue(
-      new URLSearchParams('sort=registrations&carClass=cc-1') as any
-    )
+    vi.mocked(useRouter).mockReturnValue(makeRouter({ push }))
+    vi.mocked(useSearchParams).mockReturnValue(makeSearchParams('sort=registrations&carClass=cc-1'))
 
     const weeks = buildMultiWeekFixture()
     render(
@@ -1287,7 +1284,7 @@ describe('EventsClient sorting (issue #19)', () => {
 
     // Simulate URL now containing eventId when closing the modal
     vi.mocked(useSearchParams).mockReturnValue(
-      new URLSearchParams('sort=registrations&carClass=cc-1&eventId=ev-popular') as any
+      makeSearchParams('sort=registrations&carClass=cc-1&eventId=ev-popular')
     )
     fireEvent.click(screen.getByRole('button', { name: 'Close Modal' }))
     expect(push).toHaveBeenLastCalledWith('?sort=registrations&carClass=cc-1', { scroll: false })
@@ -1460,10 +1457,8 @@ describe('EventsClient Pinned Events', () => {
   describe('EventsClient horizon controls', () => {
     it('renders Show next 30 days (+N) and Show all (+M) controls below results and preserves active query params on click', () => {
       const push = vi.fn()
-      vi.mocked(useRouter).mockReturnValue({ push } as any)
-      vi.mocked(useSearchParams).mockReturnValue(
-        new URLSearchParams('carClass=cc-1&name=endurance') as any
-      )
+      vi.mocked(useRouter).mockReturnValue(makeRouter({ push }))
+      vi.mocked(useSearchParams).mockReturnValue(makeSearchParams('carClass=cc-1&name=endurance'))
 
       const sampleEvent = makeEvent({
         id: 'evt-horizon-1',
@@ -1521,8 +1516,8 @@ describe('EventsClient Pinned Events', () => {
 
     it('omits Show next 30 days when remaining events equal nextChunkCount, shows Reset to 30 days when expanded, and offers inline empty-state expansion', () => {
       const push = vi.fn()
-      vi.mocked(useRouter).mockReturnValue({ push } as any)
-      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('days=all&name=monza') as any)
+      vi.mocked(useRouter).mockReturnValue(makeRouter({ push }))
+      vi.mocked(useSearchParams).mockReturnValue(makeSearchParams('days=all&name=monza'))
 
       const sampleEvent = makeEvent({
         id: 'evt-horizon-expanded',
@@ -1571,7 +1566,7 @@ describe('EventsClient Pinned Events', () => {
       expect(push).toHaveBeenCalledWith('?name=monza', { scroll: false })
 
       // Re-render in 0-match filtered state where 1 match lives beyond the 30-day window
-      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('name=monza') as any)
+      vi.mocked(useSearchParams).mockReturnValue(makeSearchParams('name=monza'))
       rerender(
         <EventsClient
           weeks={[]}
@@ -1684,8 +1679,8 @@ describe('EventsClient Pinned Events', () => {
 
     it('renders full-schedule message for days=60, expanded empty state, sole-param reset path, plural 0-match hint, and clamped step label', () => {
       const push = vi.fn()
-      vi.mocked(useRouter).mockReturnValue({ push } as any)
-      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('days=60') as any)
+      vi.mocked(useRouter).mockReturnValue(makeRouter({ push }))
+      vi.mocked(useSearchParams).mockReturnValue(makeSearchParams('days=60'))
 
       const sampleEvent = makeEvent({
         id: 'evt-60-full',
@@ -1760,7 +1755,7 @@ describe('EventsClient Pinned Events', () => {
       expect(screen.getByRole('button', { name: /Reset to 30 days/i })).toBeInTheDocument()
 
       // Plural 0-match hint with both Show next and Show all buttons
-      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('name=enduro') as any)
+      vi.mocked(useSearchParams).mockReturnValue(makeSearchParams('name=enduro'))
       rerender(
         <EventsClient
           weeks={[]}

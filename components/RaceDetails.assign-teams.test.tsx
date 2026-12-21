@@ -141,7 +141,7 @@ describe('RaceDetails Assign Teams', () => {
   })
 
   it('adds 3 drivers, assigns to one team, saves, then drops all and persists empty race state', async () => {
-    vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' } as any)
+    vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' })
 
     const mockRace = {
       id: 'race-add-assign-drop-1',
@@ -249,7 +249,7 @@ describe('RaceDetails Assign Teams', () => {
   })
 
   it('includes dropped existing driver IDs in pendingDrops when saving', async () => {
-    vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' } as any)
+    vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' })
 
     const mockRace = {
       id: 'race-drop-save-1',
@@ -1061,7 +1061,7 @@ describe('RaceDetails Assign Teams', () => {
     })
 
     it('dismisses nested overlays on Escape before prompting to discard unsaved changes', async () => {
-      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Database error' } as any)
+      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Database error' })
       renderAssignedRace('race-confirm-escape-layers-1')
 
       fireEvent.click(screen.getByTestId('team-picker-trigger'))
@@ -1101,9 +1101,9 @@ describe('RaceDetails Assign Teams', () => {
       let resolveSave!: (value: { message: string }) => void
       vi.mocked(saveRaceEdits).mockImplementation(
         () =>
-          new Promise((resolve) => {
+          new Promise<{ message: string }>((resolve) => {
             resolveSave = resolve
-          }) as any
+          })
       )
 
       renderAssignedRace('race-confirm-saving-1')
@@ -1138,7 +1138,7 @@ describe('RaceDetails Assign Teams', () => {
     })
 
     it('closes cleanly on reopen after saving an emptied team without false positives', async () => {
-      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' } as any)
+      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' })
       renderAssignedRace('race-confirm-reopen-after-empty-save-1')
 
       fireEvent.click(screen.getByTestId('team-picker-trigger'))
@@ -1707,7 +1707,7 @@ describe('RaceDetails Assign Teams', () => {
 
   describe('canonical RaceTeam slots (#118)', () => {
     it('renders persisted empty RaceTeam slots and serializes canonical raceTeams on save', async () => {
-      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' } as any)
+      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' })
       const future = new Date(Date.now() + 86400000)
 
       const mockRace = {
@@ -1775,7 +1775,7 @@ describe('RaceDetails Assign Teams', () => {
     })
 
     it('adds the next unused team via + Add Team when a persisted empty RaceTeam exists, and clears removal state if re-added', async () => {
-      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' } as any)
+      vi.mocked(saveRaceEdits).mockResolvedValue({ message: 'Success' })
       const future = new Date(Date.now() + 86400000)
 
       const mockRace = {

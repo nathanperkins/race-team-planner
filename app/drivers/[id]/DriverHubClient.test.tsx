@@ -24,17 +24,15 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }))
 
-vi.mock('next/link', () => ({
-  default: ({ href, children, ...rest }: any) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}))
+vi.mock('next/link', async () => {
+  const { MockNextLink } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextLink }
+})
 
-vi.mock('next/image', () => ({
-  default: ({ src, alt, className }: any) => <img src={src} alt={alt} className={className} />,
-}))
+vi.mock('next/image', async () => {
+  const { MockNextImage } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextImage }
+})
 
 vi.mock('@/components/TimeZoneProvider', () => ({
   useTimeZone: () => ({ timeZone: 'UTC', setTimeZone: vi.fn() }),

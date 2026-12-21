@@ -404,19 +404,21 @@ describe('buildOutlookCalendarUrl', () => {
 })
 
 describe('downloadIcs', () => {
-  let createObjectURLMock: ReturnType<typeof vi.fn>
-  let revokeObjectURLMock: ReturnType<typeof vi.fn>
+  let createObjectURLMock: ReturnType<typeof vi.fn<(obj: Blob | MediaSource) => string>>
+  let revokeObjectURLMock: ReturnType<typeof vi.fn<(url: string) => void>>
   let appendChildSpy: ReturnType<typeof vi.spyOn>
   let removeChildSpy: ReturnType<typeof vi.spyOn>
   let clickMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
-    createObjectURLMock = vi.fn().mockReturnValue('blob:fake-url')
-    revokeObjectURLMock = vi.fn()
+    createObjectURLMock = vi
+      .fn<(obj: Blob | MediaSource) => string>()
+      .mockReturnValue('blob:fake-url')
+    revokeObjectURLMock = vi.fn<(url: string) => void>()
     clickMock = vi.fn()
 
-    global.URL.createObjectURL = createObjectURLMock as any
-    global.URL.revokeObjectURL = revokeObjectURLMock as any
+    global.URL.createObjectURL = createObjectURLMock
+    global.URL.revokeObjectURL = revokeObjectURLMock
 
     const fakeAnchor = {
       href: '',

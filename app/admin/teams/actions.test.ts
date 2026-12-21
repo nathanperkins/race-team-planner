@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { deleteTeam, getTeams, setTeamRequiredForOnboarding, syncTeamMembers } from './actions'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import { syncSingleTeamMembers } from '@/lib/services/sync-service'
+import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
+import { mockResolvedPartial } from '@/lib/test-helpers/prisma-mock'
 import { revalidatePath } from 'next/cache'
 
 // Mock dependencies
@@ -44,19 +47,21 @@ describe('syncTeamMembers', () => {
   })
 
   it('rejects non-admin users', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
+    asAuthMock(auth).mockResolvedValue(makeSession({ user: { id: 'user-1', role: UserRole.USER } }))
 
     await expect(syncTeamMembers('team-1')).rejects.toThrow('Unauthorized')
     expect(syncSingleTeamMembers).not.toHaveBeenCalled()
   })
 
   it('delegates to syncSingleTeamMembers and revalidates admin, roster, and events paths', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.team.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartial(prisma.team.findUnique, {
       id: 'team-1',
       iracingTeamId: 77777,
-    } as any)
+    })
     vi.mocked(syncSingleTeamMembers).mockResolvedValue({ synced: true, memberCount: 12 })
 
     const result = await syncTeamMembers('team-1')
@@ -69,12 +74,14 @@ describe('syncTeamMembers', () => {
   })
 
   it('throws a descriptive error when syncSingleTeamMembers skips wiping on an empty/failed response', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.team.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartial(prisma.team.findUnique, {
       id: 'team-1',
       iracingTeamId: 77777,
-    } as any)
+    })
     vi.mocked(syncSingleTeamMembers).mockResolvedValue({ synced: false, memberCount: 0 })
 
     await expect(syncTeamMembers('team-1')).rejects.toThrow(
@@ -89,32 +96,36 @@ describe('getTeams', () => {
   })
 
   it('rejects unauthenticated callers', async () => {
-    vi.mocked(auth).mockResolvedValue(null as any)
+    asAuthMock(auth).mockResolvedValue(null)
 
     await expect(getTeams()).rejects.toThrow('Unauthorized')
     expect(prisma.team.findMany).not.toHaveBeenCalled()
   })
 
   it('rejects non-admin callers', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
+    asAuthMock(auth).mockResolvedValue(makeSession({ user: { id: 'user-1', role: UserRole.USER } }))
 
     await expect(getTeams()).rejects.toThrow('Unauthorized')
     expect(prisma.team.findMany).not.toHaveBeenCalled()
   })
 
   it('rejects callers whose admin role was revoked in DB', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.USER })
 
     await expect(getTeams()).rejects.toThrow('Unauthorized')
     expect(prisma.team.findMany).not.toHaveBeenCalled()
   })
 
   it('returns teams with member counts and isManualPlaceholder flag for admins', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
     const now = new Date('2026-01-01T00:00:00Z')
-    vi.mocked(prisma.team.findMany).mockResolvedValue([
+    mockResolvedPartial(prisma.team.findMany, [
       {
         id: 'team-1',
         name: 'SRG GT3',
@@ -148,7 +159,7 @@ describe('getTeams', () => {
         updatedAt: now,
         teamMembers: [],
       },
-    ] as any)
+    ])
 
     const result = await getTeams()
 
@@ -196,19 +207,21 @@ describe('setTeamRequiredForOnboarding', () => {
   })
 
   it('rejects non-admin callers', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
+    asAuthMock(auth).mockResolvedValue(makeSession({ user: { id: 'user-1', role: UserRole.USER } }))
 
     await expect(setTeamRequiredForOnboarding('team-1', true)).rejects.toThrow('Unauthorized')
     expect(prisma.team.update).not.toHaveBeenCalled()
   })
 
   it('rejects marking manual placeholder teams as required', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.team.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartial(prisma.team.findUnique, {
       id: 'team-manual',
       isManualPlaceholder: true,
-    } as any)
+    })
 
     await expect(setTeamRequiredForOnboarding('team-manual', true)).rejects.toThrow(
       'Manual placeholder teams cannot be marked required for onboarding.'
@@ -217,16 +230,18 @@ describe('setTeamRequiredForOnboarding', () => {
   })
 
   it('updates requiredForOnboarding and revalidates layout, admin, and profile for official iRacing teams (even with 0 members)', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.team.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartial(prisma.team.findUnique, {
       id: 'team-1',
       isManualPlaceholder: false,
-    } as any)
-    vi.mocked(prisma.team.update).mockResolvedValue({
+    })
+    mockResolvedPartial(prisma.team.update, {
       id: 'team-1',
       requiredForOnboarding: true,
-    } as any)
+    })
 
     const result = await setTeamRequiredForOnboarding('team-1', true)
 
@@ -252,11 +267,13 @@ describe('setTeamRequiredForOnboarding', () => {
 describe('deleteTeam', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
     vi.mocked(prisma.registration.count).mockResolvedValue(0)
     vi.mocked(prisma.raceTeam.count).mockResolvedValue(0)
-    vi.mocked(prisma.team.delete).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.team.delete, {})
   })
 
   it('blocks deletion when team is referenced by a canonical RaceTeam slot', async () => {
