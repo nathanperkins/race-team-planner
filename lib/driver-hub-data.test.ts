@@ -1,12 +1,51 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import {
   ParticipationQualification,
   RaceResultSource,
   ResultsSyncStatus,
 } from '@/lib/generated/prisma/enums'
 import { getRollingCutoffDate } from '@/lib/results-timeframe-utils'
+import { mockResolvedPayload, mockResolvedPayloadOnce } from '@/lib/test-helpers/prisma-mock'
 import { LicenseLevel } from '@/lib/utils'
 import { loadDriverHubData } from '@/lib/driver-hub-data'
+
+type DriverHubUserPayload = Prisma.UserGetPayload<{ include: { racerStats: true } }>
+type DriverHubUpcomingRegPayload = Prisma.RegistrationGetPayload<{
+  include: {
+    carClass: true
+    team: {
+      include: {
+        _count: { select: { teamMembers: true } }
+        teamMembers: true
+      }
+    }
+    raceTeam: {
+      include: {
+        registrations: { include: { user: true; manualDriver: true } }
+      }
+    }
+    race: {
+      include: {
+        event: { include: { carClasses: true; races: true } }
+      }
+    }
+  }
+}>
+type DriverHubRaceResultDriverPayload = Prisma.RaceResultDriverGetPayload<{
+  include: {
+    raceResult: {
+      include: {
+        team: true
+        carClass: true
+        drivers: { include: { user: true } }
+      }
+    }
+  }
+}>
+type DriverHubEventPayload = Prisma.EventGetPayload<{
+  include: { races: { include: { registrations: true } } }
+}>
 
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -54,7 +93,7 @@ describe('loadDriverHubData', () => {
   it('splits upcoming/completed queries with O(1) teamMembers, slims HoF query without User/RacerStats joins, enforces non-PII selects and strict own-profile editability', async () => {
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    mockResolvedPayload<DriverHubUserPayload | null>(prisma.user.findUnique, {
       id: 'user-alice',
       name: 'Alice',
       image: 'https://cdn.discordapp.com/avatars/123/alice.png',
@@ -70,139 +109,137 @@ describe('loadDriverHubData', () => {
           irating: 2450,
         },
       ],
-    } as any)
+    })
 
     // 1st registration.findMany = upcoming (gt: now); 2nd = completed (lte: now)
-    vi.mocked(prisma.registration.findMany)
-      .mockResolvedValueOnce([
-        {
-          id: 'reg-upcoming',
-          raceId: 'race-up-1',
+    mockResolvedPayloadOnce<DriverHubUpcomingRegPayload[]>(prisma.registration.findMany, [
+      {
+        id: 'reg-upcoming',
+        raceId: 'race-up-1',
+        teamId: 'team-blue',
+        raceTeamId: 'rt-1',
+        carClassId: 'cc-gt3',
+        resultOutcome: null,
+        carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', alias: null },
+        team: {
+          id: 'team-blue',
+          name: 'Apex Blue',
+          alias: 'Blue',
+          iracingTeamId: -330963,
+          isManualPlaceholder: false,
+          _count: { teamMembers: 8 },
+          teamMembers: [], // O(1) filtered lookup returned 0 -> Alice (1001) missing!
+        },
+        raceTeam: {
+          id: 'rt-1',
           teamId: 'team-blue',
-          raceTeamId: 'rt-1',
-          carClassId: 'cc-gt3',
-          resultOutcome: null,
-          carClass: { id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', alias: null },
-          team: {
-            id: 'team-blue',
-            name: 'Apex Blue',
-            alias: 'Blue',
-            iracingTeamId: -330963,
-            isManualPlaceholder: false,
-            _count: { teamMembers: 8 },
-            teamMembers: [], // O(1) filtered lookup returned 0 -> Alice (1001) missing!
-          },
-          raceTeam: {
-            id: 'rt-1',
-            teamId: 'team-blue',
-            discordThreadId: 'thread_42',
-            iracePlanUrl: 'https://iraceplan.com/plan/xyz',
-            registrations: [
-              {
-                id: 'r-alice',
-                userId: 'user-alice',
-                manualDriverId: null,
-                user: { id: 'user-alice', name: 'Alice', iracingName: null, image: null },
-                manualDriver: null,
-              },
-            ],
-          },
-          race: {
-            id: 'race-up-1',
-            eventId: 'evt-sebring',
-            startTime: new Date('2026-12-20T14:00:00Z'),
-            endTime: new Date('2026-12-21T02:00:00Z'),
-            teamsAssigned: true,
-            resultsSyncStatus: ResultsSyncStatus.PENDING,
-            event: {
-              id: 'evt-sebring',
-              name: 'Sebring 12hr',
-              track: 'Sebring',
-              trackConfig: null,
-              licenseGroup: LicenseLevel.B,
-              sportingRuleset: null,
-              discordTeamsThreadId: null,
-              discordTeamThreads: null,
-              durationMins: 720,
-              tempValue: null,
-              tempUnits: null,
-              relHumidity: null,
-              carClasses: [{ id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', alias: null }],
-              races: [{ id: 'race-up-1', startTime: new Date('2026-12-20T14:00:00Z') }],
+          discordThreadId: 'thread_42',
+          iracePlanUrl: 'https://iraceplan.com/plan/xyz',
+          registrations: [
+            {
+              id: 'r-alice',
+              userId: 'user-alice',
+              manualDriverId: null,
+              user: { id: 'user-alice', name: 'Alice', iracingName: null, image: null },
+              manualDriver: null,
             },
+          ],
+        },
+        race: {
+          id: 'race-up-1',
+          eventId: 'evt-sebring',
+          startTime: new Date('2026-12-20T14:00:00Z'),
+          endTime: new Date('2026-12-21T02:00:00Z'),
+          teamsAssigned: true,
+          resultsSyncStatus: ResultsSyncStatus.PENDING,
+          event: {
+            id: 'evt-sebring',
+            name: 'Sebring 12hr',
+            track: 'Sebring',
+            trackConfig: null,
+            licenseGroup: LicenseLevel.B,
+            sportingRuleset: null,
+            discordTeamsThreadId: null,
+            discordTeamThreads: null,
+            durationMins: 720,
+            tempValue: null,
+            tempUnits: null,
+            relHumidity: null,
+            carClasses: [{ id: 'cc-gt3', name: 'GT3 Class', shortName: 'GT3', alias: null }],
+            races: [{ id: 'race-up-1', startTime: new Date('2026-12-20T14:00:00Z') }],
           },
         },
-      ] as any)
-      .mockResolvedValueOnce([] as any)
+      },
+    ])
+    vi.mocked(prisma.registration.findMany).mockResolvedValueOnce([])
 
     // 1st raceResultDriver.findMany = target driver participations; 2nd = slim rolling 1y HoF
-    vi.mocked(prisma.raceResultDriver.findMany)
-      .mockResolvedValueOnce([
-        {
-          id: 'rrd-1',
-          custId: 1001,
-          userId: 'user-alice',
-          displayName: 'Alice Racer',
-          lapsComplete: 95,
-          incidents: 3,
-          raceResult: {
-            id: 'rr-1',
-            subsessionId: 88001,
-            raceId: null,
-            eventId: null,
-            teamId: 'team-blue',
-            eventName: 'Watkins Glen 6hr',
-            seriesName: 'IMSA Endurance',
-            trackName: 'Watkins Glen',
-            trackConfig: 'Boot',
-            carClassName: 'GT3',
-            teamName: 'Apex Blue',
-            startTime: new Date('2026-11-15T14:00:00Z'),
-            raceDurationMins: 360,
-            finishPosition: 2,
-            finishPositionInClass: 1,
-            carsInClass: 22,
-            carsOverall: 50,
-            splitCount: 10,
-            strengthOfField: 2800,
-            lapsComplete: 190,
-            incidents: 8,
-            reasonOut: 'Running',
-            isDisqualified: false,
-            isFinished: true,
-            countsForParticipation: true,
-            qualificationReason: ParticipationQualification.QUALIFIED,
-            source: RaceResultSource.AUTO_SYNC,
-            team: { name: 'Apex Blue', alias: 'Blue' },
-            carClass: { id: 'cc-gt3', shortName: 'GT3', name: 'GT3 Class', alias: null },
-            drivers: [
-              {
-                custId: 1001,
-                userId: 'user-alice',
-                displayName: 'Alice Racer',
-                lapsComplete: 95,
-                incidents: 3,
-                user: { id: 'user-alice', name: 'Alice', image: null },
-              },
-              {
-                custId: 1002,
-                userId: 'user-bob',
-                displayName: 'Bob Driver',
-                lapsComplete: 95,
-                incidents: 5,
-                user: { id: 'user-bob', name: 'Bob', image: null },
-              },
-            ],
-          },
+    mockResolvedPayloadOnce<DriverHubRaceResultDriverPayload[]>(prisma.raceResultDriver.findMany, [
+      {
+        id: 'rrd-1',
+        custId: 1001,
+        userId: 'user-alice',
+        displayName: 'Alice Racer',
+        lapsComplete: 95,
+        incidents: 3,
+        raceResult: {
+          id: 'rr-1',
+          subsessionId: 88001,
+          raceId: null,
+          eventId: null,
+          teamId: 'team-blue',
+          eventName: 'Watkins Glen 6hr',
+          seriesName: 'IMSA Endurance',
+          trackName: 'Watkins Glen',
+          trackConfig: 'Boot',
+          carClassName: 'GT3',
+          teamName: 'Apex Blue',
+          startTime: new Date('2026-11-15T14:00:00Z'),
+          raceDurationMins: 360,
+          finishPosition: 2,
+          finishPositionInClass: 1,
+          carsInClass: 22,
+          carsOverall: 50,
+          splitCount: 10,
+          strengthOfField: 2800,
+          lapsComplete: 190,
+          incidents: 8,
+          reasonOut: 'Running',
+          isDisqualified: false,
+          isFinished: true,
+          countsForParticipation: true,
+          qualificationReason: ParticipationQualification.QUALIFIED,
+          source: RaceResultSource.AUTO_SYNC,
+          team: { name: 'Apex Blue', alias: 'Blue' },
+          carClass: { id: 'cc-gt3', shortName: 'GT3', name: 'GT3 Class', alias: null },
+          drivers: [
+            {
+              custId: 1001,
+              userId: 'user-alice',
+              displayName: 'Alice Racer',
+              lapsComplete: 95,
+              incidents: 3,
+              user: { id: 'user-alice', name: 'Alice', image: null },
+            },
+            {
+              custId: 1002,
+              userId: 'user-bob',
+              displayName: 'Bob Driver',
+              lapsComplete: 95,
+              incidents: 5,
+              user: { id: 'user-bob', name: 'Bob', image: null },
+            },
+          ],
         },
-      ] as any)
-      .mockResolvedValueOnce([
-        {
-          userId: 'user-alice',
-          raceResultId: 'rr-1',
-          raceResult: { subsessionId: 88001, startTime: new Date('2026-11-15T14:00:00Z') },
-        },
-      ] as any)
+      },
+    ])
+    mockResolvedPayloadOnce<DriverHubRaceResultDriverPayload[]>(prisma.raceResultDriver.findMany, [
+      {
+        userId: 'user-alice',
+        raceResultId: 'rr-1',
+        raceResult: { subsessionId: 88001, startTime: new Date('2026-11-15T14:00:00Z') },
+      },
+    ])
 
     vi.mocked(prisma.carClass.findMany).mockResolvedValue([])
     vi.mocked(prisma.event.findMany).mockResolvedValue([])
@@ -237,37 +274,48 @@ describe('loadDriverHubData', () => {
     expect(ownData!.completedEntries[0].dentistryAward?.tier).toBe('GOLD')
 
     // Verify user query never selects PII (email, accounts)
-    const userQueryArg = vi.mocked(prisma.user.findUnique).mock.calls[0][0] as any
-    expect(userQueryArg.select).not.toHaveProperty('email')
-    expect(userQueryArg.select).not.toHaveProperty('accounts')
+    const userQueryArg = vi.mocked(prisma.user.findUnique).mock.calls[0]?.[0]
+    expect(userQueryArg?.select).toBeDefined()
+    expect(userQueryArg?.select).not.toHaveProperty('email')
+    expect(userQueryArg?.select).not.toHaveProperty('accounts')
 
     // Verify split upcoming vs completed registration queries and O(1) teamMembers select
     expect(prisma.registration.findMany).toHaveBeenCalledTimes(2)
-    const upcomingRegQuery = vi.mocked(prisma.registration.findMany).mock.calls[0][0] as any
-    const completedRegQuery = vi.mocked(prisma.registration.findMany).mock.calls[1][0] as any
-    expect(upcomingRegQuery.where).toEqual({ userId: 'user-alice', race: { endTime: { gt: NOW } } })
-    expect(upcomingRegQuery.select.team.select._count).toEqual({ select: { teamMembers: true } })
-    expect(upcomingRegQuery.select.team.select.teamMembers).toEqual({
+    const upcomingRegQuery = vi.mocked(prisma.registration.findMany).mock.calls[0]?.[0]
+    const completedRegQuery = vi.mocked(prisma.registration.findMany).mock.calls[1]?.[0]
+    expect(upcomingRegQuery?.where).toEqual({
+      userId: 'user-alice',
+      race: { endTime: { gt: NOW } },
+    })
+    const upcomingTeamSelect =
+      upcomingRegQuery?.select?.team &&
+      typeof upcomingRegQuery.select.team === 'object' &&
+      'select' in upcomingRegQuery.select.team
+        ? upcomingRegQuery.select.team.select
+        : undefined
+    expect(upcomingTeamSelect?._count).toEqual({ select: { teamMembers: true } })
+    expect(upcomingTeamSelect?.teamMembers).toEqual({
       where: { custId: 1001 },
       select: { custId: true },
       take: 1,
     })
-    expect(completedRegQuery.where).toEqual({
+    expect(completedRegQuery?.where).toEqual({
       userId: 'user-alice',
       race: { endTime: { lte: NOW } },
     })
-    expect(completedRegQuery.select).not.toHaveProperty('raceTeam')
+    expect(completedRegQuery?.select).toBeDefined()
+    expect(completedRegQuery?.select).not.toHaveProperty('raceTeam')
 
     // Verify slim HoF query filters countsForParticipation + rolling 1y cutoff without User/RacerStats joins
-    const hofQuery = vi.mocked(prisma.raceResultDriver.findMany).mock.calls[1][0] as any
-    expect(hofQuery.where).toEqual({
+    const hofQuery = vi.mocked(prisma.raceResultDriver.findMany).mock.calls[1]?.[0]
+    expect(hofQuery?.where).toEqual({
       userId: { not: null },
       raceResult: {
         countsForParticipation: true,
         startTime: { gte: getRollingCutoffDate('1y', NOW) },
       },
     })
-    expect(hofQuery.select).toEqual({
+    expect(hofQuery?.select).toEqual({
       userId: true,
       raceResultId: true,
       raceResult: {
@@ -277,7 +325,7 @@ describe('loadDriverHubData', () => {
         },
       },
     })
-    expect(hofQuery.select).not.toHaveProperty('user')
+    expect(hofQuery?.select).not.toHaveProperty('user')
 
     // Verify teammate (even an admin) receives strictly read-only canEdit: false and skips pinned events query
     vi.mocked(prisma.event.findMany).mockClear()
@@ -297,14 +345,14 @@ describe('loadDriverHubData', () => {
   it('fetches and formats active pinned events in chronological order on own Driver Hub while skipping the query on teammate hubs', async () => {
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    mockResolvedPayload<DriverHubUserPayload | null>(prisma.user.findUnique, {
       id: 'user-alice',
       name: 'Alice',
       image: null,
       iracingName: 'Alice Racer',
       iracingCustomerId: 1001,
       racerStats: [],
-    } as any)
+    })
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
     vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
     vi.mocked(prisma.carClass.findMany).mockResolvedValue([])
@@ -352,7 +400,10 @@ describe('loadDriverHubData', () => {
       ],
     }
 
-    vi.mocked(prisma.event.findMany).mockResolvedValueOnce([monzaLater, sebringSooner] as any)
+    mockResolvedPayloadOnce<DriverHubEventPayload[]>(prisma.event.findMany, [
+      monzaLater,
+      sebringSooner,
+    ])
 
     const ownData = await loadDriverHubData({
       targetUserId: 'user-alice',
@@ -361,18 +412,30 @@ describe('loadDriverHubData', () => {
     })
 
     expect(prisma.event.findMany).toHaveBeenCalledTimes(1)
-    const eventQueryArg = vi.mocked(prisma.event.findMany).mock.calls[0][0] as any
-    expect(eventQueryArg.where).toEqual({
+    const eventQueryArg = vi.mocked(prisma.event.findMany).mock.calls[0]?.[0]
+    expect(eventQueryArg?.where).toEqual({
       pinnedAt: { not: null },
       endTime: { gt: NOW },
     })
-    expect(eventQueryArg.orderBy).toEqual([
+    expect(eventQueryArg?.orderBy).toEqual([
       { startTime: 'asc' },
       { pinnedAt: 'asc' },
       { id: 'asc' },
     ])
     // Ensure strictly non-PII selects (no user joins on registrations)
-    expect(eventQueryArg.select.races.select.registrations.select).toEqual({
+    const racesSelectArg =
+      eventQueryArg?.select?.races &&
+      typeof eventQueryArg.select.races === 'object' &&
+      'select' in eventQueryArg.select.races
+        ? eventQueryArg.select.races.select
+        : undefined
+    const regSelectArg =
+      racesSelectArg?.registrations &&
+      typeof racesSelectArg.registrations === 'object' &&
+      'select' in racesSelectArg.registrations
+        ? racesSelectArg.registrations.select
+        : undefined
+    expect(regSelectArg).toEqual({
       id: true,
       userId: true,
       manualDriverId: true,
@@ -418,14 +481,14 @@ describe('loadDriverHubData', () => {
   it('handles iracingCustomerId: null cleanly without custId: null filter on race results or upcoming teamMembers', async () => {
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    mockResolvedPayload<DriverHubUserPayload | null>(prisma.user.findUnique, {
       id: 'user-no-cid',
       name: 'No CustId Driver',
       image: null,
       iracingName: null,
       iracingCustomerId: null,
       racerStats: [],
-    } as any)
+    })
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
     vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
     vi.mocked(prisma.carClass.findMany).mockResolvedValue([])
@@ -438,11 +501,17 @@ describe('loadDriverHubData', () => {
     })
 
     expect(data).not.toBeNull()
-    const driverResultsQuery = vi.mocked(prisma.raceResultDriver.findMany).mock.calls[0][0] as any
-    expect(driverResultsQuery.where).toEqual({ userId: 'user-no-cid' })
+    const driverResultsQuery = vi.mocked(prisma.raceResultDriver.findMany).mock.calls[0]?.[0]
+    expect(driverResultsQuery?.where).toEqual({ userId: 'user-no-cid' })
 
-    const upcomingRegQuery = vi.mocked(prisma.registration.findMany).mock.calls[0][0] as any
-    expect(upcomingRegQuery.select.team.select).not.toHaveProperty('teamMembers')
-    expect(upcomingRegQuery.select.team.select._count).toEqual({ select: { teamMembers: true } })
+    const upcomingRegQuery = vi.mocked(prisma.registration.findMany).mock.calls[0]?.[0]
+    const teamSelectArg =
+      upcomingRegQuery?.select?.team &&
+      typeof upcomingRegQuery.select.team === 'object' &&
+      'select' in upcomingRegQuery.select.team
+        ? upcomingRegQuery.select.team.select
+        : undefined
+    expect(teamSelectArg).not.toHaveProperty('teamMembers')
+    expect(teamSelectArg?._count).toEqual({ select: { teamMembers: true } })
   })
 })

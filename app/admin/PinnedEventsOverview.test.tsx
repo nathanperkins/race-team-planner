@@ -10,9 +10,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: mockRefresh }),
 }))
 
-vi.mock('next/link', () => ({
-  default: ({ children, ...props }: any) => <a {...props}>{children}</a>,
-}))
+vi.mock('next/link', async () => {
+  const { MockNextLink } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextLink }
+})
 
 vi.mock('./pinEventActions', () => ({
   pinEventAction: vi.fn(),

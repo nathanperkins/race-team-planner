@@ -1,8 +1,20 @@
 import React from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { RegistrationOutcome } from '@/lib/generated/prisma/enums'
+import type { Prisma } from '@/lib/generated/prisma/client'
+import { RegistrationOutcome, UserRole } from '@/lib/generated/prisma/enums'
+import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
+import { mockResolvedPayload } from '@/lib/test-helpers/prisma-mock'
 import RosterPage from './page'
+
+type RosterUserPayload = Prisma.UserGetPayload<{
+  include: {
+    racerStats: true
+    registrations: { include: { race: true } }
+    raceResultDrivers: { include: { raceResult: true } }
+    teams: true
+  }
+}>
 
 vi.mock('next/navigation', () => ({
   redirect: vi.fn(),
@@ -20,13 +32,15 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-vi.mock('next/link', () => ({
-  default: (props: any) => <a href={props.href}>{props.children}</a>,
-}))
+vi.mock('next/link', async () => {
+  const { MockNextLink } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextLink }
+})
 
-vi.mock('next/image', () => ({
-  default: (props: any) => <img src={props.src} alt={props.alt} />,
-}))
+vi.mock('next/image', async () => {
+  const { MockNextImage } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextImage }
+})
 
 vi.mock('@/components/UserRoleBadge', () => ({
   default: () => <span data-testid="user-role-badge" />,
@@ -53,12 +67,14 @@ describe('RosterPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', role: 'ADMIN' },
-      expires: '2026-12-31T23:59:59.999Z',
-    } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        expires: '2026-12-31T23:59:59.999Z',
+      })
+    )
 
-    vi.mocked(prisma.user.findMany).mockResolvedValue([
+    mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
       {
         id: 'u1',
         name: 'Sim Racer',
@@ -123,7 +139,7 @@ describe('RosterPage', () => {
         ],
         teams: [],
       },
-    ] as any)
+    ])
 
     const jsx = await RosterPage({ searchParams: Promise.resolve({}) })
     render(jsx)
@@ -178,12 +194,14 @@ describe('RosterPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', role: 'ADMIN' },
-      expires: '2026-12-31T23:59:59.999Z',
-    } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        expires: '2026-12-31T23:59:59.999Z',
+      })
+    )
 
-    vi.mocked(prisma.user.findMany).mockResolvedValue([
+    mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
       {
         id: 'u2',
         name: 'Another Racer',
@@ -194,7 +212,7 @@ describe('RosterPage', () => {
         raceResultDrivers: [],
         teams: [],
       },
-    ] as any)
+    ])
 
     const jsx = await RosterPage({ searchParams: Promise.resolve({}) })
     render(jsx)
@@ -206,12 +224,14 @@ describe('RosterPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', role: 'ADMIN' },
-      expires: '2026-12-31T23:59:59.999Z',
-    } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        expires: '2026-12-31T23:59:59.999Z',
+      })
+    )
 
-    vi.mocked(prisma.user.findMany).mockResolvedValue([
+    mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
       {
         id: 'u1',
         name: 'Sim Racer',
@@ -237,7 +257,7 @@ describe('RosterPage', () => {
         ],
         teams: [],
       },
-    ] as any)
+    ])
 
     const jsx = await RosterPage({ searchParams: Promise.resolve({ view: 'list' }) })
     render(jsx)
@@ -258,12 +278,14 @@ describe('RosterPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', role: 'ADMIN' },
-      expires: '2026-12-31T23:59:59.999Z',
-    } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'admin-1', role: UserRole.ADMIN },
+        expires: '2026-12-31T23:59:59.999Z',
+      })
+    )
 
-    vi.mocked(prisma.user.findMany).mockResolvedValue([
+    mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
       {
         id: 'u-reg-only',
         name: 'Alpha RegOnly',
@@ -305,7 +327,7 @@ describe('RosterPage', () => {
         ],
         teams: [],
       },
-    ] as any)
+    ])
 
     const jsx = await RosterPage({ searchParams: Promise.resolve({ sort: 'completed' }) })
     render(jsx)
@@ -324,12 +346,14 @@ describe('RosterPage', () => {
       const { auth } = await import('@/lib/auth')
       const prisma = (await import('@/lib/prisma')).default
 
-      vi.mocked(auth).mockResolvedValue({
-        user: { id: 'admin-1', role: 'ADMIN' },
-        expires: '2026-12-31T23:59:59.999Z',
-      } as any)
+      asAuthMock(auth).mockResolvedValue(
+        makeSession({
+          user: { id: 'admin-1', role: UserRole.ADMIN },
+          expires: '2026-12-31T23:59:59.999Z',
+        })
+      )
 
-      vi.mocked(prisma.user.findMany).mockResolvedValue([
+      mockResolvedPayload<RosterUserPayload[]>(prisma.user.findMany, [
         {
           id: 'u-1',
           name: 'Driver One',
@@ -340,7 +364,7 @@ describe('RosterPage', () => {
           raceResultDrivers: [],
           teams: [],
         },
-      ] as any)
+      ])
 
       const { unmount } = render(
         await RosterPage({ searchParams: Promise.resolve({ view: 'grid' }) })

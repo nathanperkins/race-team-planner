@@ -37,15 +37,15 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-vi.mock('next/link', () => ({
-  default: ({ children, ...props }: any) => <a {...props}>{children}</a>,
-}))
+vi.mock('next/link', async () => {
+  const { MockNextLink } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextLink }
+})
 
-vi.mock('next/image', () => ({
-  default: ({ src, alt, className }: { src: string; alt: string; className?: string }) => (
-    <img src={src} alt={alt} className={className} />
-  ),
-}))
+vi.mock('next/image', async () => {
+  const { MockNextImage } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextImage }
+})
 
 vi.mock('@/components/FormattedDate', () => ({
   default: ({ date }: { date: Date | string }) => (
@@ -54,26 +54,59 @@ vi.mock('@/components/FormattedDate', () => ({
 }))
 
 import { auth } from '@/lib/auth'
+import type { Prisma } from '@/lib/generated/prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import {
   PINNED_EVENTS_DISMISSED_STORAGE_KEY,
   resetDismissedPinnedEventsCacheForTests,
 } from '@/lib/pinned-events'
 import prisma from '@/lib/prisma'
+import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
+import {
+  mockResolvedPartialOnce,
+  mockResolvedPayload,
+  mockResolvedPayloadOnce,
+} from '@/lib/test-helpers/prisma-mock'
 import HomePage from './page'
 
-const mockAuth = auth as unknown as ReturnType<typeof vi.fn>
+type HomeRegistrationPayload = Prisma.RegistrationGetPayload<{
+  include: {
+    carClass: true
+    team: true
+    raceTeam: {
+      include: {
+        registrations: {
+          include: { user: true; manualDriver: true }
+        }
+      }
+    }
+    race: { include: { event: true } }
+  }
+}>
+
+type HomeEventPayload = Prisma.EventGetPayload<{
+  include: { races: { include: { registrations: true } } }
+}>
+
+type HomeRaceResultPayload = Prisma.RaceResultGetPayload<{
+  include: { drivers: true }
+}>
+
+type HomeRaceResultDriverPayload = Prisma.RaceResultDriverGetPayload<{
+  include: { raceResult: true }
+}>
 
 describe('HomePage (Pit Wall)', () => {
-  const aliceSession = {
+  const aliceSession = makeSession({
     user: {
       id: 'user-alice',
       name: 'Alice Driver',
-      role: 'USER',
+      role: UserRole.USER,
       iracingCustomerId: 1001,
       expectationsVersion: 1,
     },
     expires: '2027-01-01T00:00:00.000Z',
-  }
+  })
 
   function makeSebringRegistration() {
     return {
@@ -152,20 +185,20 @@ describe('HomePage (Pit Wall)', () => {
   })
 
   it('redirects unauthenticated or stale sessions to /login without querying Prisma', async () => {
-    mockAuth.mockResolvedValue(null)
+    asAuthMock(auth).mockResolvedValue(null)
     await expect(HomePage()).rejects.toThrow('NEXT_REDIRECT:/login')
     expect(prisma.registration.findMany).not.toHaveBeenCalled()
 
     vi.clearAllMocks()
-    mockAuth.mockResolvedValue({ user: { name: 'Stale' } })
+    asAuthMock(auth).mockResolvedValue(makeSession({ user: { id: '', name: 'Stale' } }))
     await expect(HomePage()).rejects.toThrow('NEXT_REDIRECT:/login')
     expect(prisma.registration.findMany).not.toHaveBeenCalled()
   })
 
   it('renders populated Next Up hero, schedule with overlaps, open signups, two-step honors, and HoF standing', async () => {
-    mockAuth.mockResolvedValue(aliceSession)
+    asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<HomeRegistrationPayload[]>(prisma.registration.findMany, [
       makeSebringRegistration(),
       {
         id: 'reg-atlanta',
@@ -189,9 +222,9 @@ describe('HomePage (Pit Wall)', () => {
           },
         },
       },
-    ] as never)
+    ])
 
-    vi.mocked(prisma.event.findMany).mockResolvedValue([
+    mockResolvedPayload<HomeEventPayload[]>(prisma.event.findMany, [
       {
         id: 'evt-sebring',
         name: 'Sebring 12hr',
@@ -231,53 +264,52 @@ describe('HomePage (Pit Wall)', () => {
           },
         ],
       },
-    ] as never)
+    ])
 
     // Step 1: lightweight scalar eligibility scan (includes a non-trophy finish that gets filtered out)
-    vi.mocked(prisma.raceResult.findMany)
-      .mockResolvedValueOnce([
-        {
-          id: 'rr-non-trophy',
-          isFinished: true,
-          isDisqualified: false,
-          finishPositionInClass: 12,
-          incidents: 80,
-          raceDurationMins: 360,
-        },
-        {
-          id: 'rr-daytona',
-          isFinished: true,
-          isDisqualified: false,
-          finishPositionInClass: 1,
-          incidents: 20,
-          raceDurationMins: 1440,
-        },
-      ] as never)
-      // Step 2: hydrate only the trophy-eligible IDs (no drivers.user join)
-      .mockResolvedValueOnce([
-        {
-          id: 'rr-daytona',
-          subsessionId: 88001,
-          eventId: 'evt-daytona',
-          eventName: 'Daytona 24hr',
-          seriesName: 'IMSA Endurance',
-          teamName: 'SRG Red',
-          trackName: 'Daytona International Speedway',
-          trackConfig: 'Road Course',
-          carClassName: 'GT3',
-          startTime: new Date('2026-05-15T12:00:00.000Z'),
-          raceDurationMins: 1440,
-          finishPositionInClass: 1,
-          carsInClass: 22,
-          strengthOfField: 2800,
-          incidents: 20,
-          isFinished: true,
-          isDisqualified: false,
-          drivers: [{ userId: 'user-alice', custId: 1001 }],
-        },
-      ] as never)
+    mockResolvedPartialOnce(prisma.raceResult.findMany, [
+      {
+        id: 'rr-non-trophy',
+        isFinished: true,
+        isDisqualified: false,
+        finishPositionInClass: 12,
+        incidents: 80,
+        raceDurationMins: 360,
+      },
+      {
+        id: 'rr-daytona',
+        isFinished: true,
+        isDisqualified: false,
+        finishPositionInClass: 1,
+        incidents: 20,
+        raceDurationMins: 1440,
+      },
+    ])
+    // Step 2: hydrate only the trophy-eligible IDs (no drivers.user join)
+    mockResolvedPayloadOnce<HomeRaceResultPayload[]>(prisma.raceResult.findMany, [
+      {
+        id: 'rr-daytona',
+        subsessionId: 88001,
+        eventId: 'evt-daytona',
+        eventName: 'Daytona 24hr',
+        seriesName: 'IMSA Endurance',
+        teamName: 'SRG Red',
+        trackName: 'Daytona International Speedway',
+        trackConfig: 'Road Course',
+        carClassName: 'GT3',
+        startTime: new Date('2026-05-15T12:00:00.000Z'),
+        raceDurationMins: 1440,
+        finishPositionInClass: 1,
+        carsInClass: 22,
+        strengthOfField: 2800,
+        incidents: 20,
+        isFinished: true,
+        isDisqualified: false,
+        drivers: [{ userId: 'user-alice', custId: 1001 }],
+      },
+    ])
 
-    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([
+    mockResolvedPayload<HomeRaceResultDriverPayload[]>(prisma.raceResultDriver.findMany, [
       {
         userId: 'user-alice',
         raceResultId: 'rr-daytona',
@@ -294,7 +326,7 @@ describe('HomePage (Pit Wall)', () => {
           startTime: new Date('2026-04-10T12:00:00.000Z'),
         },
       },
-    ] as never)
+    ])
 
     const ui = await HomePage()
     render(ui)
@@ -374,7 +406,7 @@ describe('HomePage (Pit Wall)', () => {
   })
 
   it('resolves mobile Team Thread link on the server to https://discord.com/channels/... via user-agent header', async () => {
-    mockAuth.mockResolvedValue(aliceSession)
+    asAuthMock(auth).mockResolvedValue(aliceSession)
     mockHeaders.mockResolvedValue(
       new Headers({
         'user-agent':
@@ -382,10 +414,12 @@ describe('HomePage (Pit Wall)', () => {
       })
     )
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([makeSebringRegistration()] as never)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+    mockResolvedPayload<HomeRegistrationPayload[]>(prisma.registration.findMany, [
+      makeSebringRegistration(),
+    ])
+    vi.mocked(prisma.event.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
 
     const ui = await HomePage()
     render(ui)
@@ -398,19 +432,19 @@ describe('HomePage (Pit Wall)', () => {
   })
 
   it('renders unassigned Next Up Pit Box (Awaiting Team Placement / Open) when no team is assigned', async () => {
-    mockAuth.mockResolvedValue(aliceSession)
+    asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<HomeRegistrationPayload[]>(prisma.registration.findMany, [
       {
         ...makeSebringRegistration(),
         teamId: null,
         team: null,
         raceTeam: null,
       },
-    ] as never)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+    ])
+    vi.mocked(prisma.event.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
 
     const ui = await HomePage()
     render(ui)
@@ -423,10 +457,10 @@ describe('HomePage (Pit Wall)', () => {
   })
 
   it('renders empty-schedule hero with community event preview, empty-state CTAs, and friendly unranked HoF copy when viewer has 0 signups', async () => {
-    mockAuth.mockResolvedValue(aliceSession)
+    asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+    mockResolvedPayload<HomeEventPayload[]>(prisma.event.findMany, [
       {
         id: 'evt-watkins',
         name: 'Watkins Glen 6hr',
@@ -445,9 +479,9 @@ describe('HomePage (Pit Wall)', () => {
           },
         ],
       },
-    ] as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+    ])
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
 
     const ui = await HomePage()
     render(ui)
@@ -487,12 +521,12 @@ describe('HomePage (Pit Wall)', () => {
   })
 
   it('renders cleanly with inline CTAs when personal schedule, open community events, and honors are all empty', async () => {
-    mockAuth.mockResolvedValue(aliceSession)
+    asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+    vi.mocked(prisma.event.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
 
     const ui = await HomePage()
     render(ui)
@@ -533,12 +567,12 @@ describe('HomePage (Pit Wall)', () => {
 
   it('uses configured CLUB_NAME in the Pit Wall subtitle, honors card heading, and honors tooltip', async () => {
     vi.stubEnv('CLUB_NAME', 'Apex')
-    mockAuth.mockResolvedValue(aliceSession)
+    asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+    vi.mocked(prisma.event.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
 
     const ui = await HomePage()
     render(ui)
@@ -566,12 +600,12 @@ describe('HomePage (Pit Wall)', () => {
 
   it('renders accessible info tooltip triggers with exact copy, click persistence, and Escape dismissal for all 3 Pit Wall cards', async () => {
     vi.stubEnv('CLUB_NAME', '')
-    mockAuth.mockResolvedValue(aliceSession)
+    asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+    vi.mocked(prisma.event.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
 
     const ui = await HomePage()
     render(ui)
@@ -625,11 +659,13 @@ describe('HomePage (Pit Wall)', () => {
   })
 
   it('renders Pinned Events strip above Next Up in chronological order, supports dismissal, and omits strip when all dismissed', async () => {
-    mockAuth.mockResolvedValue(aliceSession)
+    asAuthMock(auth).mockResolvedValue(aliceSession)
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([makeSebringRegistration()] as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+    mockResolvedPayload<HomeRegistrationPayload[]>(prisma.registration.findMany, [
+      makeSebringRegistration(),
+    ])
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
 
     const sebringPinned = {
       id: 'evt-sebring',
@@ -673,9 +709,8 @@ describe('HomePage (Pit Wall)', () => {
       ],
     }
 
-    vi.mocked(prisma.event.findMany)
-      .mockResolvedValueOnce([sebringPinned, monzaPinned] as never)
-      .mockResolvedValueOnce([monzaPinned, sebringPinned] as never)
+    mockResolvedPayloadOnce<HomeEventPayload[]>(prisma.event.findMany, [sebringPinned, monzaPinned])
+    mockResolvedPayloadOnce<HomeEventPayload[]>(prisma.event.findMany, [monzaPinned, sebringPinned])
 
     const ui = await HomePage()
     render(ui)
@@ -721,11 +756,11 @@ describe('HomePage (Pit Wall)', () => {
   })
 
   it('omits Pinned Events strip when there are zero active pinned events', async () => {
-    mockAuth.mockResolvedValue(aliceSession)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.event.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as never)
-    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([] as never)
+    asAuthMock(auth).mockResolvedValue(aliceSession)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
+    vi.mocked(prisma.event.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    vi.mocked(prisma.raceResultDriver.findMany).mockResolvedValue([])
 
     const ui = await HomePage()
     render(ui)
