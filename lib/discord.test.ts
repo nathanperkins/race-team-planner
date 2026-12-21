@@ -3109,6 +3109,153 @@ describe('createOrUpdateTeamThread', () => {
       inline: false,
     })
   })
+
+  it('includes View Event button in order on create and PATCH refresh without duplication, and omits unsafe raceUrl', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-evt-btn', message: { id: 'msg-evt-btn' } }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      raceUrl: 'https://planner.example.com/events/evt-daytona',
+      mainEventThreadUrl: 'https://discord.com/channels/guild/evt-1',
+      iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-alpha',
+      members: ['Alice'],
+    })
+
+    const createBody = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string)
+    expect(createBody.message.components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 2,
+            style: 5,
+            label: 'View Event',
+            url: 'https://planner.example.com/events/evt-daytona',
+          },
+          {
+            type: 2,
+            style: 5,
+            label: 'View Main Event Thread',
+            url: 'https://discord.com/channels/guild/evt-1',
+          },
+          {
+            type: 2,
+            style: 5,
+            label: 'Open iRacePlan',
+            url: 'https://app.iraceplan.com/plan/daytona-alpha',
+          },
+        ],
+      },
+    ])
+
+    // PATCH refresh on existing thread sends deduplicated refreshed button row
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-evt-btn', parent_id: forumId }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 'msg-evt-btn',
+          embeds: [{ fields: [{ name: 'Created By', value: 'Nathan' }] }],
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'msg-evt-btn' }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      existingThreadId: 'thread-evt-btn',
+      existingMainMessageId: 'msg-evt-btn',
+      raceUrl: 'https://planner.example.com/events/evt-daytona',
+      mainEventThreadUrl: 'https://discord.com/channels/guild/evt-1',
+      iracePlanUrl: 'https://app.iraceplan.com/plan/daytona-alpha-v2',
+      members: ['Alice', 'Bob'],
+    })
+
+    const patchCall = vi
+      .mocked(fetch)
+      .mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
+    expect(patchCall).toBeDefined()
+    const patchBody = JSON.parse((patchCall![1] as RequestInit).body as string)
+    expect(patchBody.components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 2,
+            style: 5,
+            label: 'View Event',
+            url: 'https://planner.example.com/events/evt-daytona',
+          },
+          {
+            type: 2,
+            style: 5,
+            label: 'View Main Event Thread',
+            url: 'https://discord.com/channels/guild/evt-1',
+          },
+          {
+            type: 2,
+            style: 5,
+            label: 'Open iRacePlan',
+            url: 'https://app.iraceplan.com/plan/daytona-alpha-v2',
+          },
+        ],
+      },
+    ])
+
+    // Unsafe raceUrl is omitted while valid mainEventThreadUrl remains
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'thread-unsafe-race-url' }),
+      } as Response)
+      .mockResolvedValue({ ok: true, status: 204 } as Response)
+
+    await createOrUpdateTeamThread({
+      teamName: 'Team Alpha',
+      eventName: 'Daytona 24',
+      raceStartTime: new Date('2026-07-11T12:00:00Z'),
+      raceUrl: 'javascript:alert(1)',
+      mainEventThreadUrl: 'https://discord.com/channels/guild/evt-1',
+      members: ['Alice'],
+    })
+
+    const unsafeBody = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string)
+    expect(unsafeBody.message.components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 2,
+            style: 5,
+            label: 'View Main Event Thread',
+            url: 'https://discord.com/channels/guild/evt-1',
+          },
+        ],
+      },
+    ])
+  })
 })
 
 describe('createOrUpdateEventThread', () => {
@@ -4040,6 +4187,10 @@ describe('refreshAllTeamThreads', () => {
       {
         type: 1,
         components: [
+          expect.objectContaining({
+            label: 'View Event',
+            url: 'http://localhost:3000/events?eventId=event-1',
+          }),
           expect.objectContaining({
             label: 'View Main Event Thread',
             url: mainEventThreadUrl,

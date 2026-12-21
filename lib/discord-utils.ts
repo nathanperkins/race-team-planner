@@ -576,9 +576,11 @@ export interface TeamThreadEmbedData {
 
 /** Build action-row link buttons for a Discord team thread starter message. */
 export function buildTeamThreadButtons(options: {
+  eventUrl?: string | null
   mainEventThreadUrl?: string
   iracePlanUrl?: string | null
 }) {
+  const safeEventUrl = isSafeHttpUrl(options.eventUrl) ? options.eventUrl.trim() : null
   const safeMainEventThreadUrl = isSafeHttpUrl(options.mainEventThreadUrl)
     ? options.mainEventThreadUrl.trim()
     : null
@@ -586,6 +588,7 @@ export function buildTeamThreadButtons(options: {
     ? options.iracePlanUrl.trim()
     : null
   return [
+    ...(safeEventUrl ? [buildViewEventButton(safeEventUrl)] : []),
     ...(safeMainEventThreadUrl ? [buildMainEventThreadButton(safeMainEventThreadUrl)] : []),
     ...(safeIRacePlanUrl ? [buildIRacePlanButton(safeIRacePlanUrl)] : []),
   ]

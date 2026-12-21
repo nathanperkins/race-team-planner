@@ -365,6 +365,7 @@ export async function createOrUpdateTeamThread(options: {
 
   const threadParentId = forumId || channelId
   const actionButtons = buildTeamThreadButtons({
+    eventUrl: options.raceUrl,
     mainEventThreadUrl: options.mainEventThreadUrl,
     iracePlanUrl: options.iracePlanUrl,
   })

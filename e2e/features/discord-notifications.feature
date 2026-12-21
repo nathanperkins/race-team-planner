@@ -37,8 +37,8 @@ Feature: Discord notifications
     Given a team thread payload for crew members with an iRacePlan strategy link and sporting ruleset "IMSA"
     When the team thread overview is built
     Then the team thread embed displays the team crew, car class, race start time, sporting pit rules, and iRacePlan link
-    And the team thread action buttons include "View Main Event Thread" and "Open iRacePlan"
-    And unsafe or non-iRacePlan strategy URLs are omitted from both the team thread embed and action buttons
+    And the team thread action buttons include "View Event", "View Main Event Thread", and "Open iRacePlan"
+    And unsafe event or non-iRacePlan strategy URLs are omitted from the team thread embed and action buttons
 
   Scenario: Race result announcement celebrates Podium and Dentistry awards with clean rate and links
     Given a verified finished team race result earning both a Gold Podium Trophy and a Gold Dentistry Award

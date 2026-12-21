@@ -685,6 +685,7 @@ When('the team thread overview is built', async ({ $testInfo }) => {
 
   state.teamThreadEmbed = buildTeamThreadEmbed(input, APP_TITLE)
   state.teamThreadButtons = buildTeamThreadButtons({
+    eventUrl: input.raceUrl,
     mainEventThreadUrl: input.mainEventThreadUrl,
     iracePlanUrl: input.iracePlanUrl,
   })
@@ -694,6 +695,7 @@ When('the team thread overview is built', async ({ $testInfo }) => {
     APP_TITLE
   )
   state.unsafeTeamThreadButtons = buildTeamThreadButtons({
+    eventUrl: 'javascript:alert(1)',
     mainEventThreadUrl: input.mainEventThreadUrl,
     iracePlanUrl: 'javascript:alert(1)',
   })
@@ -723,17 +725,18 @@ Then(
 )
 
 Then(
-  'the team thread action buttons include {string} and {string}',
-  async ({ $testInfo }, firstLabel: string, secondLabel: string) => {
+  'the team thread action buttons include {string}, {string}, and {string}',
+  async ({ $testInfo }, firstLabel: string, secondLabel: string, thirdLabel: string) => {
     const buttons = getState($testInfo).teamThreadButtons ?? []
-    expect(buttons.map((button) => button.label)).toEqual([firstLabel, secondLabel])
-    expect(buttons[0].url).toBe('https://discord.com/channels/guild-1/event-thread-1')
-    expect(buttons[1].url).toBe('https://iraceplan.com/plans/sebring-12h-blue')
+    expect(buttons.map((button) => button.label)).toEqual([firstLabel, secondLabel, thirdLabel])
+    expect(buttons[0].url).toBe('https://planner.example.com/events/sebring-12h')
+    expect(buttons[1].url).toBe('https://discord.com/channels/guild-1/event-thread-1')
+    expect(buttons[2].url).toBe('https://iraceplan.com/plans/sebring-12h-blue')
   }
 )
 
 Then(
-  'unsafe or non-iRacePlan strategy URLs are omitted from both the team thread embed and action buttons',
+  'unsafe event or non-iRacePlan strategy URLs are omitted from the team thread embed and action buttons',
   async ({ $testInfo }) => {
     const state = getState($testInfo)
     const unsafeFieldNames = (state.unsafeTeamThreadEmbed?.fields ?? []).map((field) => field.name)
@@ -1090,6 +1093,7 @@ When(
     const autoSyncAdded: StrategyLinkTransitionSnapshot = {
       embed: buildTeamThreadEmbed({ ...baseInput, iracePlanUrl: syncedUrl }, APP_TITLE),
       buttons: buildTeamThreadButtons({
+        eventUrl: baseInput.raceUrl,
         mainEventThreadUrl: baseInput.mainEventThreadUrl,
         iracePlanUrl: syncedUrl,
       }),
@@ -1107,6 +1111,7 @@ When(
     const adminUpdated: StrategyLinkTransitionSnapshot = {
       embed: buildTeamThreadEmbed({ ...baseInput, iracePlanUrl: updatedUrl }, APP_TITLE),
       buttons: buildTeamThreadButtons({
+        eventUrl: baseInput.raceUrl,
         mainEventThreadUrl: baseInput.mainEventThreadUrl,
         iracePlanUrl: updatedUrl,
       }),
@@ -1125,6 +1130,7 @@ When(
     const adminCleared: StrategyLinkTransitionSnapshot = {
       embed: buildTeamThreadEmbed({ ...baseInput, iracePlanUrl: null }, APP_TITLE),
       buttons: buildTeamThreadButtons({
+        eventUrl: baseInput.raceUrl,
         mainEventThreadUrl: baseInput.mainEventThreadUrl,
         iracePlanUrl: null,
       }),
@@ -1259,29 +1265,38 @@ Then(
     const transitions = getState($testInfo).strategyLinkTransitions!
     expect(transitions).toBeDefined()
 
-    // Added -> field + Open iRacePlan button with synced URL
+    // Added -> field + View Event & Open iRacePlan buttons with synced URL
     expect(
       transitions.autoSyncAdded.embed.fields.find((f) => f.name === '📋 Strategy Plan')?.value
     ).toBe('[Open in iRacePlan](https://iraceplan.com/plannings/9412)')
+    expect(transitions.autoSyncAdded.buttons.find((b) => b.label === 'View Event')?.url).toBe(
+      'https://planner.example.com/events/sebring-12h'
+    )
     expect(transitions.autoSyncAdded.buttons.find((b) => b.label === 'Open iRacePlan')?.url).toBe(
       'https://iraceplan.com/plannings/9412'
     )
 
-    // Updated -> field + Open iRacePlan button with updated URL
+    // Updated -> field + View Event & Open iRacePlan buttons with updated URL
     expect(
       transitions.adminUpdated.embed.fields.find((f) => f.name === '📋 Strategy Plan')?.value
     ).toBe('[Open in iRacePlan](https://iraceplan.com/plannings/9999)')
+    expect(transitions.adminUpdated.buttons.find((b) => b.label === 'View Event')?.url).toBe(
+      'https://planner.example.com/events/sebring-12h'
+    )
     expect(transitions.adminUpdated.buttons.find((b) => b.label === 'Open iRacePlan')?.url).toBe(
       'https://iraceplan.com/plannings/9999'
     )
 
-    // Cleared -> field and Open iRacePlan button removed while View Main Event Thread remains
+    // Cleared -> field and Open iRacePlan button removed while View Event and View Main Event Thread remain
     expect(
       transitions.adminCleared.embed.fields.find((f) => f.name === '📋 Strategy Plan')
     ).toBeUndefined()
     expect(
       transitions.adminCleared.buttons.find((b) => b.label === 'Open iRacePlan')
     ).toBeUndefined()
+    expect(transitions.adminCleared.buttons.find((b) => b.label === 'View Event')?.url).toBe(
+      'https://planner.example.com/events/sebring-12h'
+    )
     expect(
       transitions.adminCleared.buttons.find((b) => b.label === 'View Main Event Thread')
     ).toBeDefined()

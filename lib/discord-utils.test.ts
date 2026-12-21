@@ -26,6 +26,7 @@ import {
   buildRosterChangesEmbed,
   buildViewEventButton,
   buildMainEventThreadButton,
+  buildTeamThreadButtons,
   parseDiscordErrorBody,
   buildNewEventEmbeds,
   getDiscordEmbedCharCount,
@@ -1733,6 +1734,91 @@ describe('Discord Utils', () => {
         label: 'View Main Event Thread',
         url: 'https://discord.com/channels/123/456',
       })
+    })
+  })
+
+  describe('buildTeamThreadButtons', () => {
+    it('orders View Event, View Main Event Thread, and Open iRacePlan when all valid URLs are provided and trims whitespace', () => {
+      const buttons = buildTeamThreadButtons({
+        eventUrl: '  https://planner.example.com/events/evt-1  ',
+        mainEventThreadUrl: ' https://discord.com/channels/guild-1/thread-1 ',
+        iracePlanUrl: ' https://app.iraceplan.com/plans/123 ',
+      })
+      expect(buttons).toEqual([
+        {
+          type: 2,
+          style: 5,
+          label: 'View Event',
+          url: 'https://planner.example.com/events/evt-1',
+        },
+        {
+          type: 2,
+          style: 5,
+          label: 'View Main Event Thread',
+          url: 'https://discord.com/channels/guild-1/thread-1',
+        },
+        {
+          type: 2,
+          style: 5,
+          label: 'Open iRacePlan',
+          url: 'https://app.iraceplan.com/plans/123',
+        },
+      ])
+    })
+
+    it('supports eventUrl-only and eventUrl + iracePlanUrl combinations', () => {
+      expect(
+        buildTeamThreadButtons({
+          eventUrl: 'https://planner.example.com/events/evt-1',
+        })
+      ).toEqual([
+        {
+          type: 2,
+          style: 5,
+          label: 'View Event',
+          url: 'https://planner.example.com/events/evt-1',
+        },
+      ])
+
+      expect(
+        buildTeamThreadButtons({
+          eventUrl: 'https://planner.example.com/events/evt-1',
+          iracePlanUrl: 'https://iraceplan.com/plans/456',
+        })
+      ).toEqual([
+        {
+          type: 2,
+          style: 5,
+          label: 'View Event',
+          url: 'https://planner.example.com/events/evt-1',
+        },
+        {
+          type: 2,
+          style: 5,
+          label: 'Open iRacePlan',
+          url: 'https://iraceplan.com/plans/456',
+        },
+      ])
+    })
+
+    it('omits unsafe, malformed, blank, or null eventUrl values', () => {
+      const mainUrl = 'https://discord.com/channels/guild-1/thread-1'
+      for (const badUrl of ['javascript:alert(1)', 'not-a-url', '   ', null, undefined]) {
+        expect(
+          buildTeamThreadButtons({
+            eventUrl: badUrl,
+            mainEventThreadUrl: mainUrl,
+          })
+        ).toEqual([
+          {
+            type: 2,
+            style: 5,
+            label: 'View Main Event Thread',
+            url: mainUrl,
+          },
+        ])
+      }
+      expect(buildTeamThreadButtons({ eventUrl: 'javascript:alert(1)' })).toEqual([])
     })
   })
 
