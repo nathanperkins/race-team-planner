@@ -1,23 +1,7 @@
 'use client'
 
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import {
-  AlertCircle,
-  Award,
-  ChevronDown,
-  Database,
-  HelpCircle,
-  LayoutGrid,
-  List,
-  RotateCcw,
-  Search,
-  SlidersHorizontal,
-  Sparkles,
-  User,
-  Wrench,
-  X,
-} from 'lucide-react'
+import { AlertCircle, X } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -28,49 +12,16 @@ import {
   useSyncExternalStore,
 } from 'react'
 import ResultsTimeframeFilters from '@/components/ResultsTimeframeFilters'
-import Tooltip from '@/components/Tooltip'
 import {
   buildResultsTimeframeHref,
   matchesResultsTimeframe,
   resolveResultsTimeframeFilter,
 } from '@/lib/results-timeframe-utils'
 import {
-  DEFAULT_CLUBHOUSE_CURATION,
-  DEFAULT_CLUBHOUSE_DUAL_LAYOUT,
-  DEFAULT_CLUBHOUSE_JITTER,
-  DEFAULT_CLUBHOUSE_LABELS,
-  DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT,
-  DEFAULT_CLUBHOUSE_SIZE_METRIC,
-  DEFAULT_TROPHY_BORDER_STYLE,
-  DEFAULT_TROPHY_ICON_STYLE,
-  DEFAULT_TROPHY_PLAQUES_SPECIALS,
   DEFAULT_TROPHY_ROOM_FILTERS,
   DEFAULT_TROPHY_SURFACE_STYLE,
-  TROPHY_BORDER_STYLE_OPTIONS,
-  TROPHY_CLUBHOUSE_CURATION_OPTIONS,
-  TROPHY_CLUBHOUSE_DUAL_OPTIONS,
-  TROPHY_CLUBHOUSE_JITTER_OPTIONS,
-  TROPHY_CLUBHOUSE_LABELS_OPTIONS,
-  TROPHY_CLUBHOUSE_PLAQUE_OPTIONS,
-  TROPHY_CLUBHOUSE_SIZE_OPTIONS,
-  TROPHY_ICON_STYLE_OPTIONS,
-  TROPHY_PLAQUES_SPECIALS_OPTIONS,
-  TROPHY_ROOM_VIEW_OPTIONS,
-  TROPHY_SURFACE_STYLE_OPTIONS,
-  TROPHY_TIER_OPTIONS,
-  TROPHY_TYPE_OPTIONS,
   applyTrophyDisplayItemFilters,
-  parseClubhouseCurationParam,
-  parseClubhouseDualLayoutParam,
-  parseClubhouseJitterParam,
-  parseClubhouseLabelsParam,
-  parseClubhousePlaqueLayoutParam,
-  parseClubhouseSizeMetricParam,
-  parseTrophyBorderStyleParam,
-  parseTrophyIconStyleParam,
-  parseTrophyPlaquesSpecialsParam,
   parseTrophyRoomFilters,
-  parseTrophySurfaceStyleParam,
   toTrophyRoomQueryParams,
   type TrophyBorderStyle,
   type TrophyClubhouseCuration,
@@ -82,7 +33,6 @@ import {
   type TrophyIconStyle,
   type TrophyPlaquesSpecialsLayout,
   type TrophyRoomFilterState,
-  type TrophyRoomRawSearchParams,
   type TrophyRoomTierFilter,
   type TrophyRoomTimeframeSelection,
   type TrophyRoomTypeFilter,
@@ -90,19 +40,44 @@ import {
   type TrophySurfaceStyle,
 } from '@/lib/trophy-room-filters'
 import {
-  DENTISTRY_AWARD_EXPLANATION,
   DENTISTRY_THRESHOLDS,
   buildTrophyDisplayItems,
   computeTeamTrophyTotals,
   expandTrophyCards,
   type TrophyDisplayItem,
-  type TrophyRaceResultInput,
 } from '@/lib/trophy-utils'
-import { DentistryAwardEmblem, PodiumTrophyEmblem } from './TrophyEmblems'
+import TrophyCabinetSummary from './components/TrophyCabinetSummary'
+import TrophyEmptyState from './components/TrophyEmptyState'
+import TrophyFiltersToolbar from './components/TrophyFiltersToolbar'
+import {
+  DEFAULT_CLUBHOUSE_OPTIONS,
+  DEFAULT_PLAQUES_OPTIONS,
+  DEFAULT_VIEW_OPTIONS_BY_VIEW,
+  DEFAULT_WALL_OPTIONS,
+  VIEW_PREFERENCE_STORAGE_KEY,
+  buildViewFilterFields,
+  extractUrlViewOverrides,
+  getServerViewOptionsSnapshot,
+  getServerViewPreferenceSnapshot,
+  getStoredViewOptionsSnapshot,
+  getStoredViewPreferenceSnapshot,
+  hasExplicitParam,
+  parseSampleQueryParam,
+  subscribeViewOptions,
+  subscribeViewPreference,
+  writeStoredViewOptions,
+} from './trophy-room-options'
+import type {
+  ClubhouseViewOptions,
+  PartialViewOptionsByView,
+  PlaquesViewOptions,
+  StoredViewOptionsByView,
+  TrophyRoomClientProps,
+} from './types'
 import ClubhouseWallView from './views/ClubhouseWallView'
 import HeritageWallView from './views/HeritageWallView'
 import MetallicPlaquesView from './views/MetallicPlaquesView'
-import { PREVIEW_MOCK_RACE_COUNT, buildPreviewMockResults } from './views/previewMockData'
+import { buildPreviewMockResults } from './views/previewMockData'
 import TrophyRoomTour, {
   getServerTrophyRoomTourSeen,
   markTrophyRoomTourSeen,
@@ -112,434 +87,15 @@ import TrophyRoomTour, {
 import TrophySpotlightModal from './views/TrophySpotlightModal'
 import styles from './trophy-room.module.css'
 
-export interface SerializedTrophyRaceResult extends Omit<TrophyRaceResultInput, 'startTime'> {
-  startTime: string
-}
-
-interface TrophyRoomClientProps {
-  results: readonly SerializedTrophyRaceResult[]
-  viewerTimeZone: string
-  viewerCustomerId?: number | null
-  isAdmin?: boolean
-  clubName?: string | null
-  rawSearchParams: TrophyRoomRawSearchParams
-  serverNowIso: string
-  defaultUseSampleData?: boolean
-}
-
-interface ClubhouseViewOptions {
-  sizeMetric: TrophyClubhouseSizeMetric
-  dualLayout: TrophyClubhouseDualLayout
-  curation: TrophyClubhouseCuration
-  plaqueLayout: TrophyClubhousePlaqueLayout
-  jitter: TrophyClubhouseJitter
-  labels: TrophyClubhouseLabels
-}
-
-interface PlaquesViewOptions {
-  iconStyle: TrophyIconStyle
-  borderStyle: TrophyBorderStyle
-  surfaceStyle: TrophySurfaceStyle
-  specialsLayout: TrophyPlaquesSpecialsLayout
-}
-
-interface WallViewOptions {
-  iconStyle: TrophyIconStyle
-  borderStyle: TrophyBorderStyle
-  surfaceStyle: TrophySurfaceStyle
-  specialsLayout: TrophyPlaquesSpecialsLayout
-}
-
-interface StoredViewOptionsByView {
-  clubhouse: ClubhouseViewOptions
-  plaques: PlaquesViewOptions
-  wall: WallViewOptions
-}
-
-interface PartialViewOptionsByView {
-  clubhouse?: Partial<ClubhouseViewOptions>
-  plaques?: Partial<PlaquesViewOptions>
-  wall?: Partial<WallViewOptions>
-}
-
-const DEFAULT_CLUBHOUSE_OPTIONS: ClubhouseViewOptions = Object.freeze({
-  sizeMetric: DEFAULT_CLUBHOUSE_SIZE_METRIC,
-  dualLayout: DEFAULT_CLUBHOUSE_DUAL_LAYOUT,
-  curation: DEFAULT_CLUBHOUSE_CURATION,
-  plaqueLayout: DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT,
-  jitter: DEFAULT_CLUBHOUSE_JITTER,
-  labels: DEFAULT_CLUBHOUSE_LABELS,
-})
-
-const DEFAULT_PLAQUES_OPTIONS: PlaquesViewOptions = Object.freeze({
-  iconStyle: DEFAULT_TROPHY_ICON_STYLE,
-  borderStyle: DEFAULT_TROPHY_BORDER_STYLE,
-  surfaceStyle: DEFAULT_TROPHY_SURFACE_STYLE,
-  specialsLayout: DEFAULT_TROPHY_PLAQUES_SPECIALS,
-})
-
-const DEFAULT_WALL_OPTIONS: WallViewOptions = Object.freeze({
-  iconStyle: DEFAULT_TROPHY_ICON_STYLE,
-  borderStyle: DEFAULT_TROPHY_BORDER_STYLE,
-  surfaceStyle: DEFAULT_TROPHY_SURFACE_STYLE,
-  specialsLayout: DEFAULT_TROPHY_PLAQUES_SPECIALS,
-})
-
-const DEFAULT_VIEW_OPTIONS_BY_VIEW: StoredViewOptionsByView = Object.freeze({
-  clubhouse: DEFAULT_CLUBHOUSE_OPTIONS,
-  plaques: DEFAULT_PLAQUES_OPTIONS,
-  wall: DEFAULT_WALL_OPTIONS,
-})
+export type { SerializedTrophyRaceResult } from './types'
 
 const SEARCH_DEBOUNCE_MS = 250
-const VIEW_PREFERENCE_STORAGE_KEY = 'srg:trophy-room:view'
-const VIEW_OPTIONS_STORAGE_KEY = 'srg:trophy-room:view-options:v2'
-
-const VIEW_OPTION_TOOLTIPS: Record<TrophyRoomViewMode, string> = {
-  plaques: 'Engraved metallic award plaques grouped by season.',
-  wall: 'Compact heritage list organized by season with optional hero banner.',
-  clubhouse:
-    'Weathered 2D racing clubhouse wall with realistic trophies & plaques scaled by event size.',
-}
-
-const VIEW_TITLES: Record<TrophyRoomViewMode, string> = {
-  plaques: 'Metallic Plaques',
-  wall: 'Heritage Wall',
-  clubhouse: 'Clubhouse Wall',
-}
-
-const CLUBHOUSE_SIZE_TOOLTIPS: Record<TrophyClubhouseSizeMetric, string> = {
-  'all-splits':
-    'Scales trophy size by total cars across all splits (uses synced iRacing split counts, falling back to estimates for older results).',
-  overall: 'Scales trophy size by the total cars competing in our split (all classes combined).',
-  'in-class': 'Scales trophy size strictly by the number of cars in our car class.',
-}
-
-const CLUBHOUSE_DUAL_TOOLTIPS: Record<TrophyClubhouseDualLayout, string> = {
-  'paired-full':
-    'Shows both a full-sized Podium trophy and a full-sized Dentistry trophy side-by-side on the same shelf.',
-  'own-shelf':
-    'Displays Podium trophies on upper oak shelves and gives Clean Driving (Dentistry) awards their own shelf below.',
-}
-
-const CLUBHOUSE_CURATION_TOOLTIPS: Record<TrophyClubhouseCuration, string> = {
-  curated:
-    'Curates a realistic 16-award clubhouse wall mixing Crown Jewels, plaques, and small shop cups without repeating styles.',
-  shuffle: 'Randomly restocks the shelves with a fresh 16-award mix (optionally pinning specials).',
-  bays: 'Paginates your full trophy collection into browsable 16-award wall bays.',
-  all: 'Stacks every matching award onto as many shelves as needed.',
-}
-
-const CLUBHOUSE_PLAQUE_TOOLTIPS: Record<TrophyClubhousePlaqueLayout, string> = {
-  'nailed-above':
-    'All plaques are nailed directly to the cinderblock wall above each oak trophy shelf — only trophies sit on the wood.',
-  mixed:
-    'Nailed wall plaques hang right behind each shelf bay between trophies, alongside freestanding plaques on the wood.',
-  'top-and-shelf':
-    'Classic nailed wall-mount plaque row at the top plus freestanding easel and crystal plaques mixed onto every shelf below.',
-  alternating:
-    'Alternates dedicated cinderblock wall-mount plaque rows between heavy oak trophy shelves.',
-}
-
-const CLUBHOUSE_JITTER_TOOLTIPS: Record<TrophyClubhouseJitter, string> = {
-  none: 'Ruler-straight spacing, level nails, and uniform shelf alignment (zero jitter).',
-  subtle: 'Gentle hand-placed horizontal spacing, slight nail-height stagger, and soft tilt.',
-  'lived-in':
-    'Authentic clubhouse scatter — varied gaps between trophies, uneven nail heights, subtle plank depth, and casual crooked hangs.',
-  chaotic:
-    'Heavy packed-garage scatter with wider spacing swings, bolder nail-height steps, and livelier angles.',
-}
-
-const CLUBHOUSE_LABELS_TOOLTIPS: Record<TrophyClubhouseLabels, string> = {
-  hover:
-    'Clean uncluttered clubhouse wall — hover or focus any trophy or plaque to see quick details, and click to open the full breakdown.',
-  minimal:
-    'Shows compact event nameplates below each award while keeping top tags and shelf headers hidden.',
-  detailed:
-    'Shows all shelf headers, event grid-size tags, dual-award ribbons, and permanent nameplates.',
-}
-
-const ICON_STYLE_TOOLTIPS: Record<TrophyIconStyle, string> = {
-  ornate:
-    'Tier-differentiated ornate trophy & dentistry icons (laurel/crown accents on higher tiers).',
-  standard: 'Uniform clean icons across Gold, Silver, and Bronze.',
-}
-
-const BORDER_STYLE_TOOLTIPS: Record<TrophyBorderStyle, string> = {
-  ornate: 'Richer metallic framing, corner details, and tier accent glow.',
-  standard: 'Cleaner uniform borders and subtle card framing.',
-}
-
-const SURFACE_STYLE_TOOLTIPS: Record<TrophySurfaceStyle, string> = {
-  gradient: 'Rich metallic radial glow across page and plaques.',
-  subtle: 'Softer, toned-down ambient sheen.',
-  solid: 'Flat dark slate surface without background gradients.',
-  carbon: 'Matte brushed carbon-fiber texture.',
-}
-
-const SPECIALS_LAYOUT_TOOLTIPS: Record<TrophyPlaquesSpecialsLayout, string> = {
-  'hero-wide': 'Spotlight banner for the top special event plus wide plaques for other specials.',
-  wide: 'Wide 2-column plaques for major endurance specials (no top hero banner).',
-  hero: 'Top spotlight hero banner for the premier event, standard plaques below.',
-  none: 'Uniform grid of standard plaques for all events.',
-}
 
 const PAGE_SURFACE_CLASSES: Record<TrophySurfaceStyle, string> = {
   gradient: '',
   subtle: styles.surfaceSubtle,
   solid: styles.surfaceSolid,
   carbon: styles.surfaceCarbon,
-}
-
-function subscribeViewPreference(callback: () => void): () => void {
-  if (typeof window === 'undefined') return () => {}
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === VIEW_PREFERENCE_STORAGE_KEY) {
-      callback()
-    }
-  }
-  window.addEventListener('storage', onStorage)
-  return () => window.removeEventListener('storage', onStorage)
-}
-
-function getStoredViewPreferenceSnapshot(): TrophyRoomViewMode | null {
-  try {
-    const stored = window.localStorage.getItem(VIEW_PREFERENCE_STORAGE_KEY)
-    return stored === 'plaques' || stored === 'wall' || stored === 'clubhouse' ? stored : null
-  } catch {
-    return null
-  }
-}
-
-function getServerViewPreferenceSnapshot(): TrophyRoomViewMode | null {
-  return null
-}
-
-const viewOptionsListeners = new Set<() => void>()
-let cachedViewOptionsRaw: string | null = null
-let cachedViewOptionsSnapshot: StoredViewOptionsByView = DEFAULT_VIEW_OPTIONS_BY_VIEW
-
-function subscribeViewOptions(callback: () => void): () => void {
-  viewOptionsListeners.add(callback)
-  if (typeof window === 'undefined') {
-    return () => {
-      viewOptionsListeners.delete(callback)
-    }
-  }
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === VIEW_OPTIONS_STORAGE_KEY || event.key === null) {
-      callback()
-    }
-  }
-  window.addEventListener('storage', onStorage)
-  return () => {
-    viewOptionsListeners.delete(callback)
-    window.removeEventListener('storage', onStorage)
-  }
-}
-
-function parseStoredViewOptionsJson(raw: string): StoredViewOptionsByView {
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    const rawClubhouse =
-      parsed && typeof parsed.clubhouse === 'object' && parsed.clubhouse !== null
-        ? (parsed.clubhouse as Record<string, unknown>)
-        : {}
-    const rawPlaques =
-      parsed && typeof parsed.plaques === 'object' && parsed.plaques !== null
-        ? (parsed.plaques as Record<string, unknown>)
-        : {}
-    const rawWall =
-      parsed && typeof parsed.wall === 'object' && parsed.wall !== null
-        ? (parsed.wall as Record<string, unknown>)
-        : {}
-
-    const asStr = (val: unknown): string | undefined => (typeof val === 'string' ? val : undefined)
-    const wallSpecialsRaw = parseTrophyPlaquesSpecialsParam(asStr(rawWall.specialsLayout))
-
-    return {
-      clubhouse: {
-        sizeMetric: parseClubhouseSizeMetricParam(asStr(rawClubhouse.sizeMetric)),
-        dualLayout: parseClubhouseDualLayoutParam(asStr(rawClubhouse.dualLayout)),
-        curation: parseClubhouseCurationParam(asStr(rawClubhouse.curation)),
-        plaqueLayout: parseClubhousePlaqueLayoutParam(asStr(rawClubhouse.plaqueLayout)),
-        jitter: parseClubhouseJitterParam(asStr(rawClubhouse.jitter)),
-        labels: parseClubhouseLabelsParam(asStr(rawClubhouse.labels)),
-      },
-      plaques: {
-        iconStyle: parseTrophyIconStyleParam(asStr(rawPlaques.iconStyle)),
-        borderStyle: parseTrophyBorderStyleParam(asStr(rawPlaques.borderStyle)),
-        surfaceStyle: parseTrophySurfaceStyleParam(asStr(rawPlaques.surfaceStyle)),
-        specialsLayout: parseTrophyPlaquesSpecialsParam(asStr(rawPlaques.specialsLayout)),
-      },
-      wall: {
-        iconStyle: parseTrophyIconStyleParam(asStr(rawWall.iconStyle)),
-        borderStyle: parseTrophyBorderStyleParam(asStr(rawWall.borderStyle)),
-        surfaceStyle: parseTrophySurfaceStyleParam(asStr(rawWall.surfaceStyle)),
-        specialsLayout: wallSpecialsRaw === 'none' || wallSpecialsRaw === 'wide' ? 'none' : 'hero',
-      },
-    }
-  } catch {
-    return DEFAULT_VIEW_OPTIONS_BY_VIEW
-  }
-}
-
-function getStoredViewOptionsSnapshot(): StoredViewOptionsByView {
-  try {
-    const raw = window.localStorage.getItem(VIEW_OPTIONS_STORAGE_KEY)
-    if (!raw) {
-      cachedViewOptionsRaw = null
-      cachedViewOptionsSnapshot = DEFAULT_VIEW_OPTIONS_BY_VIEW
-      return DEFAULT_VIEW_OPTIONS_BY_VIEW
-    }
-    if (raw === cachedViewOptionsRaw) {
-      return cachedViewOptionsSnapshot
-    }
-    cachedViewOptionsRaw = raw
-    cachedViewOptionsSnapshot = parseStoredViewOptionsJson(raw)
-    return cachedViewOptionsSnapshot
-  } catch {
-    return DEFAULT_VIEW_OPTIONS_BY_VIEW
-  }
-}
-
-function getServerViewOptionsSnapshot(): StoredViewOptionsByView {
-  return DEFAULT_VIEW_OPTIONS_BY_VIEW
-}
-
-function writeStoredViewOptions(next: StoredViewOptionsByView): void {
-  try {
-    const serialized = JSON.stringify(next)
-    cachedViewOptionsRaw = serialized
-    cachedViewOptionsSnapshot = next
-    window.localStorage.setItem(VIEW_OPTIONS_STORAGE_KEY, serialized)
-  } catch {
-    // Ignore storage errors (e.g. private browsing quota)
-  }
-  for (const listener of viewOptionsListeners) {
-    listener()
-  }
-}
-
-function parseSampleQueryParam(raw: string | string[] | undefined): boolean | null {
-  const value = Array.isArray(raw) ? raw[0] : raw
-  if (typeof value !== 'string') {
-    return null
-  }
-  const normalized = value.trim().toLowerCase()
-  if (
-    normalized === '0' ||
-    normalized === 'false' ||
-    normalized === 'no' ||
-    normalized === 'off' ||
-    normalized === 'live'
-  ) {
-    return false
-  }
-  if (
-    normalized === '1' ||
-    normalized === 'true' ||
-    normalized === 'yes' ||
-    normalized === 'on' ||
-    normalized === 'sample'
-  ) {
-    return true
-  }
-  return null
-}
-
-function hasExplicitParam(raw: string | string[] | undefined): boolean {
-  const value = Array.isArray(raw) ? raw[0] : raw
-  return typeof value === 'string' && value.trim().length > 0
-}
-
-function extractUrlViewOverrides(
-  rawSearchParams: TrophyRoomRawSearchParams,
-  parsed: TrophyRoomFilterState
-): PartialViewOptionsByView {
-  const overrides: PartialViewOptionsByView = {}
-
-  const clubhouse: Partial<ClubhouseViewOptions> = {}
-  if (hasExplicitParam(rawSearchParams.size)) clubhouse.sizeMetric = parsed.clubhouseSizeMetric
-  if (hasExplicitParam(rawSearchParams.dual)) clubhouse.dualLayout = parsed.clubhouseDualLayout
-  if (hasExplicitParam(rawSearchParams.shelf)) clubhouse.curation = parsed.clubhouseCuration
-  if (hasExplicitParam(rawSearchParams.plaques))
-    clubhouse.plaqueLayout = parsed.clubhousePlaqueLayout
-  if (hasExplicitParam(rawSearchParams.jitter)) clubhouse.jitter = parsed.clubhouseJitter
-  if (hasExplicitParam(rawSearchParams.labels)) clubhouse.labels = parsed.clubhouseLabels
-  if (Object.keys(clubhouse).length > 0) overrides.clubhouse = clubhouse
-
-  const styleOverrides: Partial<PlaquesViewOptions> = {}
-  if (hasExplicitParam(rawSearchParams.icon)) styleOverrides.iconStyle = parsed.iconStyle
-  if (hasExplicitParam(rawSearchParams.border)) styleOverrides.borderStyle = parsed.borderStyle
-  if (hasExplicitParam(rawSearchParams.surface)) styleOverrides.surfaceStyle = parsed.surfaceStyle
-  if (hasExplicitParam(rawSearchParams.specials)) {
-    styleOverrides.specialsLayout = parsed.specialsLayout
-  }
-  if (Object.keys(styleOverrides).length > 0) {
-    if (parsed.view === 'wall') {
-      const wallSpecials = styleOverrides.specialsLayout
-      overrides.wall = {
-        ...styleOverrides,
-        ...(wallSpecials !== undefined
-          ? { specialsLayout: wallSpecials === 'none' || wallSpecials === 'wide' ? 'none' : 'hero' }
-          : {}),
-      }
-    } else {
-      overrides.plaques = styleOverrides
-    }
-  }
-
-  return overrides
-}
-
-function buildViewFilterFields(
-  targetView: TrophyRoomViewMode,
-  options: StoredViewOptionsByView
-): Pick<
-  TrophyRoomFilterState,
-  | 'view'
-  | 'iconStyle'
-  | 'borderStyle'
-  | 'surfaceStyle'
-  | 'specialsLayout'
-  | 'clubhouseSizeMetric'
-  | 'clubhouseDualLayout'
-  | 'clubhouseCuration'
-  | 'clubhousePlaqueLayout'
-  | 'clubhouseJitter'
-  | 'clubhouseLabels'
-> {
-  if (targetView === 'clubhouse') {
-    return {
-      view: 'clubhouse',
-      iconStyle: DEFAULT_TROPHY_ICON_STYLE,
-      borderStyle: DEFAULT_TROPHY_BORDER_STYLE,
-      surfaceStyle: DEFAULT_TROPHY_SURFACE_STYLE,
-      specialsLayout: DEFAULT_TROPHY_PLAQUES_SPECIALS,
-      clubhouseSizeMetric: options.clubhouse.sizeMetric,
-      clubhouseDualLayout: options.clubhouse.dualLayout,
-      clubhouseCuration: options.clubhouse.curation,
-      clubhousePlaqueLayout: options.clubhouse.plaqueLayout,
-      clubhouseJitter: options.clubhouse.jitter,
-      clubhouseLabels: options.clubhouse.labels,
-    }
-  }
-
-  const styled = targetView === 'wall' ? options.wall : options.plaques
-  return {
-    view: targetView,
-    iconStyle: styled.iconStyle,
-    borderStyle: styled.borderStyle,
-    surfaceStyle: styled.surfaceStyle,
-    specialsLayout: styled.specialsLayout,
-    clubhouseSizeMetric: DEFAULT_CLUBHOUSE_SIZE_METRIC,
-    clubhouseDualLayout: DEFAULT_CLUBHOUSE_DUAL_LAYOUT,
-    clubhouseCuration: DEFAULT_CLUBHOUSE_CURATION,
-    clubhousePlaqueLayout: DEFAULT_CLUBHOUSE_PLAQUE_LAYOUT,
-    clubhouseJitter: DEFAULT_CLUBHOUSE_JITTER,
-    clubhouseLabels: DEFAULT_CLUBHOUSE_LABELS,
-  }
 }
 
 export default function TrophyRoomClient({
@@ -1000,6 +556,17 @@ export default function TrophyRoomClient({
     }, SEARCH_DEBOUNCE_MS)
   }
 
+  const handleSearchSubmit = () => {
+    syncFiltersToUrl(
+      {
+        ...activeFilters,
+        carClass: filterResult.resolvedCarClass,
+        search: searchInput.trim(),
+      },
+      { mode: 'replace' }
+    )
+  }
+
   const handleToggleMine = () => {
     const nextMine = !mine
     setMine(nextMine)
@@ -1383,978 +950,97 @@ export default function TrophyRoomClient({
           </div>
         )}
 
-        <section className={styles.filtersToolbar} aria-label="Trophy Room filters">
-          <div className={styles.filtersControlsRow} data-tour-target="filters">
-            <button
-              type="button"
-              aria-pressed={mine}
-              onClick={handleToggleMine}
-              className={`${styles.myTrophiesButton} ${mine ? styles.myTrophiesButtonActive : ''}`}
-            >
-              <User size={14} aria-hidden="true" />
-              <span>My Trophies</span>
-            </button>
-
-            <div className={styles.typeGroup} role="group" aria-label="Trophy type filter">
-              {TROPHY_TYPE_OPTIONS.map((option) => {
-                const tooltipConfig =
-                  option.value === 'dentistry'
-                    ? { id: dentistryFilterTooltipId, content: DENTISTRY_AWARD_EXPLANATION }
-                    : option.value === 'double'
-                      ? {
-                          id: doubleAwardsFilterTooltipId,
-                          content:
-                            'Races where the team earned both a Podium Trophy and a Dentistry Award in the same event.',
-                        }
-                      : null
-
-                const button = (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={typeFilter === option.value}
-                    aria-describedby={tooltipConfig?.id}
-                    onClick={() => handleTypeSelect(option.value)}
-                    className={`${styles.typeButton} ${
-                      typeFilter === option.value ? styles.typeButtonActive : ''
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                )
-
-                if (tooltipConfig) {
-                  return (
-                    <Tooltip
-                      key={option.value}
-                      id={tooltipConfig.id}
-                      content={tooltipConfig.content}
-                      position="bottom"
-                      multiline
-                      className={styles.typeTooltipWrap}
-                    >
-                      {button}
-                    </Tooltip>
-                  )
-                }
-
-                return button
-              })}
-            </div>
-
-            <div className={styles.selectField}>
-              <label htmlFor={tierSelectId} className={styles.filterLabel}>
-                Tier
-              </label>
-              <select
-                id={tierSelectId}
-                aria-label="Award Tier"
-                className={styles.filterSelect}
-                value={tierFilter}
-                onChange={(e) => handleTierChange(e.target.value as TrophyRoomTierFilter)}
-              >
-                {TROPHY_TIER_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className={styles.selectField}>
-              <label htmlFor={classSelectId} className={styles.filterLabel}>
-                Class
-              </label>
-              <Tooltip
-                id={classTooltipId}
-                content={filterResult.carClassDisabledReason ?? ''}
-                disabled={!filterResult.isCarClassDisabled}
-                multiline
-                className={styles.classTooltipWrap}
-              >
-                <select
-                  id={classSelectId}
-                  aria-label="Car Class"
-                  className={styles.filterSelect}
-                  value={filterResult.resolvedCarClass}
-                  disabled={filterResult.isCarClassDisabled}
-                  aria-describedby={filterResult.isCarClassDisabled ? classTooltipId : undefined}
-                  onChange={(e) => handleCarClassChange(e.target.value)}
-                >
-                  <option value="">All Classes</option>
-                  {filterResult.dropdownCarClasses.map((carClass) => (
-                    <option key={carClass} value={carClass}>
-                      {carClass}
-                    </option>
-                  ))}
-                </select>
-              </Tooltip>
-            </div>
-
-            <div className={styles.searchField}>
-              <label htmlFor={searchInputId} className={styles.srOnly}>
-                Search by event or track
-              </label>
-              <Search size={14} className={styles.searchIcon} aria-hidden="true" />
-              <input
-                id={searchInputId}
-                type="search"
-                aria-label="Search by event or track"
-                placeholder="Search event or track..."
-                className={styles.searchInput}
-                value={searchInput}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    syncFiltersToUrl(
-                      {
-                        ...activeFilters,
-                        carClass: filterResult.resolvedCarClass,
-                        search: searchInput.trim(),
-                      },
-                      { mode: 'replace' }
-                    )
-                  }
-                }}
-              />
-              {searchInput.length > 0 && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  className={styles.clearSearchButton}
-                  onClick={handleClearSearch}
-                >
-                  <X size={13} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className={styles.filtersViewRow} data-tour-target="views">
-            <div className={styles.previewGroup} role="group" aria-label="Trophy Room view">
-              <Tooltip
-                multiline
-                position="bottom"
-                content="Switch between Trophy Room presentation layouts. Each view remembers its own display options in this browser."
-              >
-                <span className={styles.previewGroupLabel}>
-                  <LayoutGrid size={13} aria-hidden="true" />
-                  <span>View</span>
-                </span>
-              </Tooltip>
-              <div className={styles.previewButtonTrack}>
-                {TROPHY_ROOM_VIEW_OPTIONS.map((option) => (
-                  <Tooltip
-                    key={option.id}
-                    multiline
-                    position="bottom"
-                    content={VIEW_OPTION_TOOLTIPS[option.id]}
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={viewMode === option.id}
-                      onClick={() => handleViewChange(option.id)}
-                      className={`${styles.previewButton} ${
-                        viewMode === option.id ? styles.previewButtonActive : ''
-                      }`}
-                    >
-                      {option.id === 'plaques' ? (
-                        <LayoutGrid size={13} aria-hidden="true" />
-                      ) : option.id === 'clubhouse' ? (
-                        <Award size={13} aria-hidden="true" />
-                      ) : (
-                        <List size={13} aria-hidden="true" />
-                      )}
-                      <span className={styles.previewLabel}>{option.title}</span>
-                    </button>
-                  </Tooltip>
-                ))}
-              </div>
-            </div>
-
-            <div className={styles.filtersViewActions}>
-              <Tooltip
-                multiline
-                position="bottom"
-                content={`Show or hide customization options for ${VIEW_TITLES[viewMode]}. Selections are saved per view in this browser.`}
-              >
-                <button
-                  type="button"
-                  aria-expanded={showViewOptions}
-                  aria-controls={viewOptionsPanelId}
-                  onClick={() => setShowViewOptions((open) => !open)}
-                  className={`${styles.viewOptionsToggle} ${
-                    showViewOptions ? styles.viewOptionsToggleOpen : ''
-                  }`}
-                >
-                  <SlidersHorizontal size={13} aria-hidden="true" />
-                  <span>View Options</span>
-                  {activeViewCustomizedCount > 0 && (
-                    <span
-                      className={styles.viewOptionsBadge}
-                      aria-label={`${activeViewCustomizedCount} customized`}
-                    >
-                      {activeViewCustomizedCount}
-                    </span>
-                  )}
-                  <ChevronDown
-                    size={13}
-                    aria-hidden="true"
-                    className={`${styles.viewOptionsChevron} ${
-                      showViewOptions ? styles.viewOptionsChevronOpen : ''
-                    }`}
-                  />
-                </button>
-              </Tooltip>
-
-              <Tooltip
-                multiline
-                position="bottom"
-                content="Take a quick 4-step walkthrough of timeframes, filters, views, and award details."
-              >
-                <button
-                  ref={tourButtonRef}
-                  type="button"
-                  onClick={handleReplayTour}
-                  aria-label="Start Trophy Room tour"
-                  aria-expanded={tourOpen}
-                  className={styles.tourReplayButton}
-                >
-                  <HelpCircle size={13} aria-hidden="true" />
-                  <span>Tour</span>
-                </button>
-              </Tooltip>
-            </div>
-          </div>
-
-          {showViewOptions && (
-            <div
-              id={viewOptionsPanelId}
-              className={styles.viewOptionsDrawer}
-              role="region"
-              aria-label={`${VIEW_TITLES[viewMode]} view options`}
-            >
-              <div className={styles.viewOptionsHeader}>
-                <div className={styles.viewOptionsHeadingGroup}>
-                  <span className={styles.viewOptionsTitle}>{VIEW_TITLES[viewMode]} Options</span>
-                  <span className={styles.viewOptionsSavedHint}>Saved in this browser</span>
-                </div>
-                <Tooltip
-                  multiline
-                  position="bottom"
-                  content={`Reset ${VIEW_TITLES[viewMode]} options back to defaults without affecting other views.`}
-                >
-                  <button
-                    type="button"
-                    className={styles.viewOptionsResetBtn}
-                    disabled={activeViewCustomizedCount === 0}
-                    onClick={handleResetActiveViewOptions}
-                  >
-                    <RotateCcw size={12} aria-hidden="true" />
-                    <span>Reset to defaults</span>
-                  </button>
-                </Tooltip>
-              </div>
-
-              <div className={styles.previewGroups}>
-                {viewMode === 'clubhouse' ? (
-                  <>
-                    <div
-                      className={styles.previewGroup}
-                      role="group"
-                      aria-label="Clubhouse trophy sizing metric"
-                    >
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Metric used to scale trophies from Little League shop cups up to monumental Crown Jewels."
-                      >
-                        <span className={styles.previewGroupLabel}>
-                          <span>Size</span>
-                        </span>
-                      </Tooltip>
-                      <div className={styles.previewButtonTrack}>
-                        {TROPHY_CLUBHOUSE_SIZE_OPTIONS.map((option) => (
-                          <Tooltip
-                            key={option.value}
-                            multiline
-                            position="bottom"
-                            content={CLUBHOUSE_SIZE_TOOLTIPS[option.value]}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={clubhouseSizeMetric === option.value}
-                              onClick={() => handleClubhouseSizeMetricChange(option.value)}
-                              className={`${styles.previewButton} ${
-                                clubhouseSizeMetric === option.value
-                                  ? styles.previewButtonActive
-                                  : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>{option.label}</span>
-                            </button>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      className={styles.previewGroup}
-                      role="group"
-                      aria-label="Clubhouse dual-award layout"
-                    >
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="How races that win both a Podium finish and a Clean Driving Dentistry Award are arranged."
-                      >
-                        <span className={styles.previewGroupLabel}>
-                          <span>Pairs</span>
-                        </span>
-                      </Tooltip>
-                      <div className={styles.previewButtonTrack}>
-                        {TROPHY_CLUBHOUSE_DUAL_OPTIONS.map((option) => (
-                          <Tooltip
-                            key={option.value}
-                            multiline
-                            position="bottom"
-                            content={CLUBHOUSE_DUAL_TOOLTIPS[option.value]}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={clubhouseDualLayout === option.value}
-                              onClick={() => handleClubhouseDualLayoutChange(option.value)}
-                              className={`${styles.previewButton} ${
-                                clubhouseDualLayout === option.value
-                                  ? styles.previewButtonActive
-                                  : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>{option.label}</span>
-                            </button>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      className={styles.previewGroup}
-                      role="group"
-                      aria-label="Clubhouse shelf curation mode"
-                    >
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Controls how many awards appear on the wall at once when your collection grows past 16."
-                      >
-                        <span className={styles.previewGroupLabel}>
-                          <span>Shelf</span>
-                        </span>
-                      </Tooltip>
-                      <div className={styles.previewButtonTrack}>
-                        {TROPHY_CLUBHOUSE_CURATION_OPTIONS.map((option) => (
-                          <Tooltip
-                            key={option.value}
-                            multiline
-                            position="bottom"
-                            content={CLUBHOUSE_CURATION_TOOLTIPS[option.value]}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={clubhouseCuration === option.value}
-                              onClick={() => handleClubhouseCurationChange(option.value)}
-                              className={`${styles.previewButton} ${
-                                clubhouseCuration === option.value ? styles.previewButtonActive : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>{option.label}</span>
-                            </button>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      className={styles.previewGroup}
-                      role="group"
-                      aria-label="Clubhouse plaque placement layout"
-                    >
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Controls where Silver/Bronze series plaques hang relative to oak shelves (Special Events, Crown Jewels & Gold finishes are always physical trophies)."
-                      >
-                        <span className={styles.previewGroupLabel}>
-                          <span>Plaques</span>
-                        </span>
-                      </Tooltip>
-                      <div className={styles.previewButtonTrack}>
-                        {TROPHY_CLUBHOUSE_PLAQUE_OPTIONS.map((option) => (
-                          <Tooltip
-                            key={option.value}
-                            multiline
-                            position="bottom"
-                            content={CLUBHOUSE_PLAQUE_TOOLTIPS[option.value]}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={clubhousePlaqueLayout === option.value}
-                              onClick={() => handleClubhousePlaqueLayoutChange(option.value)}
-                              className={`${styles.previewButton} ${
-                                clubhousePlaqueLayout === option.value
-                                  ? styles.previewButtonActive
-                                  : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>{option.label}</span>
-                            </button>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      className={styles.previewGroup}
-                      role="group"
-                      aria-label="Clubhouse placement jitter"
-                    >
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Controls how much random spacing, nail-height stagger, plank-depth shift, and hang tilt are applied so awards feel hand-placed instead of ruler-aligned."
-                      >
-                        <span className={styles.previewGroupLabel}>
-                          <span>Jitter</span>
-                        </span>
-                      </Tooltip>
-                      <div className={styles.previewButtonTrack}>
-                        {TROPHY_CLUBHOUSE_JITTER_OPTIONS.map((option) => (
-                          <Tooltip
-                            key={option.value}
-                            multiline
-                            position="bottom"
-                            content={CLUBHOUSE_JITTER_TOOLTIPS[option.value]}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={clubhouseJitter === option.value}
-                              onClick={() => handleClubhouseJitterChange(option.value)}
-                              className={`${styles.previewButton} ${
-                                clubhouseJitter === option.value ? styles.previewButtonActive : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>{option.label}</span>
-                            </button>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      className={styles.previewGroup}
-                      role="group"
-                      aria-label="Clubhouse wall labels"
-                    >
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Controls how many text labels and badges stay visible on the clubhouse wall versus appearing cleanly on hover."
-                      >
-                        <span className={styles.previewGroupLabel}>
-                          <span>Labels</span>
-                        </span>
-                      </Tooltip>
-                      <div className={styles.previewButtonTrack}>
-                        {TROPHY_CLUBHOUSE_LABELS_OPTIONS.map((option) => (
-                          <Tooltip
-                            key={option.value}
-                            multiline
-                            position="bottom"
-                            content={CLUBHOUSE_LABELS_TOOLTIPS[option.value]}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={clubhouseLabels === option.value}
-                              onClick={() => handleClubhouseLabelsChange(option.value)}
-                              className={`${styles.previewButton} ${
-                                clubhouseLabels === option.value ? styles.previewButtonActive : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>{option.label}</span>
-                            </button>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className={styles.previewGroup} role="group" aria-label="Icon style">
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Controls how ornate the trophy and dentistry emblems look across Gold, Silver, and Bronze."
-                      >
-                        <span className={styles.previewGroupLabel}>
-                          <span>Icons</span>
-                        </span>
-                      </Tooltip>
-                      <div className={styles.previewButtonTrack}>
-                        {TROPHY_ICON_STYLE_OPTIONS.map((option) => (
-                          <Tooltip
-                            key={option.value}
-                            multiline
-                            position="bottom"
-                            content={ICON_STYLE_TOOLTIPS[option.value]}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={iconStyle === option.value}
-                              onClick={() => handleIconStyleChange(option.value)}
-                              className={`${styles.previewButton} ${
-                                iconStyle === option.value ? styles.previewButtonActive : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>{option.label}</span>
-                            </button>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      className={styles.previewGroup}
-                      role="group"
-                      aria-label="Border and background style"
-                    >
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Controls the ornateness of plaque borders, corner trim, and tier framing."
-                      >
-                        <span className={styles.previewGroupLabel}>
-                          <span>Background</span>
-                        </span>
-                      </Tooltip>
-                      <div className={styles.previewButtonTrack}>
-                        {TROPHY_BORDER_STYLE_OPTIONS.map((option) => (
-                          <Tooltip
-                            key={option.value}
-                            multiline
-                            position="bottom"
-                            content={BORDER_STYLE_TOOLTIPS[option.value]}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={borderStyle === option.value}
-                              onClick={() => handleBorderStyleChange(option.value)}
-                              className={`${styles.previewButton} ${
-                                borderStyle === option.value ? styles.previewButtonActive : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>{option.label}</span>
-                            </button>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      className={styles.previewGroup}
-                      role="group"
-                      aria-label="Surface and gradient style"
-                    >
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Adjusts the background surface finish (radial gradient glow, subtle sheen, flat dark, or carbon)."
-                      >
-                        <span className={styles.previewGroupLabel}>
-                          <span>Surface</span>
-                        </span>
-                      </Tooltip>
-                      <div className={styles.previewButtonTrack}>
-                        {TROPHY_SURFACE_STYLE_OPTIONS.map((option) => (
-                          <Tooltip
-                            key={option.value}
-                            multiline
-                            position="bottom"
-                            content={SURFACE_STYLE_TOOLTIPS[option.value]}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={surfaceStyle === option.value}
-                              onClick={() => handleSurfaceStyleChange(option.value)}
-                              className={`${styles.previewButton} ${
-                                surfaceStyle === option.value ? styles.previewButtonActive : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>{option.label}</span>
-                            </button>
-                          </Tooltip>
-                        ))}
-                      </div>
-                    </div>
-
-                    {viewMode === 'plaques' ? (
-                      <div
-                        className={styles.previewGroup}
-                        role="group"
-                        aria-label="Special events layout"
-                      >
-                        <Tooltip
-                          multiline
-                          position="bottom"
-                          content="Controls whether major endurance special events get spotlight hero banners or wider plaques."
-                        >
-                          <span className={styles.previewGroupLabel}>
-                            <span>Specials</span>
-                          </span>
-                        </Tooltip>
-                        <div className={styles.previewButtonTrack}>
-                          {TROPHY_PLAQUES_SPECIALS_OPTIONS.map((option) => (
-                            <Tooltip
-                              key={option.value}
-                              multiline
-                              position="bottom"
-                              content={SPECIALS_LAYOUT_TOOLTIPS[option.value]}
-                            >
-                              <button
-                                type="button"
-                                aria-pressed={specialsLayout === option.value}
-                                onClick={() => handleSpecialsLayoutChange(option.value)}
-                                className={`${styles.previewButton} ${
-                                  specialsLayout === option.value ? styles.previewButtonActive : ''
-                                }`}
-                              >
-                                <span className={styles.previewLabel}>{option.label}</span>
-                              </button>
-                            </Tooltip>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div
-                        className={styles.previewGroup}
-                        role="group"
-                        aria-label="Heritage Wall hero banner"
-                      >
-                        <Tooltip
-                          multiline
-                          position="bottom"
-                          content="Toggles the featured top spotlight banner for the premier special event in Heritage Wall."
-                        >
-                          <span className={styles.previewGroupLabel}>
-                            <span>Hero</span>
-                          </span>
-                        </Tooltip>
-                        <div className={styles.previewButtonTrack}>
-                          <Tooltip
-                            multiline
-                            position="bottom"
-                            content="Show the featured top special-event hero banner above the season list."
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={
-                                specialsLayout === 'hero-wide' || specialsLayout === 'hero'
-                              }
-                              onClick={() => handleSpecialsLayoutChange('hero')}
-                              className={`${styles.previewButton} ${
-                                specialsLayout === 'hero-wide' || specialsLayout === 'hero'
-                                  ? styles.previewButtonActive
-                                  : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>On</span>
-                            </button>
-                          </Tooltip>
-                          <Tooltip
-                            multiline
-                            position="bottom"
-                            content="Hide the hero banner and show every event in the compact season list."
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={specialsLayout === 'none' || specialsLayout === 'wide'}
-                              onClick={() => handleSpecialsLayoutChange('none')}
-                              className={`${styles.previewButton} ${
-                                specialsLayout === 'none' || specialsLayout === 'wide'
-                                  ? styles.previewButtonActive
-                                  : ''
-                              }`}
-                            >
-                              <span className={styles.previewLabel}>Off</span>
-                            </button>
-                          </Tooltip>
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {isAdmin && (
-                <div className={styles.viewOptionsAdminRow}>
-                  <span className={styles.viewOptionsAdminLabel}>Admin Tools</span>
-                  <div className={styles.viewOptionsAdminControls}>
-                    <div
-                      className={styles.dataSourceGroup}
-                      role="group"
-                      aria-label="Trophy Room data source"
-                    >
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Render your real synced iRacing race results from the database."
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={!effectiveUseSampleData}
-                          onClick={() => handleDataSourceChange(false)}
-                          className={`${styles.dataSourceButton} ${
-                            !effectiveUseSampleData ? styles.dataSourceButtonLiveActive : ''
-                          }`}
-                        >
-                          <Database size={13} aria-hidden="true" />
-                          <span>Live DB ({results.length})</span>
-                        </button>
-                      </Tooltip>
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Preview layouts using 20 diverse sample races across all grid sizes and seasons — does not modify the database."
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={effectiveUseSampleData}
-                          onClick={() => handleDataSourceChange(true)}
-                          className={`${styles.dataSourceButton} ${
-                            effectiveUseSampleData ? styles.dataSourceButtonSampleActive : ''
-                          }`}
-                        >
-                          <Sparkles size={13} aria-hidden="true" />
-                          <span>Sample Data ({PREVIEW_MOCK_RACE_COUNT})</span>
-                        </button>
-                      </Tooltip>
-                    </div>
-
-                    {viewMode === 'clubhouse' && displayItems.length > 0 && (
-                      <Tooltip
-                        multiline
-                        position="bottom"
-                        content="Admin-only Trophy Workshop: inspect wall stats, event-size buckets, bespoke hardware styles, and dual-award pairs."
-                      >
-                        <button
-                          ref={workshopButtonRef}
-                          type="button"
-                          aria-expanded={showClubhouseWorkshop}
-                          aria-controls={
-                            showClubhouseWorkshop ? clubhouseWorkshopDrawerId : undefined
-                          }
-                          onClick={() => setShowClubhouseWorkshop((open) => !open)}
-                          className={`${styles.workshopToggleBtn} ${
-                            showClubhouseWorkshop ? styles.workshopToggleBtnActive : ''
-                          }`}
-                        >
-                          <Wrench size={13} aria-hidden="true" />
-                          <span>{showClubhouseWorkshop ? 'Hide Workshop' : 'Trophy Workshop'}</span>
-                        </button>
-                      </Tooltip>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className={styles.filtersMetaRow}>
-            <p className={styles.resultsSummary} aria-live="polite">
-              {toolbarSummary}
-            </p>
-
-            {filterResult.hasActiveFilters && (
-              <button
-                type="button"
-                className={styles.resetFiltersButton}
-                onClick={handleResetFilters}
-              >
-                <RotateCcw size={13} aria-hidden="true" />
-                <span>Reset filters</span>
-              </button>
-            )}
-          </div>
-
-          {effectiveUseSampleData && (
-            <div className={styles.previewSampleNotice} role="status">
-              <span className={styles.previewSamplePill}>Sample Preview</span>
-              <span>
-                Showing {PREVIEW_MOCK_RACE_COUNT} sample trophies for admin layout preview — live
-                database untouched
-              </span>
-            </div>
-          )}
-        </section>
+        <TrophyFiltersToolbar
+          tierSelectId={tierSelectId}
+          classSelectId={classSelectId}
+          classTooltipId={classTooltipId}
+          dentistryFilterTooltipId={dentistryFilterTooltipId}
+          doubleAwardsFilterTooltipId={doubleAwardsFilterTooltipId}
+          searchInputId={searchInputId}
+          viewOptionsPanelId={viewOptionsPanelId}
+          clubhouseWorkshopDrawerId={clubhouseWorkshopDrawerId}
+          tourButtonRef={tourButtonRef}
+          workshopButtonRef={workshopButtonRef}
+          mine={mine}
+          typeFilter={typeFilter}
+          tierFilter={tierFilter}
+          resolvedCarClass={filterResult.resolvedCarClass}
+          dropdownCarClasses={filterResult.dropdownCarClasses}
+          isCarClassDisabled={filterResult.isCarClassDisabled}
+          carClassDisabledReason={filterResult.carClassDisabledReason}
+          searchInput={searchInput}
+          viewMode={viewMode}
+          showViewOptions={showViewOptions}
+          activeViewCustomizedCount={activeViewCustomizedCount}
+          tourOpen={tourOpen}
+          toolbarSummary={toolbarSummary}
+          hasActiveFilters={filterResult.hasActiveFilters}
+          effectiveUseSampleData={effectiveUseSampleData}
+          onToggleMine={handleToggleMine}
+          onTypeSelect={handleTypeSelect}
+          onTierChange={handleTierChange}
+          onCarClassChange={handleCarClassChange}
+          onSearchChange={handleSearchChange}
+          onSearchSubmit={handleSearchSubmit}
+          onClearSearch={handleClearSearch}
+          onViewChange={handleViewChange}
+          onToggleViewOptions={() => setShowViewOptions((open) => !open)}
+          onReplayTour={handleReplayTour}
+          onResetFilters={handleResetFilters}
+          onResetActiveViewOptions={handleResetActiveViewOptions}
+          clubhouseSizeMetric={clubhouseSizeMetric}
+          clubhouseDualLayout={clubhouseDualLayout}
+          clubhouseCuration={clubhouseCuration}
+          clubhousePlaqueLayout={clubhousePlaqueLayout}
+          clubhouseJitter={clubhouseJitter}
+          clubhouseLabels={clubhouseLabels}
+          onClubhouseSizeMetricChange={handleClubhouseSizeMetricChange}
+          onClubhouseDualLayoutChange={handleClubhouseDualLayoutChange}
+          onClubhouseCurationChange={handleClubhouseCurationChange}
+          onClubhousePlaqueLayoutChange={handleClubhousePlaqueLayoutChange}
+          onClubhouseJitterChange={handleClubhouseJitterChange}
+          onClubhouseLabelsChange={handleClubhouseLabelsChange}
+          iconStyle={iconStyle}
+          borderStyle={borderStyle}
+          surfaceStyle={surfaceStyle}
+          specialsLayout={specialsLayout}
+          onIconStyleChange={handleIconStyleChange}
+          onBorderStyleChange={handleBorderStyleChange}
+          onSurfaceStyleChange={handleSurfaceStyleChange}
+          onSpecialsLayoutChange={handleSpecialsLayoutChange}
+          isAdmin={isAdmin}
+          liveResultsCount={results.length}
+          hasDisplayItems={displayItems.length > 0}
+          showClubhouseWorkshop={showClubhouseWorkshop}
+          onDataSourceChange={handleDataSourceChange}
+          onToggleClubhouseWorkshop={() => setShowClubhouseWorkshop((open) => !open)}
+        />
 
         {cabinetScopeTotals.hasAny && (
-          <section className={styles.cabinetTotals} aria-label="Team cabinet summary">
-            {(
-              [
-                {
-                  type: 'podium' as const,
-                  tier: 'gold' as const,
-                  count: cabinetScopeTotals.totals.podiumGold,
-                  label: 'Gold Podiums',
-                  toneClass: styles.cabinetStatGold,
-                  activeClass: styles.cabinetStatGoldActive,
-                },
-                {
-                  type: 'podium' as const,
-                  tier: 'silver' as const,
-                  count: cabinetScopeTotals.totals.podiumSilver,
-                  label: 'Silver Podiums',
-                  toneClass: styles.cabinetStatSilver,
-                  activeClass: styles.cabinetStatSilverActive,
-                },
-                {
-                  type: 'podium' as const,
-                  tier: 'bronze' as const,
-                  count: cabinetScopeTotals.totals.podiumBronze,
-                  label: 'Bronze Podiums',
-                  toneClass: styles.cabinetStatBronze,
-                  activeClass: styles.cabinetStatBronzeActive,
-                },
-                {
-                  type: 'dentistry' as const,
-                  tier: 'gold' as const,
-                  count: cabinetScopeTotals.totals.dentistryGold,
-                  label: 'Gold Dentistry',
-                  toneClass: styles.cabinetStatDentistryGold,
-                  activeClass: styles.cabinetStatDentistryGoldActive,
-                },
-                {
-                  type: 'dentistry' as const,
-                  tier: 'silver' as const,
-                  count: cabinetScopeTotals.totals.dentistrySilver,
-                  label: 'Silver Dentistry',
-                  toneClass: styles.cabinetStatDentistrySilver,
-                  activeClass: styles.cabinetStatDentistrySilverActive,
-                },
-                {
-                  type: 'dentistry' as const,
-                  tier: 'bronze' as const,
-                  count: cabinetScopeTotals.totals.dentistryBronze,
-                  label: 'Bronze Dentistry',
-                  toneClass: styles.cabinetStatDentistryBronze,
-                  activeClass: styles.cabinetStatDentistryBronzeActive,
-                },
-              ] as const
-            ).map((stat) => {
-              const isActive = typeFilter === stat.type && tierFilter === stat.tier
-              return (
-                <button
-                  key={`${stat.type}-${stat.tier}`}
-                  type="button"
-                  aria-pressed={isActive}
-                  aria-label={`${stat.count} ${stat.label} — filter to ${stat.label}`}
-                  onClick={() => handleCabinetShortcut(stat.type, stat.tier)}
-                  title={isActive ? `Clear ${stat.label} filter` : `Filter to ${stat.label}`}
-                  className={`${styles.cabinetStat} ${stat.toneClass} ${
-                    isActive ? stat.activeClass : ''
-                  }`}
-                >
-                  <span className={styles.cabinetStatValue}>{stat.count}</span>
-                  <span className={styles.cabinetStatLabel}>{stat.label}</span>
-                </button>
-              )
-            })}
-          </section>
+          <TrophyCabinetSummary
+            totals={cabinetScopeTotals.totals}
+            typeFilter={typeFilter}
+            tierFilter={tierFilter}
+            onCabinetShortcut={handleCabinetShortcut}
+          />
         )}
 
         <div data-tour-target="showcase">
           {displayItems.length > 0 ? (
             renderActiveView()
           ) : (
-            <section className={styles.emptyState} aria-label="Empty trophy room">
-              <div className={styles.emptyEmblems} aria-hidden="true">
-                <PodiumTrophyEmblem
-                  tier="GOLD"
-                  idSuffix={`${emptyEmblemIdPrefix}-empty-podium`}
-                  className={styles.emptyEmblem}
-                />
-                <DentistryAwardEmblem
-                  tier="GOLD"
-                  idSuffix={`${emptyEmblemIdPrefix}-empty-dentistry`}
-                  className={styles.emptyEmblem}
-                />
-              </div>
-              <h2 className={styles.emptyTitle}>
-                {isFilterEmpty
-                  ? 'No trophies match your filters'
-                  : isPeriodEmpty
-                    ? `No trophies on the shelf for ${filter.periodLabel}`
-                    : 'No trophies on the shelf yet'}
-              </h2>
-              <p className={styles.emptyDescription}>
-                {isFilterEmpty
-                  ? `${timeframeDisplayItems.length} ${timeframeDisplayItems.length === 1 ? 'race is' : 'races are'} available in ${filter.periodLabel}, but none match the active filter combination.`
-                  : isPeriodEmpty
-                    ? 'No podium finishes or clean-driving Dentistry Awards were recorded during this time period.'
-                    : 'Podium finishes and clean-driving Dentistry Awards from completed team races will appear here automatically once official results sync.'}
-              </p>
-              {isFilterEmpty ? (
-                <div className={styles.emptyActions}>
-                  <button
-                    type="button"
-                    onClick={handleResetFilters}
-                    className={styles.emptyActionButton}
-                  >
-                    Reset filters
-                  </button>
-                  {filter.timeframe !== 'all' && (
-                    <Link
-                      href={buildResultsTimeframeHref(
-                        '/trophy-room',
-                        { timeframe: 'all' },
-                        extraQueryParams
-                      )}
-                      onClick={handleBeforeTimeframeNavigate}
-                      className={styles.emptySecondaryAction}
-                    >
-                      View All-Time Trophies
-                    </Link>
-                  )}
-                </div>
-              ) : isPeriodEmpty ? (
-                <div className={styles.emptyActions}>
-                  <Link
-                    href={buildResultsTimeframeHref(
-                      '/trophy-room',
-                      { timeframe: 'all' },
-                      extraQueryParams
-                    )}
-                    onClick={handleBeforeTimeframeNavigate}
-                    className={styles.emptyAction}
-                  >
-                    View All-Time Trophies
-                  </Link>
-                  {filterResult.hasActiveFilters && (
-                    <button
-                      type="button"
-                      onClick={handleResetFilters}
-                      className={styles.emptySecondaryButton}
-                    >
-                      Reset filters
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <Link href="/events" className={styles.emptyAction}>
-                  Browse Upcoming Events
-                </Link>
-              )}
-            </section>
+            <TrophyEmptyState
+              emptyEmblemIdPrefix={emptyEmblemIdPrefix}
+              isFilterEmpty={isFilterEmpty}
+              isPeriodEmpty={isPeriodEmpty}
+              timeframeItemCount={timeframeDisplayItems.length}
+              periodLabel={filter.periodLabel}
+              timeframe={filter.timeframe}
+              hasActiveFilters={filterResult.hasActiveFilters}
+              extraQueryParams={extraQueryParams}
+              onResetFilters={handleResetFilters}
+              onBeforeTimeframeNavigate={handleBeforeTimeframeNavigate}
+            />
           )}
         </div>
 
