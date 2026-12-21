@@ -140,14 +140,21 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     }
 
     // Confirm RaceResult and RaceResultDriver defaults and RaceResultSource enum variants
+    const defaultResultData = makeRaceResultData({
+      eventId: event.id,
+      raceId: race.id,
+      drivers: {
+        create: [{ custId: 123456, displayName: 'Unlinked Driver' }],
+      },
+    })
+    delete defaultResultData.isDisqualified
+    delete defaultResultData.isFinished
+    delete defaultResultData.countsForParticipation
+    delete defaultResultData.qualificationReason
+    delete defaultResultData.source
+
     const result = await testPrisma.raceResult.create({
-      data: makeRaceResultData({
-        eventId: event.id,
-        raceId: race.id,
-        drivers: {
-          create: [{ custId: 123456, displayName: 'Unlinked Driver' }],
-        },
-      }),
+      data: defaultResultData,
       include: { drivers: true },
     })
 
@@ -600,8 +607,18 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     ])
 
     // Verify default RaceResult qualification fields and all enum variants
+    const qualificationDefaultData = makeRaceResultData({
+      subsessionId: 950001,
+      iracingTeamId: 123456,
+    })
+    delete qualificationDefaultData.isDisqualified
+    delete qualificationDefaultData.isFinished
+    delete qualificationDefaultData.countsForParticipation
+    delete qualificationDefaultData.qualificationReason
+    delete qualificationDefaultData.source
+
     const rr = await testPrisma.raceResult.create({
-      data: makeRaceResultData({ subsessionId: 950001, iracingTeamId: 123456 }),
+      data: qualificationDefaultData,
     })
     expect(rr.countsForParticipation).toBe(true)
     expect(rr.qualificationReason).toBe(ParticipationQualification.QUALIFIED)

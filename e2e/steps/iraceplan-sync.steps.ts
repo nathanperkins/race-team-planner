@@ -342,7 +342,7 @@ Given(
         raceTeamId: 'rt-empty',
         iracePlanUrl: null,
         team: {
-          id: SEED_IDS.teams.red,
+          id: 'team-red',
           name: 'SRG Red',
           alias: 'Red',
           iracingTeamId: SEED_IDS.iracingTeamIds.red,
