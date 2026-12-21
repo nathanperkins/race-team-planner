@@ -2,6 +2,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
+import { UserRole } from '@/lib/generated/prisma/enums'
+import { makeSession } from '@/lib/test-helpers/auth'
 import Sidebar from './Sidebar'
 
 vi.mock('next/navigation', () => ({
@@ -13,34 +15,34 @@ vi.mock('next-auth/react', () => ({
   signOut: vi.fn(),
 }))
 
-vi.mock('next/link', () => ({
-  default: ({ children, ...props }: any) => <a {...props}>{children}</a>,
-}))
+vi.mock('next/link', async () => {
+  const { MockNextLink } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextLink }
+})
 
-vi.mock('next/image', () => ({
-  default: (props: any) => <img src={props.src} alt={props.alt} />,
-}))
+vi.mock('next/image', async () => {
+  const { MockNextImage } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextImage }
+})
 
-const completeSession = {
+const completeSession = makeSession({
   user: {
     id: 'user_1',
     name: 'Test User',
-    role: 'USER',
+    role: UserRole.USER,
     expectationsVersion: 1,
     iracingCustomerId: 12345,
   },
-  expires: '2027-01-01T00:00:00Z',
-}
+})
 
-const adminSession = {
-  ...completeSession,
+const adminSession = makeSession({
   user: {
     ...completeSession.user,
     id: 'admin_1',
     name: 'Admin User',
-    role: 'ADMIN',
+    role: UserRole.ADMIN,
   },
-}
+})
 
 function setup(pathname = '/events') {
   vi.mocked(usePathname).mockReturnValue(pathname)
@@ -61,7 +63,7 @@ describe('Sidebar grouped navigation (#528)', () => {
     setup('/')
     render(
       <Sidebar
-        session={completeSession as any}
+        session={completeSession}
         userGuideUrl="https://www.youtube.com/watch?v=example"
         feedbackUrl="https://example.com/feedback"
       />
@@ -114,7 +116,7 @@ describe('Sidebar grouped navigation (#528)', () => {
 
   it('omits optional User Guide and Feedback links from App group when unconfigured', () => {
     setup('/events')
-    render(<Sidebar session={completeSession as any} />)
+    render(<Sidebar session={completeSession} />)
 
     const appGroup = within(screen.getByRole('navigation')).getByRole('group', { name: 'App' })
     const appLinks = within(appGroup).getAllByRole('link')
@@ -125,7 +127,7 @@ describe('Sidebar grouped navigation (#528)', () => {
 
   it('preserves exact pinned footer order for standard drivers (Profile -> Sign Out, no Admin Panel)', () => {
     setup('/')
-    const { container } = render(<Sidebar session={completeSession as any} />)
+    const { container } = render(<Sidebar session={completeSession} />)
 
     const footer = container.querySelector('nav + div')
     expect(footer).not.toBeNull()
@@ -146,7 +148,7 @@ describe('Sidebar grouped navigation (#528)', () => {
 
   it('preserves exact pinned footer order for admins (Profile -> Admin Panel -> Sign Out)', () => {
     setup('/')
-    const { container } = render(<Sidebar session={adminSession as any} />)
+    const { container } = render(<Sidebar session={adminSession} />)
 
     const footer = container.querySelector('nav + div')
     expect(footer).not.toBeNull()
@@ -169,7 +171,7 @@ describe('Sidebar grouped navigation (#528)', () => {
     const onLinkClick = vi.fn()
     render(
       <Sidebar
-        session={completeSession as any}
+        session={completeSession}
         onLinkClick={onLinkClick}
         userGuideUrl="https://www.youtube.com/watch?v=example"
         feedbackUrl="https://example.com/feedback"
@@ -200,7 +202,7 @@ describe('Sidebar navigation icons (#539)', () => {
     setup('/')
     render(
       <Sidebar
-        session={adminSession as any}
+        session={adminSession}
         userGuideUrl="https://www.youtube.com/watch?v=example"
         feedbackUrl="https://example.com/feedback"
       />
@@ -238,12 +240,10 @@ describe('Sidebar navigation icons (#539)', () => {
     setup('/')
     render(
       <Sidebar
-        session={
-          {
-            ...completeSession,
-            user: { ...completeSession.user, image: 'https://cdn.example.com/a.png' },
-          } as any
-        }
+        session={{
+          ...completeSession,
+          user: { ...completeSession.user, image: 'https://cdn.example.com/a.png' },
+        }}
       />
     )
 
@@ -256,7 +256,7 @@ describe('Sidebar navigation icons (#539)', () => {
     setup('/')
     render(
       <Sidebar
-        session={completeSession as any}
+        session={completeSession}
         userGuideUrl="https://www.youtube.com/watch?v=example"
         feedbackUrl="https://example.com/feedback"
       />
@@ -278,7 +278,7 @@ describe('Sidebar navigation icons (#539)', () => {
 
   it('omits the new-tab description element when no external links are configured', () => {
     setup('/')
-    render(<Sidebar session={completeSession as any} />)
+    render(<Sidebar session={completeSession} />)
 
     expect(screen.queryByText('Opens in a new tab')).not.toBeInTheDocument()
   })
@@ -287,9 +287,7 @@ describe('Sidebar navigation icons (#539)', () => {
     setup('/expectations')
     render(
       <Sidebar
-        session={
-          { ...completeSession, user: { ...completeSession.user, expectationsVersion: 0 } } as any
-        }
+        session={{ ...completeSession, user: { ...completeSession.user, expectationsVersion: 0 } }}
       />
     )
 
@@ -309,14 +307,14 @@ describe('Sidebar segment-boundary active-route highlighting', () => {
 
   it('highlights Home only on / and never on sub-routes', () => {
     setup('/')
-    const { unmount } = render(<Sidebar session={completeSession as any} />)
+    const { unmount } = render(<Sidebar session={completeSession} />)
 
     expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: 'Events' })).not.toHaveAttribute('aria-current')
     unmount()
 
     setup('/events')
-    render(<Sidebar session={completeSession as any} />)
+    render(<Sidebar session={completeSession} />)
 
     expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
     expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page')
@@ -324,35 +322,35 @@ describe('Sidebar segment-boundary active-route highlighting', () => {
 
   it('highlights Driver Hub on own /drivers/user_1 and nested/trailing-slash paths, but NOT on /drivers/user_12 or /drivers/user_2', () => {
     setup('/drivers/user_1')
-    const { unmount: unmountExact } = render(<Sidebar session={completeSession as any} />)
+    const { unmount: unmountExact } = render(<Sidebar session={completeSession} />)
     expect(screen.getByRole('link', { name: 'Driver Hub' })).toHaveAttribute('aria-current', 'page')
     unmountExact()
 
     setup('/drivers/user_1/')
-    const { unmount: unmountTrailingSlash } = render(<Sidebar session={completeSession as any} />)
+    const { unmount: unmountTrailingSlash } = render(<Sidebar session={completeSession} />)
     expect(screen.getByRole('link', { name: 'Driver Hub' })).toHaveAttribute('aria-current', 'page')
     unmountTrailingSlash()
 
     setup('/drivers/user_1/history')
-    const { unmount: unmountNested } = render(<Sidebar session={completeSession as any} />)
+    const { unmount: unmountNested } = render(<Sidebar session={completeSession} />)
     expect(screen.getByRole('link', { name: 'Driver Hub' })).toHaveAttribute('aria-current', 'page')
     unmountNested()
 
     // Segment-boundary prefix collision: /drivers/user_12 must NOT match /drivers/user_1
     setup('/drivers/user_12')
-    const { unmount: unmountPrefixCollision } = render(<Sidebar session={completeSession as any} />)
+    const { unmount: unmountPrefixCollision } = render(<Sidebar session={completeSession} />)
     expect(screen.getByRole('link', { name: 'Driver Hub' })).not.toHaveAttribute('aria-current')
     unmountPrefixCollision()
 
     // Another member's hub must NOT match
     setup('/drivers/user_2')
-    render(<Sidebar session={completeSession as any} />)
+    render(<Sidebar session={completeSession} />)
     expect(screen.getByRole('link', { name: 'Driver Hub' })).not.toHaveAttribute('aria-current')
   })
 
   it('handles trailing slashes and URL-encoded user IDs safely', () => {
     setup('/events/')
-    const { unmount: unmountEventsSlash } = render(<Sidebar session={completeSession as any} />)
+    const { unmount: unmountEventsSlash } = render(<Sidebar session={completeSession} />)
     expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page')
     unmountEventsSlash()
 
@@ -361,26 +359,26 @@ describe('Sidebar segment-boundary active-route highlighting', () => {
       user: { ...completeSession.user, id: 'user+1' },
     }
     setup('/drivers/user%2B1')
-    const { unmount: unmountEncoded } = render(<Sidebar session={encodedSession as any} />)
+    const { unmount: unmountEncoded } = render(<Sidebar session={encodedSession} />)
     const driverHubLink = screen.getByRole('link', { name: 'Driver Hub' })
     expect(driverHubLink).toHaveAttribute('href', '/drivers/user%2B1')
     expect(driverHubLink).toHaveAttribute('aria-current', 'page')
     unmountEncoded()
 
     setup('/drivers/user%2B12')
-    render(<Sidebar session={encodedSession as any} />)
+    render(<Sidebar session={encodedSession} />)
     expect(screen.getByRole('link', { name: 'Driver Hub' })).not.toHaveAttribute('aria-current')
   })
 
   it('highlights footer Profile and Admin Panel routes with segment-boundary safety', () => {
     setup('/profile')
-    const { unmount: unmountProfile } = render(<Sidebar session={adminSession as any} />)
+    const { unmount: unmountProfile } = render(<Sidebar session={adminSession} />)
     expect(screen.getByRole('link', { name: 'Admin User' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: 'Admin Panel' })).not.toHaveAttribute('aria-current')
     unmountProfile()
 
     setup('/admin')
-    const { unmount: unmountAdmin } = render(<Sidebar session={adminSession as any} />)
+    const { unmount: unmountAdmin } = render(<Sidebar session={adminSession} />)
     expect(screen.getByRole('link', { name: 'Admin Panel' })).toHaveAttribute(
       'aria-current',
       'page'
@@ -389,13 +387,13 @@ describe('Sidebar segment-boundary active-route highlighting', () => {
     unmountAdmin()
 
     setup('/admin-tools')
-    render(<Sidebar session={adminSession as any} />)
+    render(<Sidebar session={adminSession} />)
     expect(screen.getByRole('link', { name: 'Admin Panel' })).not.toHaveAttribute('aria-current')
   })
 
   it('does not falsely match sibling path prefixes like /events-archive for /events', () => {
     setup('/events-archive')
-    render(<Sidebar session={completeSession as any} />)
+    render(<Sidebar session={completeSession} />)
     expect(screen.getByRole('link', { name: 'Events' })).not.toHaveAttribute('aria-current')
   })
 })
@@ -407,12 +405,10 @@ describe('Sidebar onboarding mode', () => {
     render(
       <Sidebar
         onLinkClick={onLinkClick}
-        session={
-          {
-            ...completeSession,
-            user: { ...completeSession.user, expectationsVersion: 0 },
-          } as any
-        }
+        session={{
+          ...completeSession,
+          user: { ...completeSession.user, expectationsVersion: 0 },
+        }}
       />
     )
 
@@ -443,12 +439,10 @@ describe('Sidebar onboarding mode', () => {
     setup('/profile')
     render(
       <Sidebar
-        session={
-          {
-            ...adminSession,
-            user: { ...adminSession.user, iracingCustomerId: null },
-          } as any
-        }
+        session={{
+          ...adminSession,
+          user: { ...adminSession.user, iracingCustomerId: null },
+        }}
       />
     )
 
@@ -468,10 +462,7 @@ describe('Sidebar discord:// external links', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(desktopUA)
     setup()
     render(
-      <Sidebar
-        session={completeSession as any}
-        feedbackUrl="discord://-/channels/guild-1/channel-1"
-      />
+      <Sidebar session={completeSession} feedbackUrl="discord://-/channels/guild-1/channel-1" />
     )
     expect(screen.getByRole('link', { name: 'Feedback' })).toHaveAttribute(
       'href',
@@ -483,10 +474,7 @@ describe('Sidebar discord:// external links', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(mobileUA)
     setup()
     render(
-      <Sidebar
-        session={completeSession as any}
-        feedbackUrl="discord://-/channels/guild-1/channel-1"
-      />
+      <Sidebar session={completeSession} feedbackUrl="discord://-/channels/guild-1/channel-1" />
     )
     expect(screen.getByRole('link', { name: 'Feedback' })).toHaveAttribute(
       'href',
@@ -499,7 +487,7 @@ describe('Sidebar discord:// external links', () => {
     setup()
     render(
       <Sidebar
-        session={completeSession as any}
+        session={completeSession}
         feedbackUrl="discord://discord.com/channels/guild-1/channel-1"
       />
     )
@@ -511,7 +499,7 @@ describe('Sidebar discord:// external links', () => {
 
   it('leaves non-discord URLs unchanged', () => {
     setup()
-    render(<Sidebar session={completeSession as any} feedbackUrl="https://example.com/feedback" />)
+    render(<Sidebar session={completeSession} feedbackUrl="https://example.com/feedback" />)
     expect(screen.getByRole('link', { name: 'Feedback' })).toHaveAttribute(
       'href',
       'https://example.com/feedback'
@@ -523,7 +511,7 @@ describe('Sidebar version footer', () => {
   it('displays the app version within the copyright message', async () => {
     const { appVersion } = await import('@/lib/version')
     setup()
-    render(<Sidebar session={completeSession as any} />)
+    render(<Sidebar session={completeSession} />)
     expect(
       screen.getByText(new RegExp(`Nathan Perkins & Steven Case.*v${appVersion}`))
     ).toBeInTheDocument()

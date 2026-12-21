@@ -1,10 +1,14 @@
+import type { ComponentProps } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EventDetailModal from './EventDetailModal'
 import { TimeZoneProvider } from '@/components/TimeZoneProvider'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { refreshEventDiscordThreads } from '@/app/actions'
+import { refreshEventDiscordThreads, type RefreshAllEventDiscordThreadsResult } from '@/app/actions'
 import { announceEventAction, pinEventAction, unpinEventAction } from '@/app/admin/pinEventActions'
+import type AddToCalendarButtonType from '@/components/AddToCalendarButton'
+import type RaceDetailsType from '@/components/RaceDetails'
+import { ResultsSyncStatus, TeamAssignmentStrategy } from '@/lib/generated/prisma/enums'
 
 const mockRouterRefresh = vi.fn()
 
@@ -60,7 +64,7 @@ vi.mock('lucide-react', () => ({
 }))
 
 vi.mock('@/components/AddToCalendarButton', () => ({
-  default: (props: any) => (
+  default: (props: ComponentProps<typeof AddToCalendarButtonType>) => (
     <button data-testid="add-to-calendar-button" data-thread-id={props.discordTeamsThreadId ?? ''}>
       {props.children}
     </button>
@@ -69,7 +73,12 @@ vi.mock('@/components/AddToCalendarButton', () => ({
 
 // Mock RaceDetails to render children so we can test driver/team lists
 vi.mock('@/components/RaceDetails', () => ({
-  default: ({ race, discordTeamsThreadId, discordTeamThreads, onDropdownToggle }: any) => (
+  default: ({
+    race,
+    discordTeamsThreadId,
+    discordTeamThreads,
+    onDropdownToggle,
+  }: ComponentProps<typeof RaceDetailsType>) => (
     <div
       data-testid={`race-details-${race.id}`}
       data-event-thread-id={discordTeamsThreadId ?? ''}
@@ -84,7 +93,7 @@ vi.mock('@/components/RaceDetails', () => ({
           Open mock dropdown
         </button>
       )}
-      {race.registrations?.map((reg: any) => (
+      {race.registrations?.map((reg) => (
         <div key={reg.id}>
           {reg.user?.name}
           {reg.team?.name}
@@ -137,9 +146,107 @@ vi.mock('@/app/admin/MergeEventButton', () => ({
   ),
 }))
 
+type ModalProps = ComponentProps<typeof EventDetailModal>
+type ModalEvent = ModalProps['event']
+type ModalRace = ModalEvent['races'][number]
+type ModalRegistration = ModalRace['registrations'][number]
+type ModalCarClass = ModalEvent['carClasses'][number]
+type ModalRaceTeam = ModalRace['raceTeams'][number]
+
+const epoch = new Date('2026-01-01T00:00:00Z')
+
+function makeCarClass(overrides: Partial<ModalCarClass> = {}): ModalCarClass {
+  return {
+    id: 'cc-1',
+    externalId: 1,
+    name: 'GT3 Class',
+    shortName: 'GT3',
+    alias: null,
+    createdAt: epoch,
+    updatedAt: epoch,
+    ...overrides,
+  }
+}
+
+function makeTeam(overrides: Partial<NonNullable<ModalRegistration['team']>> = {}) {
+  return {
+    id: 'team-1',
+    name: 'Team Alpha',
+    alias: null,
+    createdAt: epoch,
+    updatedAt: epoch,
+    iracingTeamId: -1,
+    requiredForOnboarding: false,
+    isManualPlaceholder: false,
+    ...overrides,
+  }
+}
+
+function makeRegistration(overrides: Partial<ModalRegistration> = {}): ModalRegistration {
+  return {
+    id: 'reg-1',
+    userId: 'user-1',
+    manualDriverId: null,
+    notes: null,
+    createdAt: epoch,
+    updatedAt: epoch,
+    raceId: 'race-1',
+    carClassId: 'cc-1',
+    teamId: null,
+    raceTeamId: null,
+    resultOutcome: null,
+    user: { id: 'user-1', name: 'Driver 1', image: null, iracingCustomerId: null, racerStats: [] },
+    carClass: makeCarClass(),
+    team: null,
+    manualDriver: null,
+    ...overrides,
+  }
+}
+
+function makeRaceTeam(overrides: Partial<ModalRaceTeam> = {}): ModalRaceTeam {
+  const carClass = overrides.carClass ?? makeCarClass()
+  const team = overrides.team ?? makeTeam()
+  return {
+    id: 'rt-1',
+    raceId: 'race-1',
+    teamId: team.id,
+    carClassId: carClass.id,
+    discordThreadId: null,
+    discordMainMessageId: null,
+    iracePlanUrl: null,
+    createdAt: epoch,
+    updatedAt: epoch,
+    team,
+    carClass,
+    ...overrides,
+  }
+}
+
+function makeRace(overrides: Partial<ModalRace> = {}): ModalRace {
+  return {
+    id: 'race-1',
+    externalId: null,
+    startTime: new Date('2026-03-06T19:00:00Z'),
+    endTime: new Date('2026-03-07T00:00:00Z'),
+    teamsAssigned: false,
+    discordTeamsSnapshot: null,
+    maxDriversPerTeam: null,
+    teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+    resultsSyncStatus: ResultsSyncStatus.PENDING,
+    resultsSyncedAt: null,
+    resultsLastCheckedAt: null,
+    eventId: 'evt-123',
+    createdAt: epoch,
+    updatedAt: epoch,
+    raceTeams: [],
+    registrations: [],
+    ...overrides,
+  }
+}
+
 describe('EventDetailModal', () => {
   // Mock Event Data
-  const mockEvent = {
+  const mockEvent: ModalEvent = {
     id: 'evt-123',
     name: 'Test Series - 2026 Season 1',
     description: 'Test Description',
@@ -147,6 +254,9 @@ describe('EventDetailModal', () => {
     endTime: new Date('2026-03-07T00:00:00Z'),
     track: 'Test Track',
     trackConfig: 'Full Course',
+    createdAt: epoch,
+    updatedAt: epoch,
+    externalId: null,
     durationMins: 60,
     licenseGroup: 4,
     tempValue: 70,
@@ -154,30 +264,61 @@ describe('EventDetailModal', () => {
     relHumidity: 50,
     skies: 1,
     precipChance: 0,
-    carClasses: [{ id: 1, name: 'GT3 Class', shortName: 'GT3' }],
+    iracingTrackId: null,
+    raceWeekNum: null,
+    seriesId: null,
+    seasonId: null,
+    sportingRuleset: null,
+    customCarClasses: [],
+    discordTeamsThreadId: null,
+    discordMainMessageId: null,
+    discordTeamThreads: null,
+    pinnedAt: null,
+    pinNote: null,
+    lastDiscordAnnouncedAt: null,
+    lastDiscordAnnouncedBy: null,
+    discoveryNotifiedAt: null,
+    carClasses: [makeCarClass()],
     races: [
-      {
+      makeRace({
         id: 'race-1',
         startTime: new Date('2026-03-06T19:00:00Z'),
         endTime: new Date('2026-03-07T00:00:00Z'),
         registrations: [
-          {
+          makeRegistration({
             id: 'reg-1',
-            user: { name: 'Driver 1' },
-            team: { name: 'Team Alpha' },
-          },
-          {
+            user: {
+              id: 'user-1',
+              name: 'Driver 1',
+              image: null,
+              iracingCustomerId: null,
+              racerStats: [],
+            },
+            team: makeTeam({ name: 'Team Alpha' }),
+          }),
+          makeRegistration({
             id: 'reg-2',
-            user: { name: 'Driver 2' },
+            userId: 'user-2',
+            user: {
+              id: 'user-2',
+              name: 'Driver 2',
+              image: null,
+              iracingCustomerId: null,
+              racerStats: [],
+            },
             team: null,
-          },
+          }),
         ],
-      },
+      }),
     ],
   }
 
-  const defaultProps = {
-    event: mockEvent as any,
+  function makeEvent(overrides: Partial<ModalEvent> = {}): ModalEvent {
+    return { ...mockEvent, ...overrides }
+  }
+
+  const defaultProps: ModalProps = {
+    event: mockEvent,
     onClose: vi.fn(),
     isAdmin: false,
     userId: 'user-1',
@@ -201,13 +342,10 @@ describe('EventDetailModal', () => {
     render(
       <EventDetailModal
         {...defaultProps}
-        event={
-          {
-            ...mockEvent,
-            startTime: new Date('2027-01-16T14:00:00Z'), // Calendar Week 5 of 2027 S1
-            raceWeekNum: 3, // Actual biweekly IMSA series Week 3
-          } as any
-        }
+        event={makeEvent({
+          startTime: new Date('2027-01-16T14:00:00Z'), // Calendar Week 5 of 2027 S1
+          raceWeekNum: 3, // Actual biweekly IMSA series Week 3
+        })}
       />
     )
 
@@ -291,27 +429,26 @@ describe('EventDetailModal', () => {
   })
 
   it('shows the timezone abbreviation on every timeslot pill for multi-timeslot events', () => {
-    const multiRaceEvent = {
-      ...mockEvent,
+    const multiRaceEvent = makeEvent({
       races: [
-        {
+        makeRace({
           id: 'race-1',
           startTime: new Date('2026-03-06T19:00:00Z'),
           endTime: new Date('2026-03-06T20:00:00Z'),
           registrations: [],
-        },
-        {
+        }),
+        makeRace({
           id: 'race-2',
           startTime: new Date('2026-03-07T01:00:00Z'),
           endTime: new Date('2026-03-07T02:00:00Z'),
           registrations: [],
-        },
+        }),
       ],
-    }
+    })
 
     render(
       <TimeZoneProvider initialTimeZone="America/Los_Angeles">
-        <EventDetailModal {...defaultProps} event={multiRaceEvent as any} />
+        <EventDetailModal {...defaultProps} event={multiRaceEvent} />
       </TimeZoneProvider>
     )
 
@@ -323,7 +460,7 @@ describe('EventDetailModal', () => {
     render(
       <EventDetailModal
         {...defaultProps}
-        event={{ ...mockEvent, licenseGroup: null } as any}
+        event={makeEvent({ licenseGroup: null })}
         userLicenseLevel={null}
       />
     )
@@ -340,30 +477,29 @@ describe('EventDetailModal', () => {
 
   it('passes event-level discordTeamsThreadId and race-scoped discordTeamThreads to RaceDetails and AddToCalendarButton', () => {
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
-    const threadedEvent = {
-      ...mockEvent,
+    const threadedEvent = makeEvent({
       discordTeamsThreadId: 'event-thread-77',
       discordTeamThreads: {
         'race-1': { 'team-a': 'thread-slot-1' },
         'race-2': { 'team-a': 'thread-slot-2' },
       },
       races: [
-        {
+        makeRace({
           id: 'race-1',
           startTime: new Date('2026-03-06T19:00:00Z'),
           endTime: new Date('2026-03-06T20:00:00Z'),
           registrations: [],
-        },
-        {
+        }),
+        makeRace({
           id: 'race-2',
           startTime: new Date('2026-03-07T01:00:00Z'),
           endTime: new Date('2026-03-07T02:00:00Z'),
           registrations: [],
-        },
+        }),
       ],
-    }
+    })
 
-    render(<EventDetailModal {...defaultProps} event={threadedEvent as any} />)
+    render(<EventDetailModal {...defaultProps} event={threadedEvent} />)
 
     const calButtons = screen.getAllByTestId('add-to-calendar-button')
     expect(calButtons).toHaveLength(2)
@@ -400,7 +536,7 @@ describe('EventDetailModal', () => {
       <EventDetailModal
         {...defaultProps}
         isAdmin={true}
-        event={{ ...mockEvent, externalId: null } as any}
+        event={makeEvent({ externalId: null })}
         onEventMerged={onEventMerged}
       />
     )
@@ -431,11 +567,7 @@ describe('EventDetailModal', () => {
     )
 
     render(
-      <EventDetailModal
-        {...defaultProps}
-        isAdmin={true}
-        event={{ ...mockEvent, externalId: null } as any}
-      />
+      <EventDetailModal {...defaultProps} isAdmin={true} event={makeEvent({ externalId: null })} />
     )
 
     expect(screen.getByTestId('merge-event-btn')).toHaveAttribute('data-has-on-merged', 'false')
@@ -444,11 +576,7 @@ describe('EventDetailModal', () => {
 
   it('hides MergeEventButton for non-admins and for synced events', () => {
     const { rerender } = render(
-      <EventDetailModal
-        {...defaultProps}
-        isAdmin={false}
-        event={{ ...mockEvent, externalId: null } as any}
-      />
+      <EventDetailModal {...defaultProps} isAdmin={false} event={makeEvent({ externalId: null })} />
     )
     expect(screen.queryByTestId('merge-event-btn')).not.toBeInTheDocument()
 
@@ -463,7 +591,7 @@ describe('EventDetailModal', () => {
       <EventDetailModal
         {...defaultProps}
         isAdmin={true}
-        event={{ ...mockEvent, externalId: 'ir-synced-1' } as any}
+        event={makeEvent({ externalId: 'ir-synced-1' })}
       />
     )
     expect(screen.queryByTestId('merge-event-btn')).not.toBeInTheDocument()
@@ -477,45 +605,42 @@ describe('EventDetailModal', () => {
     rerender(
       <EventDetailModal
         {...defaultProps}
-        event={
-          {
-            ...mockEvent,
-            raceResults: [
-              {
-                id: 'rr-modal-1',
-                subsessionId: 80999111,
-                iracingTeamId: -330963,
-                eventName: 'Test Series - 2026 Season 1',
-                trackName: 'Test Track',
-                trackConfig: 'Full Course',
-                carClassName: 'GT3',
-                teamName: 'APEX Blue',
-                startTime: new Date('2026-03-06T19:00:00Z'),
-                raceDurationMins: 360,
-                finishPosition: 1,
-                finishPositionInClass: 1,
-                carsInClass: 16,
-                carsOverall: 40,
-                strengthOfField: 2800,
-                lapsComplete: 205,
-                incidents: 6,
-                reasonOut: 'Running',
-                isDisqualified: false,
-                isFinished: true,
-                drivers: [
-                  {
-                    id: 'rrd-m1',
-                    custId: 1001,
-                    displayName: 'Driver One',
-                    lapsComplete: 205,
-                    incidents: 6,
-                    user: { id: 'u1', name: 'Planner One' },
-                  },
-                ],
-              },
-            ],
-          } as any
-        }
+        event={makeEvent({
+          raceResults: [
+            {
+              id: 'rr-modal-1',
+              subsessionId: 80999111,
+              iracingTeamId: -330963,
+              eventName: 'Test Series - 2026 Season 1',
+              trackName: 'Test Track',
+              trackConfig: 'Full Course',
+              carClassName: 'GT3',
+              teamName: 'APEX Blue',
+              startTime: new Date('2026-03-06T19:00:00Z'),
+              raceDurationMins: 360,
+              finishPosition: 1,
+              finishPositionInClass: 1,
+              carsInClass: 16,
+              carsOverall: 40,
+              strengthOfField: 2800,
+              lapsComplete: 205,
+              incidents: 6,
+              reasonOut: 'Running',
+              isDisqualified: false,
+              isFinished: true,
+              drivers: [
+                {
+                  id: 'rrd-m1',
+                  custId: 1001,
+                  displayName: 'Driver One',
+                  lapsComplete: 205,
+                  incidents: 6,
+                  user: { id: 'u1', name: 'Planner One' },
+                },
+              ],
+            },
+          ],
+        })}
       />
     )
 
@@ -569,65 +694,98 @@ describe('EventDetailModal', () => {
     it('collapses pre-race registrations by default for completed events with verified results and deduplicates drivers across timeslots', () => {
       vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
 
-      const multiSlotCompletedEvent = {
-        ...mockEvent,
+      const multiSlotCompletedEvent = makeEvent({
         id: 'evt-completed-multi',
         races: [
-          {
+          makeRace({
             id: 'race-slot-1',
             startTime: new Date('2026-10-24T14:00:00Z'),
             endTime: new Date('2026-10-24T20:00:00Z'),
             registrations: [
-              {
+              makeRegistration({
                 id: 'reg-a1',
                 userId: 'u-alice',
                 manualDriverId: null,
-                user: { id: 'u-alice', name: 'Alice' },
-                team: { name: 'Team Red' },
-              },
-              {
+                user: {
+                  id: 'u-alice',
+                  name: 'Alice',
+                  image: null,
+                  iracingCustomerId: null,
+                  racerStats: [],
+                },
+                team: makeTeam({ name: 'Team Red' }),
+              }),
+              makeRegistration({
                 id: 'reg-b1',
                 userId: 'u-bob',
                 manualDriverId: null,
-                user: { id: 'u-bob', name: 'Bob' },
-                team: { name: 'Team Red' },
-              },
-              {
+                user: {
+                  id: 'u-bob',
+                  name: 'Bob',
+                  image: null,
+                  iracingCustomerId: null,
+                  racerStats: [],
+                },
+                team: makeTeam({ name: 'Team Red' }),
+              }),
+              makeRegistration({
                 id: 'reg-m1',
                 userId: null,
                 manualDriverId: 'md-1',
-                manualDriver: { id: 'md-1', name: 'Manual One' },
+                user: null,
+                manualDriver: {
+                  id: 'md-1',
+                  name: 'Manual One',
+                  image: '',
+                  irating: 1350,
+                  createdAt: epoch,
+                  updatedAt: epoch,
+                },
                 team: null,
-              },
+              }),
             ],
-          },
-          {
+          }),
+          makeRace({
             id: 'race-slot-2',
             startTime: new Date('2026-10-25T00:00:00Z'),
             endTime: new Date('2026-10-25T06:00:00Z'),
             registrations: [
               // Same user and manual driver registered in second timeslot -> must deduplicate to 3 drivers
-              {
+              makeRegistration({
                 id: 'reg-a2',
                 userId: 'u-alice',
                 manualDriverId: null,
-                user: { id: 'u-alice', name: 'Alice' },
+                user: {
+                  id: 'u-alice',
+                  name: 'Alice',
+                  image: null,
+                  iracingCustomerId: null,
+                  racerStats: [],
+                },
                 team: null,
-              },
-              {
+              }),
+              makeRegistration({
                 id: 'reg-m2',
                 userId: null,
                 manualDriverId: 'md-1',
-                manualDriver: { id: 'md-1', name: 'Manual One' },
+                user: null,
+                manualDriver: {
+                  id: 'md-1',
+                  name: 'Manual One',
+                  image: '',
+                  irating: 1350,
+                  createdAt: epoch,
+                  updatedAt: epoch,
+                },
                 team: null,
-              },
+              }),
             ],
-          },
+          }),
         ],
         raceResults: [sampleResult],
-      }
+      })
 
-      render(<EventDetailModal {...defaultProps} event={multiSlotCompletedEvent as any} />)
+      render(<EventDetailModal {...defaultProps} event={multiSlotCompletedEvent} />)
 
       expect(screen.getByTestId('event-race-results')).toBeInTheDocument()
 
@@ -646,34 +804,45 @@ describe('EventDetailModal', () => {
       vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
       const user = userEvent.setup()
 
-      const completedEvent = {
-        ...mockEvent,
+      const completedEvent = makeEvent({
         id: 'evt-completed-toggle',
         races: [
-          {
+          makeRace({
             id: 'race-past-1',
             startTime: new Date('2026-10-24T14:00:00Z'),
             endTime: new Date('2026-10-24T20:00:00Z'),
             registrations: [
-              {
+              makeRegistration({
                 id: 'reg-1',
                 userId: 'u-alice',
-                user: { id: 'u-alice', name: 'Alice' },
-                team: { name: 'Team Red' },
-              },
-              {
+                user: {
+                  id: 'u-alice',
+                  name: 'Alice',
+                  image: null,
+                  iracingCustomerId: null,
+                  racerStats: [],
+                },
+                team: makeTeam({ name: 'Team Red' }),
+              }),
+              makeRegistration({
                 id: 'reg-2',
                 userId: 'u-bob',
-                user: { id: 'u-bob', name: 'Bob' },
-                team: { name: 'Team Red' },
-              },
+                user: {
+                  id: 'u-bob',
+                  name: 'Bob',
+                  image: null,
+                  iracingCustomerId: null,
+                  racerStats: [],
+                },
+                team: makeTeam({ name: 'Team Red' }),
+              }),
             ],
-          },
+          }),
         ],
         raceResults: [sampleResult],
-      }
+      })
 
-      render(<EventDetailModal {...defaultProps} event={completedEvent as any} />)
+      render(<EventDetailModal {...defaultProps} event={completedEvent} />)
 
       const toggle = screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
       const panelId = toggle.getAttribute('aria-controls')
@@ -700,30 +869,33 @@ describe('EventDetailModal', () => {
     it('formats singular and zero driver/timeslot counts cleanly', () => {
       vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
 
-      const singleDriverEvent = {
-        ...mockEvent,
+      const singleDriverEvent = makeEvent({
         id: 'evt-singular',
         races: [
-          {
+          makeRace({
             id: 'race-single',
             startTime: new Date('2026-10-24T14:00:00Z'),
             endTime: new Date('2026-10-24T20:00:00Z'),
             registrations: [
-              {
+              makeRegistration({
                 id: 'reg-1',
                 userId: 'u-alice',
-                user: { id: 'u-alice', name: 'Alice' },
+                user: {
+                  id: 'u-alice',
+                  name: 'Alice',
+                  image: null,
+                  iracingCustomerId: null,
+                  racerStats: [],
+                },
                 team: null,
-              },
+              }),
             ],
-          },
+          }),
         ],
         raceResults: [sampleResult],
-      }
+      })
 
-      const { rerender } = render(
-        <EventDetailModal {...defaultProps} event={singleDriverEvent as any} />
-      )
+      const { rerender } = render(<EventDetailModal {...defaultProps} event={singleDriverEvent} />)
       const toggle = screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
       expect(toggle).toHaveTextContent('1 driver · 1 timeslot')
       expect(toggle).not.toHaveTextContent('1 drivers')
@@ -732,13 +904,11 @@ describe('EventDetailModal', () => {
       rerender(
         <EventDetailModal
           {...defaultProps}
-          event={
-            {
-              ...singleDriverEvent,
-              id: 'evt-zero-drivers',
-              races: [{ ...singleDriverEvent.races[0], registrations: [] }],
-            } as any
-          }
+          event={makeEvent({
+            ...singleDriverEvent,
+            id: 'evt-zero-drivers',
+            races: [{ ...singleDriverEvent.races[0], registrations: [] }],
+          })}
         />
       )
       expect(
@@ -750,22 +920,32 @@ describe('EventDetailModal', () => {
       vi.setSystemTime(new Date('2026-10-24T20:00:00Z'))
 
       // 1. Exact boundary (endTime === currentTime -> not strictly < currentTime)
-      const exactBoundaryEvent = {
-        ...mockEvent,
+      const exactBoundaryEvent = makeEvent({
         id: 'evt-boundary',
         races: [
-          {
+          makeRace({
             id: 'race-boundary',
             startTime: new Date('2026-10-24T14:00:00Z'),
             endTime: new Date('2026-10-24T20:00:00Z'),
-            registrations: [{ id: 'r1', userId: 'u1', user: { name: 'Alice' }, team: null }],
-          },
+            registrations: [
+              makeRegistration({
+                id: 'r1',
+                userId: 'u1',
+                user: {
+                  id: 'u1',
+                  name: 'Alice',
+                  image: null,
+                  iracingCustomerId: null,
+                  racerStats: [],
+                },
+                team: null,
+              }),
+            ],
+          }),
         ],
         raceResults: [sampleResult],
-      }
-      const { rerender } = render(
-        <EventDetailModal {...defaultProps} event={exactBoundaryEvent as any} />
-      )
+      })
+      const { rerender } = render(<EventDetailModal {...defaultProps} event={exactBoundaryEvent} />)
       expect(
         screen.queryByRole('button', { name: /Pre-Race Registrations & Teams/i })
       ).not.toBeInTheDocument()
@@ -775,20 +955,31 @@ describe('EventDetailModal', () => {
       rerender(
         <EventDetailModal
           {...defaultProps}
-          event={
-            {
-              ...exactBoundaryEvent,
-              id: 'evt-upcoming',
-              races: [
-                {
-                  id: 'race-upcoming',
-                  startTime: new Date('2026-10-25T14:00:00Z'),
-                  endTime: new Date('2026-10-25T20:00:00Z'),
-                  registrations: [{ id: 'r2', userId: 'u1', user: { name: 'Alice' }, team: null }],
-                },
-              ],
-            } as any
-          }
+          event={makeEvent({
+            ...exactBoundaryEvent,
+            id: 'evt-upcoming',
+            races: [
+              makeRace({
+                id: 'race-upcoming',
+                startTime: new Date('2026-10-25T14:00:00Z'),
+                endTime: new Date('2026-10-25T20:00:00Z'),
+                registrations: [
+                  makeRegistration({
+                    id: 'r2',
+                    userId: 'u1',
+                    user: {
+                      id: 'u1',
+                      name: 'Alice',
+                      image: null,
+                      iracingCustomerId: null,
+                      racerStats: [],
+                    },
+                    team: null,
+                  }),
+                ],
+              }),
+            ],
+          })}
         />
       )
       expect(
@@ -800,26 +991,24 @@ describe('EventDetailModal', () => {
       rerender(
         <EventDetailModal
           {...defaultProps}
-          event={
-            {
-              ...exactBoundaryEvent,
-              id: 'evt-in-progress',
-              races: [
-                {
-                  id: 'race-ended',
-                  startTime: new Date('2026-10-24T10:00:00Z'),
-                  endTime: new Date('2026-10-24T16:00:00Z'),
-                  registrations: [],
-                },
-                {
-                  id: 'race-later',
-                  startTime: new Date('2026-10-25T10:00:00Z'),
-                  endTime: new Date('2026-10-25T16:00:00Z'),
-                  registrations: [],
-                },
-              ],
-            } as any
-          }
+          event={makeEvent({
+            ...exactBoundaryEvent,
+            id: 'evt-in-progress',
+            races: [
+              makeRace({
+                id: 'race-ended',
+                startTime: new Date('2026-10-24T10:00:00Z'),
+                endTime: new Date('2026-10-24T16:00:00Z'),
+                registrations: [],
+              }),
+              makeRace({
+                id: 'race-later',
+                startTime: new Date('2026-10-25T10:00:00Z'),
+                endTime: new Date('2026-10-25T16:00:00Z'),
+                registrations: [],
+              }),
+            ],
+          })}
         />
       )
       expect(
@@ -832,21 +1021,19 @@ describe('EventDetailModal', () => {
       rerender(
         <EventDetailModal
           {...defaultProps}
-          event={
-            {
-              ...exactBoundaryEvent,
-              id: 'evt-no-results',
-              races: [
-                {
-                  id: 'race-past-no-res',
-                  startTime: new Date('2026-10-24T10:00:00Z'),
-                  endTime: new Date('2026-10-24T16:00:00Z'),
-                  registrations: [],
-                },
-              ],
-              raceResults: [],
-            } as any
-          }
+          event={makeEvent({
+            ...exactBoundaryEvent,
+            id: 'evt-no-results',
+            races: [
+              makeRace({
+                id: 'race-past-no-res',
+                startTime: new Date('2026-10-24T10:00:00Z'),
+                endTime: new Date('2026-10-24T16:00:00Z'),
+                registrations: [],
+              }),
+            ],
+            raceResults: [],
+          })}
         />
       )
       expect(
@@ -858,20 +1045,18 @@ describe('EventDetailModal', () => {
       rerender(
         <EventDetailModal
           {...defaultProps}
-          event={
-            {
-              ...exactBoundaryEvent,
-              id: 'evt-invalid-end',
-              races: [
-                {
-                  id: 'race-invalid-end',
-                  startTime: new Date('2026-10-24T10:00:00Z'),
-                  endTime: new Date('invalid-date'),
-                  registrations: [],
-                },
-              ],
-            } as any
-          }
+          event={makeEvent({
+            ...exactBoundaryEvent,
+            id: 'evt-invalid-end',
+            races: [
+              makeRace({
+                id: 'race-invalid-end',
+                startTime: new Date('2026-10-24T10:00:00Z'),
+                endTime: new Date('invalid-date'),
+                registrations: [],
+              }),
+            ],
+          })}
         />
       )
       expect(
@@ -883,13 +1068,11 @@ describe('EventDetailModal', () => {
       rerender(
         <EventDetailModal
           {...defaultProps}
-          event={
-            {
-              ...exactBoundaryEvent,
-              id: 'evt-no-races',
-              races: [],
-            } as any
-          }
+          event={makeEvent({
+            ...exactBoundaryEvent,
+            id: 'evt-no-races',
+            races: [],
+          })}
         />
       )
       expect(
@@ -901,24 +1084,37 @@ describe('EventDetailModal', () => {
       vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
       const user = userEvent.setup()
 
-      const makeCompletedEvent = (id: string, raceId: string, hasResults = true) => ({
-        ...mockEvent,
-        id,
-        races: [
-          {
-            id: raceId,
-            startTime: new Date('2026-10-24T14:00:00Z'),
-            endTime: new Date('2026-10-24T20:00:00Z'),
-            registrations: [{ id: `reg-${id}`, userId: 'u1', user: { name: 'Alice' }, team: null }],
-          },
-        ],
-        raceResults: hasResults ? [sampleResult] : [],
-      })
+      const makeCompletedEvent = (id: string, raceId: string, hasResults = true): ModalEvent =>
+        makeEvent({
+          id,
+          races: [
+            makeRace({
+              id: raceId,
+              startTime: new Date('2026-10-24T14:00:00Z'),
+              endTime: new Date('2026-10-24T20:00:00Z'),
+              registrations: [
+                makeRegistration({
+                  id: `reg-${id}`,
+                  userId: 'u1',
+                  user: {
+                    id: 'u1',
+                    name: 'Alice',
+                    image: null,
+                    iracingCustomerId: null,
+                    racerStats: [],
+                  },
+                  team: null,
+                }),
+              ],
+            }),
+          ],
+          raceResults: hasResults ? [sampleResult] : [],
+        })
 
       const eventOne = makeCompletedEvent('evt-switch-1', 'race-switch-1', true)
       const eventTwo = makeCompletedEvent('evt-switch-2', 'race-switch-2', true)
 
-      const { rerender } = render(<EventDetailModal {...defaultProps} event={eventOne as any} />)
+      const { rerender } = render(<EventDetailModal {...defaultProps} event={eventOne} />)
 
       // Expand event 1
       await user.click(screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i }))
@@ -929,20 +1125,20 @@ describe('EventDetailModal', () => {
         <EventDetailModal
           {...defaultProps}
           teams={[{ id: 'team-x', name: 'Team X', iracingTeamId: -1 }]}
-          event={eventOne as any}
+          event={eventOne}
         />
       )
       expect(screen.getByTestId('race-details-race-switch-1')).toBeInTheDocument()
 
       // Switch to event 2 -> resets to collapsed
-      rerender(<EventDetailModal {...defaultProps} event={eventTwo as any} />)
+      rerender(<EventDetailModal {...defaultProps} event={eventTwo} />)
       expect(
         screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
       ).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByTestId('race-details-race-switch-2')).not.toBeInTheDocument()
 
       // Switch back to event 1 -> resets to collapsed
-      rerender(<EventDetailModal {...defaultProps} event={eventOne as any} />)
+      rerender(<EventDetailModal {...defaultProps} event={eventOne} />)
       expect(
         screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
       ).toHaveAttribute('aria-expanded', 'false')
@@ -951,9 +1147,9 @@ describe('EventDetailModal', () => {
       // Same event.id transitioning from no results -> verified results collapses by default
       const eventThreeNoResults = makeCompletedEvent('evt-switch-3', 'race-switch-3', false)
       const eventThreeWithResults = makeCompletedEvent('evt-switch-3', 'race-switch-3', true)
-      rerender(<EventDetailModal {...defaultProps} event={eventThreeNoResults as any} />)
+      rerender(<EventDetailModal {...defaultProps} event={eventThreeNoResults} />)
       expect(screen.getByTestId('race-details-race-switch-3')).toBeInTheDocument()
-      rerender(<EventDetailModal {...defaultProps} event={eventThreeWithResults as any} />)
+      rerender(<EventDetailModal {...defaultProps} event={eventThreeWithResults} />)
       expect(
         screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
       ).toHaveAttribute('aria-expanded', 'false')
@@ -964,27 +1160,38 @@ describe('EventDetailModal', () => {
       vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
       const user = userEvent.setup()
 
-      const makeCompleted = (id: string, raceId: string) => ({
-        ...mockEvent,
-        id,
-        races: [
-          {
-            id: raceId,
-            startTime: new Date('2026-10-24T14:00:00Z'),
-            endTime: new Date('2026-10-24T20:00:00Z'),
-            registrations: [
-              { id: `reg-${id}`, userId: 'u-1', user: { id: 'u-1', name: 'Alice' }, team: null },
-            ],
-          },
-        ],
-        raceResults: [sampleResult],
-      })
+      const makeCompleted = (id: string, raceId: string): ModalEvent =>
+        makeEvent({
+          id,
+          races: [
+            makeRace({
+              id: raceId,
+              startTime: new Date('2026-10-24T14:00:00Z'),
+              endTime: new Date('2026-10-24T20:00:00Z'),
+              registrations: [
+                makeRegistration({
+                  id: `reg-${id}`,
+                  userId: 'u-1',
+                  user: {
+                    id: 'u-1',
+                    name: 'Alice',
+                    image: null,
+                    iracingCustomerId: null,
+                    racerStats: [],
+                  },
+                  team: null,
+                }),
+              ],
+            }),
+          ],
+          raceResults: [sampleResult],
+        })
 
       const firstEvent = makeCompleted('evt-dim-1', 'race-dim-1')
       const secondEvent = makeCompleted('evt-dim-2', 'race-dim-2')
 
       const { container, rerender } = render(
-        <EventDetailModal {...defaultProps} event={firstEvent as any} />
+        <EventDetailModal {...defaultProps} event={firstEvent} />
       )
 
       const toggle = screen.getByRole('button', { name: /Pre-Race Registrations & Teams/i })
@@ -1001,7 +1208,7 @@ describe('EventDetailModal', () => {
       // Open dropdown again, then switch event -> modalDim clears
       await user.click(screen.getByTestId('mock-dropdown-open-race-dim-1'))
       expect(container.querySelector('[class*="modalDim"]')).not.toBeNull()
-      rerender(<EventDetailModal {...defaultProps} event={secondEvent as any} />)
+      rerender(<EventDetailModal {...defaultProps} event={secondEvent} />)
       expect(container.querySelector('[class*="modalDim"]')).toBeNull()
     })
   })
@@ -1012,7 +1219,7 @@ describe('EventDetailModal', () => {
       render(
         <EventDetailModal
           {...defaultProps}
-          event={{ ...mockEvent, externalId: 'ir-sebring-12h', sportingRuleset: 'IMSA' } as any}
+          event={makeEvent({ externalId: 'ir-sebring-12h', sportingRuleset: 'IMSA' })}
         />
       )
 
@@ -1029,7 +1236,7 @@ describe('EventDetailModal', () => {
       const { rerender } = render(
         <EventDetailModal
           {...defaultProps}
-          event={{ ...mockEvent, externalId: 'ir-legacy', sportingRuleset: null } as any}
+          event={makeEvent({ externalId: 'ir-legacy', sportingRuleset: null })}
         />
       )
       expect(screen.getByRole('button', { name: /Sporting ruleset: Unknown/i })).toBeInTheDocument()
@@ -1037,7 +1244,7 @@ describe('EventDetailModal', () => {
       rerender(
         <EventDetailModal
           {...defaultProps}
-          event={{ ...mockEvent, externalId: 'ir-creventic', sportingRuleset: 'NONE' } as any}
+          event={makeEvent({ externalId: 'ir-creventic', sportingRuleset: 'NONE' })}
         />
       )
       expect(
@@ -1047,7 +1254,7 @@ describe('EventDetailModal', () => {
       rerender(
         <EventDetailModal
           {...defaultProps}
-          event={{ ...mockEvent, externalId: null, sportingRuleset: null } as any}
+          event={makeEvent({ externalId: null, sportingRuleset: null })}
         />
       )
       expect(screen.queryByRole('button', { name: /Sporting ruleset:/i })).not.toBeInTheDocument()
@@ -1076,13 +1283,10 @@ describe('EventDetailModal', () => {
         <EventDetailModal
           {...defaultProps}
           isAdmin={false}
-          event={
-            {
-              ...mockEvent,
-              discordTeamsThreadId: 'evt-thread-1',
-              discordTeamThreads: { 'race-1': { 'team-1': 'team-thread-1' } },
-            } as any
-          }
+          event={makeEvent({
+            discordTeamsThreadId: 'evt-thread-1',
+            discordTeamThreads: { 'race-1': { 'team-1': 'team-thread-1' } },
+          })}
         />
       )
 
@@ -1096,19 +1300,16 @@ describe('EventDetailModal', () => {
         <EventDetailModal
           {...defaultProps}
           isAdmin={true}
-          event={
-            {
-              ...mockEvent,
-              discordTeamsThreadId: null,
-              discordTeamThreads: null,
-              races: [
-                {
-                  ...mockEvent.races[0],
-                  raceTeams: [{ id: 'rt-1', teamId: 'team-1', discordThreadId: null }],
-                },
-              ],
-            } as any
-          }
+          event={makeEvent({
+            discordTeamsThreadId: null,
+            discordTeamThreads: null,
+            races: [
+              {
+                ...mockEvent.races[0],
+                raceTeams: [makeRaceTeam({ id: 'rt-1', teamId: 'team-1', discordThreadId: null })],
+              },
+            ],
+          })}
         />
       )
 
@@ -1120,19 +1321,16 @@ describe('EventDetailModal', () => {
         <EventDetailModal
           {...defaultProps}
           isAdmin={true}
-          event={
-            {
-              ...mockEvent,
-              discordTeamsThreadId: '   ',
-              discordTeamThreads: { 'race-1': { 'team-1': '   ' } },
-              races: [
-                {
-                  ...mockEvent.races[0],
-                  raceTeams: [{ id: 'rt-1', teamId: 'team-1', discordThreadId: '   ' }],
-                },
-              ],
-            } as any
-          }
+          event={makeEvent({
+            discordTeamsThreadId: '   ',
+            discordTeamThreads: { 'race-1': { 'team-1': '   ' } },
+            races: [
+              {
+                ...mockEvent.races[0],
+                raceTeams: [makeRaceTeam({ id: 'rt-1', teamId: 'team-1', discordThreadId: '   ' })],
+              },
+            ],
+          })}
         />
       )
 
@@ -1146,14 +1344,11 @@ describe('EventDetailModal', () => {
         <EventDetailModal
           {...defaultProps}
           isAdmin={true}
-          event={
-            {
-              ...mockEvent,
-              externalId: 'ir-synced-1',
-              discordTeamsThreadId: 'evt-thread-1',
-              discordTeamThreads: null,
-            } as any
-          }
+          event={makeEvent({
+            externalId: 'ir-synced-1',
+            discordTeamsThreadId: 'evt-thread-1',
+            discordTeamThreads: null,
+          })}
         />
       )
 
@@ -1165,19 +1360,18 @@ describe('EventDetailModal', () => {
         <EventDetailModal
           {...defaultProps}
           isAdmin={true}
-          event={
-            {
-              ...mockEvent,
-              discordTeamsThreadId: null,
-              discordTeamThreads: null,
-              races: [
-                {
-                  ...mockEvent.races[0],
-                  raceTeams: [{ id: 'rt-1', teamId: 'team-1', discordThreadId: 'team-thread-1' }],
-                },
-              ],
-            } as any
-          }
+          event={makeEvent({
+            discordTeamsThreadId: null,
+            discordTeamThreads: null,
+            races: [
+              {
+                ...mockEvent.races[0],
+                raceTeams: [
+                  makeRaceTeam({ id: 'rt-1', teamId: 'team-1', discordThreadId: 'team-thread-1' }),
+                ],
+              },
+            ],
+          })}
         />
       )
 
@@ -1187,14 +1381,11 @@ describe('EventDetailModal', () => {
         <EventDetailModal
           {...defaultProps}
           isAdmin={true}
-          event={
-            {
-              ...mockEvent,
-              discordTeamsThreadId: null,
-              discordTeamThreads: { 'race-1': { 'team-legacy': 'legacy-thread-9' } },
-              races: [{ ...mockEvent.races[0], raceTeams: [] }],
-            } as any
-          }
+          event={makeEvent({
+            discordTeamsThreadId: null,
+            discordTeamThreads: { 'race-1': { 'team-legacy': 'legacy-thread-9' } },
+            races: [{ ...mockEvent.races[0], raceTeams: [] }],
+          })}
         />
       )
 
@@ -1203,7 +1394,7 @@ describe('EventDetailModal', () => {
 
     it('shows disabled loading state while refreshing, displays accessible success feedback, and restores focus to button on dismiss', async () => {
       const user = userEvent.setup()
-      let resolveAction!: (value: any) => void
+      let resolveAction!: (value: RefreshAllEventDiscordThreadsResult) => void
       vi.mocked(refreshEventDiscordThreads).mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1215,7 +1406,7 @@ describe('EventDetailModal', () => {
         <EventDetailModal
           {...defaultProps}
           isAdmin={true}
-          event={{ ...mockEvent, discordTeamsThreadId: 'evt-thread-1' } as any}
+          event={makeEvent({ discordTeamsThreadId: 'evt-thread-1' })}
         />
       )
 
@@ -1257,7 +1448,7 @@ describe('EventDetailModal', () => {
         <EventDetailModal
           {...defaultProps}
           isAdmin={true}
-          event={{ ...mockEvent, discordTeamsThreadId: 'evt-thread-1' } as any}
+          event={makeEvent({ discordTeamsThreadId: 'evt-thread-1' })}
         />
       )
 
@@ -1356,8 +1547,8 @@ describe('EventDetailModal', () => {
 
     it('displays accessible alert feedback for partial failures, clears on event switch, and suppresses stale in-flight responses across A -> B -> A switches and unmount', async () => {
       const user = userEvent.setup()
-      const eventOne = { ...mockEvent, id: 'evt-one', discordTeamsThreadId: 'evt-thread-1' }
-      const eventTwo = { ...mockEvent, id: 'evt-two', discordTeamsThreadId: 'evt-thread-2' }
+      const eventOne = makeEvent({ id: 'evt-one', discordTeamsThreadId: 'evt-thread-1' })
+      const eventTwo = makeEvent({ id: 'evt-two', discordTeamsThreadId: 'evt-thread-2' })
 
       vi.mocked(refreshEventDiscordThreads).mockResolvedValueOnce({
         success: false,
@@ -1378,7 +1569,7 @@ describe('EventDetailModal', () => {
       })
 
       const { rerender, unmount } = render(
-        <EventDetailModal {...defaultProps} isAdmin={true} event={eventOne as any} />
+        <EventDetailModal {...defaultProps} isAdmin={true} event={eventOne} />
       )
 
       await user.click(screen.getByRole('button', { name: /Refresh Discord Threads/i }))
@@ -1389,12 +1580,12 @@ describe('EventDetailModal', () => {
       })
 
       // Switch to Event B clears feedback
-      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventTwo as any} />)
+      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventTwo} />)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
       // Switch back to Event A, start a slow refresh, then switch A -> B -> A before it resolves
-      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventOne as any} />)
-      let resolveStaleA!: (value: any) => void
+      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventOne} />)
+      let resolveStaleA!: (value: RefreshAllEventDiscordThreadsResult) => void
       vi.mocked(refreshEventDiscordThreads).mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1406,8 +1597,8 @@ describe('EventDetailModal', () => {
       expect(screen.getByRole('button', { name: /Refreshing/i })).toBeDisabled()
 
       // A -> B -> A while first request is still pending
-      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventTwo as any} />)
-      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventOne as any} />)
+      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventTwo} />)
+      rerender(<EventDetailModal {...defaultProps} isAdmin={true} event={eventOne} />)
 
       resolveStaleA({
         success: true,
@@ -1426,7 +1617,7 @@ describe('EventDetailModal', () => {
       expect(screen.getByRole('button', { name: /Refresh Discord Threads/i })).not.toBeDisabled()
 
       // Start another pending request and unmount mid-flight -> resolves cleanly with no error
-      let resolveUnmounted!: (value: any) => void
+      let resolveUnmounted!: (value: RefreshAllEventDiscordThreadsResult) => void
       vi.mocked(refreshEventDiscordThreads).mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1450,42 +1641,41 @@ describe('EventDetailModal', () => {
   })
 
   describe('admin pin management', () => {
-    const upcomingSyncedEvent = {
-      ...mockEvent,
+    const upcomingSyncedEvent = makeEvent({
       id: 'evt-upcoming-synced',
-      externalId: 999123,
+      externalId: '999123',
       startTime: new Date('2099-07-01T14:00:00Z'),
       endTime: new Date('2099-07-02T14:00:00Z'),
       pinnedAt: null,
       pinNote: null,
       races: [
-        {
+        makeRace({
           id: 'race-upcoming-1',
           startTime: new Date('2099-07-01T14:00:00Z'),
           endTime: new Date('2099-07-02T14:00:00Z'),
           registrations: [],
-        },
+        }),
       ],
-    }
+    })
 
     it('hides pin controls from non-admin members and for completed events', () => {
       const { rerender } = render(
         <TimeZoneProvider initialTimeZone="UTC">
-          <EventDetailModal {...defaultProps} isAdmin={false} event={upcomingSyncedEvent as any} />
+          <EventDetailModal {...defaultProps} isAdmin={false} event={upcomingSyncedEvent} />
         </TimeZoneProvider>
       )
       expect(screen.queryByRole('button', { name: /^(Pin|Pinned)$/i })).not.toBeInTheDocument()
 
       // Completed event also hides pin button for admins
-      const completedEvent = {
+      const completedEvent = makeEvent({
         ...upcomingSyncedEvent,
         id: 'evt-completed',
         startTime: new Date('2026-01-10T12:00:00Z'),
         endTime: new Date('2026-01-10T18:00:00Z'),
-      }
+      })
       rerender(
         <TimeZoneProvider initialTimeZone="UTC">
-          <EventDetailModal {...defaultProps} isAdmin={true} event={completedEvent as any} />
+          <EventDetailModal {...defaultProps} isAdmin={true} event={completedEvent} />
         </TimeZoneProvider>
       )
       expect(screen.queryByRole('button', { name: /^(Pin|Pinned)$/i })).not.toBeInTheDocument()
@@ -1511,7 +1701,7 @@ describe('EventDetailModal', () => {
 
       render(
         <TimeZoneProvider initialTimeZone="UTC">
-          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingSyncedEvent as any} />
+          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingSyncedEvent} />
         </TimeZoneProvider>
       )
 
@@ -1568,8 +1758,7 @@ describe('EventDetailModal', () => {
 
     it('lets admins opt into Discord Spotlight with discussion thread creation and shows banner feedback (#554)', async () => {
       const user = userEvent.setup()
-      const upcomingEvent = {
-        ...mockEvent,
+      const upcomingEvent = makeEvent({
         id: 'evt-upcoming-spotlight',
         name: 'Unofficial Enduro - 2026 Season 4',
         endTime: new Date('2099-12-31T23:59:59Z'),
@@ -1578,7 +1767,7 @@ describe('EventDetailModal', () => {
         discordTeamsThreadId: null,
         lastDiscordAnnouncedAt: null,
         lastDiscordAnnouncedBy: null,
-      }
+      })
 
       vi.mocked(pinEventAction).mockResolvedValueOnce({
         success: true,
@@ -1595,7 +1784,7 @@ describe('EventDetailModal', () => {
 
       render(
         <TimeZoneProvider initialTimeZone="UTC">
-          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingEvent as any} />
+          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingEvent} />
         </TimeZoneProvider>
       )
 
@@ -1626,8 +1815,7 @@ describe('EventDetailModal', () => {
 
     it('forwards customCarClasses to Spotlight preview and preserves pinned UI on partial delivery failure (#554)', async () => {
       const user = userEvent.setup()
-      const customEvent = {
-        ...mockEvent,
+      const customEvent = makeEvent({
         id: 'evt-custom-partial',
         name: 'Community Custom Enduro - 2026 Season 4',
         endTime: new Date('2099-12-31T23:59:59Z'),
@@ -1637,7 +1825,7 @@ describe('EventDetailModal', () => {
         lastDiscordAnnouncedAt: null,
         lastDiscordAnnouncedBy: null,
         customCarClasses: ['LMP3', 'GT4'],
-      }
+      })
 
       vi.mocked(pinEventAction).mockResolvedValueOnce({
         success: true,
@@ -1651,7 +1839,7 @@ describe('EventDetailModal', () => {
 
       render(
         <TimeZoneProvider initialTimeZone="UTC">
-          <EventDetailModal {...defaultProps} isAdmin={true} event={customEvent as any} />
+          <EventDetailModal {...defaultProps} isAdmin={true} event={customEvent} />
         </TimeZoneProvider>
       )
 
@@ -1680,28 +1868,28 @@ describe('EventDetailModal', () => {
     it('hides standalone Announce button for non-admins and completed events, and shows it beside Pin for upcoming events (#556)', () => {
       const { rerender } = render(
         <TimeZoneProvider initialTimeZone="UTC">
-          <EventDetailModal {...defaultProps} isAdmin={false} event={upcomingSyncedEvent as any} />
+          <EventDetailModal {...defaultProps} isAdmin={false} event={upcomingSyncedEvent} />
         </TimeZoneProvider>
       )
       expect(screen.queryByRole('button', { name: /^Announce$/i })).not.toBeInTheDocument()
 
       rerender(
         <TimeZoneProvider initialTimeZone="UTC">
-          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingSyncedEvent as any} />
+          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingSyncedEvent} />
         </TimeZoneProvider>
       )
       expect(screen.getByRole('button', { name: /^Announce$/i })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /^Pin$/i })).toBeInTheDocument()
 
-      const completedEvent = {
+      const completedEvent = makeEvent({
         ...upcomingSyncedEvent,
         id: 'evt-completed-announce',
         startTime: new Date('2026-01-10T12:00:00Z'),
         endTime: new Date('2026-01-10T18:00:00Z'),
-      }
+      })
       rerender(
         <TimeZoneProvider initialTimeZone="UTC">
-          <EventDetailModal {...defaultProps} isAdmin={true} event={completedEvent as any} />
+          <EventDetailModal {...defaultProps} isAdmin={true} event={completedEvent} />
         </TimeZoneProvider>
       )
       expect(screen.queryByRole('button', { name: /^Announce$/i })).not.toBeInTheDocument()
@@ -1710,8 +1898,7 @@ describe('EventDetailModal', () => {
     it('posts standalone Discord Spotlight without pinning and syncs discussion thread and Last announced metadata across Announce and Pin modals (#556)', async () => {
       const user = userEvent.setup()
       const announcedAtIso = new Date().toISOString()
-      const upcomingEvent = {
-        ...mockEvent,
+      const upcomingEvent = makeEvent({
         id: 'evt-standalone-spotlight',
         endTime: new Date('2099-12-31T23:59:59Z'),
         pinnedAt: null,
@@ -1719,7 +1906,7 @@ describe('EventDetailModal', () => {
         discordTeamsThreadId: null,
         lastDiscordAnnouncedAt: null,
         lastDiscordAnnouncedBy: null,
-      }
+      })
 
       vi.mocked(announceEventAction).mockResolvedValueOnce({
         success: true,
@@ -1734,7 +1921,7 @@ describe('EventDetailModal', () => {
 
       render(
         <TimeZoneProvider initialTimeZone="UTC">
-          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingEvent as any} />
+          <EventDetailModal {...defaultProps} isAdmin={true} event={upcomingEvent} />
         </TimeZoneProvider>
       )
 
@@ -1790,8 +1977,7 @@ describe('EventDetailModal', () => {
       const priorPinnedAt = new Date('2026-12-10T08:00:00.000Z')
       const announcedAtIso = new Date().toISOString()
       const onPinChange = vi.fn()
-      const pinnedEvent = {
-        ...mockEvent,
+      const pinnedEvent = makeEvent({
         id: 'evt-already-pinned-modal',
         endTime: new Date('2099-12-31T23:59:59Z'),
         pinnedAt: priorPinnedAt,
@@ -1799,7 +1985,7 @@ describe('EventDetailModal', () => {
         discordTeamsThreadId: 'existing-thread-42',
         lastDiscordAnnouncedAt: null,
         lastDiscordAnnouncedBy: null,
-      }
+      })
 
       vi.mocked(announceEventAction).mockResolvedValueOnce({
         success: true,
@@ -1817,7 +2003,7 @@ describe('EventDetailModal', () => {
           <EventDetailModal
             {...defaultProps}
             isAdmin={true}
-            event={pinnedEvent as any}
+            event={pinnedEvent}
             onPinChange={onPinChange}
           />
         </TimeZoneProvider>

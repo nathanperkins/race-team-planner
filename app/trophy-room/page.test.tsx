@@ -1,8 +1,58 @@
-import type React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Session } from 'next-auth'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { Prisma } from '@/lib/generated/prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
+import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
+import { mockResolvedPartial, mockResolvedPayload } from '@/lib/test-helpers/prisma-mock'
 import TrophyRoomPage from './page'
+
+type TrophyRaceResultPayload = Prisma.RaceResultGetPayload<{
+  select: {
+    id: true
+    subsessionId: true
+    eventId: true
+    eventName: true
+    seriesName: true
+    teamName: true
+    trackName: true
+    trackConfig: true
+    carClassName: true
+    carClass: {
+      select: {
+        id: true
+        name: true
+        shortName: true
+        alias: true
+      }
+    }
+    startTime: true
+    raceDurationMins: true
+    lapsComplete: true
+    finishPositionInClass: true
+    carsInClass: true
+    carsOverall: true
+    splitCount: true
+    strengthOfField: true
+    incidents: true
+    isFinished: true
+    isDisqualified: true
+    drivers: {
+      select: {
+        custId: true
+        userId: true
+        displayName: true
+        user: {
+          select: {
+            name: true
+            image: true
+          }
+        }
+      }
+    }
+  }
+}>
 
 const mockRedirect = vi.fn((url: string) => {
   throw new Error(`NEXT_REDIRECT:${url}`)
@@ -17,23 +67,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }))
 
-vi.mock('next/link', () => ({
-  default: ({
-    href,
-    children,
-    className,
-    onClick,
-  }: {
-    href: string
-    children: React.ReactNode
-    className?: string
-    onClick?: React.MouseEventHandler<HTMLAnchorElement>
-  }) => (
-    <a href={href} className={className} onClick={onClick}>
-      {children}
-    </a>
-  ),
-}))
+vi.mock('next/link', async () => {
+  const { MockNextLink } = await import('@/lib/test-helpers/next-mocks')
+  return { default: MockNextLink }
+})
 
 vi.mock('next/headers', () => ({
   cookies: vi.fn(async () => ({
@@ -56,25 +93,23 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-const adminSession = {
+const adminSession = makeSession({
   user: {
     id: 'admin-1',
     name: 'Nathan Perkins',
-    role: 'ADMIN',
+    role: UserRole.ADMIN,
     iracingCustomerId: 412890,
   },
-  expires: '2027-01-01T00:00:00Z',
-} as never
+})
 
-const memberSession = {
+const memberSession = makeSession({
   user: {
     id: 'user-2',
     name: 'Maya Lin',
-    role: 'USER',
+    role: UserRole.USER,
     iracingCustomerId: 520194,
   },
-  expires: '2027-01-01T00:00:00Z',
-} as never
+})
 
 const sampleResults = [
   {
@@ -173,7 +208,7 @@ describe('TrophyRoomPage', () => {
     window.localStorage.setItem('srg:trophy-room:tour-seen:v1', '1')
     mockCookieGet.mockReturnValue(undefined)
     const prisma = (await import('@/lib/prisma')).default
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: 412890 } as never)
+    mockResolvedPartial(prisma.user.findUnique, { iracingCustomerId: 412890 })
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-06T12:00:00Z'))
   })
@@ -186,13 +221,15 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValueOnce(null)
+    asAuthMock(auth).mockResolvedValueOnce(null)
     await expect(TrophyRoomPage({})).rejects.toThrow('NEXT_REDIRECT:/login')
     expect(mockRedirect).toHaveBeenCalledWith('/login')
     expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
 
     mockRedirect.mockClear()
-    vi.mocked(auth as any).mockResolvedValueOnce({ user: { name: 'Stale User', role: 'USER' } })
+    asAuthMock(auth).mockResolvedValueOnce({
+      user: { name: 'Stale User', role: UserRole.USER },
+    } as unknown as Session)
     await expect(TrophyRoomPage({})).rejects.toThrow('NEXT_REDIRECT:/login')
     expect(mockRedirect).toHaveBeenCalledWith('/login')
     expect(prisma.raceResult.findMany).not.toHaveBeenCalled()
@@ -202,9 +239,9 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: 520194 } as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPartial(prisma.user.findUnique, { iracingCustomerId: 520194 })
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const jsx = await TrophyRoomPage({})
     const { container } = render(jsx)
@@ -335,8 +372,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const jsx = await TrophyRoomPage({})
     render(jsx)
@@ -354,8 +391,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         id: 'race-2026-s4',
         subsessionId: 81492031,
@@ -426,7 +463,7 @@ describe('TrophyRoomPage', () => {
         isDisqualified: false,
         drivers: [{ custId: 3, displayName: 'Driver Three', user: null }],
       },
-    ] as any)
+    ])
 
     // 1. Default Rolling (Last 1 Year) includes 2026 only
     const defaultView = render(await TrophyRoomPage({}))
@@ -479,8 +516,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         id: 'race-old-podium',
         subsessionId: 71001001,
@@ -498,7 +535,7 @@ describe('TrophyRoomPage', () => {
         isDisqualified: false,
         drivers: [{ custId: 1, displayName: 'Driver One', user: null }],
       },
-    ] as any)
+    ])
 
     const jsx = await TrophyRoomPage({
       searchParams: Promise.resolve({ timeframe: 'rolling', rolling: '3m' }),
@@ -519,10 +556,10 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
+    asAuthMock(auth).mockResolvedValue(adminSession)
     // 2026-11-23T02:00:00Z is Nov 22, 2026 in America/Los_Angeles
     mockCookieGet.mockReturnValue({ value: 'America/Los_Angeles' })
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         id: 'race-tz',
         subsessionId: 81500001,
@@ -540,7 +577,7 @@ describe('TrophyRoomPage', () => {
         isDisqualified: false,
         drivers: [{ custId: 1, displayName: 'Driver One', user: null }],
       },
-    ] as any)
+    ])
 
     const jsx = await TrophyRoomPage({})
     render(jsx)
@@ -552,8 +589,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [])
 
     const jsx = await TrophyRoomPage({})
     render(jsx)
@@ -571,9 +608,9 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: 412890 } as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPartial(prisma.user.findUnique, { iracingCustomerId: 412890 })
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       // Match 1: matched via userId even with different custId
       {
         id: 'race-by-user-id',
@@ -625,7 +662,7 @@ describe('TrophyRoomPage', () => {
       },
       // Non-match: another driver's podium
       sampleResults[2],
-    ] as any)
+    ])
 
     const jsx = await TrophyRoomPage({
       searchParams: Promise.resolve({ timeframe: 'all' }),
@@ -656,8 +693,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     // sampleResults yields 4 trophies paired into 3 display items:
     // - race-glen-gtp: Bronze Dentistry (GTP)
@@ -715,8 +752,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const jsx = await TrophyRoomPage({})
     const { unmount } = render(jsx)
@@ -749,7 +786,7 @@ describe('TrophyRoomPage', () => {
     unmount()
 
     // Empty dataset (0 classes) -> disabled with empty-set tooltip
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [])
     render(await TrophyRoomPage({}))
     const emptyClassSelect = screen.getByLabelText('Car Class')
     expect(emptyClassSelect).toBeDisabled()
@@ -765,8 +802,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const jsx = await TrophyRoomPage({})
     render(jsx)
@@ -815,8 +852,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const jsx = await TrophyRoomPage({
       searchParams: Promise.resolve({
@@ -867,8 +904,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const jsx = await TrophyRoomPage({})
     render(jsx)
@@ -901,8 +938,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const initialJsx = await TrophyRoomPage({})
     const { rerender } = render(initialJsx)
@@ -940,16 +977,16 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
+    asAuthMock(auth).mockResolvedValue(adminSession)
     // DB authoritatively has null even though adminSession.user.iracingCustomerId is 412890
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ iracingCustomerId: null } as never)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    mockResolvedPartial(prisma.user.findUnique, { iracingCustomerId: null })
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         // Unlinked driver row with custId 412890 only
         drivers: [{ custId: 412890, userId: null, displayName: 'Nathan P.', user: null }],
       },
-    ] as any)
+    ])
 
     const jsx = await TrophyRoomPage({})
     render(jsx)
@@ -965,8 +1002,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       ...sampleResults,
       {
         id: 'race-non-trophy',
@@ -985,7 +1022,7 @@ describe('TrophyRoomPage', () => {
         isDisqualified: false,
         drivers: [{ custId: 800001, userId: null, displayName: 'Midpack Driver', user: null }],
       },
-    ] as any)
+    ])
 
     const jsx = await TrophyRoomPage({})
     const { container } = render(jsx)
@@ -1002,8 +1039,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const jsx = await TrophyRoomPage({})
     const { container, unmount } = render(jsx)
@@ -1118,7 +1155,7 @@ describe('TrophyRoomPage', () => {
     unmount()
 
     // Non-admin member on Clubhouse Wall does NOT see Trophy Workshop or admin diagnostics even with View Options expanded
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    asAuthMock(auth).mockResolvedValue(memberSession)
     const memberJsx = await TrophyRoomPage({
       searchParams: Promise.resolve({ view: 'clubhouse' }),
     })
@@ -1142,8 +1179,8 @@ describe('TrophyRoomPage', () => {
       const { auth } = await import('@/lib/auth')
       const prisma = (await import('@/lib/prisma')).default
 
-      vi.mocked(auth as any).mockResolvedValue(adminSession)
-      vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+      asAuthMock(auth).mockResolvedValue(adminSession)
+      mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
       const jsx = await TrophyRoomPage({})
       render(jsx)
@@ -1232,8 +1269,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         drivers: [
@@ -1257,7 +1294,7 @@ describe('TrophyRoomPage', () => {
           },
         ],
       },
-    ] as any)
+    ])
 
     const jsx = await TrophyRoomPage({})
     const { container } = render(jsx)
@@ -1272,8 +1309,8 @@ describe('TrophyRoomPage', () => {
     const prisma = (await import('@/lib/prisma')).default
 
     // 1. Non-admin member never sees Sample Data toggle (even inside View Options) and ?sample=1 is ignored
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const memberJsx = await TrophyRoomPage({
       searchParams: Promise.resolve({ timeframe: 'all', sample: '1' }),
@@ -1286,7 +1323,7 @@ describe('TrophyRoomPage', () => {
     unmountMember()
 
     // 2. Admin sees clean uncluttered toolbar by default (Live DB), with Sample Data tucked inside View Options
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
+    asAuthMock(auth).mockResolvedValue(adminSession)
     const jsx = await TrophyRoomPage({
       searchParams: Promise.resolve({ timeframe: 'all' }),
     })
@@ -1365,7 +1402,7 @@ describe('TrophyRoomPage', () => {
     unmount()
 
     // Admin ?sample=1 initializes Sample Data directly even when Live DB is empty
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([])
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [])
     render(
       await TrophyRoomPage({
         searchParams: Promise.resolve({ timeframe: 'all', sample: '1' }),
@@ -1388,8 +1425,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const { unmount } = render(
       await TrophyRoomPage({
@@ -1448,8 +1485,11 @@ describe('TrophyRoomPage', () => {
       startTime: new Date('2024-01-20T13:00:00Z'),
     }
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([...sampleResults, olderRace] as any)
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
+      ...sampleResults,
+      olderRace,
+    ])
 
     // 1. In-timeframe deep link opens modal with Next/Previous trophy navigation
     const { unmount } = render(
@@ -1500,8 +1540,8 @@ describe('TrophyRoomPage', () => {
     const prisma = (await import('@/lib/prisma')).default
 
     window.localStorage.removeItem('srg:trophy-room:tour-seen:v1')
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const { container, unmount } = render(await TrophyRoomPage({}))
 
@@ -1578,9 +1618,9 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
+    asAuthMock(auth).mockResolvedValue(memberSession)
     // Fixture covering every Podium & Dentistry tier (Gold/Silver/Bronze) so every quick filter proves non-empty exclusive matching
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       ...sampleResults,
       {
         ...sampleResults[0],
@@ -1600,7 +1640,7 @@ describe('TrophyRoomPage', () => {
         raceDurationMins: 360,
         incidents: 30, // 5.00x/hr -> no Dentistry
       },
-    ] as any)
+    ])
 
     render(await TrophyRoomPage({}))
 
@@ -1691,9 +1731,10 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(
-      sampleResults.map((row) => ({ ...row, carsOverall: 50, splitCount: 16 })) as any
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(
+      prisma.raceResult.findMany,
+      sampleResults.map((row) => ({ ...row, carsOverall: 50, splitCount: 16 }))
     )
 
     render(
@@ -1755,8 +1796,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     render(
       await TrophyRoomPage({
@@ -1785,8 +1826,8 @@ describe('TrophyRoomPage', () => {
     const { TROPHY_ROOM_TOUR_STORAGE_KEY } = await import('./views/TrophyRoomTour')
 
     window.localStorage.removeItem(TROPHY_ROOM_TOUR_STORAGE_KEY)
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     const origInnerWidth = window.innerWidth
     const origInnerHeight = window.innerHeight
@@ -1867,8 +1908,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [])
 
     render(
       await TrophyRoomPage({
@@ -1886,8 +1927,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         id: 'race-daytona-24',
@@ -1897,7 +1938,7 @@ describe('TrophyRoomPage', () => {
         raceDurationMins: 1440,
       },
       sampleResults[1],
-    ] as any)
+    ])
 
     render(await TrophyRoomPage({}))
 
@@ -1945,8 +1986,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         id: 'race-spa-24-dentistry-only',
@@ -1959,7 +2000,7 @@ describe('TrophyRoomPage', () => {
         incidents: 40, // 1.67x/hr -> Gold Dentistry, non-podium P7/22
       },
       sampleResults[1],
-    ] as any)
+    ])
 
     render(await TrophyRoomPage({}))
 
@@ -2009,8 +2050,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         id: 'race-spa-no-class-size',
@@ -2022,7 +2063,7 @@ describe('TrophyRoomPage', () => {
         carsInClass: 0,
         incidents: 40,
       },
-    ] as any)
+    ])
 
     const { unmount } = render(await TrophyRoomPage({}))
     const plaquesHero = screen.getByRole('region', { name: 'Marquee Special Event' })
@@ -2030,7 +2071,7 @@ describe('TrophyRoomPage', () => {
     expect(within(plaquesHero).queryByText('P7/1')).not.toBeInTheDocument()
     unmount()
 
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         id: 'race-spa-unknown-finish',
@@ -2042,7 +2083,7 @@ describe('TrophyRoomPage', () => {
         carsInClass: 22,
         incidents: 40,
       },
-    ] as any)
+    ])
 
     render(await TrophyRoomPage({}))
     const fallbackHero = screen.getByRole('region', { name: 'Marquee Special Event' })
@@ -2054,8 +2095,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         id: 'race-n24-podium-only',
@@ -2067,7 +2108,7 @@ describe('TrophyRoomPage', () => {
         carsInClass: 22,
         incidents: 124, // 5.17x/hr -> Podium only (no Dentistry Award)
       },
-    ] as any)
+    ])
 
     const { unmount } = render(await TrophyRoomPage({}))
 
@@ -2087,7 +2128,7 @@ describe('TrophyRoomPage', () => {
     unmount()
 
     // Falls back to "—" (and "Podium Honor" on Heritage Wall) when raceDurationMins is missing
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         id: 'race-daytona-missing-duration',
@@ -2099,7 +2140,7 @@ describe('TrophyRoomPage', () => {
         carsInClass: 18,
         incidents: 80,
       },
-    ] as any)
+    ])
 
     render(await TrophyRoomPage({}))
     const fallbackHeritageHero = screen.getByRole('region', { name: 'Marquee Special Event' })
@@ -2118,8 +2159,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         id: 'race-double-gold-silver',
@@ -2153,7 +2194,7 @@ describe('TrophyRoomPage', () => {
         carsInClass: 18,
         incidents: 6, // 1.00x/hr -> Gold Dentistry only
       },
-    ] as any)
+    ])
 
     render(await TrophyRoomPage({}))
 
@@ -2221,8 +2262,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [
       {
         ...sampleResults[0],
         id: 'race-double-url',
@@ -2245,7 +2286,7 @@ describe('TrophyRoomPage', () => {
         carsInClass: 18,
         incidents: 24, // 8.00x/hr -> No Dentistry
       },
-    ] as any)
+    ])
 
     render(
       await TrophyRoomPage({
@@ -2267,8 +2308,8 @@ describe('TrophyRoomPage', () => {
     const { auth } = await import('@/lib/auth')
     const prisma = (await import('@/lib/prisma')).default
 
-    vi.mocked(auth as any).mockResolvedValue(memberSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue(sampleResults as any)
+    asAuthMock(auth).mockResolvedValue(memberSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, sampleResults)
 
     render(
       await TrophyRoomPage({
@@ -2339,8 +2380,8 @@ describe('TrophyRoomPage', () => {
     expect(defaultWorkshop.primary.item.eventName).toBe('Club Endurance Championship')
     expect(defaultWorkshop.primary.item.teamName).toBe('Team - Carbon')
 
-    vi.mocked(auth as any).mockResolvedValue(adminSession)
-    vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [])
 
     render(
       await TrophyRoomPage({
@@ -2385,8 +2426,8 @@ describe('TrophyRoomPage', () => {
       expect(apexWorkshop.primary.item.eventName).toBe('Apex Endurance Championship')
       expect(apexWorkshop.primary.item.teamName).toBe('Apex - Carbon')
 
-      vi.mocked(auth as any).mockResolvedValue(adminSession)
-      vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as any)
+      asAuthMock(auth).mockResolvedValue(adminSession)
+      mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [])
 
       render(
         await TrophyRoomPage({
@@ -2441,8 +2482,8 @@ describe('TrophyRoomPage', () => {
       const { auth } = await import('@/lib/auth')
       const prisma = (await import('@/lib/prisma')).default
 
-      vi.mocked(auth as any).mockResolvedValue(adminSession)
-      vi.mocked(prisma.raceResult.findMany).mockResolvedValue([] as any)
+      asAuthMock(auth).mockResolvedValue(adminSession)
+      mockResolvedPayload<TrophyRaceResultPayload[]>(prisma.raceResult.findMany, [])
 
       render(
         await TrophyRoomPage({
