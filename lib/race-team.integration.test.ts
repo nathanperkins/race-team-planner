@@ -471,7 +471,7 @@ describe('RaceTeam PostgreSQL schema & backfill integration (#118)', () => {
   })
 
   it('updateRaceTeamIRacePlanUrl enforces RBAC, persists and clears RaceTeam.iracePlanUrl, and syncs Discord thread embed & button (#16)', async () => {
-    const { admin, alice, bob, gt3, teamAlpha, race1 } = await seedBaseFixtures()
+    const { admin, alice, bob, gt3, teamAlpha, event, race1 } = await seedBaseFixtures()
 
     const raceTeam = await testPrisma.raceTeam.create({
       data: {
@@ -567,6 +567,12 @@ describe('RaceTeam PostgreSQL schema & backfill integration (#118)', () => {
           {
             type: 2,
             style: 5,
+            label: 'View Event',
+            url: `http://localhost:3000/events/${event.id}`,
+          },
+          {
+            type: 2,
+            style: 5,
             label: 'Open iRacePlan',
             url: 'https://app.iraceplan.com/plan/daytona-alpha',
           },
@@ -574,7 +580,7 @@ describe('RaceTeam PostgreSQL schema & backfill integration (#118)', () => {
       },
     ])
 
-    // 4. Verified admin can clear the link; DB stores null and Discord button is cleared via direct PATCH (no thread search)
+    // 4. Verified admin can clear the link; DB stores null and Open iRacePlan button is removed via direct PATCH while View Event remains
     vi.mocked(fetch).mockClear()
     const clearRes = await updateRaceTeamIRacePlanUrl({
       raceTeamId: raceTeam.id,
@@ -586,7 +592,19 @@ describe('RaceTeam PostgreSQL schema & backfill integration (#118)', () => {
     expect(cleared.iracePlanUrl).toBeNull()
     expect(cleared.discordMainMessageId).toBe('existing-alpha-thread')
     expect(patchPayloads).toHaveLength(2)
-    expect(patchPayloads[1].components).toEqual([])
+    expect(patchPayloads[1].components).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 2,
+            style: 5,
+            label: 'View Event',
+            url: `http://localhost:3000/events/${event.id}`,
+          },
+        ],
+      },
+    ])
     expect(
       vi
         .mocked(fetch)

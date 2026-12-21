@@ -6,14 +6,19 @@ The most notable changes to this project are documented here.
 
 **Released on <time datetime="2026-12-20">December 20, 2026</time>**
 
-[4 issues completed][Milestone 26] by **[Nathan]**.
+[5 issues completed][Milestone 26] by **[Nathan]**.
 
 ### Highlights
 
 Version 1.13 strengthens internal TypeScript safety and runtime reliability across team notifications, race registration flows, and maintenance scripts:
 
+- **Event links in Discord team threads** add a direct **View Event** button at the bottom of team thread main posts alongside existing thread and strategy buttons.
 - **Stricter null-safety checks** eliminate unchecked assumptions across server actions, Discord notifications, and UI modals so unexpected missing data fails gracefully.
 - **Validated external API responses** ensure malformed upstream Discord and iRacing responses fail safely with clearer diagnostics.
+
+### Discord Notifications & Events
+
+- **Event link button in Discord team threads** - Team thread main posts now include a **View Event** button alongside existing main thread and strategy links so drivers can jump straight to the event page ([#563](https://github.com/nathanperkins/race-team-planner/issues/563) by [Nathan])
 
 ### Code Quality & Reliability
 
