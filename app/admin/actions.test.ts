@@ -5,9 +5,60 @@ import {
   triggerWeeklyReportAction,
   updateCustomEvent,
 } from './actions'
+import type { Prisma } from '@/lib/generated/prisma/client'
+import { UserRole } from '@/lib/generated/prisma/enums'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
+import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
+import {
+  mockResolvedPartial,
+  mockResolvedPartialOnce,
+  mockResolvedPayloadOnce,
+} from '@/lib/test-helpers/prisma-mock'
 import { revalidatePath } from 'next/cache'
+
+type EventWithRacesPayload = Prisma.EventGetPayload<{
+  include: { races: true }
+}>
+
+type WeeklyReportEventPayload = Prisma.EventGetPayload<{
+  include: {
+    races: {
+      include: {
+        registrations: {
+          include: {
+            user: {
+              select: {
+                name: true
+                accounts: { select: { providerAccountId: true } }
+              }
+            }
+            carClass: { select: { name: true; shortName: true; alias: true } }
+            manualDriver: { select: { name: true; image: true } }
+          }
+        }
+      }
+    }
+    carClasses: true
+  }
+}>
+
+function getNestedRacesCreate(
+  createArgs: Prisma.EventCreateArgs
+): Prisma.RaceCreateWithoutEventInput[] {
+  const created = createArgs.data.races?.create
+  if (!Array.isArray(created)) {
+    throw new Error('Expected races.create to be an array')
+  }
+  return created
+}
+
+function asDate(value: unknown): Date {
+  if (!(value instanceof Date)) {
+    throw new Error('Expected Date instance')
+  }
+  return value
+}
 
 const mockSendWeeklyScheduleNotification = vi.fn()
 const mockVerifyNotificationsChannel = vi.fn()
@@ -57,18 +108,13 @@ vi.mock('next/cache', () => ({
 }))
 
 describe('admin actions', () => {
-  const mockAdminSession = { user: { id: 'admin-1', role: 'ADMIN' } }
+  const mockAdminSession = makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(auth).mockResolvedValue(mockAdminSession as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.$transaction).mockImplementation(async (cbOrOps: any) => {
-      if (typeof cbOrOps === 'function') {
-        return cbOrOps(prisma)
-      }
-      return Promise.all(cbOrOps)
-    })
+    asAuthMock(auth).mockResolvedValue(mockAdminSession)
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb) => cb(prisma))
   })
 
   describe('createCustomEvent', () => {
@@ -81,19 +127,20 @@ describe('admin actions', () => {
       formData.append('startTimes', '2027-06-01T10:00:00')
       formData.append('startTimes', '2027-06-02T10:00:00')
 
-      vi.mocked(prisma.event.create).mockResolvedValue({ id: 'event-1' } as any)
+      mockResolvedPartial(prisma.event.create, { id: 'event-1' })
 
       const result = await createCustomEvent({ message: '' }, formData)
 
       expect(result).toEqual({ message: 'Success' })
 
-      const createArgs = vi.mocked(prisma.event.create).mock.calls[0][0] as any
+      const createArgs = vi.mocked(prisma.event.create).mock.calls[0][0]
       expect(createArgs.data.name).toBe('Sebring 12hr')
       // Races should be created for each start time
-      expect(createArgs.data.races.create).toHaveLength(2)
-      expect(createArgs.data.races.create[0].startTime.toISOString()).toContain('2027-06-01T')
-      expect(createArgs.data.races.create[1].startTime.toISOString()).toContain('2027-06-02T')
-      expect(createArgs.data.raceIds).toBeUndefined()
+      const createdRaces = getNestedRacesCreate(createArgs)
+      expect(createdRaces).toHaveLength(2)
+      expect(asDate(createdRaces[0].startTime).toISOString()).toContain('2027-06-01T')
+      expect(asDate(createdRaces[1].startTime).toISOString()).toContain('2027-06-02T')
+      expect((createArgs.data as Record<string, unknown>).raceIds).toBeUndefined()
     })
 
     it('connects synced carClassIds and skips duplicate custom fallback names inside one transaction', async () => {
@@ -105,18 +152,15 @@ describe('admin actions', () => {
       formData.append('carClasses', 'gt3, Custom Cup')
       formData.append('startTimes', '2027-01-23T13:00')
 
-      vi.mocked(prisma.carClass.findMany).mockResolvedValue([
-        { id: 'cc-gt3', shortName: 'GT3' },
-      ] as any)
-      vi.mocked(prisma.carClass.findFirst)
-        .mockResolvedValueOnce(null) // case-insensitive lookup for Custom Cup
-        .mockResolvedValueOnce({ externalId: -4 } as any) // min negative externalId
-      vi.mocked(prisma.carClass.create).mockResolvedValue({
+      mockResolvedPartial(prisma.carClass.findMany, [{ id: 'cc-gt3', shortName: 'GT3' }])
+      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce(null) // case-insensitive lookup for Custom Cup
+      mockResolvedPartialOnce(prisma.carClass.findFirst, { externalId: -4 }) // min negative externalId
+      mockResolvedPartial(prisma.carClass.create, {
         id: 'cc-custom-cup',
         shortName: 'Custom Cup',
         externalId: -5,
-      } as any)
-      vi.mocked(prisma.event.create).mockResolvedValue({ id: 'event-1' } as any)
+      })
+      mockResolvedPartial(prisma.event.create, { id: 'event-1' })
 
       const result = await createCustomEvent({ message: '' }, formData)
 
@@ -138,7 +182,7 @@ describe('admin actions', () => {
           externalId: -5,
         },
       })
-      const createArgs = vi.mocked(prisma.event.create).mock.calls[0][0] as any
+      const createArgs = vi.mocked(prisma.event.create).mock.calls[0][0]
       expect(createArgs.data.carClasses).toEqual({
         connect: [{ id: 'cc-gt3' }, { id: 'cc-custom-cup' }],
       })
@@ -152,9 +196,7 @@ describe('admin actions', () => {
       formData.append('carClassIds', 'cc-missing')
       formData.append('startTimes', '2027-01-23T13:00')
 
-      vi.mocked(prisma.carClass.findMany).mockResolvedValue([
-        { id: 'cc-valid', shortName: 'GT3' },
-      ] as any)
+      mockResolvedPartial(prisma.carClass.findMany, [{ id: 'cc-valid', shortName: 'GT3' }])
 
       const result = await createCustomEvent({ message: '' }, formData)
 
@@ -171,15 +213,17 @@ describe('admin actions', () => {
       formData.append('carClasses', 'Spec Racer')
       formData.append('startTimes', '2027-06-01T10:00')
 
-      vi.mocked(prisma.carClass.findFirst)
-        .mockResolvedValueOnce(null) // attempt 1: lookup by shortName
-        .mockResolvedValueOnce({ externalId: -1 } as any) // attempt 1: min negative externalId
-        .mockResolvedValueOnce(null) // attempt 2: fresh lookup by shortName in new tx
-        .mockResolvedValueOnce({ externalId: -2 } as any) // attempt 2: updated min negative externalId
-      vi.mocked(prisma.carClass.create)
-        .mockRejectedValueOnce({ code: 'P2002' })
-        .mockResolvedValueOnce({ id: 'cc-spec', shortName: 'Spec Racer', externalId: -3 } as any)
-      vi.mocked(prisma.event.create).mockResolvedValue({ id: 'event-1' } as any)
+      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce(null) // attempt 1: lookup by shortName
+      mockResolvedPartialOnce(prisma.carClass.findFirst, { externalId: -1 }) // attempt 1: min negative externalId
+      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce(null) // attempt 2: fresh lookup by shortName in new tx
+      mockResolvedPartialOnce(prisma.carClass.findFirst, { externalId: -2 }) // attempt 2: updated min negative externalId
+      vi.mocked(prisma.carClass.create).mockRejectedValueOnce({ code: 'P2002' })
+      mockResolvedPartialOnce(prisma.carClass.create, {
+        id: 'cc-spec',
+        shortName: 'Spec Racer',
+        externalId: -3,
+      })
+      mockResolvedPartial(prisma.event.create, { id: 'event-1' })
 
       const result = await createCustomEvent({ message: '' }, formData)
 
@@ -190,7 +234,7 @@ describe('admin actions', () => {
       expect(prisma.carClass.create).toHaveBeenNthCalledWith(2, {
         data: { name: 'Spec Racer', shortName: 'Spec Racer', externalId: -3 },
       })
-      const createArgs = vi.mocked(prisma.event.create).mock.calls[0][0] as any
+      const createArgs = vi.mocked(prisma.event.create).mock.calls[0][0]
       expect(createArgs.data.carClasses).toEqual({
         connect: [{ id: 'cc-spec' }],
       })
@@ -224,11 +268,11 @@ describe('admin actions', () => {
       formData.append('carClasses', 'GT3')
       formData.append('startTimes', '2027-06-01T10:00')
 
-      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce({
+      mockResolvedPartialOnce(prisma.carClass.findFirst, {
         id: 'cc-gt3',
         shortName: 'GT3',
         externalId: 4011,
-      } as any)
+      })
       vi.mocked(prisma.event.create).mockRejectedValueOnce({ code: 'P2002' })
 
       const result = await createCustomEvent({ message: '' }, formData)
@@ -247,12 +291,12 @@ describe('admin actions', () => {
     })
 
     it('persists normalized sportingRuleset and rejects invalid sportingRuleset in createCustomEvent', async () => {
-      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce({
+      mockResolvedPartialOnce(prisma.carClass.findFirst, {
         id: 'cc-gt3',
         shortName: 'GT3',
         externalId: 4011,
-      } as any)
-      vi.mocked(prisma.event.create).mockResolvedValueOnce({ id: 'evt-new' } as any)
+      })
+      mockResolvedPartialOnce(prisma.event.create, { id: 'evt-new' })
 
       const validForm = new FormData()
       validForm.append('name', 'NEC Special')
@@ -298,24 +342,24 @@ describe('admin actions', () => {
       formData.append('startTimes', '2027-06-02T10:00:00')
       formData.append('raceIds', '') // Create new
 
-      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      mockResolvedPartial(prisma.event.findUnique, {
         id: 'event-1',
         externalId: null,
-      } as any)
+      })
 
-      vi.mocked(prisma.race.findMany).mockResolvedValue([
+      mockResolvedPartial(prisma.race.findMany, [
         { id: 'race-1', eventId: 'event-1' },
         { id: 'race-old', eventId: 'event-1' }, // old race, should be deleted
-      ] as any)
+      ])
 
-      vi.mocked(prisma.race.create).mockResolvedValue({ id: 'race-2' } as any)
+      mockResolvedPartial(prisma.race.create, { id: 'race-2' })
 
       const result = await updateCustomEvent({ message: '' }, formData)
       expect(result).toEqual({ message: 'Success' })
 
-      const updateArgs = vi.mocked(prisma.event.update).mock.calls[0][0] as any
+      const updateArgs = vi.mocked(prisma.event.update).mock.calls[0][0]
       expect(updateArgs.data.name).toBe('Updated Sebring')
-      expect(updateArgs.data.raceIds).toBeUndefined()
+      expect((updateArgs.data as Record<string, unknown>).raceIds).toBeUndefined()
       expect(prisma.race.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 'race-1' },
@@ -339,26 +383,22 @@ describe('admin actions', () => {
       formData.append('startTimes', '2027-06-01T10:00:00')
       formData.append('raceIds', 'race-1')
 
-      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      mockResolvedPartial(prisma.event.findUnique, {
         id: 'event-1',
         externalId: null,
-      } as any)
-      vi.mocked(prisma.carClass.findMany).mockResolvedValue([
-        { id: 'cc-gtp', shortName: 'GTP' },
-      ] as any)
-      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce({
+      })
+      mockResolvedPartial(prisma.carClass.findMany, [{ id: 'cc-gtp', shortName: 'GTP' }])
+      mockResolvedPartialOnce(prisma.carClass.findFirst, {
         id: 'cc-lmp3',
         shortName: 'LMP3 Custom',
         externalId: 4099,
-      } as any)
-      vi.mocked(prisma.race.findMany).mockResolvedValue([
-        { id: 'race-1', eventId: 'event-1' },
-      ] as any)
+      })
+      mockResolvedPartial(prisma.race.findMany, [{ id: 'race-1', eventId: 'event-1' }])
 
       const result = await updateCustomEvent({ message: '' }, formData)
 
       expect(result).toEqual({ message: 'Success' })
-      const updateArgs = vi.mocked(prisma.event.update).mock.calls[0][0] as any
+      const updateArgs = vi.mocked(prisma.event.update).mock.calls[0][0]
       expect(updateArgs.data.carClasses).toEqual({
         set: [{ id: 'cc-gtp' }, { id: 'cc-lmp3' }],
       })
@@ -373,29 +413,26 @@ describe('admin actions', () => {
       formData.append('startTimes', '2027-06-01T10:00:00')
       formData.append('raceIds', 'race-1')
 
-      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      mockResolvedPartial(prisma.event.findUnique, {
         id: 'event-1',
         externalId: null,
-      } as any)
-      vi.mocked(prisma.carClass.findFirst)
-        .mockResolvedValueOnce(null) // attempt 1: lookup by shortName
-        .mockResolvedValueOnce({ externalId: -1 } as any) // attempt 1: min negative externalId
-        .mockResolvedValueOnce({
-          id: 'cc-spec-custom',
-          shortName: 'Spec Custom',
-          externalId: -2,
-        } as any) // attempt 2: found concurrently created class in fresh tx
+      })
+      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce(null) // attempt 1: lookup by shortName
+      mockResolvedPartialOnce(prisma.carClass.findFirst, { externalId: -1 }) // attempt 1: min negative externalId
+      mockResolvedPartialOnce(prisma.carClass.findFirst, {
+        id: 'cc-spec-custom',
+        shortName: 'Spec Custom',
+        externalId: -2,
+      }) // attempt 2: found concurrently created class in fresh tx
       vi.mocked(prisma.carClass.create).mockRejectedValueOnce({ code: 'P2002' })
-      vi.mocked(prisma.race.findMany).mockResolvedValue([
-        { id: 'race-1', eventId: 'event-1' },
-      ] as any)
+      mockResolvedPartial(prisma.race.findMany, [{ id: 'race-1', eventId: 'event-1' }])
 
       const result = await updateCustomEvent({ message: '' }, formData)
 
       expect(result).toEqual({ message: 'Success' })
       expect(prisma.$transaction).toHaveBeenCalledTimes(2)
       expect(prisma.carClass.create).toHaveBeenCalledTimes(1)
-      const updateArgs = vi.mocked(prisma.event.update).mock.calls[0][0] as any
+      const updateArgs = vi.mocked(prisma.event.update).mock.calls[0][0]
       expect(updateArgs.data.carClasses).toEqual({
         set: [{ id: 'cc-spec-custom' }],
       })
@@ -410,16 +447,16 @@ describe('admin actions', () => {
       formData.append('startTimes', '2027-06-01T10:00:00')
       formData.append('raceIds', '')
 
-      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      mockResolvedPartial(prisma.event.findUnique, {
         id: 'event-1',
         externalId: null,
-      } as any)
-      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce({
+      })
+      mockResolvedPartialOnce(prisma.carClass.findFirst, {
         id: 'cc-gtp',
         shortName: 'GTP',
         externalId: 4029,
-      } as any)
-      vi.mocked(prisma.race.findMany).mockResolvedValue([] as any)
+      })
+      vi.mocked(prisma.race.findMany).mockResolvedValue([])
       vi.mocked(prisma.race.create).mockRejectedValueOnce({ code: 'P2002' })
 
       const result = await updateCustomEvent({ message: '' }, formData)
@@ -437,11 +474,11 @@ describe('admin actions', () => {
       formData.append('startTimes', '2027-06-01T10:00:00')
       formData.append('raceIds', 'race-1')
 
-      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      mockResolvedPartial(prisma.event.findUnique, {
         id: 'event-1',
         externalId: null,
-      } as any)
-      vi.mocked(prisma.carClass.findMany).mockResolvedValue([] as any)
+      })
+      vi.mocked(prisma.carClass.findMany).mockResolvedValue([])
 
       const result = await updateCustomEvent({ message: '' }, formData)
 
@@ -460,10 +497,10 @@ describe('admin actions', () => {
       formData.append('startTimes', '2027-06-01T10:00:00')
 
       // Mock an event that has an externalId
-      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      mockResolvedPartial(prisma.event.findUnique, {
         id: 'event-1',
         externalId: 'external-abc',
-      } as any)
+      })
 
       const result = await updateCustomEvent({ message: '' }, formData)
       expect(result.message).toContain('Cannot edit synced events')
@@ -471,13 +508,11 @@ describe('admin actions', () => {
     })
 
     it('preserves exact UTC startTime across repeated updates in non-UTC timezones', async () => {
-      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      mockResolvedPartial(prisma.event.findUnique, {
         id: 'event-1',
         externalId: null,
-      } as any)
-      vi.mocked(prisma.race.findMany).mockResolvedValue([
-        { id: 'race-1', eventId: 'event-1' },
-      ] as any)
+      })
+      mockResolvedPartial(prisma.race.findMany, [{ id: 'race-1', eventId: 'event-1' }])
 
       // 05:00 PDT in America/Los_Angeles == 12:00:00.000Z
       const formData = new FormData()
@@ -493,16 +528,16 @@ describe('admin actions', () => {
       const result = await updateCustomEvent({ message: '' }, formData)
       expect(result).toEqual({ message: 'Success' })
 
-      const raceUpdateArgs = vi.mocked(prisma.race.update).mock.calls[0][0] as any
-      expect(raceUpdateArgs.data.startTime.toISOString()).toBe('2027-03-20T12:00:00.000Z')
-      expect(raceUpdateArgs.data.endTime.toISOString()).toBe('2027-03-21T00:00:00.000Z')
+      const raceUpdateArgs = vi.mocked(prisma.race.update).mock.calls[0][0]
+      expect(asDate(raceUpdateArgs.data.startTime).toISOString()).toBe('2027-03-20T12:00:00.000Z')
+      expect(asDate(raceUpdateArgs.data.endTime).toISOString()).toBe('2027-03-21T00:00:00.000Z')
     })
 
     it('redacts unexpected database errors on updateCustomEvent', async () => {
-      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      mockResolvedPayloadOnce<EventWithRacesPayload>(prisma.event.findUnique, {
         id: 'event-1',
         races: [{ id: 'race-1' }],
-      } as any)
+      })
       vi.mocked(prisma.$transaction).mockRejectedValue(
         new Error('Prisma P2025: internal constraint failure on column secret')
       )
@@ -524,16 +559,16 @@ describe('admin actions', () => {
     })
 
     it('updates and clears sportingRuleset in updateCustomEvent', async () => {
-      vi.mocked(prisma.event.findUnique).mockResolvedValue({
+      mockResolvedPartial(prisma.event.findUnique, {
         id: 'event-1',
         externalId: null,
-      } as any)
-      vi.mocked(prisma.carClass.findFirst).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.carClass.findFirst, {
         id: 'cc-gt3',
         shortName: 'GT3',
         externalId: 4011,
-      } as any)
-      vi.mocked(prisma.race.findMany).mockResolvedValue([{ id: 'race-1' }] as any)
+      })
+      mockResolvedPartial(prisma.race.findMany, [{ id: 'race-1' }])
 
       const updateForm = new FormData()
       updateForm.append('eventId', 'event-1')
@@ -571,19 +606,19 @@ describe('admin actions', () => {
     })
 
     it('resets iracingTrackId to null when track or trackConfig changes, and preserves it when unchanged', async () => {
-      vi.mocked(prisma.carClass.findFirst).mockResolvedValue({
+      mockResolvedPartial(prisma.carClass.findFirst, {
         id: 'cc-gt3',
         shortName: 'GT3',
         externalId: 4011,
-      } as any)
-      vi.mocked(prisma.race.findMany).mockResolvedValue([{ id: 'race-1' }] as any)
+      })
+      mockResolvedPartial(prisma.race.findMany, [{ id: 'race-1' }])
 
       // 1. Track and trackConfig unchanged -> iracingTrackId should NOT be overwritten
-      vi.mocked(prisma.event.findUnique).mockResolvedValueOnce({
+      mockResolvedPartialOnce(prisma.event.findUnique, {
         externalId: null,
         track: 'Daytona International Speedway',
         trackConfig: 'Road Course',
-      } as any)
+      })
 
       const sameTrackForm = new FormData()
       sameTrackForm.append('eventId', 'event-1')
@@ -597,15 +632,15 @@ describe('admin actions', () => {
       expect(await updateCustomEvent({ message: '' }, sameTrackForm)).toEqual({
         message: 'Success',
       })
-      const sameTrackUpdate = vi.mocked(prisma.event.update).mock.lastCall?.[0] as any
-      expect(sameTrackUpdate.data).not.toHaveProperty('iracingTrackId')
+      const sameTrackUpdate = vi.mocked(prisma.event.update).mock.lastCall?.[0]
+      expect(sameTrackUpdate?.data).not.toHaveProperty('iracingTrackId')
 
       // 2. trackConfig changed -> iracingTrackId must be cleared to null
-      vi.mocked(prisma.event.findUnique).mockResolvedValueOnce({
+      mockResolvedPartialOnce(prisma.event.findUnique, {
         externalId: null,
         track: 'Daytona International Speedway',
         trackConfig: 'Road Course',
-      } as any)
+      })
 
       const changedConfigForm = new FormData()
       changedConfigForm.append('eventId', 'event-1')
@@ -619,15 +654,15 @@ describe('admin actions', () => {
       expect(await updateCustomEvent({ message: '' }, changedConfigForm)).toEqual({
         message: 'Success',
       })
-      const changedConfigUpdate = vi.mocked(prisma.event.update).mock.lastCall?.[0] as any
-      expect(changedConfigUpdate.data.iracingTrackId).toBeNull()
+      const changedConfigUpdate = vi.mocked(prisma.event.update).mock.lastCall?.[0]
+      expect(changedConfigUpdate?.data.iracingTrackId).toBeNull()
 
       // 3. track changed -> iracingTrackId must be cleared to null
-      vi.mocked(prisma.event.findUnique).mockResolvedValueOnce({
+      mockResolvedPartialOnce(prisma.event.findUnique, {
         externalId: null,
         track: 'Daytona International Speedway',
         trackConfig: 'Road Course',
-      } as any)
+      })
 
       const changedTrackForm = new FormData()
       changedTrackForm.append('eventId', 'event-1')
@@ -641,8 +676,8 @@ describe('admin actions', () => {
       expect(await updateCustomEvent({ message: '' }, changedTrackForm)).toEqual({
         message: 'Success',
       })
-      const changedTrackUpdate = vi.mocked(prisma.event.update).mock.lastCall?.[0] as any
-      expect(changedTrackUpdate.data.iracingTrackId).toBeNull()
+      const changedTrackUpdate = vi.mocked(prisma.event.update).mock.lastCall?.[0]
+      expect(changedTrackUpdate?.data.iracingTrackId).toBeNull()
     })
   })
 
@@ -669,7 +704,7 @@ describe('admin actions', () => {
 
   describe('importCustomEvents', () => {
     it('rejects unauthenticated, non-admin session, and DB-demoted admin callers before touching the transaction', async () => {
-      vi.mocked(auth).mockResolvedValueOnce(null as any)
+      asAuthMock(auth).mockResolvedValueOnce(null)
       const unauthResult = await importCustomEvents({
         events: [
           {
@@ -688,7 +723,9 @@ describe('admin actions', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled()
 
       // Non-admin session short-circuits before prisma.user.findUnique
-      vi.mocked(auth).mockResolvedValueOnce({ user: { id: 'member-1', role: 'USER' } } as any)
+      asAuthMock(auth).mockResolvedValueOnce(
+        makeSession({ user: { id: 'member-1', role: UserRole.USER } })
+      )
       const nonAdminResult = await importCustomEvents({
         events: [
           {
@@ -708,8 +745,8 @@ describe('admin actions', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled()
 
       // Stale ADMIN JWT whose DB role was demoted to USER
-      vi.mocked(auth).mockResolvedValueOnce(mockAdminSession as any)
-      vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({ role: 'USER' } as any)
+      asAuthMock(auth).mockResolvedValueOnce(mockAdminSession)
+      mockResolvedPartialOnce(prisma.user.findUnique, { role: UserRole.USER })
       const demotedResult = await importCustomEvents({
         events: [
           {
@@ -775,18 +812,16 @@ describe('admin actions', () => {
     })
 
     it('atomically creates multiple events with batched car-class resolution, exact metadata/races, and path revalidation', async () => {
-      vi.mocked(prisma.carClass.findMany)
-        .mockResolvedValueOnce([{ id: 'cc-gt3', shortName: 'GT3' }] as any) // synced ID batch
-        .mockResolvedValueOnce([] as any) // existing custom names batch
-      vi.mocked(prisma.carClass.findFirst).mockResolvedValueOnce({ externalId: -2 } as any)
-      vi.mocked(prisma.carClass.create).mockResolvedValueOnce({
+      mockResolvedPartialOnce(prisma.carClass.findMany, [{ id: 'cc-gt3', shortName: 'GT3' }]) // synced ID batch
+      vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([]) // existing custom names batch
+      mockResolvedPartialOnce(prisma.carClass.findFirst, { externalId: -2 })
+      mockResolvedPartialOnce(prisma.carClass.create, {
         id: 'cc-custom-cup',
         shortName: 'Custom Cup',
         externalId: -3,
-      } as any)
-      vi.mocked(prisma.event.create)
-        .mockResolvedValueOnce({ id: 'evt-1', name: 'Sebring 12hr' } as any)
-        .mockResolvedValueOnce({ id: 'evt-2', name: 'Bathurst 12hr' } as any)
+      })
+      mockResolvedPartialOnce(prisma.event.create, { id: 'evt-1', name: 'Sebring 12hr' })
+      mockResolvedPartialOnce(prisma.event.create, { id: 'evt-2', name: 'Bathurst 12hr' })
 
       const result = await importCustomEvents({
         events: [
@@ -836,7 +871,7 @@ describe('admin actions', () => {
       expect(prisma.carClass.create).toHaveBeenCalledTimes(1)
       expect(prisma.event.create).toHaveBeenCalledTimes(2)
 
-      const firstCreate = vi.mocked(prisma.event.create).mock.calls[0][0] as any
+      const firstCreate = vi.mocked(prisma.event.create).mock.calls[0][0]
       expect(firstCreate.data).toMatchObject({
         name: 'Sebring 12hr',
         track: 'Sebring International Raceway',
@@ -850,12 +885,12 @@ describe('admin actions', () => {
         skies: 0,
         precipChance: 0,
       })
-      expect(firstCreate.data.startTime.toISOString()).toBe('2027-03-21T01:00:00.000Z')
-      expect(firstCreate.data.endTime.toISOString()).toBe('2027-03-22T01:00:00.000Z')
+      expect(asDate(firstCreate.data.startTime).toISOString()).toBe('2027-03-21T01:00:00.000Z')
+      expect(asDate(firstCreate.data.endTime).toISOString()).toBe('2027-03-22T01:00:00.000Z')
       expect(
-        firstCreate.data.races.create.map((r: { startTime: Date; endTime: Date }) => ({
-          start: r.startTime.toISOString(),
-          end: r.endTime.toISOString(),
+        getNestedRacesCreate(firstCreate).map((r) => ({
+          start: asDate(r.startTime).toISOString(),
+          end: asDate(r.endTime).toISOString(),
         }))
       ).toEqual([
         { start: '2027-03-21T01:00:00.000Z', end: '2027-03-21T13:00:00.000Z' },
@@ -866,9 +901,9 @@ describe('admin actions', () => {
       })
 
       // Second event reuses pre-resolved cc-gt3 and cc-custom-cup, with default 60m duration
-      const secondCreate = vi.mocked(prisma.event.create).mock.calls[1][0] as any
+      const secondCreate = vi.mocked(prisma.event.create).mock.calls[1][0]
       expect(secondCreate.data.durationMins).toBeNull()
-      expect(secondCreate.data.endTime.toISOString()).toBe('2027-02-07T13:00:00.000Z')
+      expect(asDate(secondCreate.data.endTime).toISOString()).toBe('2027-02-07T13:00:00.000Z')
       expect(secondCreate.data.carClasses).toEqual({
         connect: [{ id: 'cc-gt3' }, { id: 'cc-custom-cup' }],
       })
@@ -878,19 +913,19 @@ describe('admin actions', () => {
     })
 
     it('retries the transaction on carClass.create P2002 conflict and connects the newly created class', async () => {
-      vi.mocked(prisma.carClass.findMany)
-        .mockResolvedValueOnce([] as any)
-        .mockResolvedValueOnce([] as any)
-      vi.mocked(prisma.carClass.findFirst)
-        .mockResolvedValueOnce({ externalId: -1 } as any)
-        .mockResolvedValueOnce({ externalId: -2 } as any)
-      vi.mocked(prisma.carClass.create)
-        .mockRejectedValueOnce({ code: 'P2002' })
-        .mockResolvedValueOnce({ id: 'cc-new', shortName: 'New Spec', externalId: -3 } as any)
-      vi.mocked(prisma.event.create).mockResolvedValueOnce({
+      vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      mockResolvedPartialOnce(prisma.carClass.findFirst, { externalId: -1 })
+      mockResolvedPartialOnce(prisma.carClass.findFirst, { externalId: -2 })
+      vi.mocked(prisma.carClass.create).mockRejectedValueOnce({ code: 'P2002' })
+      mockResolvedPartialOnce(prisma.carClass.create, {
+        id: 'cc-new',
+        shortName: 'New Spec',
+        externalId: -3,
+      })
+      mockResolvedPartialOnce(prisma.event.create, {
         id: 'evt-1',
         name: 'Retry Event',
-      } as any)
+      })
 
       const retryRes = await importCustomEvents({
         events: [
@@ -913,15 +948,15 @@ describe('admin actions', () => {
       expect(prisma.carClass.create).toHaveBeenNthCalledWith(2, {
         data: { name: 'New Spec', shortName: 'New Spec', externalId: -3 },
       })
-      const createArgs = vi.mocked(prisma.event.create).mock.calls[0][0] as any
+      const createArgs = vi.mocked(prisma.event.create).mock.calls[0][0]
       expect(createArgs.data.carClasses).toEqual({ connect: [{ id: 'cc-new' }] })
     })
 
     it('stops after 3 carClass.create P2002 conflicts and does not retry unrelated event.create P2002 errors', async () => {
       vi.mocked(prisma.carClass.findMany)
-        .mockResolvedValueOnce([] as any)
-        .mockResolvedValueOnce([] as any)
-        .mockResolvedValueOnce([] as any)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
       vi.mocked(prisma.carClass.findFirst).mockResolvedValue(null)
       vi.mocked(prisma.carClass.create)
         .mockRejectedValueOnce({ code: 'P2002' })
@@ -948,11 +983,9 @@ describe('admin actions', () => {
       expect(revalidatePath).not.toHaveBeenCalled()
 
       vi.clearAllMocks()
-      vi.mocked(auth).mockResolvedValue(mockAdminSession as any)
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-      vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([
-        { id: 'cc-gt3', shortName: 'GT3' },
-      ] as any)
+      asAuthMock(auth).mockResolvedValue(mockAdminSession)
+      mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+      mockResolvedPartialOnce(prisma.carClass.findMany, [{ id: 'cc-gt3', shortName: 'GT3' }])
       vi.mocked(prisma.event.create).mockRejectedValueOnce({ code: 'P2002' })
 
       const eventP2002Res = await importCustomEvents({
@@ -975,7 +1008,7 @@ describe('admin actions', () => {
     })
 
     it('surfaces UserFacingError for missing synced carClassId and masks unexpected DB errors without revalidating', async () => {
-      vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([] as any)
+      vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([])
       const missingClassRes = await importCustomEvents({
         events: [
           {
@@ -1016,13 +1049,11 @@ describe('admin actions', () => {
     })
 
     it('persists normalized sportingRuleset and rejects invalid sportingRuleset values', async () => {
-      vi.mocked(prisma.carClass.findMany).mockResolvedValueOnce([
-        { id: 'cc-gt3', shortName: 'GT3' },
-      ] as any)
-      vi.mocked(prisma.event.create).mockResolvedValueOnce({
+      mockResolvedPartialOnce(prisma.carClass.findMany, [{ id: 'cc-gt3', shortName: 'GT3' }])
+      mockResolvedPartialOnce(prisma.event.create, {
         id: 'evt-ruleset',
         name: 'NEC Custom',
-      } as any)
+      })
 
       const okRes = await importCustomEvents({
         events: [
@@ -1064,7 +1095,7 @@ describe('admin actions', () => {
 
   describe('triggerWeeklyReportAction', () => {
     it('forwards event durationMins to sendWeeklyScheduleNotification', async () => {
-      vi.mocked(prisma.event.findMany).mockResolvedValueOnce([
+      mockResolvedPayloadOnce<WeeklyReportEventPayload[]>(prisma.event.findMany, [
         {
           id: 'evt-sebring',
           name: 'Sebring 12 Hours',
@@ -1094,7 +1125,7 @@ describe('admin actions', () => {
           carClasses: [],
           races: [],
         },
-      ] as any)
+      ])
       mockSendWeeklyScheduleNotification.mockResolvedValueOnce(true)
       mockVerifyNotificationsChannel.mockResolvedValueOnce({ name: 'announcements' })
       mockVerifyGuildAccess.mockResolvedValueOnce({ name: 'SRG' })
