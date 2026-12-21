@@ -4,7 +4,7 @@ import type { IRacingCarClass } from '@/lib/iracing'
 import prisma from '@/lib/prisma'
 import {
   deduplicateCarClasses,
-  planCarClassSync,
+  planCarClassSyncFromMap,
   reconcileCreatedCarClasses,
 } from './diff-planners'
 import { SYNC_DB_CONCURRENCY } from './types'
@@ -40,7 +40,7 @@ export async function syncCarClasses(externalCarClasses: readonly IRacingCarClas
     select: { id: true, externalId: true, name: true, shortName: true, alias: true },
   })
 
-  const plan = planCarClassSync(externalCarClasses, existingRows)
+  const plan = planCarClassSyncFromMap(uniqueByExternalId, initialNames, existingRows)
   let { carClassMap, carClassNameByExternalId, toUpdate } = plan
   const { toCreate, unchangedCount } = plan
 

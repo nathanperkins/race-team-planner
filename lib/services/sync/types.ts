@@ -343,8 +343,7 @@ export interface EventWriteCreateData {
   carClasses: { connect: Array<{ id: string }> }
 }
 
-export interface EventWritePlan {
-  mode: 'noop' | 'races_only' | 'upsert_event' | 'adopt_event'
+interface EventWritePlanBase {
   event: IRacingEvent
   externalId: string
   start: Date
@@ -360,6 +359,14 @@ export interface EventWritePlan {
   existingRacesByExternalId: Map<string, ExistingRaceSnapshot>
   existingRacesByStartMs: Map<number, ExistingRaceSnapshot>
   adoptionRacePlans: AdoptionRaceWritePlan[]
-  eventUpdateData: EventWriteUpdateData
-  eventCreateData: EventWriteCreateData
 }
+
+export type EventWritePlan =
+  | (EventWritePlanBase & { mode: 'noop' })
+  | (EventWritePlanBase & { mode: 'races_only' })
+  | (EventWritePlanBase & { mode: 'adopt_event'; eventUpdateData: EventWriteUpdateData })
+  | (EventWritePlanBase & {
+      mode: 'upsert_event'
+      eventUpdateData: EventWriteUpdateData
+      eventCreateData: EventWriteCreateData
+    })

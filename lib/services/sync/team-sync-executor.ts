@@ -11,7 +11,8 @@ import {
 } from '@/lib/services/results-sync-service'
 import {
   buildUsersByCustomerId,
-  planTeamMemberRecordsSync,
+  deduplicateTeamMemberInputs,
+  planTeamMemberRecordsSyncFromMap,
   planTeamMembershipDiff,
   planTeamSyncCooldown,
   reconcileCreatedTeamMembers,
@@ -37,17 +38,18 @@ const logger = createLogger('sync-service')
 export async function syncTeamMembersRecords(
   members: readonly TeamMemberInput[]
 ): Promise<Map<number, TeamMemberRecord>> {
-  if (members.length === 0) {
+  const uniqueByCustId = deduplicateTeamMemberInputs(members)
+  if (uniqueByCustId.size === 0) {
     return new Map<number, TeamMemberRecord>()
   }
 
-  const custIds = Array.from(new Set(members.map((member) => member.custId)))
+  const custIds = Array.from(uniqueByCustId.keys())
   const existingRows = await prisma.teamMember.findMany({
     where: { custId: { in: custIds } },
     select: { id: true, custId: true, displayName: true },
   })
 
-  const plan = planTeamMemberRecordsSync(members, existingRows)
+  const plan = planTeamMemberRecordsSyncFromMap(uniqueByCustId, existingRows)
   let { resolvedByCustId, toUpdate } = plan
   const { toCreate } = plan
 

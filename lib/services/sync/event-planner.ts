@@ -189,12 +189,15 @@ export function planSingleEventWrite(input: {
 
   const existingRacesByExternalId = new Map<string, ExistingRaceSnapshot>()
   const existingRacesByStartMs = new Map<number, ExistingRaceSnapshot>()
+  const existingTimeslotSet = new Set<string>()
   if (currentSnapshot?.races) {
     for (const race of currentSnapshot.races) {
       if (typeof race.externalId === 'string') {
         existingRacesByExternalId.set(race.externalId, race)
       }
-      existingRacesByStartMs.set(race.startTime.getTime(), race)
+      const startMs = race.startTime.getTime()
+      existingRacesByStartMs.set(startMs, race)
+      existingTimeslotSet.add(`${startMs}:${race.endTime.getTime()}`)
     }
   }
 
@@ -215,12 +218,7 @@ export function planSingleEventWrite(input: {
       return true
     }
     // Fallback race without externalId: skip if an identical timeslot already exists on the event
-    const matchingFallback = currentSnapshot.races?.some(
-      (existingRace) =>
-        existingRace.startTime.getTime() === rStart.getTime() &&
-        existingRace.endTime.getTime() === rEnd.getTime()
-    )
-    return !matchingFallback
+    return !existingTimeslotSet.has(`${rStart.getTime()}:${rEnd.getTime()}`)
   })
 
   const incomingIracingTrackId = parseIRacingTrackId(event.iracingTrackId) ?? undefined
@@ -236,7 +234,25 @@ export function planSingleEventWrite(input: {
     )
 
   const wasAdoption = pendingExternalIdAdoption && Boolean(currentSnapshot)
-  let mode: EventWritePlan['mode']
+  const adoptionRacePlans: AdoptionRaceWritePlan[] = []
+  const base = {
+    event,
+    externalId,
+    start,
+    end,
+    incomingIracingTrackId,
+    dbCarClassIds,
+    isNewEvent,
+    isNewlyDiscoveredUpcoming,
+    metadataChanged,
+    carClassesChanged,
+    dedupedRaces,
+    racesToUpsert,
+    existingRacesByExternalId,
+    existingRacesByStartMs,
+    adoptionRacePlans,
+  }
+
   if (
     currentSnapshot &&
     !pendingExternalIdAdoption &&
@@ -244,75 +260,40 @@ export function planSingleEventWrite(input: {
     !carClassesChanged &&
     racesToUpsert.length === 0
   ) {
-    mode = 'noop'
-  } else if (
-    currentSnapshot &&
-    !pendingExternalIdAdoption &&
-    !metadataChanged &&
-    !carClassesChanged
-  ) {
-    mode = 'races_only'
-  } else if (wasAdoption) {
-    mode = 'adopt_event'
-  } else {
-    mode = 'upsert_event'
+    return { ...base, mode: 'noop' }
+  }
+
+  if (currentSnapshot && !pendingExternalIdAdoption && !metadataChanged && !carClassesChanged) {
+    return { ...base, mode: 'races_only' }
+  }
+
+  const carClassRefs = dbCarClassIds.map((id) => ({ id }))
+  const sharedFields = {
+    name: event.name,
+    startTime: start,
+    endTime: end,
+    track: event.track,
+    trackConfig: event.trackConfig,
+    ...(incomingIracingTrackId !== undefined ? { iracingTrackId: incomingIracingTrackId } : {}),
+    description: event.description,
+    licenseGroup: event.licenseGroup,
+    tempValue: event.tempValue,
+    tempUnits: event.tempUnits,
+    relHumidity: event.relHumidity,
+    skies: event.skies,
+    precipChance: event.precipChance,
+    durationMins: event.durationMins,
+    raceWeekNum: event.raceWeekNum,
+    seriesId: event.seriesId,
+    seasonId: event.seasonId,
+    sportingRuleset: event.sportingRuleset,
   }
 
   const eventUpdateData: EventWriteUpdateData = {
-    name: event.name,
-    startTime: start,
-    endTime: end,
-    track: event.track,
-    trackConfig: event.trackConfig,
-    ...(incomingIracingTrackId !== undefined ? { iracingTrackId: incomingIracingTrackId } : {}),
-    description: event.description,
-    licenseGroup: event.licenseGroup,
-    tempValue: event.tempValue,
-    tempUnits: event.tempUnits,
-    relHumidity: event.relHumidity,
-    skies: event.skies,
-    precipChance: event.precipChance,
-    durationMins: event.durationMins,
-    raceWeekNum: event.raceWeekNum,
-    seriesId: event.seriesId,
-    seasonId: event.seasonId,
-    sportingRuleset: event.sportingRuleset,
-    ...(!currentSnapshot || carClassesChanged
-      ? {
-          carClasses: {
-            set: dbCarClassIds.map((id) => ({ id })),
-          },
-        }
-      : {}),
+    ...sharedFields,
+    ...(!currentSnapshot || carClassesChanged ? { carClasses: { set: carClassRefs } } : {}),
   }
 
-  const eventCreateData: EventWriteCreateData = {
-    externalId,
-    name: event.name,
-    startTime: start,
-    endTime: end,
-    track: event.track,
-    trackConfig: event.trackConfig,
-    ...(incomingIracingTrackId !== undefined ? { iracingTrackId: incomingIracingTrackId } : {}),
-    description: event.description,
-    licenseGroup: event.licenseGroup,
-    tempValue: event.tempValue,
-    tempUnits: event.tempUnits,
-    relHumidity: event.relHumidity,
-    skies: event.skies,
-    precipChance: event.precipChance,
-    durationMins: event.durationMins,
-    raceWeekNum: event.raceWeekNum,
-    seriesId: event.seriesId,
-    seasonId: event.seasonId,
-    sportingRuleset: event.sportingRuleset,
-    discoveryNotifiedAt: !isInitialEventSeed && end > syncNow ? null : new Date(0),
-    carClasses: {
-      connect: dbCarClassIds.map((id) => ({ id })),
-    },
-  }
-
-  const adoptionRacePlans: AdoptionRaceWritePlan[] = []
   if (wasAdoption) {
     for (const r of dedupedRaces) {
       const rStart = new Date(r.startTime)
@@ -320,8 +301,9 @@ export function planSingleEventWrite(input: {
       const existingRaceByStart = existingRacesByStartMs.get(rStart.getTime())
 
       if (existingRaceByStart?.id) {
+        const nextExternalId = r.externalId ? r.externalId : undefined
         const needsRaceUpdate =
-          (r.externalId !== undefined && existingRaceByStart.externalId !== r.externalId) ||
+          (nextExternalId !== undefined && existingRaceByStart.externalId !== nextExternalId) ||
           existingRaceByStart.endTime.getTime() !== rEnd.getTime()
 
         if (needsRaceUpdate) {
@@ -329,7 +311,7 @@ export function planSingleEventWrite(input: {
             kind: 'update',
             existingId: existingRaceByStart.id,
             existingExternalId: existingRaceByStart.externalId,
-            externalId: r.externalId,
+            externalId: nextExternalId,
             startTime: rStart,
             endTime: rEnd,
           })
@@ -351,28 +333,18 @@ export function planSingleEventWrite(input: {
         }
       }
     }
+
+    return { ...base, mode: 'adopt_event', eventUpdateData }
   }
 
-  return {
-    mode,
-    event,
+  const eventCreateData: EventWriteCreateData = {
     externalId,
-    start,
-    end,
-    incomingIracingTrackId,
-    dbCarClassIds,
-    isNewEvent,
-    isNewlyDiscoveredUpcoming,
-    metadataChanged,
-    carClassesChanged,
-    dedupedRaces,
-    racesToUpsert,
-    existingRacesByExternalId,
-    existingRacesByStartMs,
-    adoptionRacePlans,
-    eventUpdateData,
-    eventCreateData,
+    ...sharedFields,
+    discoveryNotifiedAt: !isInitialEventSeed && end > syncNow ? null : new Date(0),
+    carClasses: { connect: carClassRefs },
   }
+
+  return { ...base, mode: 'upsert_event', eventUpdateData, eventCreateData }
 }
 
 /**

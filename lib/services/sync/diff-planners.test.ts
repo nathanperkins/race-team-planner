@@ -190,7 +190,7 @@ describe('diff-planners (pure unit tests)', () => {
       ).toBe(false)
     })
 
-    it('detects explicit null or changed scalar metadata', () => {
+    it('detects explicit null, changed scalar metadata, and startTime/endTime deltas', () => {
       const existing = makeEventSnapshot({
         sportingRuleset: 'iRacing Sporting Code',
         precipChance: 10,
@@ -216,14 +216,50 @@ describe('diff-planners (pure unit tests)', () => {
           202
         )
       ).toBe(true)
+
+      expect(
+        hasEventMetadataChanged(
+          existing,
+          makeEvent(),
+          new Date('2026-01-17T13:00:00.000Z'),
+          new Date(event.endTime as string),
+          191
+        )
+      ).toBe(true)
+
+      expect(
+        hasEventMetadataChanged(
+          existing,
+          makeEvent(),
+          new Date(event.startTime),
+          new Date('2026-01-18T13:00:00.000Z'),
+          191
+        )
+      ).toBe(true)
+
+      expect(
+        hasEventMetadataChanged(
+          makeEventSnapshot({ endTime: undefined }),
+          makeEvent(),
+          new Date(event.startTime),
+          new Date(event.endTime as string),
+          191
+        )
+      ).toBe(true)
     })
   })
 
   describe('hasRacerStatsChanged', () => {
-    it('returns false when stats match (including falsy irating normalized to 0)', () => {
+    it('returns false when stats match (including zero and NaN irating normalized to 0)', () => {
       expect(hasRacerStatsChanged(makeStatsSnapshot(), makeLicense())).toBe(false)
       expect(
         hasRacerStatsChanged(makeStatsSnapshot({ irating: 0 }), makeLicense({ irating: 0 }))
+      ).toBe(false)
+      expect(
+        hasRacerStatsChanged(
+          makeStatsSnapshot({ irating: 0 }),
+          makeLicense({ irating: Number.NaN })
+        )
       ).toBe(false)
     })
 
@@ -253,7 +289,7 @@ describe('diff-planners (pure unit tests)', () => {
       ).toBe(false)
     })
 
-    it('returns true when roles are missing, different length, or flags differ', () => {
+    it('returns true when roles are missing, different length, mismatched IDs, or flags differ', () => {
       expect(haveTeamRolesChanged(undefined, [])).toBe(true)
       expect(
         haveTeamRolesChanged([{ teamMemberId: 'm1', isOwner: true, isAdmin: false }], [])
@@ -262,6 +298,18 @@ describe('diff-planners (pure unit tests)', () => {
         haveTeamRolesChanged(
           [{ teamMemberId: 'm1', isOwner: true, isAdmin: false }],
           [{ teamMemberId: 'm1', isOwner: true, isAdmin: true }]
+        )
+      ).toBe(true)
+      expect(
+        haveTeamRolesChanged(
+          [{ teamMemberId: 'm1', isOwner: true, isAdmin: false }],
+          [{ teamMemberId: 'm1', isOwner: false, isAdmin: false }]
+        )
+      ).toBe(true)
+      expect(
+        haveTeamRolesChanged(
+          [{ teamMemberId: 'm1', isOwner: true, isAdmin: false }],
+          [{ teamMemberId: 'm2', isOwner: true, isAdmin: false }]
         )
       ).toBe(true)
     })
@@ -305,15 +353,33 @@ describe('diff-planners (pure unit tests)', () => {
       expect(plan.toCreate).toEqual([{ carClassId: 3, name: 'GTP New', shortName: 'GTP' }])
     })
 
-    it('reconciles created car classes, moving missing or stale rows to toUpdate while preserving aliases', () => {
+    it('detects single-field name-only and shortName-only car class diffs', () => {
+      const plan = planCarClassSync(
+        [
+          { carClassId: 1, name: 'GT3 Renamed', shortName: 'GT3' },
+          { carClassId: 2, name: 'LMP2 Class', shortName: 'P2' },
+        ],
+        [
+          { id: 'cc-1', externalId: 1, name: 'GT3 Class', shortName: 'GT3', alias: null },
+          { id: 'cc-2', externalId: 2, name: 'LMP2 Class', shortName: 'LMP2', alias: null },
+        ]
+      )
+      expect(plan.unchangedCount).toBe(0)
+      expect(plan.toCreate).toEqual([])
+      expect(plan.toUpdate.map((c) => c.carClassId)).toEqual([1, 2])
+    })
+
+    it('reconciles created car classes, moving missing, name-stale, or shortName-stale rows to toUpdate while preserving aliases', () => {
       const toCreate: IRacingCarClass[] = [
         { carClassId: 10, name: 'Fresh Class', shortName: 'FRSH' },
         { carClassId: 11, name: 'Updated Class', shortName: 'UPD' },
-        { carClassId: 12, name: 'Missing Class', shortName: 'MISS' },
+        { carClassId: 12, name: 'Short Diff', shortName: 'NEW' },
+        { carClassId: 13, name: 'Missing Class', shortName: 'MISS' },
       ]
       const createdRows = [
         { id: 'cc-10', externalId: 10, name: 'Fresh Class', shortName: 'FRSH', alias: 'Fresh!' },
-        { id: 'cc-11', externalId: 11, name: 'Stale Name', shortName: 'STALE', alias: 'Keep Me' },
+        { id: 'cc-11', externalId: 11, name: 'Stale Name', shortName: 'UPD', alias: 'Keep Me' },
+        { id: 'cc-12', externalId: 12, name: 'Short Diff', shortName: 'OLD', alias: null },
       ]
 
       const reconciled = reconcileCreatedCarClasses(
@@ -328,9 +394,10 @@ describe('diff-planners (pure unit tests)', () => {
       expect(reconciled.carClassMap.get(1)).toBe('cc-1')
       expect(reconciled.carClassMap.get(10)).toBe('cc-10')
       expect(reconciled.carClassMap.has(11)).toBe(false)
+      expect(reconciled.carClassMap.has(12)).toBe(false)
       expect(reconciled.carClassNameByExternalId.get(10)).toBe('Fresh!')
       expect(reconciled.carClassNameByExternalId.get(11)).toBe('Keep Me')
-      expect(reconciled.toUpdate.map((c) => c.carClassId)).toEqual([2, 11, 12])
+      expect(reconciled.toUpdate.map((c) => c.carClassId)).toEqual([2, 11, 12, 13])
     })
   })
 
@@ -412,34 +479,142 @@ describe('diff-planners (pure unit tests)', () => {
       expect(plan.memberCount).toBe(2)
     })
 
-    it('detects isolated role-only or enrollment-only changes and handles missing TeamMember records', () => {
+    it('detects teamMembersChanged-only diff', () => {
       const members: IRacingTeamMember[] = [
-        { custId: 10, displayName: 'Owner', owner: true, admin: true },
+        { custId: 10, displayName: 'Owner', owner: true, admin: false },
+      ]
+      const teamMemberByCustId = new Map<number, TeamMemberRecord>([
+        [10, { id: 'tm-10', custId: 10, displayName: 'Owner' }],
+      ])
+      const plan = planTeamMembershipDiff(
+        'team-1',
+        members,
+        teamMemberByCustId,
+        new Map([[10, ['u-10']]]),
+        {
+          id: 'team-1',
+          iracingTeamId: -100,
+          teamMembers: [{ id: 'tm-old' }],
+          members: [{ id: 'u-10' }],
+          roles: [{ teamMemberId: 'tm-10', isOwner: true, isAdmin: false }],
+        }
+      )
+
+      expect(plan.teamMembersChanged).toBe(true)
+      expect(plan.enrolledUsersChanged).toBe(false)
+      expect(plan.rolesChanged).toBe(false)
+      expect(plan.hasChanges).toBe(true)
+    })
+
+    it('detects enrolledUsersChanged-only diff and skips unresolved TeamMember records', () => {
+      const members: IRacingTeamMember[] = [
+        { custId: 10, displayName: 'Owner', owner: true, admin: false },
         { custId: 99, displayName: 'Unresolved', owner: false, admin: false },
       ]
       const teamMemberByCustId = new Map<number, TeamMemberRecord>([
         [10, { id: 'tm-10', custId: 10, displayName: 'Owner' }],
       ])
-      const usersByCustId = new Map<number, string[]>([
-        [10, ['u-10']],
-        [99, ['u-99']],
-      ])
-
-      const plan = planTeamMembershipDiff('team-1', members, teamMemberByCustId, usersByCustId, {
-        id: 'team-1',
-        iracingTeamId: -100,
-        teamMembers: [{ id: 'tm-10' }],
-        members: [{ id: 'u-10' }],
-        roles: [{ teamMemberId: 'tm-10', isOwner: true, isAdmin: false }],
-      })
+      const plan = planTeamMembershipDiff(
+        'team-1',
+        members,
+        teamMemberByCustId,
+        new Map([
+          [10, ['u-10']],
+          [99, ['u-99']],
+        ]),
+        {
+          id: 'team-1',
+          iracingTeamId: -100,
+          teamMembers: [{ id: 'tm-10' }],
+          members: [{ id: 'u-10' }],
+          roles: [{ teamMemberId: 'tm-10', isOwner: true, isAdmin: false }],
+        }
+      )
 
       expect(plan.memberCount).toBe(2)
       expect(plan.desiredTeamMemberIds).toEqual(['tm-10'])
       expect(plan.desiredUserIds).toEqual(['u-10', 'u-99'])
       expect(plan.teamMembersChanged).toBe(false)
       expect(plan.enrolledUsersChanged).toBe(true)
+      expect(plan.rolesChanged).toBe(false)
+      expect(plan.hasChanges).toBe(true)
+    })
+
+    it('detects rolesChanged-only diff', () => {
+      const members: IRacingTeamMember[] = [
+        { custId: 10, displayName: 'Owner', owner: true, admin: true },
+      ]
+      const teamMemberByCustId = new Map<number, TeamMemberRecord>([
+        [10, { id: 'tm-10', custId: 10, displayName: 'Owner' }],
+      ])
+      const plan = planTeamMembershipDiff(
+        'team-1',
+        members,
+        teamMemberByCustId,
+        new Map([[10, ['u-10']]]),
+        {
+          id: 'team-1',
+          iracingTeamId: -100,
+          teamMembers: [{ id: 'tm-10' }],
+          members: [{ id: 'u-10' }],
+          roles: [{ teamMemberId: 'tm-10', isOwner: true, isAdmin: false }],
+        }
+      )
+
+      expect(plan.teamMembersChanged).toBe(false)
+      expect(plan.enrolledUsersChanged).toBe(false)
       expect(plan.rolesChanged).toBe(true)
       expect(plan.hasChanges).toBe(true)
+    })
+
+    it('handles undefined existingTeam, omitted owner/admin flags, duplicate userIds across custIds, and empty uniqueMembers', () => {
+      const members: IRacingTeamMember[] = [
+        { custId: 10, displayName: 'Driver A' },
+        { custId: 20, displayName: 'Driver B' },
+      ]
+      const teamMemberByCustId = new Map<number, TeamMemberRecord>([
+        [10, { id: 'tm-10', custId: 10, displayName: 'Driver A' }],
+        [20, { id: 'tm-20', custId: 20, displayName: 'Driver B' }],
+      ])
+      const usersByCustId = new Map<number, string[]>([
+        [10, ['u-shared', 'u-10']],
+        [20, ['u-shared']],
+      ])
+
+      const newTeamPlan = planTeamMembershipDiff(
+        'team-new',
+        members,
+        teamMemberByCustId,
+        usersByCustId
+      )
+      expect(newTeamPlan.hasChanges).toBe(true)
+      expect(newTeamPlan.teamMembersChanged).toBe(true)
+      expect(newTeamPlan.enrolledUsersChanged).toBe(true)
+      expect(newTeamPlan.rolesChanged).toBe(true)
+      expect(newTeamPlan.desiredUserIds).toEqual(['u-shared', 'u-10'])
+      expect(newTeamPlan.desiredRoles).toEqual([
+        { teamMemberId: 'tm-10', teamId: 'team-new', isOwner: false, isAdmin: false },
+        { teamMemberId: 'tm-20', teamId: 'team-new', isOwner: false, isAdmin: false },
+      ])
+
+      const emptyPlan = planTeamMembershipDiff(
+        'team-empty',
+        [],
+        teamMemberByCustId,
+        usersByCustId,
+        {
+          id: 'team-empty',
+          iracingTeamId: -200,
+          teamMembers: [],
+          members: [],
+          roles: [],
+        }
+      )
+      expect(emptyPlan.memberCount).toBe(0)
+      expect(emptyPlan.desiredTeamMemberIds).toEqual([])
+      expect(emptyPlan.desiredUserIds).toEqual([])
+      expect(emptyPlan.desiredRoles).toEqual([])
+      expect(emptyPlan.hasChanges).toBe(false)
     })
   })
 
@@ -470,17 +645,48 @@ describe('diff-planners (pure unit tests)', () => {
       expect(plan.totalLicenses).toBe(2)
       expect(plan.hasChanges).toBe(true)
     })
+
+    it('handles existingIracingName: null, name-only change, and empty licenses array', () => {
+      const fromNull = planUserStatsSync('Nathan Perkins', null, [], new Map())
+      expect(fromNull.shouldUpdateName).toBe(true)
+      expect(fromNull.changedLicenses).toEqual([])
+      expect(fromNull.totalLicenses).toBe(0)
+      expect(fromNull.hasChanges).toBe(true)
+
+      const nameOnly = planUserStatsSync(
+        'Nathan New',
+        'Nathan Old',
+        [makeLicense()],
+        new Map([[5, makeStatsSnapshot()]])
+      )
+      expect(nameOnly.shouldUpdateName).toBe(true)
+      expect(nameOnly.changedLicenses).toEqual([])
+      expect(nameOnly.hasChanges).toBe(true)
+
+      const emptyNoop = planUserStatsSync('Nathan Perkins', 'Nathan Perkins', [], new Map())
+      expect(emptyNoop.shouldUpdateName).toBe(false)
+      expect(emptyNoop.changedLicenses).toEqual([])
+      expect(emptyNoop.totalLicenses).toBe(0)
+      expect(emptyNoop.hasChanges).toBe(false)
+    })
   })
 
   describe('planTeamSyncCooldown', () => {
     const cooldownMs = 2 * 60 * 1000
     const base = Date.parse('2026-06-01T12:00:00.000Z')
 
-    it('allows sync when never completed before', () => {
+    it('allows sync when never completed before or when cooldownMs is 0', () => {
       expect(planTeamSyncCooldown(base, null, cooldownMs)).toEqual({ skip: false })
+      expect(planTeamSyncCooldown(base, base, 0)).toEqual({ skip: false })
     })
 
-    it('skips with rounded-up retryAfterSeconds while inside cooldown', () => {
+    it('skips at elapsedMs === 0 and with rounded-up retryAfterSeconds while inside cooldown', () => {
+      expect(planTeamSyncCooldown(base, base, cooldownMs)).toEqual({
+        skip: true,
+        retryAfterSeconds: 120,
+        lastSyncedAt: '2026-06-01T12:00:00.000Z',
+      })
+
       const decision = planTeamSyncCooldown(base + 119_200, base, cooldownMs)
       expect(decision).toEqual({
         skip: true,

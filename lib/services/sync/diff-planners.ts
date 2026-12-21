@@ -139,11 +139,12 @@ export function deduplicateCarClasses(externalCarClasses: readonly IRacingCarCla
   return { uniqueByExternalId, carClassNameByExternalId }
 }
 
-export function planCarClassSync(
-  externalCarClasses: readonly IRacingCarClass[],
+export function planCarClassSyncFromMap(
+  uniqueByExternalId: Map<number, IRacingCarClass>,
+  initialCarClassNames: ReadonlyMap<number, string>,
   existingRows: readonly ExistingCarClassRow[]
 ): CarClassSyncPlan {
-  const { uniqueByExternalId, carClassNameByExternalId } = deduplicateCarClasses(externalCarClasses)
+  const carClassNameByExternalId = new Map(initialCarClassNames)
   const carClassMap = new Map<number, string>()
   const existingByExternalId = new Map(existingRows.map((row) => [row.externalId, row]))
 
@@ -181,6 +182,14 @@ export function planCarClassSync(
     toUpdate,
     unchangedCount,
   }
+}
+
+export function planCarClassSync(
+  externalCarClasses: readonly IRacingCarClass[],
+  existingRows: readonly ExistingCarClassRow[]
+): CarClassSyncPlan {
+  const { uniqueByExternalId, carClassNameByExternalId } = deduplicateCarClasses(externalCarClasses)
+  return planCarClassSyncFromMap(uniqueByExternalId, carClassNameByExternalId, existingRows)
 }
 
 export function reconcileCreatedCarClasses(
@@ -241,11 +250,10 @@ export function deduplicateTeamMemberInputs(
   return uniqueByCustId
 }
 
-export function planTeamMemberRecordsSync(
-  members: readonly TeamMemberInput[],
+export function planTeamMemberRecordsSyncFromMap(
+  uniqueByCustId: Map<number, TeamMemberInput>,
   existingRows: readonly TeamMemberRecord[]
 ): TeamMemberRecordsSyncPlan {
-  const uniqueByCustId = deduplicateTeamMemberInputs(members)
   const resolvedByCustId = new Map<number, TeamMemberRecord>()
   const existingByCustId = new Map(existingRows.map((row) => [row.custId, row]))
 
@@ -269,6 +277,13 @@ export function planTeamMemberRecordsSync(
     toCreate,
     toUpdate,
   }
+}
+
+export function planTeamMemberRecordsSync(
+  members: readonly TeamMemberInput[],
+  existingRows: readonly TeamMemberRecord[]
+): TeamMemberRecordsSyncPlan {
+  return planTeamMemberRecordsSyncFromMap(deduplicateTeamMemberInputs(members), existingRows)
 }
 
 export function reconcileCreatedTeamMembers(

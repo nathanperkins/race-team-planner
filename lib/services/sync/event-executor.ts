@@ -202,7 +202,8 @@ export async function syncEvents(
       let pendingExternalIdAdoption = Boolean(adoption)
       let isNewlyDiscoveredUpcoming = false
 
-      for (const event of eventGroup) {
+      for (let idx = 0; idx < eventGroup.length; idx++) {
+        const event = eventGroup[idx]
         const plan = planSingleEventWrite({
           externalId,
           event,
@@ -250,95 +251,75 @@ export async function syncEvents(
             })
           }
           writtenCount += 1
-        } else {
-          const isAdoption = plan.mode === 'adopt_event' && Boolean(currentSnapshot)
-          const adoptionTargetId = isAdoption && currentSnapshot ? currentSnapshot.id : undefined
+        } else if (plan.mode === 'adopt_event' && currentSnapshot) {
+          const adoptionTargetId = currentSnapshot.id
+          const adoptionUpdateData = plan.eventUpdateData
 
           const upsertedResult = await prisma.$transaction(async (tx) => {
-            const savedEvent = adoptionTargetId
-              ? await tx.event.update({
-                  where: { id: adoptionTargetId },
-                  data: {
-                    externalId,
-                    ...plan.eventUpdateData,
-                  },
-                })
-              : await tx.event.upsert({
-                  where: { externalId },
-                  update: plan.eventUpdateData,
-                  create: plan.eventCreateData,
-                })
+            const savedEvent = await tx.event.update({
+              where: { id: adoptionTargetId },
+              data: {
+                externalId,
+                ...adoptionUpdateData,
+              },
+            })
 
             const txWrittenRaces: ExistingRaceSnapshot[] = []
-            if (isAdoption) {
-              for (const racePlan of plan.adoptionRacePlans) {
-                if (racePlan.kind === 'update') {
-                  const updatedRace = await tx.race.update({
-                    where: { id: racePlan.existingId },
-                    data: {
-                      ...(racePlan.externalId !== undefined
-                        ? { externalId: racePlan.externalId }
-                        : {}),
-                      endTime: racePlan.endTime,
-                    },
-                  })
-                  txWrittenRaces.push({
-                    id: updatedRace?.id ?? racePlan.existingId,
-                    externalId: racePlan.externalId ?? racePlan.existingExternalId,
+            for (const racePlan of plan.adoptionRacePlans) {
+              if (racePlan.kind === 'update') {
+                const updatedRace = await tx.race.update({
+                  where: { id: racePlan.existingId },
+                  data: {
+                    ...(racePlan.externalId !== undefined
+                      ? { externalId: racePlan.externalId }
+                      : {}),
+                    endTime: racePlan.endTime,
+                  },
+                })
+                txWrittenRaces.push({
+                  id: updatedRace?.id ?? racePlan.existingId,
+                  externalId: racePlan.externalId ?? racePlan.existingExternalId,
+                  startTime: racePlan.startTime,
+                  endTime: racePlan.endTime,
+                  eventId: savedEvent.id,
+                })
+              } else if (racePlan.kind === 'upsert') {
+                const upsertedRace = await tx.race.upsert({
+                  where: { externalId: racePlan.externalId },
+                  update: {
                     startTime: racePlan.startTime,
                     endTime: racePlan.endTime,
                     eventId: savedEvent.id,
-                  })
-                } else if (racePlan.kind === 'upsert') {
-                  const upsertedRace = await tx.race.upsert({
-                    where: { externalId: racePlan.externalId },
-                    update: {
-                      startTime: racePlan.startTime,
-                      endTime: racePlan.endTime,
-                      eventId: savedEvent.id,
-                    },
-                    create: {
-                      externalId: racePlan.externalId,
-                      startTime: racePlan.startTime,
-                      endTime: racePlan.endTime,
-                      eventId: savedEvent.id,
-                    },
-                  })
-                  txWrittenRaces.push({
-                    ...(upsertedRace?.id ? { id: upsertedRace.id } : {}),
+                  },
+                  create: {
                     externalId: racePlan.externalId,
                     startTime: racePlan.startTime,
                     endTime: racePlan.endTime,
                     eventId: savedEvent.id,
-                  })
-                } else {
-                  const createdRace = await tx.race.create({
-                    data: {
-                      startTime: racePlan.startTime,
-                      endTime: racePlan.endTime,
-                      eventId: savedEvent.id,
-                    },
-                  })
-                  txWrittenRaces.push({
-                    ...(createdRace?.id ? { id: createdRace.id } : {}),
-                    externalId: null,
+                  },
+                })
+                txWrittenRaces.push({
+                  ...(upsertedRace?.id ? { id: upsertedRace.id } : {}),
+                  externalId: racePlan.externalId,
+                  startTime: racePlan.startTime,
+                  endTime: racePlan.endTime,
+                  eventId: savedEvent.id,
+                })
+              } else {
+                const createdRace = await tx.race.create({
+                  data: {
                     startTime: racePlan.startTime,
                     endTime: racePlan.endTime,
                     eventId: savedEvent.id,
-                  })
-                }
-              }
-            } else {
-              for (const r of plan.racesToUpsert) {
-                txWrittenRaces.push(
-                  await syncSingleRaceRecord(
-                    tx.race,
-                    r,
-                    savedEvent.id,
-                    plan.existingRacesByExternalId,
-                    plan.existingRacesByStartMs
-                  )
-                )
+                  },
+                })
+                txWrittenRaces.push({
+                  ...(createdRace?.id ? { id: createdRace.id } : {}),
+                  externalId: null,
+                  startTime: racePlan.startTime,
+                  endTime: racePlan.endTime,
+                  eventId: savedEvent.id,
+                })
               }
             }
 
@@ -348,7 +329,7 @@ export async function syncEvents(
           writtenRaces = upsertedResult.txWrittenRaces
           writtenCount += 1
 
-          if (isAdoption && adoption) {
+          if (adoption) {
             pendingExternalIdAdoption = false
             logger.info(
               {
@@ -362,18 +343,51 @@ export async function syncEvents(
               'Reconciled replaced iRacing season onto existing event'
             )
           }
+        } else if (plan.mode === 'upsert_event') {
+          const upsertUpdateData = plan.eventUpdateData
+          const upsertCreateData = plan.eventCreateData
+
+          const upsertedResult = await prisma.$transaction(async (tx) => {
+            const savedEvent = await tx.event.upsert({
+              where: { externalId },
+              update: upsertUpdateData,
+              create: upsertCreateData,
+            })
+
+            const txWrittenRaces: ExistingRaceSnapshot[] = []
+            for (const r of plan.racesToUpsert) {
+              txWrittenRaces.push(
+                await syncSingleRaceRecord(
+                  tx.race,
+                  r,
+                  savedEvent.id,
+                  plan.existingRacesByExternalId,
+                  plan.existingRacesByStartMs
+                )
+              )
+            }
+
+            return { savedEvent, txWrittenRaces }
+          })
+          savedEventId = upsertedResult.savedEvent.id
+          writtenRaces = upsertedResult.txWrittenRaces
+          writtenCount += 1
+        } else {
+          continue
         }
 
-        currentSnapshot = advanceEventSnapshot(currentSnapshot, {
-          savedEventId,
-          externalId,
-          event,
-          start: plan.start,
-          end: plan.end,
-          incomingIracingTrackId: plan.incomingIracingTrackId,
-          dbCarClassIds: plan.dbCarClassIds,
-          writtenRaces,
-        })
+        if (plan.mode !== 'noop' && idx < eventGroup.length - 1) {
+          currentSnapshot = advanceEventSnapshot(currentSnapshot, {
+            savedEventId,
+            externalId,
+            event,
+            start: plan.start,
+            end: plan.end,
+            incomingIracingTrackId: plan.incomingIracingTrackId,
+            dbCarClassIds: plan.dbCarClassIds,
+            writtenRaces,
+          })
+        }
         wasKnown = true
 
         if (plan.isNewlyDiscoveredUpcoming) {
