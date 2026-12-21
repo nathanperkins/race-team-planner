@@ -141,6 +141,26 @@ describe('results-sync/qualification', () => {
         })
       ).toBe(RegistrationOutcome.DNS)
     })
+
+    it('ignores QUALIFIED results from a different raceId and eventId', () => {
+      expect(
+        computeRegistrationOutcome({
+          raceId: 'race-1',
+          eventId: 'event-1',
+          userId: 'u-1',
+          iracingCustomerId: 101,
+          eventRaceResults: [
+            baseResult({
+              id: 'rr-other',
+              raceId: 'race-other',
+              eventId: 'event-other',
+              countsForParticipation: true,
+              qualificationReason: ParticipationQualification.QUALIFIED,
+            }),
+          ],
+        })
+      ).toBe(RegistrationOutcome.DNS)
+    })
   })
 
   describe('planRegistrationOutcomeUpdates', () => {
@@ -178,6 +198,14 @@ describe('results-sync/qualification', () => {
             countsForParticipation: false,
             qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
             drivers: [{ userId: 'u-1', custId: 101 }],
+          },
+          {
+            id: 'rr-other',
+            raceId: 'race-other',
+            eventId: 'event-other',
+            countsForParticipation: true,
+            qualificationReason: ParticipationQualification.QUALIFIED,
+            drivers: [{ userId: 'u-2', custId: 202 }],
           },
         ],
         resultOverrides: new Map([
@@ -241,6 +269,14 @@ describe('results-sync/qualification', () => {
       const plan = planQualificationReconciliation(
         [
           {
+            id: 'rr-up',
+            eventId: 'ev-up',
+            raceId: 'r-up',
+            countsForParticipation: false,
+            qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+            drivers: [{ custId: 101 }, { custId: 102 }],
+          },
+          {
             id: 'rr-down',
             eventId: 'ev-down',
             raceId: 'r-down',
@@ -253,8 +289,18 @@ describe('results-sync/qualification', () => {
         { onlyUpgrades: true, refreshOutcomesForAll: true }
       )
 
-      expect(plan.updates).toEqual([])
-      expect(Array.from(plan.affectedEventIds)).toEqual(['ev-down'])
+      expect(plan.updates).toEqual([
+        {
+          id: 'rr-up',
+          eventId: 'ev-up',
+          raceId: 'r-up',
+          countsForParticipation: true,
+          qualificationReason: ParticipationQualification.QUALIFIED,
+        },
+      ])
+      expect(plan.upgradedCount).toBe(1)
+      expect(Array.from(plan.affectedEventIds)).toEqual(['ev-up', 'ev-down'])
+      expect(Array.from(plan.affectedRaceIds)).toEqual(['r-up', 'r-down'])
     })
   })
 
@@ -284,6 +330,16 @@ describe('results-sync/qualification', () => {
             drivers: [{ custId: 101 }, { custId: 999 }],
           },
           {
+            id: 'rr-downgrade-solo',
+            subsessionId: 5,
+            iracingTeamId: 101, // positive synthetic solo ID
+            eventName: 'Event 5',
+            startTime,
+            countsForParticipation: true,
+            qualificationReason: ParticipationQualification.QUALIFIED,
+            drivers: [{ custId: 101 }, { custId: 102 }],
+          },
+          {
             id: 'rr-reclassify',
             subsessionId: 3,
             iracingTeamId: 101, // positive synthetic solo ID
@@ -308,7 +364,7 @@ describe('results-sync/qualification', () => {
       )
 
       expect(plan.resultsUpgraded).toBe(1)
-      expect(plan.resultsDowngraded).toBe(1)
+      expect(plan.resultsDowngraded).toBe(2)
       expect(plan.resultsReclassified).toBe(1)
       expect(plan.resultOverrides.get('rr-upgrade')?.qualificationReason).toBe(
         ParticipationQualification.QUALIFIED
@@ -316,10 +372,57 @@ describe('results-sync/qualification', () => {
       expect(plan.resultOverrides.get('rr-downgrade')?.qualificationReason).toBe(
         ParticipationQualification.INSUFFICIENT_SRG_DRIVERS
       )
+      expect(plan.resultOverrides.get('rr-downgrade-solo')?.qualificationReason).toBe(
+        ParticipationQualification.SOLO_ENTRY
+      )
       expect(plan.resultOverrides.get('rr-reclassify')?.qualificationReason).toBe(
         ParticipationQualification.SOLO_ENTRY
       )
       expect(plan.resultOverrides.has('rr-unchanged-solo')).toBe(false)
+      expect(plan.resultIdsByTarget.get(ParticipationQualification.QUALIFIED)).toEqual([
+        'rr-upgrade',
+      ])
+      expect(
+        plan.resultIdsByTarget.get(ParticipationQualification.INSUFFICIENT_SRG_DRIVERS)
+      ).toEqual(['rr-downgrade'])
+      expect(plan.resultIdsByTarget.get(ParticipationQualification.SOLO_ENTRY)).toEqual([
+        'rr-downgrade-solo',
+        'rr-reclassify',
+      ])
+      expect(plan.changes).toEqual([
+        {
+          id: 'rr-upgrade',
+          subsessionId: 1,
+          eventName: 'Event 1',
+          startTime,
+          fromReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+          toReason: ParticipationQualification.QUALIFIED,
+        },
+        {
+          id: 'rr-downgrade',
+          subsessionId: 2,
+          eventName: 'Event 2',
+          startTime,
+          fromReason: ParticipationQualification.QUALIFIED,
+          toReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+        },
+        {
+          id: 'rr-downgrade-solo',
+          subsessionId: 5,
+          eventName: 'Event 5',
+          startTime,
+          fromReason: ParticipationQualification.QUALIFIED,
+          toReason: ParticipationQualification.SOLO_ENTRY,
+        },
+        {
+          id: 'rr-reclassify',
+          subsessionId: 3,
+          eventName: 'Event 3',
+          startTime,
+          fromReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+          toReason: ParticipationQualification.SOLO_ENTRY,
+        },
+      ])
     })
   })
 
@@ -362,16 +465,25 @@ describe('results-sync/qualification', () => {
           raceDurationMins: null,
         })
       ).toBe(true)
-      // 116m rounds up to 120m (2h) -> 2 * BRONZE threshold incidents qualifies inclusively
+      // 116m rounds up to 120m (2h) -> BRONZE (4/hr) allows <= 8 incidents inclusively (9 fails)
       expect(
         isTrophySplitBackfillCandidate({
           isFinished: true,
           isDisqualified: false,
           finishPositionInClass: 8,
-          incidents: 4,
+          incidents: 8,
           raceDurationMins: 116,
         })
       ).toBe(true)
+      expect(
+        isTrophySplitBackfillCandidate({
+          isFinished: true,
+          isDisqualified: false,
+          finishPositionInClass: 8,
+          incidents: 9,
+          raceDurationMins: 116,
+        })
+      ).toBe(false)
       expect(
         isTrophySplitBackfillCandidate({
           isFinished: true,

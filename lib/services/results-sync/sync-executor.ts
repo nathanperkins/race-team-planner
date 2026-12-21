@@ -1273,11 +1273,12 @@ export async function executeRaceResultsSync(
         continue
       }
 
+      const hadRaceError = hadFetchError || Boolean(hadFetchErrorByRaceId.get(race.id))
       const transition = computeActiveRaceStatusTransition({
         race,
         matchedTeamIdsForRace: matchedTeamIdsByRaceId.get(race.id),
         registeredTeamIds,
-        hadFetchError,
+        hadFetchError: hadRaceError,
         now,
       })
 

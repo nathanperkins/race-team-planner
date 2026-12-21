@@ -5,6 +5,7 @@ import type {
   IRacingSubsessionResult,
   IRacingTeamResultEntry,
 } from '@/lib/iracing'
+import { MAX_PG_INT32 } from './constants'
 import {
   buildRaceResultNotificationPayload,
   buildSyncLookupMaps,
@@ -109,21 +110,36 @@ describe('results-sync/sync-planner', () => {
       })
     })
 
-    it('rejects invalid dates and reversed ranges', () => {
-      expect(validateDateRange(new Date('bad')).valid).toBe(false)
-      expect(validateDateRange(undefined, new Date('bad')).valid).toBe(false)
+    it('rejects invalid dates and reversed ranges with explicit error messages', () => {
+      const badSince = validateDateRange(new Date('bad'))
+      expect(badSince.valid).toBe(false)
+      if (!badSince.valid) {
+        expect(badSince.error).toBe('Invalid since date.')
+      }
+
+      const badUntil = validateDateRange(undefined, new Date('bad'))
+      expect(badUntil.valid).toBe(false)
+      if (!badUntil.valid) {
+        expect(badUntil.error).toBe('Invalid until date.')
+      }
+
       const reversed = validateDateRange(
         new Date('2026-06-03T00:00:00.000Z'),
         new Date('2026-06-02T00:00:00.000Z')
       )
       expect(reversed.valid).toBe(false)
+      if (!reversed.valid) {
+        expect(reversed.error).toBe(
+          'Invalid date range: since (2026-06-03T00:00:00.000Z) must be on or before until (2026-06-02T00:00:00.000Z).'
+        )
+      }
     })
   })
 
   describe('computeSyncQueryBounds, partitionExpiredRaces, planExpiredRaceTransition', () => {
     const now = new Date('2026-06-02T18:00:00.000Z')
 
-    it('applies 24h lookback and 25h floor grace window, capping ceiling at now', () => {
+    it('applies 24h lookback, 25h floor grace window, until capping, null lookback, and since clamping', () => {
       const bounds = computeSyncQueryBounds({
         now,
         lookbackHours: 24,
@@ -132,9 +148,42 @@ describe('results-sync/sync-planner', () => {
       expect(bounds.queryCeilingDate).toEqual(now)
       expect(bounds.activeLookbackCutoff?.getTime()).toBe(now.getTime() - 24 * HOUR)
       expect(bounds.queryFloorDate?.getTime()).toBe(now.getTime() - 25 * HOUR)
+
+      const earlierUntil = new Date('2026-06-01T12:00:00.000Z')
+      const olderSince = new Date('2026-05-01T00:00:00.000Z')
+      const newerSince = new Date(now.getTime() - 10 * HOUR)
+
+      expect(
+        computeSyncQueryBounds({
+          now,
+          lookbackHours: null,
+          since: olderSince,
+          until: earlierUntil,
+        })
+      ).toEqual({
+        queryCeilingDate: earlierUntil,
+        activeLookbackCutoff: null,
+        queryFloorDate: olderSince,
+      })
+
+      expect(
+        computeSyncQueryBounds({
+          now,
+          lookbackHours: 24,
+          since: olderSince,
+        }).queryFloorDate?.getTime()
+      ).toBe(now.getTime() - 25 * HOUR)
+
+      expect(
+        computeSyncQueryBounds({
+          now,
+          lookbackHours: 24,
+          since: newerSince,
+        }).queryFloorDate
+      ).toEqual(newerSince)
     })
 
-    it('partitions expired vs active races and transitions expired races cleanly', () => {
+    it('partitions expired vs active races (exact boundary stays active) and transitions expired races cleanly', () => {
       const cutoff = new Date(now.getTime() - 24 * HOUR)
       const expiredWithResults = makeCandidateRace({
         id: 'exp-1',
@@ -145,17 +194,26 @@ describe('results-sync/sync-planner', () => {
         id: 'exp-2',
         endTime: new Date(cutoff.getTime() - 1000),
       })
+      const expiredAlreadyComplete = makeCandidateRace({
+        id: 'exp-3',
+        endTime: new Date(cutoff.getTime() - 1000),
+        resultsSyncStatus: ResultsSyncStatus.COMPLETE,
+      })
+      const activeBoundary = makeCandidateRace({
+        id: 'act-boundary',
+        endTime: cutoff,
+      })
       const active = makeCandidateRace({
         id: 'act-1',
         endTime: new Date(cutoff.getTime() + 1000),
       })
 
       const { expiredRaces, activeRaces } = partitionExpiredRaces(
-        [expiredWithResults, expiredEmpty, active],
+        [expiredWithResults, expiredEmpty, expiredAlreadyComplete, activeBoundary, active],
         cutoff
       )
-      expect(expiredRaces.map((r) => r.id)).toEqual(['exp-1', 'exp-2'])
-      expect(activeRaces.map((r) => r.id)).toEqual(['act-1'])
+      expect(expiredRaces.map((r) => r.id)).toEqual(['exp-1', 'exp-2', 'exp-3'])
+      expect(activeRaces.map((r) => r.id)).toEqual(['act-boundary', 'act-1'])
 
       expect(planExpiredRaceTransition(expiredWithResults)).toEqual({
         nextStatus: ResultsSyncStatus.COMPLETE,
@@ -167,13 +225,86 @@ describe('results-sync/sync-planner', () => {
         statusChanged: true,
         shouldSetSyncedAt: false,
       })
+      expect(planExpiredRaceTransition(expiredAlreadyComplete)).toEqual({
+        nextStatus: ResultsSyncStatus.COMPLETE,
+        statusChanged: false,
+        shouldSetSyncedAt: false,
+      })
     })
   })
 
   describe('decideTeamSweepExecution, computeTeamSweepRange, computeTargetedSeriesId', () => {
     const now = new Date('2026-06-02T18:00:00.000Z')
 
-    it('gates periodic catch-all sweep on 4-hour interval', () => {
+    it('gates targeted, backfill, and cron sweeps including 4-hour interval and null lastSweep', () => {
+      expect(
+        decideTeamSweepExecution({
+          isTargetedEvent: true,
+          isBackfill: false,
+          activeRacesCount: 0,
+          queryCeilingDate: now,
+          lastSweepEndOrStartTime: null,
+          now,
+        })
+      ).toEqual({ shouldRunTeamSweep: false, isPeriodicCatchAllOnly: false })
+
+      expect(
+        decideTeamSweepExecution({
+          isTargetedEvent: true,
+          isBackfill: false,
+          activeRacesCount: 1,
+          queryCeilingDate: now,
+          lastSweepEndOrStartTime: null,
+          now,
+        })
+      ).toEqual({ shouldRunTeamSweep: true, isPeriodicCatchAllOnly: false })
+
+      expect(
+        decideTeamSweepExecution({
+          isTargetedEvent: false,
+          isBackfill: true,
+          activeRacesCount: 0,
+          queryCeilingDate: now,
+          lastSweepEndOrStartTime: null,
+          now,
+        })
+      ).toEqual({ shouldRunTeamSweep: false, isPeriodicCatchAllOnly: false })
+
+      expect(
+        decideTeamSweepExecution({
+          isTargetedEvent: false,
+          isBackfill: true,
+          activeRacesCount: 0,
+          since: new Date(now.getTime() + HOUR),
+          queryCeilingDate: now,
+          lastSweepEndOrStartTime: null,
+          now,
+        })
+      ).toEqual({ shouldRunTeamSweep: false, isPeriodicCatchAllOnly: false })
+
+      expect(
+        decideTeamSweepExecution({
+          isTargetedEvent: false,
+          isBackfill: true,
+          activeRacesCount: 0,
+          since: new Date(now.getTime() - 48 * HOUR),
+          queryCeilingDate: now,
+          lastSweepEndOrStartTime: null,
+          now,
+        })
+      ).toEqual({ shouldRunTeamSweep: true, isPeriodicCatchAllOnly: false })
+
+      expect(
+        decideTeamSweepExecution({
+          isTargetedEvent: false,
+          isBackfill: false,
+          activeRacesCount: 2,
+          queryCeilingDate: now,
+          lastSweepEndOrStartTime: new Date(now.getTime() - HOUR),
+          now,
+        })
+      ).toEqual({ shouldRunTeamSweep: true, isPeriodicCatchAllOnly: false })
+
       expect(
         decideTeamSweepExecution({
           isTargetedEvent: false,
@@ -199,20 +330,22 @@ describe('results-sync/sync-planner', () => {
       expect(
         decideTeamSweepExecution({
           isTargetedEvent: false,
-          isBackfill: true,
+          isBackfill: false,
           activeRacesCount: 0,
-          since: new Date(now.getTime() - 48 * HOUR),
           queryCeilingDate: now,
           lastSweepEndOrStartTime: null,
           now,
         })
-      ).toEqual({ shouldRunTeamSweep: true, isPeriodicCatchAllOnly: false })
+      ).toEqual({ shouldRunTeamSweep: true, isPeriodicCatchAllOnly: true })
     })
 
-    it('computes sweep ranges for targeted, backfill, and auto-sync modes', () => {
+    it('computes sweep ranges for targeted, backfill, default cron, and disabled/empty inputs', () => {
       const race = makeCandidateRace({
         startTime: new Date('2026-06-01T14:00:00.000Z'),
       })
+      const backfillSince = new Date('2026-05-20T00:00:00.000Z')
+      const backfillCeiling = new Date('2026-06-01T20:00:00.000Z')
+
       expect(
         computeTeamSweepRange({
           shouldRunTeamSweep: true,
@@ -228,6 +361,52 @@ describe('results-sync/sync-planner', () => {
         sweepStart: new Date(race.startTime.getTime() - 30 * MIN),
         sweepEnd: new Date(race.startTime.getTime() + 60 * MIN),
       })
+
+      expect(
+        computeTeamSweepRange({
+          shouldRunTeamSweep: true,
+          registeredTeamsCount: 1,
+          activeRaces: [race],
+          isTargetedEvent: false,
+          isBackfill: true,
+          since: backfillSince,
+          queryCeilingDate: backfillCeiling,
+          lookbackHours: null,
+          now,
+        })
+      ).toEqual({
+        sweepStart: backfillSince,
+        sweepEnd: backfillCeiling,
+      })
+
+      expect(
+        computeTeamSweepRange({
+          shouldRunTeamSweep: true,
+          registeredTeamsCount: 1,
+          activeRaces: [race],
+          isTargetedEvent: false,
+          isBackfill: false,
+          queryCeilingDate: now,
+          lookbackHours: 24,
+          now,
+        })
+      ).toEqual({
+        sweepStart: new Date(race.startTime.getTime() - 30 * MIN),
+        sweepEnd: now,
+      })
+
+      expect(
+        computeTeamSweepRange({
+          shouldRunTeamSweep: false,
+          registeredTeamsCount: 1,
+          activeRaces: [race],
+          isTargetedEvent: false,
+          isBackfill: false,
+          queryCeilingDate: now,
+          lookbackHours: 24,
+          now,
+        })
+      ).toBeNull()
 
       expect(
         computeTeamSweepRange({
@@ -322,6 +501,8 @@ describe('results-sync/sync-planner', () => {
       })
 
       expect(result.map((item) => item.subsessionId)).toEqual([1, 3])
+      expect(result[0].preMatchedRace?.id).toBe('race-active')
+      expect(result[1].preMatchedRace).toBeNull()
     })
   })
 
@@ -346,6 +527,64 @@ describe('results-sync/sync-planner', () => {
         statusChanged: false,
         shouldSetSyncedAt: false,
         shouldRefreshOutcomes: false,
+      })
+    })
+
+    it('handles partial assigned teams, placeholder teams, pre-threshold boundaries, and already-COMPLETE races', () => {
+      const twoTeamRace = makeCandidateRace({
+        endTime,
+        registrations: [
+          { userId: 'u-1', team: { id: 't-1', iracingTeamId: -330963 } },
+          { userId: 'u-2', team: { id: 't-2', iracingTeamId: -330964 } },
+          { userId: 'u-3', team: { id: 't-manual', iracingTeamId: -111 } }, // non-registered placeholder
+        ],
+      })
+
+      // Partial assigned teams before 90m stays PENDING
+      expect(
+        computeActiveRaceStatusTransition({
+          race: twoTeamRace,
+          matchedTeamIdsForRace: new Set([-330963]),
+          registeredTeamIds: new Set([-330963, -330964]),
+          hadFetchError: false,
+          now: new Date(endTime.getTime() + 89 * MIN),
+        }).nextStatus
+      ).toBe(ResultsSyncStatus.PENDING)
+
+      // Matching both real teams completes even though non-registered placeholder is unmatched
+      expect(
+        computeActiveRaceStatusTransition({
+          race: twoTeamRace,
+          matchedTeamIdsForRace: new Set([-330963, -330964]),
+          registeredTeamIds: new Set([-330963, -330964]),
+          hadFetchError: false,
+          now: new Date(endTime.getTime() + 5 * MIN),
+        }).nextStatus
+      ).toBe(ResultsSyncStatus.COMPLETE)
+
+      // 23h59m with zero matches stays PENDING
+      expect(
+        computeActiveRaceStatusTransition({
+          race: baseRace,
+          registeredTeamIds: new Set([-330963]),
+          hadFetchError: false,
+          now: new Date(endTime.getTime() + 24 * HOUR - MIN),
+        }).nextStatus
+      ).toBe(ResultsSyncStatus.PENDING)
+
+      // Already-COMPLETE race past 24h stays COMPLETE with no status change
+      expect(
+        computeActiveRaceStatusTransition({
+          race: makeCandidateRace({ endTime, resultsSyncStatus: ResultsSyncStatus.COMPLETE }),
+          registeredTeamIds: new Set([-330963]),
+          hadFetchError: false,
+          now: new Date(endTime.getTime() + 25 * HOUR),
+        })
+      ).toEqual({
+        nextStatus: ResultsSyncStatus.COMPLETE,
+        statusChanged: false,
+        shouldSetSyncedAt: false,
+        shouldRefreshOutcomes: true,
       })
     })
 
@@ -399,7 +638,7 @@ describe('results-sync/sync-planner', () => {
           races: [
             {
               id: 'r-other',
-              startTime: new Date(),
+              startTime: new Date('2026-06-01T18:00:00.000Z'),
               registrations: [{ userId: 'u-2', user: { iracingCustomerId: 102 } }],
             },
           ],
@@ -418,7 +657,7 @@ describe('results-sync/sync-planner', () => {
       ).toEqual([101, 102, 103])
     })
 
-    it('builds lookup maps combining users, team members, and car class display names', () => {
+    it('builds lookup maps combining users, team members, car class IDs, and display names', () => {
       const maps = buildSyncLookupMaps({
         registeredTeams: [{ id: 't-1', iracingTeamId: -330963, name: 'SRG' }],
         enrolledUsers: [{ id: 'u-1', name: ' Alice ', iracingCustomerId: 101 }],
@@ -432,12 +671,29 @@ describe('results-sync/sync-planner', () => {
       expect(maps.userIdByCustId.get(101)).toBe('u-1')
       expect(maps.userNameByCustId.get(101)).toBe('Alice')
       expect(Array.from(maps.srgCustIds).sort()).toEqual([101, 202])
+      expect(maps.carClassIdByExternalId.get(2708)).toBe('cc-1')
       expect(maps.carClassDisplayNameByExternalId.get(2708)).toBe('GT3 Pro')
     })
   })
 
   describe('normalizeUpsertRaceResultFields and resolveUpsertWriteFields', () => {
-    it('accepts negative team IDs, rejects 0, prefers event.durationMins, and preserves 0-lap drivers', () => {
+    it('validates subsessionId, iracingTeamId, startTime, and isValidExternalCarClassId boundaries', () => {
+      for (const badId of [0, -1, 1.5]) {
+        expect(() =>
+          normalizeUpsertRaceResultFields({
+            subsession: makeSubsession({ subsessionId: badId }),
+            teamEntry: makeTeamEntry(),
+          })
+        ).toThrow(`Invalid subsessionId: ${badId}`)
+      }
+
+      expect(() =>
+        normalizeUpsertRaceResultFields({
+          subsession: makeSubsession({ startTime: 'not-a-date' }),
+          teamEntry: makeTeamEntry(),
+        })
+      ).toThrow('Invalid subsession startTime: not-a-date')
+
       expect(() =>
         normalizeUpsertRaceResultFields({
           subsession: makeSubsession(),
@@ -445,6 +701,27 @@ describe('results-sync/sync-planner', () => {
         })
       ).toThrow('Invalid iracingTeamId: 0')
 
+      expect(
+        normalizeUpsertRaceResultFields({
+          subsession: makeSubsession(),
+          teamEntry: makeTeamEntry({ carClassId: 0 }),
+        }).isValidExternalCarClassId
+      ).toBe(false)
+      expect(
+        normalizeUpsertRaceResultFields({
+          subsession: makeSubsession(),
+          teamEntry: makeTeamEntry({ carClassId: MAX_PG_INT32 }),
+        }).isValidExternalCarClassId
+      ).toBe(true)
+      expect(
+        normalizeUpsertRaceResultFields({
+          subsession: makeSubsession(),
+          teamEntry: makeTeamEntry({ carClassId: MAX_PG_INT32 + 1 }),
+        }).isValidExternalCarClassId
+      ).toBe(false)
+    })
+
+    it('accepts negative team IDs, prefers event.durationMins, and preserves 0-lap drivers', () => {
       const normalized = normalizeUpsertRaceResultFields({
         subsession: makeSubsession({ raceDurationMins: 160 }),
         teamEntry: makeTeamEntry({
@@ -470,25 +747,27 @@ describe('results-sync/sync-planner', () => {
       ).toEqual([])
     })
 
-    it('writes source only on create, preserves eventName & splitCount on update, and distinguishes explicit null vs undefined FKs', () => {
+    it('writes source only on create, handles existing null vs update, and distinguishes explicit null vs undefined FKs', () => {
       const subsession = makeSubsession({ splitCount: null })
       const teamEntry = makeTeamEntry()
       const normalized = normalizeUpsertRaceResultFields({ subsession, teamEntry })
+
+      const existing = {
+        id: 'rr-1',
+        raceId: 'existing-race',
+        eventId: 'existing-event',
+        teamId: 'existing-team',
+        carClassId: 'existing-cc',
+        eventName: 'Linked Event Name',
+        splitCount: 8,
+        source: RaceResultSource.ADMIN_IMPORT,
+      }
 
       const fields = resolveUpsertWriteFields({
         normalized,
         subsession,
         teamEntry,
-        existing: {
-          id: 'rr-1',
-          raceId: 'existing-race',
-          eventId: 'existing-event',
-          teamId: 'existing-team',
-          carClassId: 'existing-cc',
-          eventName: 'Linked Event Name',
-          splitCount: 8,
-          source: RaceResultSource.ADMIN_IMPORT,
-        },
+        existing,
         race: null, // explicit null clears raceId
         event: undefined, // omitted preserves existing eventId
         resolvedTeamId: 'existing-team',
@@ -502,6 +781,37 @@ describe('results-sync/sync-planner', () => {
       expect(fields.update.splitCount).toBe(8)
       expect(fields.update.raceId).toBeNull()
       expect(fields.update.eventId).toBe('existing-event')
+
+      const overrideFields = resolveUpsertWriteFields({
+        normalized,
+        subsession: makeSubsession({ splitCount: 12 }),
+        teamEntry,
+        existing,
+        race: undefined, // omitted preserves existing raceId
+        event: null, // explicit null clears eventId
+        resolvedTeamId: 'existing-team',
+        resolvedCarClassId: 'existing-cc',
+        source: RaceResultSource.AUTO_SYNC,
+      })
+      expect(overrideFields.update.splitCount).toBe(12)
+      expect(overrideFields.update.raceId).toBe('existing-race')
+      expect(overrideFields.update.eventId).toBeNull()
+
+      const createFields = resolveUpsertWriteFields({
+        normalized,
+        subsession: makeSubsession({ splitCount: 5 }),
+        teamEntry,
+        existing: null,
+        race: { id: 'new-race' },
+        event: { id: 'new-event', name: 'New Event' },
+        resolvedTeamId: 'new-team',
+        resolvedCarClassId: 'new-cc',
+        source: RaceResultSource.AUTO_SYNC,
+      })
+      expect(createFields.create.source).toBe(RaceResultSource.AUTO_SYNC)
+      expect(createFields.create.raceId).toBe('new-race')
+      expect(createFields.create.eventId).toBe('new-event')
+      expect(createFields.create.splitCount).toBe(5)
     })
   })
 

@@ -112,11 +112,14 @@ describe('results-sync/matching', () => {
       )
     })
 
-    it('matches exact names, distinctive subsets, and track + config combinations', () => {
+    it('matches exact names (including generic-only), forward/reverse distinctive subsets, and track + config combinations', () => {
+      expect(doesTrackMatch('Road Course', 'Road Course')).toBe(true)
       expect(doesTrackMatch('Circuit de Spa-Francorchamps', 'Spa')).toBe(true)
+      expect(doesTrackMatch('Spa', 'Circuit de Spa-Francorchamps')).toBe(true)
       expect(
         doesTrackMatch('Daytona International Speedway', 'Daytona Road Course', 'Road Course')
       ).toBe(true)
+      expect(doesTrackMatch('Road Course', 'Daytona Road Course')).toBe(false)
       expect(doesTrackMatch('Road Atlanta', 'Road Course')).toBe(false)
       expect(doesTrackMatch('', 'Spa')).toBe(false)
       expect(doesTrackMatch('Monza', 'Silverstone')).toBe(false)
@@ -159,6 +162,12 @@ describe('results-sync/matching', () => {
       expect(isClosestRaceInEvent(r2, subMs, [r1, r2, r3])).toBe(true)
       expect(isClosestRaceInEvent(r1, subMs, [r1, r2, r3])).toBe(false)
       expect(isClosestRaceInEvent(r3, subMs, [r1, r2, r3])).toBe(false)
+
+      // Midpoint tie with distinct startTimes prefers earlier startTime even if id sorts later
+      const early = { id: 'race-z', startTime: new Date('2026-06-01T14:00:00.000Z') }
+      const late = { id: 'race-a', startTime: new Date('2026-06-01T15:00:00.000Z') }
+      expect(isClosestRaceInEvent(early, subMs, [early, late])).toBe(true)
+      expect(isClosestRaceInEvent(late, subMs, [early, late])).toBe(false)
     })
   })
 
@@ -337,7 +346,15 @@ describe('results-sync/matching', () => {
     const registeredTeamsByIracingId = new Map([[-330963, team]])
     const srgCustIds = new Set([101, 102])
 
-    it('filterPass1TeamEntries keeps synced teams or qualifying (>= 2 SRG) non-synced entries', () => {
+    it('filterPass1TeamEntries keeps synced teams or qualifying (>= 2 SRG) non-synced entries and skips non-team events', () => {
+      expect(
+        filterPass1TeamEntries(
+          makeSubsession({ isTeamEvent: false, teamEntries: [makeTeamEntry()] }),
+          registeredTeamsByIracingId,
+          srgCustIds
+        )
+      ).toEqual([])
+
       const sub = makeSubsession({
         teamEntries: [
           makeTeamEntry({
@@ -374,9 +391,9 @@ describe('results-sync/matching', () => {
       expect(res[1].qualification.countsForParticipation).toBe(true)
     })
 
-    it('selectPass2CandidateSubsessionIds deduplicates and filters by series/season/track/window/closest', () => {
+    it('selectPass2CandidateSubsessionIds deduplicates across driver searches and filters synced/manual summaries', () => {
       const raceStart = new Date('2026-06-01T14:00:00.000Z')
-      const race = {
+      const syncedRace = {
         id: 'race-1',
         startTime: raceStart,
         event: {
@@ -393,29 +410,128 @@ describe('results-sync/matching', () => {
         { id: 'race-2', startTime: new Date('2026-06-01T15:00:00.000Z') },
       ]
 
-      const ids = selectPass2CandidateSubsessionIds({
+      const syncedIds = selectPass2CandidateSubsessionIds({
         driverSearches: [
           {
             summaries: [
               makeSummary({ subsessionId: 1 }),
-              makeSummary({ subsessionId: 1 }), // duplicate
               makeSummary({ subsessionId: 2, seriesId: 99 }), // wrong series
               makeSummary({ subsessionId: 3, seasonId: 999 }), // wrong season
               makeSummary({ subsessionId: 4, startTime: '2026-06-01T14:40:00.000Z' }), // closer to race-2
               makeSummary({ subsessionId: 5, startTime: '2026-06-01T13:00:00.000Z' }), // outside window
+              makeSummary({ subsessionId: 6, startTime: 'not-a-date' }), // invalid timestamp
+            ],
+          },
+          {
+            summaries: [
+              makeSummary({ subsessionId: 1 }), // cross-driver duplicate
+              makeSummary({ subsessionId: 7 }),
             ],
           },
         ],
-        race,
+        race: syncedRace,
         eventRaces,
         windowStartMs: raceStart.getTime() - 30 * 60_000,
         windowEndMs: raceStart.getTime() + 60 * 60_000,
       })
 
-      expect(ids).toEqual([1])
+      expect(syncedIds).toEqual([1, 7])
+
+      const manualRace = {
+        id: 'race-manual',
+        startTime: raceStart,
+        event: {
+          id: 'event-manual',
+          name: 'Manual Spa',
+          track: 'Spa',
+          seriesId: null,
+          seasonId: null,
+          durationMins: 160,
+        },
+      }
+      const manualIds = selectPass2CandidateSubsessionIds({
+        driverSearches: [
+          {
+            summaries: [
+              makeSummary({ subsessionId: 10, trackName: 'Circuit de Spa-Francorchamps' }),
+              makeSummary({ subsessionId: 11, trackName: 'Monza' }),
+            ],
+          },
+        ],
+        race: manualRace,
+        eventRaces: [{ id: 'race-manual', startTime: raceStart }],
+        windowStartMs: raceStart.getTime() - 30 * 60_000,
+        windowEndMs: raceStart.getTime() + 60 * 60_000,
+      })
+
+      expect(manualIds).toEqual([10])
     })
 
-    it('passesPass2EventGuard and filterPass2SubsessionEntries keep team & solo matches separately', () => {
+    it('passesPass2EventGuard covers manual and synced branches with negative cases', () => {
+      const raceStart = new Date('2026-06-01T14:00:00.000Z')
+      const eventRaces = [{ id: 'race-1', startTime: raceStart }]
+      const syncedRace = {
+        id: 'race-1',
+        startTime: raceStart,
+        event: {
+          id: 'event-1',
+          name: 'IMSA',
+          track: 'Spa',
+          seriesId: 10,
+          seasonId: 500,
+          durationMins: 160,
+        },
+      }
+      const manualRace = {
+        id: 'race-1',
+        startTime: raceStart,
+        event: {
+          id: 'event-1',
+          name: 'Manual Spa',
+          track: 'Spa',
+          seriesId: null,
+          seasonId: null,
+          durationMins: 160,
+        },
+      }
+
+      expect(
+        passesPass2EventGuard({ subsession: makeSubsession(), race: syncedRace, eventRaces })
+      ).toBe(true)
+      expect(
+        passesPass2EventGuard({
+          subsession: makeSubsession({ seriesId: 99 }),
+          race: syncedRace,
+          eventRaces,
+        })
+      ).toBe(false)
+      expect(
+        passesPass2EventGuard({
+          subsession: makeSubsession({ seasonId: 999 }),
+          race: syncedRace,
+          eventRaces,
+        })
+      ).toBe(false)
+      expect(
+        passesPass2EventGuard({
+          subsession: makeSubsession({ startTime: 'not-a-date' }),
+          race: syncedRace,
+          eventRaces,
+        })
+      ).toBe(false)
+      expect(
+        passesPass2EventGuard({ subsession: makeSubsession(), race: manualRace, eventRaces })
+      ).toBe(true)
+      expect(
+        passesPass2EventGuard({
+          subsession: makeSubsession({ raceDurationMins: 30 }),
+          race: manualRace,
+          eventRaces,
+        })
+      ).toBe(false)
+    })
+
+    it('filterPass2SubsessionEntries keeps team & solo matches with metadata and handles null/guard-fail/non-team/missing soloEntries', () => {
       const raceStart = new Date('2026-06-01T14:00:00.000Z')
       const race = {
         id: 'race-1',
@@ -432,7 +548,7 @@ describe('results-sync/matching', () => {
       const eventRaces = [{ id: 'race-1', startTime: raceStart }]
       const sub = makeSubsession({
         teamEntries: [
-          makeTeamEntry({ iracingTeamId: -330963 }), // registered team
+          makeTeamEntry({ iracingTeamId: -330963 }), // registered team with 2 SRG drivers
           makeTeamEntry({
             iracingTeamId: -444444,
             driverResults: [
@@ -454,8 +570,6 @@ describe('results-sync/matching', () => {
         ],
       })
 
-      expect(passesPass2EventGuard({ subsession: sub, race, eventRaces })).toBe(true)
-
       const filtered = filterPass2SubsessionEntries({
         subsession: sub,
         race,
@@ -468,7 +582,71 @@ describe('results-sync/matching', () => {
       expect(filtered.matchedTeamEntries.map((e) => e.teamEntry.iracingTeamId)).toEqual([
         -330963, -444444,
       ])
+      expect(filtered.matchedTeamEntries[0].matchedTeam?.id).toBe('team-1')
+      expect(filtered.matchedTeamEntries[0].qualification).toEqual({
+        countsForParticipation: true,
+        qualificationReason: ParticipationQualification.QUALIFIED,
+      })
+      expect(filtered.matchedTeamEntries[1].matchedTeam).toBeNull()
+      expect(filtered.matchedTeamEntries[1].qualification).toEqual({
+        countsForParticipation: false,
+        qualificationReason: ParticipationQualification.INSUFFICIENT_SRG_DRIVERS,
+      })
       expect(filtered.matchedSoloEntries.map((e) => e.iracingTeamId)).toEqual([201])
+
+      expect(
+        filterPass2SubsessionEntries({
+          subsession: null,
+          race,
+          eventRaces,
+          registeredTeamsByIracingId,
+          registeredEventCustIdSet: new Set([201]),
+          srgCustIds,
+        })
+      ).toEqual({ matchedTeamEntries: [], matchedSoloEntries: [] })
+
+      expect(
+        filterPass2SubsessionEntries({
+          subsession: makeSubsession({
+            seriesId: 99,
+            teamEntries: [makeTeamEntry()],
+            soloEntries: [makeTeamEntry({ iracingTeamId: 201 })],
+          }),
+          race,
+          eventRaces,
+          registeredTeamsByIracingId,
+          registeredEventCustIdSet: new Set([201]),
+          srgCustIds,
+        })
+      ).toEqual({ matchedTeamEntries: [], matchedSoloEntries: [] })
+
+      const nonTeam = filterPass2SubsessionEntries({
+        subsession: makeSubsession({
+          isTeamEvent: false,
+          teamEntries: [makeTeamEntry()],
+          soloEntries: [makeTeamEntry({ iracingTeamId: 201 })],
+        }),
+        race,
+        eventRaces,
+        registeredTeamsByIracingId,
+        registeredEventCustIdSet: new Set([201]),
+        srgCustIds,
+      })
+      expect(nonTeam.matchedTeamEntries).toEqual([])
+      expect(nonTeam.matchedSoloEntries.map((e) => e.iracingTeamId)).toEqual([201])
+
+      const subWithoutSolo: Partial<IRacingSubsessionResult> & IRacingSubsessionResult =
+        makeSubsession()
+      delete (subWithoutSolo as { soloEntries?: IRacingTeamResultEntry[] }).soloEntries
+      const withoutSolo = filterPass2SubsessionEntries({
+        subsession: subWithoutSolo,
+        race,
+        eventRaces,
+        registeredTeamsByIracingId,
+        registeredEventCustIdSet: new Set([201]),
+        srgCustIds,
+      })
+      expect(withoutSolo).toEqual({ matchedTeamEntries: [], matchedSoloEntries: [] })
     })
   })
 })
