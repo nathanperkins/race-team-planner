@@ -1,18 +1,10 @@
 import { expect } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
+import { SEED_IDS } from '@/prisma/seed/ids'
 
 const { Given, When, Then } = createBdd()
 
-const SEEDED_USER_IDS: Record<string, string> = {
-  alice: 'user_alice',
-  bob: 'user_bob',
-  charlie: 'user_charlie',
-  david: 'user_david',
-  emma: 'user_emma',
-  frank: 'user_frank',
-  grace: 'user_grace',
-  henry: 'user_henry',
-}
+const SEEDED_USER_IDS: Record<string, string> = SEED_IDS.users
 
 function resolveSeededUserId(displayName: string): string {
   const userId = SEEDED_USER_IDS[displayName.trim().toLowerCase()]

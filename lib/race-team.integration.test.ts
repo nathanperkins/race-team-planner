@@ -18,6 +18,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { PrismaClient } from '@/lib/generated/prisma/client'
 import { UserRole } from '@/lib/generated/prisma/enums'
 import { createTestPrisma, truncateAll } from '@/lib/test-db'
+import {
+  createCarClass,
+  createEvent,
+  createRace,
+  createTeam,
+  createUser,
+} from '@/prisma/seed/factories'
 
 const prismaHolder = vi.hoisted(() => ({
   client: null as PrismaClient | null,
@@ -83,53 +90,69 @@ function mockFetchSuccess(json: unknown = {}, status = 200) {
 }
 
 async function seedBaseFixtures() {
-  const admin = await testPrisma.user.create({
-    data: { email: 'admin@test.com', name: 'Test Admin', role: UserRole.ADMIN },
-  })
-  const alice = await testPrisma.user.create({
-    data: { email: 'alice@test.com', name: 'Alice', role: UserRole.USER },
-  })
-  const bob = await testPrisma.user.create({
-    data: { email: 'bob@test.com', name: 'Bob', role: UserRole.USER },
-  })
-  const charlie = await testPrisma.user.create({
-    data: { email: 'charlie@test.com', name: 'Charlie', role: UserRole.USER },
-  })
+  const [admin, alice, bob, charlie] = await Promise.all([
+    createUser(testPrisma, {
+      email: 'admin@test.com',
+      name: 'Test Admin',
+      iracingName: null,
+      iracingCustomerId: null,
+      role: UserRole.ADMIN,
+    }),
+    createUser(testPrisma, {
+      email: 'alice@test.com',
+      name: 'Alice',
+      iracingName: null,
+      iracingCustomerId: null,
+      role: UserRole.USER,
+    }),
+    createUser(testPrisma, {
+      email: 'bob@test.com',
+      name: 'Bob',
+      iracingName: null,
+      iracingCustomerId: null,
+      role: UserRole.USER,
+    }),
+    createUser(testPrisma, {
+      email: 'charlie@test.com',
+      name: 'Charlie',
+      iracingName: null,
+      iracingCustomerId: null,
+      role: UserRole.USER,
+    }),
+  ])
 
   const [gt3, gtp] = await Promise.all([
-    testPrisma.carClass.create({ data: { externalId: 101, name: 'GT3 Class', shortName: 'GT3' } }),
-    testPrisma.carClass.create({ data: { externalId: 102, name: 'IMSA GTP', shortName: 'GTP' } }),
+    createCarClass(testPrisma, { externalId: 101, name: 'GT3 Class', shortName: 'GT3' }),
+    createCarClass(testPrisma, { externalId: 102, name: 'IMSA GTP', shortName: 'GTP' }),
   ])
 
   const [teamAlpha, teamBeta] = await Promise.all([
-    testPrisma.team.create({ data: { name: 'Team Alpha', iracingTeamId: -1001 } }),
-    testPrisma.team.create({ data: { name: 'Team Beta', iracingTeamId: -1002 } }),
+    createTeam(testPrisma, { name: 'Team Alpha', iracingTeamId: -1001 }),
+    createTeam(testPrisma, { name: 'Team Beta', iracingTeamId: -1002 }),
   ])
 
-  const event = await testPrisma.event.create({
-    data: {
-      name: 'Daytona 24',
-      track: 'Daytona International Speedway',
-      trackConfig: 'Road Course',
-      startTime: new Date('2027-07-11T12:00:00Z'),
-      endTime: new Date('2027-07-13T00:00:00Z'),
-      customCarClasses: [],
-      carClasses: { connect: [{ id: gt3.id }, { id: gtp.id }] },
-      races: {
-        create: [
-          {
-            startTime: new Date('2027-07-11T12:00:00Z'),
-            endTime: new Date('2027-07-12T12:00:00Z'),
-          },
-          {
-            startTime: new Date('2027-07-12T00:00:00Z'),
-            endTime: new Date('2027-07-13T00:00:00Z'),
-          },
-        ],
-      },
-    },
-    include: { races: { orderBy: { startTime: 'asc' } } },
+  const event = await createEvent(testPrisma, {
+    name: 'Daytona 24',
+    track: 'Daytona International Speedway',
+    trackConfig: 'Road Course',
+    startTime: new Date('2027-07-11T12:00:00Z'),
+    endTime: new Date('2027-07-13T00:00:00Z'),
+    customCarClasses: [],
+    carClassIds: [gt3.id, gtp.id],
   })
+
+  const [race1, race2] = await Promise.all([
+    createRace(testPrisma, {
+      eventId: event.id,
+      startTime: new Date('2027-07-11T12:00:00Z'),
+      endTime: new Date('2027-07-12T12:00:00Z'),
+    }),
+    createRace(testPrisma, {
+      eventId: event.id,
+      startTime: new Date('2027-07-12T00:00:00Z'),
+      endTime: new Date('2027-07-13T00:00:00Z'),
+    }),
+  ])
 
   mockAuth.mockResolvedValue({
     user: { id: admin.id, name: admin.name, role: UserRole.ADMIN },
@@ -145,8 +168,8 @@ async function seedBaseFixtures() {
     teamAlpha,
     teamBeta,
     event,
-    race1: event.races[0],
-    race2: event.races[1],
+    race1,
+    race2,
   }
 }
 

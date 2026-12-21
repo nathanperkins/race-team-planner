@@ -21,6 +21,18 @@ import {
   UserRole,
 } from '@/lib/generated/prisma/enums'
 import { createTestPrisma, truncateAll } from '@/lib/test-db'
+import {
+  type RaceResultFactoryInput,
+  buildRaceResultCreateInput,
+  createCarClass,
+  createEvent,
+  createRace,
+  createRaceResultDriver,
+  createRegistration,
+  createTeam,
+  createTeamMember,
+  createUser,
+} from '@/prisma/seed/factories'
 
 let testPrisma: PrismaClient
 
@@ -37,29 +49,33 @@ afterAll(async () => {
 })
 
 function makeRaceResultData(
-  overrides: Partial<Prisma.RaceResultUncheckedCreateInput> = {}
+  overrides: RaceResultFactoryInput & Pick<Prisma.RaceResultUncheckedCreateInput, 'drivers'> = {}
 ): Prisma.RaceResultUncheckedCreateInput {
+  const { drivers, ...factoryOverrides } = overrides
   return {
-    subsessionId: 80123456,
-    iracingTeamId: -330963,
-    eventName: '24 Hours of Daytona',
-    seriesName: 'iRacing Special Events',
-    trackName: 'Daytona International Speedway',
-    trackConfig: 'Road Course',
-    carClassName: 'GT3 Class',
-    teamName: 'APEX Racing Blue',
-    startTime: new Date('2026-01-17T13:00:00Z'),
-    raceDurationMins: 1440,
-    finishPosition: 5,
-    finishPositionInClass: 2,
-    carsInClass: 24,
-    carsOverall: 55,
-    strengthOfField: 2850,
-    lapsComplete: 782,
-    incidents: 42,
-    reasonOut: 'Running',
-    reasonOutId: 0,
-    ...overrides,
+    ...buildRaceResultCreateInput({
+      subsessionId: 80123456,
+      iracingTeamId: -330963,
+      eventName: '24 Hours of Daytona',
+      seriesName: 'iRacing Special Events',
+      trackName: 'Daytona International Speedway',
+      trackConfig: 'Road Course',
+      carClassName: 'GT3 Class',
+      teamName: 'APEX Racing Blue',
+      startTime: new Date('2026-01-17T13:00:00Z'),
+      raceDurationMins: 1440,
+      finishPosition: 5,
+      finishPositionInClass: 2,
+      carsInClass: 24,
+      carsOverall: 55,
+      strengthOfField: 2850,
+      lapsComplete: 782,
+      incidents: 42,
+      reasonOut: 'Running',
+      reasonOutId: 0,
+      ...factoryOverrides,
+    }),
+    ...(drivers !== undefined ? { drivers } : {}),
   }
 }
 
@@ -89,24 +105,20 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
       ])
     )
 
-    const event = await testPrisma.event.create({
-      data: {
-        name: 'Watkins Glen 6h',
-        track: 'Watkins Glen International',
-        startTime: new Date('2026-06-20T12:00:00Z'),
-        endTime: new Date('2026-06-20T18:00:00Z'),
-        customCarClasses: [],
-        seriesId: 444,
-        seasonId: 5123,
-      },
+    const event = await createEvent(testPrisma, {
+      name: 'Watkins Glen 6h',
+      track: 'Watkins Glen International',
+      startTime: new Date('2026-06-20T12:00:00Z'),
+      endTime: new Date('2026-06-20T18:00:00Z'),
+      customCarClasses: [],
+      seriesId: 444,
+      seasonId: 5123,
     })
 
-    const race = await testPrisma.race.create({
-      data: {
-        eventId: event.id,
-        startTime: new Date('2026-06-20T12:00:00Z'),
-        endTime: new Date('2026-06-20T18:00:00Z'),
-      },
+    const race = await createRace(testPrisma, {
+      eventId: event.id,
+      startTime: new Date('2026-06-20T12:00:00Z'),
+      endTime: new Date('2026-06-20T18:00:00Z'),
     })
 
     expect(race.resultsSyncStatus).toBe(ResultsSyncStatus.PENDING)
@@ -128,14 +140,21 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     }
 
     // Confirm RaceResult and RaceResultDriver defaults and RaceResultSource enum variants
+    const defaultResultData = makeRaceResultData({
+      eventId: event.id,
+      raceId: race.id,
+      drivers: {
+        create: [{ custId: 123456, displayName: 'Unlinked Driver' }],
+      },
+    })
+    delete defaultResultData.isDisqualified
+    delete defaultResultData.isFinished
+    delete defaultResultData.countsForParticipation
+    delete defaultResultData.qualificationReason
+    delete defaultResultData.source
+
     const result = await testPrisma.raceResult.create({
-      data: makeRaceResultData({
-        eventId: event.id,
-        raceId: race.id,
-        drivers: {
-          create: [{ custId: 123456, displayName: 'Unlinked Driver' }],
-        },
-      }),
+      data: defaultResultData,
       include: { drivers: true },
     })
 
@@ -196,32 +215,26 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     expect((duplicateResultError as Prisma.PrismaClientKnownRequestError).code).toBe('P2002')
 
     // Same custId across two different RaceResults is allowed (multi-timeslot participation)
-    await testPrisma.raceResultDriver.create({
-      data: {
-        raceResultId: firstTeamResult.id,
-        custId: 555111,
-        displayName: 'Driver One',
-        lapsComplete: 120,
-        incidents: 4,
-      },
+    await createRaceResultDriver(testPrisma, {
+      raceResultId: firstTeamResult.id,
+      custId: 555111,
+      displayName: 'Driver One',
+      lapsComplete: 120,
+      incidents: 4,
     })
-    await testPrisma.raceResultDriver.create({
-      data: {
-        raceResultId: secondTimeslotResult.id,
-        custId: 555111,
-        displayName: 'Driver One',
-      },
+    await createRaceResultDriver(testPrisma, {
+      raceResultId: secondTimeslotResult.id,
+      custId: 555111,
+      displayName: 'Driver One',
     })
 
     // Duplicate (raceResultId, custId) must fail with P2002
     let duplicateDriverError: unknown
     try {
-      await testPrisma.raceResultDriver.create({
-        data: {
-          raceResultId: firstTeamResult.id,
-          custId: 555111,
-          displayName: 'Driver One Duplicate',
-        },
+      await createRaceResultDriver(testPrisma, {
+        raceResultId: firstTeamResult.id,
+        custId: 555111,
+        displayName: 'Driver One Duplicate',
       })
     } catch (err) {
       duplicateDriverError = err
@@ -232,39 +245,36 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
   })
 
   it('preserves historical RaceResult and RaceResultDriver rows via onDelete: SetNull when Event, Race, Team, CarClass, or User are deleted', async () => {
-    const user = await testPrisma.user.create({
-      data: {
-        email: 'driver@example.com',
-        name: 'Linked Driver',
-        role: UserRole.USER,
-        iracingCustomerId: 777001,
-      },
+    const user = await createUser(testPrisma, {
+      email: 'driver@example.com',
+      name: 'Linked Driver',
+      role: UserRole.USER,
+      iracingCustomerId: 777001,
     })
-    const team = await testPrisma.team.create({
-      data: { name: 'APEX Racing Blue', iracingTeamId: -330963 },
+    const team = await createTeam(testPrisma, {
+      name: 'APEX Racing Blue',
+      iracingTeamId: -330963,
     })
-    const carClass = await testPrisma.carClass.create({
-      data: { externalId: 2708, name: 'GT3 Class', shortName: 'GT3' },
+    const carClass = await createCarClass(testPrisma, {
+      externalId: 2708,
+      name: 'GT3 Class',
+      shortName: 'GT3',
     })
-    const event = await testPrisma.event.create({
-      data: {
-        externalId: 'ir_444_5123_w1',
-        seriesId: 444,
-        seasonId: 5123,
-        name: '24 Hours of Daytona',
-        track: 'Daytona International Speedway',
-        startTime: new Date('2026-01-17T13:00:00Z'),
-        endTime: new Date('2026-01-18T13:00:00Z'),
-        customCarClasses: [],
-        carClasses: { connect: [{ id: carClass.id }] },
-      },
+    const event = await createEvent(testPrisma, {
+      externalId: 'ir_444_5123_w1',
+      seriesId: 444,
+      seasonId: 5123,
+      name: '24 Hours of Daytona',
+      track: 'Daytona International Speedway',
+      startTime: new Date('2026-01-17T13:00:00Z'),
+      endTime: new Date('2026-01-18T13:00:00Z'),
+      customCarClasses: [],
+      carClassIds: [carClass.id],
     })
-    const race = await testPrisma.race.create({
-      data: {
-        eventId: event.id,
-        startTime: new Date('2026-01-17T13:00:00Z'),
-        endTime: new Date('2026-01-18T13:00:00Z'),
-      },
+    const race = await createRace(testPrisma, {
+      eventId: event.id,
+      startTime: new Date('2026-01-17T13:00:00Z'),
+      endTime: new Date('2026-01-18T13:00:00Z'),
     })
 
     const result = await testPrisma.raceResult.create({
@@ -331,12 +341,10 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
 
     // 5. Delete Event (also create a second RaceResult still tied to a child Race so
     //    we verify Event->Race cascade does NOT delete RaceResult)
-    const secondRace = await testPrisma.race.create({
-      data: {
-        eventId: event.id,
-        startTime: new Date('2026-01-17T17:00:00Z'),
-        endTime: new Date('2026-01-18T17:00:00Z'),
-      },
+    const secondRace = await createRace(testPrisma, {
+      eventId: event.id,
+      startTime: new Date('2026-01-17T17:00:00Z'),
+      endTime: new Date('2026-01-18T17:00:00Z'),
     })
     const secondResult = await testPrisma.raceResult.create({
       data: makeRaceResultData({
@@ -542,14 +550,12 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
 
     const createdByLabel = new Map<string, string>()
     for (const c of cases) {
-      const created = await testPrisma.event.create({
-        data: {
-          ...baseDates,
-          name: c.label,
-          externalId: c.externalId,
-          seriesId: c.initialSeriesId,
-          seasonId: c.initialSeasonId,
-        },
+      const created = await createEvent(testPrisma, {
+        ...baseDates,
+        name: c.label,
+        externalId: c.externalId,
+        seriesId: c.initialSeriesId,
+        seasonId: c.initialSeasonId,
       })
       createdByLabel.set(c.label, created.id)
     }
@@ -601,8 +607,18 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     ])
 
     // Verify default RaceResult qualification fields and all enum variants
+    const qualificationDefaultData = makeRaceResultData({
+      subsessionId: 950001,
+      iracingTeamId: 123456,
+    })
+    delete qualificationDefaultData.isDisqualified
+    delete qualificationDefaultData.isFinished
+    delete qualificationDefaultData.countsForParticipation
+    delete qualificationDefaultData.qualificationReason
+    delete qualificationDefaultData.source
+
     const rr = await testPrisma.raceResult.create({
-      data: makeRaceResultData({ subsessionId: 950001, iracingTeamId: 123456 }),
+      data: qualificationDefaultData,
     })
     expect(rr.countsForParticipation).toBe(true)
     expect(rr.qualificationReason).toBe(ParticipationQualification.QUALIFIED)
@@ -633,34 +649,32 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     expect(sweepLog.source).toBe(SyncSource.RESULTS_SWEEP)
 
     // Verify Registration.resultOutcome defaults to null and accepts all 4 enum variants
-    const user = await testPrisma.user.create({
-      data: { email: 'outcome@example.com', name: 'Outcome Driver', iracingCustomerId: 881001 },
+    const user = await createUser(testPrisma, {
+      email: 'outcome@example.com',
+      name: 'Outcome Driver',
+      iracingCustomerId: 881001,
     })
-    const carClass = await testPrisma.carClass.create({
-      data: { externalId: 2708, name: 'GT3 Class', shortName: 'GT3' },
+    const carClass = await createCarClass(testPrisma, {
+      externalId: 2708,
+      name: 'GT3 Class',
+      shortName: 'GT3',
     })
-    const event = await testPrisma.event.create({
-      data: {
-        name: 'Outcome Event',
-        track: 'Sebring International Raceway',
-        startTime: new Date('2026-06-20T12:00:00Z'),
-        endTime: new Date('2026-06-20T18:00:00Z'),
-        customCarClasses: [],
-      },
+    const event = await createEvent(testPrisma, {
+      name: 'Outcome Event',
+      track: 'Sebring International Raceway',
+      startTime: new Date('2026-06-20T12:00:00Z'),
+      endTime: new Date('2026-06-20T18:00:00Z'),
+      customCarClasses: [],
     })
-    const race = await testPrisma.race.create({
-      data: {
-        eventId: event.id,
-        startTime: new Date('2026-06-20T12:00:00Z'),
-        endTime: new Date('2026-06-20T18:00:00Z'),
-      },
+    const race = await createRace(testPrisma, {
+      eventId: event.id,
+      startTime: new Date('2026-06-20T12:00:00Z'),
+      endTime: new Date('2026-06-20T18:00:00Z'),
     })
-    const reg = await testPrisma.registration.create({
-      data: {
-        userId: user.id,
-        raceId: race.id,
-        carClassId: carClass.id,
-      },
+    const reg = await createRegistration(testPrisma, {
+      userId: user.id,
+      raceId: race.id,
+      carClassId: carClass.id,
     })
     expect(reg.resultOutcome).toBeNull()
 
@@ -711,30 +725,25 @@ describe('RaceResult and RaceResultDriver PostgreSQL schema integration (#339)',
     const teamBackfillSql = migrationSql.match(/UPDATE "Team" t[\s\S]*?;/i)?.[0]
     expect(teamBackfillSql).toBeDefined()
 
-    const tm = await testPrisma.teamMember.create({
-      data: { custId: 881001, displayName: 'Outcome Driver' },
+    const tm = await createTeamMember(testPrisma, {
+      custId: 881001,
+      displayName: 'Outcome Driver',
     })
-    const officialTeam = await testPrisma.team.create({
-      data: {
-        name: 'Official Neg Team',
-        iracingTeamId: -330963,
-        isManualPlaceholder: false,
-        teamMembers: { connect: [{ id: tm.id }] },
-      },
+    const officialTeam = await createTeam(testPrisma, {
+      name: 'Official Neg Team',
+      iracingTeamId: -330963,
+      isManualPlaceholder: false,
+      teamMemberIds: [tm.id],
     })
-    const manualTeam = await testPrisma.team.create({
-      data: {
-        name: 'Manual Placeholder Team',
-        iracingTeamId: -1,
-        isManualPlaceholder: false, // simulate pre-migration default before backfill runs
-      },
+    const manualTeam = await createTeam(testPrisma, {
+      name: 'Manual Placeholder Team',
+      iracingTeamId: -1,
+      isManualPlaceholder: false, // simulate pre-migration default before backfill runs
     })
-    const legacyPosTeam = await testPrisma.team.create({
-      data: {
-        name: 'Legacy Positive Team',
-        iracingTeamId: 12345,
-        isManualPlaceholder: false,
-      },
+    const legacyPosTeam = await createTeam(testPrisma, {
+      name: 'Legacy Positive Team',
+      iracingTeamId: 12345,
+      isManualPlaceholder: false,
     })
 
     await testPrisma.$executeRawUnsafe(teamBackfillSql!)
