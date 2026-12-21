@@ -11,12 +11,21 @@ import {
   updateRegistrationCarClass,
   updateRegistrationRaceTime,
 } from './actions'
+import type { Prisma } from '@/lib/generated/prisma/client'
 import { TeamAssignmentStrategy, UserRole } from '@/lib/generated/prisma/enums'
 import { revalidatePath } from 'next/cache'
 import type * as DiscordModule from '@/lib/discord'
 import { loadRaceAssignmentData } from '@/lib/services/team-notification-service'
 import prisma from '@/lib/prisma'
 import { auth } from '@/lib/auth'
+import { asAuthMock, makeSession } from '@/lib/test-helpers/auth'
+import {
+  type DeepPartial,
+  mockResolvedPartial,
+  mockResolvedPartialOnce,
+  mockResolvedPayload,
+  mockResolvedPayloadOnce,
+} from '@/lib/test-helpers/prisma-mock'
 import {
   createOrUpdateEventThread,
   createOrUpdateTeamThread,
@@ -26,6 +35,149 @@ import {
   sendTeamThreadStrategyLinkNotification,
 } from '@/lib/discord'
 import { buildRegistrationEmbed } from '@/lib/discord-utils'
+
+type RaceWithEventPayload = Prisma.RaceGetPayload<{
+  include: {
+    raceTeams: {
+      include: {
+        team: true
+        carClass: true
+      }
+    }
+    event: {
+      include: {
+        carClasses: true
+      }
+    }
+  }
+}>
+
+type RaceWithNullableEventPayload = Omit<RaceWithEventPayload, 'event'> & {
+  event: RaceWithEventPayload['event'] | null
+}
+
+type RaceListItemPayload = Prisma.RaceGetPayload<{
+  include: {
+    raceTeams: {
+      include: {
+        team: true
+        carClass: true
+      }
+    }
+    registrations: {
+      include: {
+        team: true
+        carClass: true
+        user: {
+          include: {
+            accounts: true
+            racerStats: true
+          }
+        }
+        manualDriver: true
+      }
+    }
+    event: {
+      include: {
+        carClasses: true
+      }
+    }
+  }
+}>
+
+type RegistrationPayload = Prisma.RegistrationGetPayload<{
+  include: {
+    team: true
+    carClass: true
+    manualDriver: true
+    user: {
+      include: {
+        accounts: true
+        racerStats: true
+      }
+    }
+    race: {
+      include: {
+        raceTeams: true
+        event: {
+          include: {
+            carClasses: true
+            races: {
+              include: {
+                registrations: true
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}>
+
+type UserWithAccountsPayload = Prisma.UserGetPayload<{
+  include: {
+    accounts: true
+  }
+}>
+
+type EventWithRacesPayload = Prisma.EventGetPayload<{
+  include: {
+    carClasses: true
+    races: {
+      include: {
+        raceTeams: {
+          include: {
+            team: true
+            carClass: true
+          }
+        }
+        registrations: {
+          include: {
+            team: true
+            carClass: true
+            user: {
+              include: {
+                accounts: true
+                racerStats: true
+              }
+            }
+            manualDriver: true
+          }
+        }
+      }
+    }
+  }
+}>
+
+type RaceTeamDetailPayload = Prisma.RaceTeamGetPayload<{
+  include: {
+    team: true
+    carClass: true
+    race: {
+      include: {
+        event: true
+        registrations: {
+          include: {
+            user: {
+              include: {
+                accounts: true
+              }
+            }
+            manualDriver: true
+          }
+        }
+      }
+    }
+  }
+}>
+
+function mockPrismaImplementation<TArgs, TResult>(
+  mockFn: (args: TArgs) => Promise<unknown>,
+  impl: (args: TArgs) => Promise<DeepPartial<TResult>>
+) {
+  const fn: (args: TArgs) => Promise<unknown> = mockFn
+  return vi.mocked(fn).mockImplementation(impl)
+}
 
 // Mock prisma
 vi.mock('@/lib/prisma', () => {
@@ -110,12 +262,14 @@ vi.mock('@/lib/discord', async (importOriginal) => ({
 
 describe('sendTeamsAssignmentNotification', () => {
   const raceId = 'race-123'
-  const mockSession = {
-    user: { id: 'admin-1', role: 'ADMIN' },
-  }
+  const mockSession = makeSession({
+    user: { id: 'admin-1', role: UserRole.ADMIN, name: null },
+  })
   const raceStartTime = new Date('2024-05-01T20:00:00Z')
 
-  const setupMockRace = (overrides: Record<string, any> = {}) => {
+  const setupMockRace = (
+    overrides: DeepPartial<RaceWithEventPayload> = {}
+  ): DeepPartial<RaceWithEventPayload> => {
     const { event: eventOverrides, ...raceOverrides } = overrides
     return {
       id: raceId,
@@ -133,12 +287,16 @@ describe('sendTeamsAssignmentNotification', () => {
         discordTeamThreads: null,
         carClasses: [{ name: 'GT3' }],
         customCarClasses: [],
-        ...eventOverrides,
+        ...(eventOverrides ?? {}),
       },
     }
   }
 
-  const setupMockRegistration = (id: string, teamId: string | null, teamName?: string) => {
+  const setupMockRegistration = (
+    id: string,
+    teamId: string | null,
+    teamName?: string
+  ): DeepPartial<RegistrationPayload> => {
     return {
       id: `reg-${id}`,
       userId: `user-${id}`,
@@ -155,18 +313,18 @@ describe('sendTeamsAssignmentNotification', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(auth).mockResolvedValue(mockSession as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.race.updateMany).mockResolvedValue({ count: 1 } as any)
+    asAuthMock(auth).mockResolvedValue(mockSession)
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartial(prisma.race.update, {})
+    vi.mocked(prisma.race.updateMany).mockResolvedValue({ count: 1 })
     vi.mocked(prisma.event.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.event.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.event.update, {})
     vi.mocked(prisma.race.findFirst).mockResolvedValue(null)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
-    vi.mocked(prisma.team.findMany).mockResolvedValue([
+    mockResolvedPartial(prisma.team.findMany, [
       { id: 'team-1', name: 'Team One' },
       { id: 'team-2', name: 'Team Two' },
-    ] as any)
+    ])
     process.env.NEXTAUTH_URL = 'http://localhost:3000'
     process.env.DISCORD_GUILD_ID = 'guild-123'
     // CRITICAL: Mock fetch to prevent real API calls to Discord
@@ -183,8 +341,8 @@ describe('sendTeamsAssignmentNotification', () => {
     const mockRace = setupMockRace()
     const mockRegistrations = [setupMockRegistration('1', 'team-1', 'Team One')]
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, mockRegistrations)
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-1',
       mainMessageId: 'team-thread-1',
@@ -244,8 +402,8 @@ describe('sendTeamsAssignmentNotification', () => {
       setupMockRegistration('2', 'team-2', 'Team Two'),
     ]
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, mockRegistrations)
 
     vi.mocked(createOrUpdateTeamThread)
       .mockResolvedValueOnce({ threadId: 'team-thread-1', mainMessageId: 'team-thread-1' })
@@ -309,8 +467,8 @@ describe('sendTeamsAssignmentNotification', () => {
     })
     const mockRegistrations = [setupMockRegistration('1', 'team-1', 'Team One')]
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, mockRegistrations)
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'replacement-thread-id',
       mainMessageId: 'replacement-thread-id',
@@ -352,8 +510,8 @@ describe('sendTeamsAssignmentNotification', () => {
     })
     const mockRegistrations = [setupMockRegistration('1', 'team-1', 'Team One')]
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, mockRegistrations)
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-1',
       mainMessageId: 'team-thread-1',
@@ -386,8 +544,8 @@ describe('sendTeamsAssignmentNotification', () => {
     // Second assignment: User 1 moved to Team Two
     const mockRegistrations = [setupMockRegistration('1', 'team-2', 'Team Two')]
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, mockRegistrations)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
 
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
@@ -450,10 +608,10 @@ describe('sendTeamsAssignmentNotification', () => {
       },
     })
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
 
     // Current state: Same team, but both changed to GTE class
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-1',
         teamId: 'team-1',
@@ -470,9 +628,9 @@ describe('sendTeamsAssignmentNotification', () => {
         user: { name: 'Bob', accounts: [], racerStats: [] },
         manualDriver: null,
       },
-    ] as any)
+    ])
 
-    vi.mocked(prisma.team.findMany).mockResolvedValue([{ id: 'team-1', name: 'Team One' }] as any)
+    mockResolvedPartial(prisma.team.findMany, [{ id: 'team-1', name: 'Team One' }])
 
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
@@ -512,8 +670,8 @@ describe('sendTeamsAssignmentNotification', () => {
 
     const mockRegistrations = [setupMockRegistration('1', 'team-1', 'Team One')]
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, mockRegistrations)
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-1',
       mainMessageId: 'team-thread-1',
@@ -535,13 +693,16 @@ describe('sendTeamsAssignmentNotification', () => {
     const unassignedDriver = setupMockRegistration('unassigned', null)
     const assignedDriver = setupMockRegistration('assigned', 'team-1', 'Team One')
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
     // Simulate DB filter: return nothing when teamId filter is applied, full list otherwise.
     // This makes the test fail when the bug is present and pass when it is fixed.
-    vi.mocked(prisma.registration.findMany as any).mockImplementation(async (query: any) => {
-      if (query?.where?.teamId) return []
-      return [assignedDriver, unassignedDriver] as any
-    })
+    mockPrismaImplementation<Prisma.RegistrationFindManyArgs | undefined, RegistrationPayload[]>(
+      prisma.registration.findMany,
+      async (query) => {
+        if (query?.where?.teamId) return []
+        return [assignedDriver, unassignedDriver]
+      }
+    )
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-1',
       mainMessageId: 'team-thread-1',
@@ -601,7 +762,7 @@ describe('sendTeamsAssignmentNotification', () => {
     }
 
     // 11PM: Cobalt team with Alice
-    const reg11PM = {
+    const reg11PM: DeepPartial<RegistrationPayload> = {
       id: 'reg-11pm-1',
       raceId: raceId,
       teamId: 'team-cobalt',
@@ -615,7 +776,7 @@ describe('sendTeamsAssignmentNotification', () => {
     }
 
     // 10AM: Alpha team with Bob (GT3, assigned) + Carol (LMP2, UNASSIGNED)
-    const reg10AMAssigned = {
+    const reg10AMAssigned: DeepPartial<RegistrationPayload> = {
       id: 'reg-10am-1',
       raceId: race10AMId,
       teamId: 'team-alpha',
@@ -627,7 +788,7 @@ describe('sendTeamsAssignmentNotification', () => {
       user: { name: 'Bob', accounts: [], racerStats: [] },
       manualDriver: null,
     }
-    const reg10AMUnassigned = {
+    const reg10AMUnassigned: DeepPartial<RegistrationPayload> = {
       id: 'reg-10am-2',
       raceId: race10AMId,
       teamId: null, // unassigned driver
@@ -641,7 +802,7 @@ describe('sendTeamsAssignmentNotification', () => {
     }
 
     // 6AM: Beta team with Dave
-    const reg6AM = {
+    const reg6AM: DeepPartial<RegistrationPayload> = {
       id: 'reg-6am-1',
       raceId: race6AMId,
       teamId: 'team-beta',
@@ -654,11 +815,14 @@ describe('sendTeamsAssignmentNotification', () => {
       manualDriver: null,
     }
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.race.findMany).mockResolvedValue([sibling10AM, sibling6AM] as any)
-    vi.mocked(prisma.registration.findMany)
-      .mockResolvedValueOnce([reg11PM] as any)
-      .mockResolvedValueOnce([reg10AMAssigned, reg10AMUnassigned, reg6AM] as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [sibling10AM, sibling6AM])
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [reg11PM])
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      reg10AMAssigned,
+      reg10AMUnassigned,
+      reg6AM,
+    ])
 
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'cobalt-thread',
@@ -706,20 +870,23 @@ describe('sendTeamsAssignmentNotification', () => {
   it('includes an empty timeslot for sibling races that have not yet had teams assigned', async () => {
     const siblingStartTime = new Date('2026-02-12T20:00:00Z') // a second timeslot
     const mockRace = setupMockRace({ teamsAssigned: true })
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       setupMockRegistration('1', 'team-1', 'Team One'),
-    ] as any)
-    vi.mocked(prisma.race.findMany as any).mockImplementation(async (query: any) => {
-      if (query?.where?.teamsAssigned === true) return []
-      return [
-        {
-          id: 'sibling-race-1',
-          startTime: siblingStartTime,
-          teamsAssigned: false,
-        },
-      ] as any
-    })
+    ])
+    mockPrismaImplementation<Prisma.RaceFindManyArgs | undefined, RaceListItemPayload[]>(
+      prisma.race.findMany,
+      async (query) => {
+        if (query?.where?.teamsAssigned === true) return []
+        return [
+          {
+            id: 'sibling-race-1',
+            startTime: siblingStartTime,
+            teamsAssigned: false,
+          },
+        ]
+      }
+    )
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-1',
       mainMessageId: 'team-thread-1',
@@ -747,8 +914,8 @@ describe('sendTeamsAssignmentNotification', () => {
     const mockRace = setupMockRace() // discordTeamsSnapshot: null → isFirstAssignment=true
     const mockRegistrations = [setupMockRegistration('1', null)] // Unassigned
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, mockRegistrations)
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-id',
@@ -782,8 +949,8 @@ describe('sendTeamsAssignmentNotification', () => {
     // Current state: identical to snapshot — no changes
     const mockRegistrations = [setupMockRegistration('1', 'team-1', 'Team One')]
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, mockRegistrations)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-1',
@@ -817,8 +984,8 @@ describe('sendTeamsAssignmentNotification', () => {
     // Current state: User 1 is now unassigned (no teams have any members)
     const mockRegistrations = [setupMockRegistration('1', null)]
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue(mockRegistrations as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, mockRegistrations)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-1',
@@ -870,16 +1037,16 @@ describe('sendTeamsAssignmentNotification', () => {
       },
     })
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
     // User 1 dropped from the 5 PM race
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
       {
         id: 'race-10am',
         startTime: tenAm,
         teamsAssigned: false,
       },
-    ] as any)
+    ])
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-5pm',
       mainMessageId: 'team-thread-5pm',
@@ -924,7 +1091,7 @@ describe('sendTeamsAssignmentNotification', () => {
       },
     })
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
@@ -967,7 +1134,7 @@ describe('sendTeamsAssignmentNotification', () => {
       },
     })
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue(null)
@@ -995,7 +1162,7 @@ describe('sendTeamsAssignmentNotification', () => {
 describe('loadRaceAssignmentData', () => {
   const raceId = 'race-123'
 
-  const mockRace = {
+  const mockRace: DeepPartial<RaceWithEventPayload> = {
     id: raceId,
     startTime: new Date('2024-05-01T20:00:00Z'),
     teamsAssigned: false,
@@ -1014,13 +1181,17 @@ describe('loadRaceAssignmentData', () => {
     },
   }
 
-  const makeSibling = (id: string, teamsAssigned: boolean, startTime = new Date()) => ({
+  const makeSibling = (
+    id: string,
+    teamsAssigned: boolean,
+    startTime = new Date()
+  ): DeepPartial<RaceListItemPayload> => ({
     id,
     startTime,
     teamsAssigned,
   })
 
-  const makeReg = (id: string, siblingRaceId: string) => ({
+  const makeReg = (id: string, siblingRaceId: string): DeepPartial<RegistrationPayload> => ({
     id: `reg-${id}`,
     raceId: siblingRaceId,
     teamId: null,
@@ -1035,7 +1206,7 @@ describe('loadRaceAssignmentData', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
     vi.mocked(prisma.team.findMany).mockResolvedValue([])
     vi.mocked(prisma.race.findFirst).mockResolvedValue(null)
@@ -1048,7 +1219,10 @@ describe('loadRaceAssignmentData', () => {
   })
 
   it('throws when race has no event', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({ ...mockRace, event: null } as any)
+    mockResolvedPayload<RaceWithNullableEventPayload | null>(prisma.race.findUnique, {
+      ...mockRace,
+      event: null,
+    })
     await expect(loadRaceAssignmentData(raceId)).rejects.toThrow('Race not found')
   })
 
@@ -1065,7 +1239,7 @@ describe('loadRaceAssignmentData', () => {
   it('only queries registrations for sibling races that have teams assigned', async () => {
     const assigned = makeSibling('sibling-assigned', true)
     const unassigned = makeSibling('sibling-unassigned', false)
-    vi.mocked(prisma.race.findMany).mockResolvedValue([assigned, unassigned] as any)
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [assigned, unassigned])
 
     await loadRaceAssignmentData(raceId)
 
@@ -1083,16 +1257,15 @@ describe('loadRaceAssignmentData', () => {
   it('groups sibling registrations by raceId matching siblingRaces order', async () => {
     const sibling1 = makeSibling('sibling-1', true, new Date('2024-05-01'))
     const sibling2 = makeSibling('sibling-2', true, new Date('2024-06-01'))
-    vi.mocked(prisma.race.findMany).mockResolvedValue([sibling1, sibling2] as any)
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [sibling1, sibling2])
 
     const siblingRegs = [
       makeReg('a', 'sibling-1'),
       makeReg('b', 'sibling-2'),
       makeReg('c', 'sibling-1'),
     ]
-    vi.mocked(prisma.registration.findMany)
-      .mockResolvedValueOnce([]) // current race registrations
-      .mockResolvedValueOnce(siblingRegs as any) // sibling registrations
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, []) // current race registrations
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, siblingRegs) // sibling registrations
 
     const result = await loadRaceAssignmentData(raceId)
 
@@ -1106,11 +1279,12 @@ describe('loadRaceAssignmentData', () => {
   it('excludes unassigned sibling races from siblingRaceRegistrations', async () => {
     const assigned = makeSibling('sibling-assigned', true)
     const unassigned = makeSibling('sibling-unassigned', false)
-    vi.mocked(prisma.race.findMany).mockResolvedValue([assigned, unassigned] as any)
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [assigned, unassigned])
 
-    vi.mocked(prisma.registration.findMany)
-      .mockResolvedValueOnce([]) // current race
-      .mockResolvedValueOnce([makeReg('a', 'sibling-assigned')] as any) // siblings
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, []) // current race
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      makeReg('a', 'sibling-assigned'),
+    ]) // siblings
 
     const result = await loadRaceAssignmentData(raceId)
 
@@ -1122,13 +1296,13 @@ describe('loadRaceAssignmentData', () => {
   })
 
   it('returns event-level discordTeamsThreadId directly without querying sibling races', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       ...mockRace,
       event: {
         ...mockRace.event,
         discordTeamsThreadId: 'existing-thread-999',
       },
-    } as any)
+    })
 
     const result = await loadRaceAssignmentData(raceId)
 
@@ -1137,7 +1311,7 @@ describe('loadRaceAssignmentData', () => {
   })
 
   it('includes teams referenced in Event.discordTeamThreads for this race or discordTeamsSnapshot in allTeams query even when emptied', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       ...mockRace,
       event: {
         ...mockRace.event,
@@ -1149,7 +1323,7 @@ describe('loadRaceAssignmentData', () => {
       discordTeamsSnapshot: {
         'reg-old': { teamId: 'team-snap-ref', driverName: 'Old Driver', carClassName: 'GT3' },
       },
-    } as any)
+    })
 
     await loadRaceAssignmentData(raceId)
 
@@ -1169,17 +1343,17 @@ describe('loadRaceAssignmentData', () => {
 describe('deleteRegistration notifications', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER', name: 'User One' },
-    } as any)
-    vi.mocked(prisma.team.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'user-1', role: UserRole.USER, name: 'User One' } })
+    )
+    mockResolvedPartial(prisma.team.findMany, [
       { id: 'team-1', name: 'Team One' },
       { id: 'team-2', name: 'Team Two' },
-    ] as any)
+    ])
   })
 
   it('sends notification to shared event thread without inheriting sibling race team threads when the dropped race has no threads (issue #174)', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-cross',
       userId: 'user-1',
       teamId: 'team-1',
@@ -1199,9 +1373,9 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
 
     await deleteRegistration('reg-cross')
 
@@ -1218,7 +1392,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('posts drop notification to event and team thread when user drops from team', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-1',
       userId: 'user-1',
       teamId: 'team-1',
@@ -1236,9 +1410,9 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
 
     await deleteRegistration('reg-1')
 
@@ -1254,7 +1428,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('includes carClassName in drop notification when carClass is present on registration', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-1',
       userId: 'user-1',
       teamId: 'team-1',
@@ -1273,9 +1447,9 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
 
     await deleteRegistration('reg-1')
 
@@ -1299,7 +1473,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('falls back to carClass.name in drop notification when shortName is blank', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-1',
       userId: 'user-1',
       teamId: null,
@@ -1318,9 +1492,9 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
 
     await deleteRegistration('reg-1')
 
@@ -1344,7 +1518,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('includes stillRegisteredCount in drop notification when user has other registrations in the event', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-1',
       userId: 'user-1',
       teamId: 'team-1',
@@ -1381,9 +1555,9 @@ describe('deleteRegistration notifications', () => {
           ],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
 
     await deleteRegistration('reg-1')
 
@@ -1399,7 +1573,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('posts drop notification only to event thread payload with Unassigned source', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-2',
       userId: 'user-1',
       teamId: null,
@@ -1417,9 +1591,9 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
 
     await deleteRegistration('reg-2')
 
@@ -1442,7 +1616,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('updates the main event discussion post when user drops from event', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-3',
       userId: 'user-1',
       teamId: 'team-1',
@@ -1460,10 +1634,10 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
       {
         id: 'race-1',
         startTime: new Date('2099-01-01T10:00:00Z'),
@@ -1483,7 +1657,7 @@ describe('deleteRegistration notifications', () => {
           customCarClasses: [],
         },
       },
-    ] as any)
+    ])
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-1',
@@ -1503,7 +1677,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('updates team discussion posts and preserves team thread URLs and avgSof in event thread when user drops', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-4',
       userId: 'user-1',
       teamId: 'team-1',
@@ -1523,10 +1697,10 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
       {
         id: 'race-1',
         startTime: new Date('2099-01-01T10:00:00Z'),
@@ -1566,7 +1740,7 @@ describe('deleteRegistration notifications', () => {
           customCarClasses: [],
         },
       },
-    ] as any)
+    ])
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-1',
@@ -1624,7 +1798,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('includes unassigned drivers when updating event thread after drop', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-5',
       userId: 'user-1',
       teamId: null,
@@ -1641,10 +1815,10 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
       {
         id: 'race-1',
         startTime: new Date('2099-01-01T10:00:00Z'),
@@ -1689,7 +1863,7 @@ describe('deleteRegistration notifications', () => {
           customCarClasses: [],
         },
       },
-    ] as any)
+    ])
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-1',
@@ -1722,7 +1896,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('passes only the dropped race to refreshAllTeamThreads so sibling timeslots with the same global team ID never overwrite threads (issue #174)', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-6',
       userId: 'user-1',
       teamId: 'team-1',
@@ -1741,9 +1915,9 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
 
     const sharedEvent = {
       id: 'event-1',
@@ -1758,7 +1932,7 @@ describe('deleteRegistration notifications', () => {
       customCarClasses: [],
     }
 
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
       {
         id: 'race-1',
         startTime: new Date('2099-01-01T10:00:00Z'),
@@ -1793,7 +1967,7 @@ describe('deleteRegistration notifications', () => {
         ],
         event: sharedEvent,
       },
-    ] as any)
+    ])
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-1',
@@ -1813,7 +1987,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('removes dropped registrationId from race.discordTeamsSnapshot so subsequent modal saves do not emit duplicate drop notifications (issue #174)', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-dropped-1',
       userId: 'user-1',
       teamId: 'team-1',
@@ -1835,10 +2009,10 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    mockResolvedPartial(prisma.race.update, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
 
     await deleteRegistration('reg-dropped-1')
@@ -1854,7 +2028,7 @@ describe('deleteRegistration notifications', () => {
   })
 
   it('skips prisma.team.findMany when the dropped race has no discordTeamThreads', async () => {
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-no-team-threads',
       userId: 'user-1',
       teamId: null,
@@ -1872,9 +2046,9 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
+    })
+    mockResolvedPartial(prisma.registration.delete, {})
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
 
     await deleteRegistration('reg-no-team-threads')
@@ -1887,7 +2061,7 @@ describe('deleteRegistration notifications', () => {
     let deleteCompleted = false
     let findManyCalledBeforeDelete = false
 
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-7',
       userId: 'user-1',
       teamId: 'team-1',
@@ -1904,38 +2078,44 @@ describe('deleteRegistration notifications', () => {
           races: [],
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.delete as any).mockImplementation(async () => {
+    })
+    mockPrismaImplementation<
+      Prisma.RegistrationDeleteArgs,
+      Prisma.RegistrationGetPayload<Record<string, never>>
+    >(prisma.registration.delete, async () => {
       // Simulate async delete that takes a moment
       await new Promise((resolve) => setTimeout(resolve, 10))
       deleteCompleted = true
-      return {} as any
+      return {}
     })
-    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
-    vi.mocked(prisma.race.findMany as any).mockImplementation(() => {
-      if (!deleteCompleted) findManyCalledBeforeDelete = true
-      return Promise.resolve([
-        {
-          id: 'race-1',
-          startTime: new Date('2099-01-01T10:00:00Z'),
-          endTime: new Date('2099-01-01T12:00:00Z'),
-          eventId: 'event-1',
-          registrations: [],
-          event: {
-            id: 'event-1',
-            name: 'Test Event',
-            track: null,
-            trackConfig: null,
-            tempValue: null,
-            precipChance: null,
-            discordTeamsThreadId: 'event-thread-1',
-            discordTeamThreads: { 'race-1': { 'team-1': 'team-thread-1' } },
-            carClasses: [],
-            customCarClasses: [],
+    vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
+    mockPrismaImplementation<Prisma.RaceFindManyArgs | undefined, RaceListItemPayload[]>(
+      prisma.race.findMany,
+      () => {
+        if (!deleteCompleted) findManyCalledBeforeDelete = true
+        return Promise.resolve([
+          {
+            id: 'race-1',
+            startTime: new Date('2099-01-01T10:00:00Z'),
+            endTime: new Date('2099-01-01T12:00:00Z'),
+            eventId: 'event-1',
+            registrations: [],
+            event: {
+              id: 'event-1',
+              name: 'Test Event',
+              track: 'Test Track',
+              trackConfig: null,
+              tempValue: null,
+              precipChance: null,
+              discordTeamsThreadId: 'event-thread-1',
+              discordTeamThreads: { 'race-1': { 'team-1': 'team-thread-1' } },
+              carClasses: [],
+              customCarClasses: [],
+            },
           },
-        },
-      ]) as any
-    })
+        ])
+      }
+    )
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-1',
@@ -1951,7 +2131,7 @@ describe('deleteRegistration notifications', () => {
     const prevBotToken = process.env.DISCORD_BOT_TOKEN
     process.env.DISCORD_BOT_TOKEN = 'bot-token-435'
     try {
-      vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+      mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
         id: 'reg-drop-435',
         userId: 'user-1',
         teamId: 'team-emptied',
@@ -1975,16 +2155,16 @@ describe('deleteRegistration notifications', () => {
             races: [],
           },
         },
-      } as any)
-      vi.mocked(prisma.registration.delete).mockResolvedValue({} as any)
-      vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined as any)
-      vi.mocked(prisma.team.findMany).mockResolvedValue([
+      })
+      mockResolvedPartial(prisma.registration.delete, {})
+      vi.mocked(postRosterChangeNotifications).mockResolvedValue(undefined)
+      mockResolvedPartial(prisma.team.findMany, [
         { id: 'team-recovered', name: 'Team Recovered', alias: null },
         { id: 'team-emptied', name: 'Team Emptied', alias: null },
         { id: 'team-nonempty', name: 'Team NonEmpty', alias: null },
         { id: 'team-unchanged', name: 'Team Unchanged', alias: null },
-      ] as any)
-      vi.mocked(prisma.race.findMany).mockResolvedValue([
+      ])
+      mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
         {
           id: 'race-1',
           startTime: new Date('2099-01-01T10:00:00Z'),
@@ -2046,7 +2226,7 @@ describe('deleteRegistration notifications', () => {
           event: {
             id: 'event-1',
             name: 'Test Event',
-            track: null,
+            track: 'Test Track',
             trackConfig: null,
             durationMins: 240,
             tempValue: null,
@@ -2058,7 +2238,7 @@ describe('deleteRegistration notifications', () => {
             customCarClasses: [],
           },
         },
-      ] as any)
+      ])
       vi.mocked(createOrUpdateEventThread).mockResolvedValue({
         ok: true,
         threadId: 'event-thread-1',
@@ -2121,34 +2301,34 @@ describe('deleteRegistration notifications', () => {
 })
 
 describe('registerForRace', () => {
-  const mockSession = { user: { id: 'user-1', role: 'USER' } }
+  const mockSession = makeSession({ user: { id: 'user-1', role: UserRole.USER } })
   const FIXED_TIME = new Date('2026-02-10T12:00:00Z')
 
   beforeEach(() => {
     vi.clearAllMocks()
     vi.setSystemTime(FIXED_TIME)
-    vi.mocked(auth).mockResolvedValue(mockSession as any)
-    vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(mockSession)
+    mockResolvedPartial(prisma.registration.create, { id: 'reg-created' })
+    mockResolvedPayload<UserWithAccountsPayload | null>(prisma.user.findUnique, {
       expectationsVersion: 1,
       iracingCustomerId: 123456,
       name: 'User 1',
       email: 'user1@discord.test',
       image: null,
       accounts: [{ provider: 'discord', providerAccountId: 'discord-1' }],
-    } as any)
-    vi.mocked(prisma.carClass.findUniqueOrThrow).mockResolvedValue({ name: 'GT3' } as any)
+    })
+    mockResolvedPartial(prisma.carClass.findUniqueOrThrow, { name: 'GT3' })
     vi.mocked(prisma.race.findFirst).mockResolvedValue(null)
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
       { id: 'race-123', startTime: new Date('2026-02-11T20:00:00Z'), registrations: [] },
-    ] as any)
-    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+    ])
+    mockResolvedPayload<EventWithRacesPayload | null>(prisma.event.findUnique, {
       discordTeamsThreadId: null,
       discordTeamThreads: null,
       carClasses: [{ name: 'GT3' }],
       customCarClasses: [],
-    } as any)
-    vi.mocked(prisma.event.update).mockResolvedValue({} as any)
+    })
+    mockResolvedPartial(prisma.event.update, {})
     vi.mocked(sendRegistrationNotification).mockResolvedValue(true)
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
@@ -2168,13 +2348,13 @@ describe('registerForRace', () => {
   })
 
   it('creates a new event discussion thread when self-registering for first time', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2026-02-11T20:00:00Z'),
       endTime: new Date('2026-02-12T20:00:00Z'),
       eventId: 'event-123',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
       event: {
         id: 'event-123',
         name: 'GT3 Challenge',
@@ -2185,7 +2365,7 @@ describe('registerForRace', () => {
         carClasses: [{ name: 'GT3' }],
         customCarClasses: [],
       },
-    } as any)
+    })
 
     const formData = new FormData()
     formData.set('raceId', 'race-123')
@@ -2215,13 +2395,13 @@ describe('registerForRace', () => {
   })
 
   it('reuses existing event discussion thread when self-registering', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2026-02-11T20:00:00Z'),
       endTime: new Date('2026-02-12T20:00:00Z'),
       eventId: 'event-123',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
       event: {
         id: 'event-123',
         name: 'GT3 Challenge',
@@ -2232,16 +2412,16 @@ describe('registerForRace', () => {
         carClasses: [{ name: 'GT3' }],
         customCarClasses: [],
       },
-    } as any)
+    })
 
-    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+    mockResolvedPayload<EventWithRacesPayload | null>(prisma.event.findUnique, {
       id: 'event-123',
       name: 'GT3 Challenge',
       discordTeamsThreadId: 'existing-thread-id',
       discordTeamThreads: null,
       carClasses: [{ name: 'GT3' }],
       customCarClasses: [],
-    } as any)
+    })
 
     vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
       ok: true,
@@ -2270,17 +2450,17 @@ describe('registerForRace', () => {
   })
 
   it('includes newly registered driver in event thread as unassigned and preserves existing team thread links + avgSof', async () => {
-    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+    mockResolvedPayload<EventWithRacesPayload | null>(prisma.event.findUnique, {
       id: 'event-123',
       name: 'GT3 Challenge',
       discordTeamsThreadId: 'existing-thread-id',
       discordTeamThreads: { 'race-123': { 'team-1': 'team-thread-1' } },
       carClasses: [{ name: 'GT3' }],
       customCarClasses: [],
-    } as any)
+    })
 
     // Mock race with existing registrations plus the new one
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
       {
         id: 'race-123',
         startTime: new Date('2026-02-11T20:00:00Z'),
@@ -2319,15 +2499,15 @@ describe('registerForRace', () => {
           },
         ],
       },
-    ] as any)
+    ])
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2026-02-11T20:00:00Z'),
       endTime: new Date('2026-02-12T20:00:00Z'),
       eventId: 'event-123',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
       event: {
         id: 'event-123',
         name: 'GT3 Challenge',
@@ -2338,7 +2518,7 @@ describe('registerForRace', () => {
         carClasses: [{ name: 'GT3' }],
         customCarClasses: [],
       },
-    } as any)
+    })
 
     const formData = new FormData()
     formData.set('raceId', 'race-123')
@@ -2381,13 +2561,13 @@ describe('registerForRace', () => {
   })
 
   it('includes team-assigned and unassigned racers in Racers in Class when shortName differs from name', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2026-02-11T20:00:00Z'),
       endTime: new Date('2026-02-12T20:00:00Z'),
       eventId: 'event-123',
       maxDriversPerTeam: null,
       teamsAssigned: true,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
       event: {
         id: 'event-123',
         name: 'GT3 Challenge',
@@ -2399,14 +2579,14 @@ describe('registerForRace', () => {
         carClasses: [{ name: 'GT3 Class' }],
         customCarClasses: [],
       },
-    } as any)
+    })
 
-    vi.mocked(prisma.carClass.findUniqueOrThrow).mockResolvedValue({
+    mockResolvedPartial(prisma.carClass.findUniqueOrThrow, {
       name: 'GT3 Class',
       shortName: 'GT3',
-    } as any)
+    })
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-team-driver',
         carClassId: 'class-1',
@@ -2439,7 +2619,7 @@ describe('registerForRace', () => {
         },
         manualDriver: null,
       },
-    ] as any)
+    ])
 
     const formData = new FormData()
     formData.set('raceId', 'race-123')
@@ -2477,14 +2657,14 @@ describe('registerForRace', () => {
 
   it('uses normalized NEXTAUTH_URL in registration notification How to Sign Up link when set', async () => {
     process.env.NEXTAUTH_URL = 'https://planner.example.com/'
-    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+    mockResolvedPayload<EventWithRacesPayload | null>(prisma.event.findUnique, {
       id: 'event-123',
       name: 'GT3 Challenge',
       discordTeamsThreadId: 'existing-thread-id',
       discordTeamThreads: null,
       carClasses: [{ name: 'GT3' }],
       customCarClasses: [],
-    } as any)
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
       ok: true,
       threadId: 'existing-thread-id',
@@ -2511,14 +2691,14 @@ describe('registerForRace', () => {
 
   it('falls back to localhost event URL in registration notification when NEXTAUTH_URL is unset', async () => {
     delete process.env.NEXTAUTH_URL
-    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+    mockResolvedPayload<EventWithRacesPayload | null>(prisma.event.findUnique, {
       id: 'event-123',
       name: 'GT3 Challenge',
       discordTeamsThreadId: 'existing-thread-id',
       discordTeamThreads: null,
       carClasses: [{ name: 'GT3' }],
       customCarClasses: [],
-    } as any)
+    })
     vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
       ok: true,
       threadId: 'existing-thread-id',
@@ -2550,20 +2730,22 @@ describe('adminRegisterDriver', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.setSystemTime(FIXED_TIME)
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
     vi.mocked(prisma.race.findFirst).mockResolvedValue(null)
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
       { id: 'race-123', startTime: new Date('2026-02-11T20:00:00Z'), registrations: [] },
-    ] as any)
-    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+    ])
+    mockResolvedPayload<EventWithRacesPayload | null>(prisma.event.findUnique, {
       discordTeamsThreadId: null,
       discordTeamThreads: null,
       carClasses: [{ name: 'GT3' }],
       customCarClasses: [],
-    } as any)
-    vi.mocked(prisma.event.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
+    })
+    mockResolvedPartial(prisma.event.update, {})
+    mockResolvedPartial(prisma.race.update, {})
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'new-event-thread-id',
@@ -2587,50 +2769,48 @@ describe('adminRegisterDriver', () => {
   })
 
   it('refreshes team notification when adding a driver after teams are assigned', async () => {
-    vi.mocked(prisma.race.findUnique)
-      .mockResolvedValueOnce({
-        startTime: new Date('2026-02-11T20:00:00Z'),
-        endTime: new Date('2026-02-12T20:00:00Z'),
-        eventId: 'event-123',
-        maxDriversPerTeam: null,
-        teamsAssigned: true,
-        teamAssignmentStrategy: 'BALANCED_IRATING',
-        event: {
-          id: 'event-123',
-          name: 'GT3 Challenge',
-          track: 'Spa',
-          trackConfig: 'Endurance',
-          tempValue: 75,
-          precipChance: 10,
-          carClasses: [{ name: 'GT3' }],
-          customCarClasses: [],
-        },
-      } as any)
-      .mockResolvedValueOnce({
-        id: 'race-123',
-        startTime: new Date('2026-02-11T20:00:00Z'),
-        discordTeamsSnapshot: {},
-        event: {
-          id: 'event-123',
-          name: 'GT3 Challenge',
-          track: 'Spa',
-          trackConfig: 'Endurance',
-          tempValue: 75,
-          precipChance: 10,
-          discordTeamsThreadId: 'event-thread-id',
-          discordTeamThreads: {},
-          carClasses: [{ name: 'GT3' }],
-          customCarClasses: [],
-        },
-      } as any)
+    mockResolvedPayloadOnce<RaceWithEventPayload | null>(prisma.race.findUnique, {
+      startTime: new Date('2026-02-11T20:00:00Z'),
+      endTime: new Date('2026-02-12T20:00:00Z'),
+      eventId: 'event-123',
+      maxDriversPerTeam: null,
+      teamsAssigned: true,
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+      event: {
+        id: 'event-123',
+        name: 'GT3 Challenge',
+        track: 'Spa',
+        trackConfig: 'Endurance',
+        tempValue: 75,
+        precipChance: 10,
+        carClasses: [{ name: 'GT3' }],
+        customCarClasses: [],
+      },
+    })
+    mockResolvedPayloadOnce<RaceWithEventPayload | null>(prisma.race.findUnique, {
+      id: 'race-123',
+      startTime: new Date('2026-02-11T20:00:00Z'),
+      discordTeamsSnapshot: {},
+      event: {
+        id: 'event-123',
+        name: 'GT3 Challenge',
+        track: 'Spa',
+        trackConfig: 'Endurance',
+        tempValue: 75,
+        precipChance: 10,
+        discordTeamsThreadId: 'event-thread-id',
+        discordTeamThreads: {},
+        carClasses: [{ name: 'GT3' }],
+        customCarClasses: [],
+      },
+    })
 
-    vi.mocked(prisma.user.findUnique)
-      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
-      .mockResolvedValueOnce({ id: 'user-2' } as any)
+    mockResolvedPartialOnce(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartialOnce(prisma.user.findUnique, { id: 'user-2' })
     vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.registration.findFirst).mockResolvedValue({
+    mockResolvedPartial(prisma.registration.create, { id: 'reg-created' })
+    mockResolvedPartial(prisma.registration.update, {})
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findFirst, {
       id: 'reg-created',
       user: {
         name: 'New Driver',
@@ -2652,8 +2832,8 @@ describe('adminRegisterDriver', () => {
           precipChance: 10,
         },
       },
-    } as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    })
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-created',
         teamId: null,
@@ -2666,7 +2846,7 @@ describe('adminRegisterDriver', () => {
         manualDriver: null,
         carClass: { name: 'GT3', shortName: 'GT3' },
       },
-    ] as any)
+    ])
 
     const formData = new FormData()
     formData.set('raceId', 'race-123')
@@ -2685,22 +2865,21 @@ describe('adminRegisterDriver', () => {
   })
 
   it('creates a new event discussion thread when admin registers first driver', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValueOnce({
+    mockResolvedPayloadOnce<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2026-02-11T20:00:00Z'),
       endTime: new Date('2026-02-12T20:00:00Z'),
       eventId: 'event-123',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
-    } as any)
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+    })
 
-    vi.mocked(prisma.user.findUnique)
-      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
-      .mockResolvedValueOnce({ id: 'user-2' } as any)
+    mockResolvedPartialOnce(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartialOnce(prisma.user.findUnique, { id: 'user-2' })
     vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.registration.findFirst).mockResolvedValue({
+    mockResolvedPartial(prisma.registration.create, { id: 'reg-created' })
+    mockResolvedPartial(prisma.registration.update, {})
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findFirst, {
       id: 'reg-created',
       user: {
         name: 'New Driver',
@@ -2722,7 +2901,7 @@ describe('adminRegisterDriver', () => {
       carClass: { name: 'GT3', shortName: 'GT3' },
       team: null,
       manualDriver: null,
-    } as any)
+    })
 
     const formData = new FormData()
     formData.set('raceId', 'race-123')
@@ -2753,22 +2932,21 @@ describe('adminRegisterDriver', () => {
   })
 
   it('reuses existing event discussion thread when admin registers driver', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValueOnce({
+    mockResolvedPayloadOnce<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2026-02-11T20:00:00Z'),
       endTime: new Date('2026-02-12T20:00:00Z'),
       eventId: 'event-123',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
-    } as any)
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+    })
 
-    vi.mocked(prisma.user.findUnique)
-      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
-      .mockResolvedValueOnce({ id: 'user-2' } as any)
+    mockResolvedPartialOnce(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartialOnce(prisma.user.findUnique, { id: 'user-2' })
     vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.registration.findFirst).mockResolvedValue({
+    mockResolvedPartial(prisma.registration.create, { id: 'reg-created' })
+    mockResolvedPartial(prisma.registration.update, {})
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findFirst, {
       id: 'reg-created',
       user: {
         name: 'New Driver',
@@ -2791,16 +2969,16 @@ describe('adminRegisterDriver', () => {
       carClass: { name: 'GT3', shortName: 'GT3' },
       team: null,
       manualDriver: null,
-    } as any)
+    })
 
-    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+    mockResolvedPayload<EventWithRacesPayload | null>(prisma.event.findUnique, {
       id: 'event-123',
       name: 'GT3 Challenge',
       discordTeamsThreadId: 'existing-thread-id',
       discordTeamThreads: null,
       carClasses: [{ name: 'GT3' }],
       customCarClasses: [],
-    } as any)
+    })
 
     vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
       ok: true,
@@ -2834,22 +3012,21 @@ describe('adminRegisterDriver', () => {
   })
 
   it('includes existing team-assigned drivers in Racers in Class when admin registers driver and shortName differs from name', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValueOnce({
+    mockResolvedPayloadOnce<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2026-02-11T20:00:00Z'),
       endTime: new Date('2026-02-12T20:00:00Z'),
       eventId: 'event-123',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
-    } as any)
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+    })
 
-    vi.mocked(prisma.user.findUnique)
-      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
-      .mockResolvedValueOnce({ id: 'user-2' } as any)
+    mockResolvedPartialOnce(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartialOnce(prisma.user.findUnique, { id: 'user-2' })
     vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-created' } as any)
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.registration.findFirst).mockResolvedValue({
+    mockResolvedPartial(prisma.registration.create, { id: 'reg-created' })
+    mockResolvedPartial(prisma.registration.update, {})
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findFirst, {
       id: 'reg-created',
       carClassId: 'class-1',
       user: {
@@ -2872,9 +3049,9 @@ describe('adminRegisterDriver', () => {
       carClass: { id: 'class-1', name: 'GT3 Class', shortName: 'GT3' },
       team: null,
       manualDriver: null,
-    } as any)
+    })
 
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-team-driver',
         carClassId: 'class-1',
@@ -2887,16 +3064,16 @@ describe('adminRegisterDriver', () => {
         },
         manualDriver: null,
       },
-    ] as any)
+    ])
 
-    vi.mocked(prisma.event.findUnique).mockResolvedValue({
+    mockResolvedPayload<EventWithRacesPayload | null>(prisma.event.findUnique, {
       id: 'event-123',
       name: 'GT3 Challenge',
       discordTeamsThreadId: 'existing-thread-id',
       discordTeamThreads: null,
       carClasses: [{ name: 'GT3 Class' }],
       customCarClasses: [],
-    } as any)
+    })
 
     vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
       ok: true,
@@ -2937,25 +3114,24 @@ describe('adminRegisterDriver', () => {
   })
 
   it('registers a manual driver with teamId: null without issuing a redundant registration.update', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValueOnce({
+    mockResolvedPayloadOnce<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2026-02-11T20:00:00Z'),
       endTime: new Date('2026-02-12T20:00:00Z'),
       eventId: 'event-123',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
       event: {
         carClasses: [{ id: 'class-1' }],
       },
-    } as any)
+    })
 
-    vi.mocked(prisma.user.findUnique)
-      .mockResolvedValueOnce({ role: 'ADMIN' } as any)
-      .mockResolvedValueOnce(null)
-    vi.mocked(prisma.manualDriver.findUnique).mockResolvedValue({ id: 'manual-1' } as any)
+    mockResolvedPartialOnce(prisma.user.findUnique, { role: UserRole.ADMIN })
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(null)
+    mockResolvedPartial(prisma.manualDriver.findUnique, { id: 'manual-1' })
     vi.mocked(prisma.registration.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-manual-1' } as any)
-    vi.mocked(prisma.registration.findFirst).mockResolvedValue({
+    mockResolvedPartial(prisma.registration.create, { id: 'reg-manual-1' })
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findFirst, {
       id: 'reg-manual-1',
       user: null,
       manualDriver: { name: 'Guest Driver', image: '', irating: 1800 },
@@ -2972,7 +3148,7 @@ describe('adminRegisterDriver', () => {
           precipChance: 10,
         },
       },
-    } as any)
+    })
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
 
     const formData = new FormData()
@@ -2998,10 +3174,10 @@ describe('adminRegisterDriver', () => {
 describe('updateRegistrationCarClass', () => {
   it('allows non-admin unassigned users to swap class after teams are assigned and notifies event thread', async () => {
     vi.clearAllMocks()
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER', name: 'Driver One' },
-    } as any)
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'user-1', role: UserRole.USER, name: 'Driver One' } })
+    )
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-1',
       userId: 'user-1',
       teamId: null,
@@ -3013,7 +3189,7 @@ describe('updateRegistrationCarClass', () => {
         startTime: new Date('2027-01-01T10:00:00Z'),
         eventId: 'event-1',
         maxDriversPerTeam: null,
-        teamAssignmentStrategy: 'BALANCED_IRATING',
+        teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
         event: {
           discordTeamsThreadId: 'thread-1',
           carClasses: [{ id: 'class-1' }, { id: 'class-2' }],
@@ -3023,12 +3199,12 @@ describe('updateRegistrationCarClass', () => {
         id: 'class-1',
         name: 'Old Class',
       },
-    } as any)
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.carClass.findUnique).mockResolvedValue({
+    })
+    mockResolvedPartial(prisma.registration.update, {})
+    mockResolvedPartial(prisma.carClass.findUnique, {
       id: 'class-2',
       name: 'New Class',
-    } as any)
+    })
 
     const formData = new FormData()
     formData.set('registrationId', 'reg-1')
@@ -3063,9 +3239,9 @@ describe('saveRaceEdits - Discord thread validation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') })
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
     vi.mocked(prisma.event.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.event.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.event.update, {})
   })
 
   afterEach(() => {
@@ -3073,14 +3249,14 @@ describe('saveRaceEdits - Discord thread validation', () => {
   })
 
   it('prevents renaming team when Discord thread exists for this race', async () => {
-    const mockSession = {
-      user: { id: 'admin-1', role: 'ADMIN' },
+    const mockSession = makeSession({
+      user: { id: 'admin-1', role: UserRole.ADMIN },
       expires: '2026-12-31T23:59:59.999Z',
-    }
+    })
 
-    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    asAuthMock(auth).mockResolvedValue(mockSession)
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2026-03-01T20:00:00Z'),
       endTime: new Date('2026-03-01T22:00:00Z'),
@@ -3091,16 +3267,16 @@ describe('saveRaceEdits - Discord thread validation', () => {
       event: {
         discordTeamThreads: { 'race-1': { 'team-1': 'thread-123' } },
       },
-    } as any)
+    })
 
     // Mock existing teams
-    vi.mocked(prisma.team.findMany).mockResolvedValue([
+    mockResolvedPartial(prisma.team.findMany, [
       {
         id: 'team-1',
         name: 'Original Team Name',
         iracingTeamId: 1001,
       },
-    ] as any)
+    ])
 
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
     vi.mocked(prisma.registration.findFirst).mockResolvedValue(null)
@@ -3125,14 +3301,14 @@ describe('saveRaceEdits - Discord thread validation', () => {
   })
 
   it('allows moving drivers between teams even when source team has Discord thread', async () => {
-    const mockSession = {
-      user: { id: 'admin-1', role: 'ADMIN' },
+    const mockSession = makeSession({
+      user: { id: 'admin-1', role: UserRole.ADMIN },
       expires: '2026-12-31T23:59:59.999Z',
-    }
+    })
 
-    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    asAuthMock(auth).mockResolvedValue(mockSession)
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2026-03-01T20:00:00Z'),
       endTime: new Date('2026-03-01T22:00:00Z'),
@@ -3143,21 +3319,21 @@ describe('saveRaceEdits - Discord thread validation', () => {
       event: {
         discordTeamThreads: { 'race-1': { 'team-1': 'thread-123' } },
       },
-    } as any)
+    })
 
     // Mock existing registration with team-1 assigned
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-1',
         userId: 'user-1',
         raceId: 'race-1',
         teamId: 'team-1', // Current team (has thread)
       },
-    ] as any)
+    ])
 
     vi.mocked(prisma.registration.findFirst).mockResolvedValue(null)
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.registration.update, {})
+    mockResolvedPartial(prisma.race.update, {})
 
     const formData = new FormData()
     formData.set('raceId', 'race-1')
@@ -3193,14 +3369,14 @@ describe('saveRaceEdits - Discord thread validation', () => {
   })
 
   it('allows keeping the same team assignment when thread exists', async () => {
-    const mockSession = {
-      user: { id: 'admin-1', role: 'ADMIN' },
+    const mockSession = makeSession({
+      user: { id: 'admin-1', role: UserRole.ADMIN },
       expires: '2026-12-31T23:59:59.999Z',
-    }
+    })
 
-    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    asAuthMock(auth).mockResolvedValue(mockSession)
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2026-03-01T20:00:00Z'),
       endTime: new Date('2026-03-01T22:00:00Z'),
@@ -3211,21 +3387,21 @@ describe('saveRaceEdits - Discord thread validation', () => {
       event: {
         discordTeamThreads: { 'race-1': { 'team-1': 'thread-123' } },
       },
-    } as any)
+    })
 
     // Mock existing registration with team-1 assigned
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-1',
         userId: 'user-1',
         raceId: 'race-1',
         teamId: 'team-1', // Current team
       },
-    ] as any)
+    ])
 
     vi.mocked(prisma.registration.findFirst).mockResolvedValue(null)
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.registration.update, {})
+    mockResolvedPartial(prisma.race.update, {})
 
     const formData = new FormData()
     formData.set('raceId', 'race-1')
@@ -3261,14 +3437,14 @@ describe('saveRaceEdits - Discord thread validation', () => {
   })
 
   it('allows removing driver from team (to unassigned) even when thread exists', async () => {
-    const mockSession = {
-      user: { id: 'admin-1', role: 'ADMIN' },
+    const mockSession = makeSession({
+      user: { id: 'admin-1', role: UserRole.ADMIN },
       expires: '2026-12-31T23:59:59.999Z',
-    }
+    })
 
-    vi.mocked(auth as any).mockResolvedValue(mockSession)
+    asAuthMock(auth).mockResolvedValue(mockSession)
 
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2026-03-01T20:00:00Z'),
       endTime: new Date('2026-03-01T22:00:00Z'),
@@ -3279,21 +3455,21 @@ describe('saveRaceEdits - Discord thread validation', () => {
       event: {
         discordTeamThreads: { 'race-1': { 'team-1': 'thread-123' } },
       },
-    } as any)
+    })
 
     // Mock existing registration with team-1 assigned
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-1',
         userId: 'user-1',
         raceId: 'race-1',
         teamId: 'team-1', // Current team (has thread)
       },
-    ] as any)
+    ])
 
     vi.mocked(prisma.registration.findFirst).mockResolvedValue(null)
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.registration.update, {})
+    mockResolvedPartial(prisma.race.update, {})
 
     const formData = new FormData()
     formData.set('raceId', 'race-1')
@@ -3339,9 +3515,9 @@ describe('saveRaceEdits - Discord thread validation', () => {
 describe('saveRaceEdits - event thread for unassigned-only races', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
     vi.mocked(prisma.event.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.event.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.event.update, {})
     process.env.NEXTAUTH_URL = 'http://localhost:3000'
     process.env.DISCORD_GUILD_ID = 'guild-123'
   })
@@ -3352,13 +3528,13 @@ describe('saveRaceEdits - event thread for unassigned-only races', () => {
   })
 
   it('creates event thread even when all drivers are unassigned (teamsAssigned=false)', async () => {
-    const adminSession = {
-      user: { id: 'admin-1', role: 'ADMIN' },
+    const adminSession = makeSession({
+      user: { id: 'admin-1', role: UserRole.ADMIN },
       expires: '2099-12-31T23:59:59.999Z',
-    }
-    vi.mocked(auth).mockResolvedValue(adminSession as any)
+    })
+    asAuthMock(auth).mockResolvedValue(adminSession)
 
-    const raceWithEvent = {
+    const raceWithEvent: DeepPartial<RaceWithEventPayload> = {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -3381,8 +3557,8 @@ describe('saveRaceEdits - event thread for unassigned-only races', () => {
     }
 
     // Both saveRaceEdits and loadRaceAssignmentData call race.findUnique
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(raceWithEvent as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, raceWithEvent)
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-1',
         userId: 'user-1',
@@ -3397,11 +3573,11 @@ describe('saveRaceEdits - event thread for unassigned-only races', () => {
         manualDriver: null,
         manualDriverId: null,
       },
-    ] as any)
+    ])
     vi.mocked(prisma.team.findMany).mockResolvedValue([])
     vi.mocked(prisma.race.findFirst).mockResolvedValue(null)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.race.update, {})
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-1',
@@ -3435,12 +3611,12 @@ describe('saveRaceEdits - event thread for unassigned-only races', () => {
 })
 
 describe('saveRaceEdits - registration operations', () => {
-  const adminSession = {
-    user: { id: 'admin-1', role: 'ADMIN' },
+  const adminSession = makeSession({
+    user: { id: 'admin-1', role: UserRole.ADMIN },
     expires: '2099-12-31T23:59:59.999Z',
-  }
+  })
 
-  const mockRace = {
+  const mockRace: DeepPartial<RaceWithEventPayload> = {
     id: 'race-1',
     startTime: new Date('2099-03-01T20:00:00Z'),
     endTime: new Date('2099-03-01T22:00:00Z'),
@@ -3469,14 +3645,14 @@ describe('saveRaceEdits - registration operations', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(auth).mockResolvedValue(adminSession as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(mockRace as any)
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, mockRace)
+    mockResolvedPartial(prisma.race.update, {})
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
-    vi.mocked(prisma.registration.deleteMany).mockResolvedValue({ count: 0 } as any)
-    vi.mocked(prisma.registration.createMany).mockResolvedValue({ count: 0 } as any)
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
+    vi.mocked(prisma.registration.deleteMany).mockResolvedValue({ count: 0 })
+    vi.mocked(prisma.registration.createMany).mockResolvedValue({ count: 0 })
+    mockResolvedPartial(prisma.registration.update, {})
     vi.mocked(prisma.user.findMany).mockResolvedValue([])
     vi.mocked(prisma.manualDriver.findMany).mockResolvedValue([])
   })
@@ -3495,7 +3671,7 @@ describe('saveRaceEdits - registration operations', () => {
   })
 
   it('uses createMany for new user additions instead of individual creates', async () => {
-    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: 'user-1' }] as any)
+    mockResolvedPartial(prisma.user.findMany, [{ id: 'user-1' }])
 
     const fd = baseFormData()
     fd.set(
@@ -3521,7 +3697,7 @@ describe('saveRaceEdits - registration operations', () => {
   })
 
   it('batches multiple new additions into a single createMany call', async () => {
-    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: 'user-1' }, { id: 'user-2' }] as any)
+    mockResolvedPartial(prisma.user.findMany, [{ id: 'user-1' }, { id: 'user-2' }])
 
     const fd = baseFormData()
     fd.set(
@@ -3556,11 +3732,11 @@ describe('saveRaceEdits - registration operations', () => {
   })
 
   it('updates existing registration when adding a driver already registered for the race', async () => {
-    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: 'user-1' }] as any)
+    mockResolvedPartial(prisma.user.findMany, [{ id: 'user-1' }])
     // user-1 already has 'reg-existing' in this race
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       { id: 'reg-existing', userId: 'user-1', raceId: 'race-1' },
-    ] as any)
+    ])
 
     const fd = baseFormData()
     fd.set(
@@ -3579,13 +3755,15 @@ describe('saveRaceEdits - registration operations', () => {
   })
 
   it('skips race settings update and rebalancing for non-admin users', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER' },
-      expires: '2099-12-31T23:59:59.999Z',
-    } as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2099-12-31T23:59:59.999Z',
+      })
+    )
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       { id: 'reg-1', userId: 'user-1', raceId: 'race-1', teamId: null },
-    ] as any)
+    ])
 
     const fd = baseFormData()
     fd.set('maxDriversPerTeam', '3')
@@ -3602,10 +3780,10 @@ describe('saveRaceEdits - registration operations', () => {
   })
 
   it('preserves teamsAssigned=true in DB when admin saves with no team assignments in this request', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       ...mockRace,
       teamsAssigned: true,
-    } as any)
+    })
 
     const fd = baseFormData()
     fd.set('maxDriversPerTeam', '3')
@@ -3622,16 +3800,22 @@ describe('saveRaceEdits - registration operations', () => {
   it('runs rebalancing before updating race settings when applyRebalance is true', async () => {
     const calls: string[] = []
 
-    vi.mocked(prisma.registration.findMany as any).mockImplementation(async (query: any) => {
-      if (query?.distinct) {
-        calls.push('loadCarClassIds')
+    mockPrismaImplementation<Prisma.RegistrationFindManyArgs | undefined, RegistrationPayload[]>(
+      prisma.registration.findMany,
+      async (query) => {
+        if (query?.distinct) {
+          calls.push('loadCarClassIds')
+        }
+        return []
       }
-      return []
-    })
-    vi.mocked(prisma.race.update as any).mockImplementation(async () => {
-      calls.push('race.update')
-      return {} as any
-    })
+    )
+    mockPrismaImplementation<Prisma.RaceUpdateArgs, Prisma.RaceGetPayload<Record<string, never>>>(
+      prisma.race.update,
+      async () => {
+        calls.push('race.update')
+        return {}
+      }
+    )
 
     const fd = baseFormData()
     fd.set('maxDriversPerTeam', '3')
@@ -3645,11 +3829,11 @@ describe('saveRaceEdits - registration operations', () => {
   })
 
   it('pre-generates UUIDs for new teams in a single createMany without a follow-up team.findMany', async () => {
-    vi.mocked(prisma.team.findMany).mockResolvedValue([
+    mockResolvedPartial(prisma.team.findMany, [
       { id: 'existing-team-1', name: 'New Squad', iracingTeamId: -100 },
-    ] as any)
-    vi.mocked(prisma.team.createMany).mockResolvedValue({ count: 1 } as any)
-    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: 'user-1' }] as any)
+    ])
+    vi.mocked(prisma.team.createMany).mockResolvedValue({ count: 1 })
+    mockResolvedPartial(prisma.user.findMany, [{ id: 'user-1' }])
 
     const fd = baseFormData()
     fd.set('newTeams', JSON.stringify([{ id: 'temp-team-1', name: 'New Squad' }]))
@@ -3668,16 +3852,10 @@ describe('saveRaceEdits - registration operations', () => {
     )
     expect(prisma.team.createMany).toHaveBeenCalledTimes(1)
 
-    const createManyArg = vi.mocked(prisma.team.createMany).mock.calls[0]?.[0] as {
-      data: Array<{
-        id: string
-        name: string
-        iracingTeamId: number
-        isManualPlaceholder?: boolean
-      }>
-    }
-    expect(createManyArg.data).toHaveLength(1)
-    const createdTeam = createManyArg.data[0]
+    const createManyArg = vi.mocked(prisma.team.createMany).mock.calls[0]?.[0]
+    const createdTeams = Array.isArray(createManyArg?.data) ? createManyArg.data : []
+    expect(createdTeams).toHaveLength(1)
+    const createdTeam = createdTeams[0]
     expect(createdTeam.id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
     )
@@ -3700,15 +3878,17 @@ describe('saveRaceEdits - registration operations', () => {
 })
 
 describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)', () => {
-  const adminSession = {
-    user: { id: 'admin-1', name: 'Admin One', role: 'ADMIN' },
+  const adminSession = makeSession({
+    user: { id: 'admin-1', name: 'Admin One', role: UserRole.ADMIN },
     expires: '2099-12-31T23:59:59.999Z',
-  }
+  })
 
   const raceStartTime = new Date('2099-03-01T20:00:00Z')
   const raceEndTime = new Date('2099-03-01T22:00:00Z')
 
-  const makeRaceWithEvent = (overrides: Record<string, any> = {}) => {
+  const makeRaceWithEvent = (
+    overrides: DeepPartial<RaceWithEventPayload> = {}
+  ): DeepPartial<RaceWithEventPayload> => {
     const { event: eventOverrides, ...raceOverrides } = overrides
     return {
       id: 'race-1',
@@ -3730,7 +3910,7 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
         discordTeamThreads: null,
         carClasses: [{ name: 'GT3' }, { name: 'LMP2' }],
         customCarClasses: [],
-        ...eventOverrides,
+        ...(eventOverrides ?? {}),
       },
     }
   }
@@ -3757,14 +3937,14 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
     process.env.NEXTAUTH_URL = 'http://localhost:3000'
     process.env.DISCORD_GUILD_ID = 'guild-123'
     process.env.DISCORD_BOT_TOKEN = 'bot-token-123'
-    vi.mocked(auth).mockResolvedValue(adminSession as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
     vi.mocked(prisma.team.findMany).mockResolvedValue([])
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.race.update, {})
     vi.mocked(prisma.event.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.event.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.registration.deleteMany).mockResolvedValue({ count: 1 } as any)
+    mockResolvedPartial(prisma.event.update, {})
+    vi.mocked(prisma.registration.deleteMany).mockResolvedValue({ count: 1 })
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({
       ok: true,
       threadId: 'event-thread-1',
@@ -3778,23 +3958,22 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
   })
 
   it('posts drop notification to event thread and keeps discordTeamsSnapshot unset when dropping sole unassigned racer on first save', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(makeRaceWithEvent() as any)
-    vi.mocked(prisma.registration.findMany)
-      // 1st call: pre-drop lookup in processRegistrationEdits
-      .mockResolvedValueOnce([
-        {
-          id: 'reg-unassigned-1',
-          userId: 'user-1',
-          manualDriverId: null,
-          teamId: null,
-          team: null,
-          user: { name: 'User 1' },
-          manualDriver: null,
-          carClass: { id: 'class-gt3', name: 'Grand Touring 3', shortName: 'GT3' },
-        },
-      ] as any)
-      // 2nd call: post-drop registrations in loadRaceAssignmentData (now empty)
-      .mockResolvedValueOnce([] as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, makeRaceWithEvent())
+    // 1st call: pre-drop lookup in processRegistrationEdits
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      {
+        id: 'reg-unassigned-1',
+        userId: 'user-1',
+        manualDriverId: null,
+        teamId: null,
+        team: null,
+        user: { name: 'User 1' },
+        manualDriver: null,
+        carClass: { id: 'class-gt3', name: 'Grand Touring 3', shortName: 'GT3' },
+      },
+    ])
+    // 2nd call: post-drop registrations in loadRaceAssignmentData (now empty)
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [])
 
     const fd = makeFormData({
       pendingDrops: JSON.stringify(['reg-unassigned-1']),
@@ -3839,52 +4018,49 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
   })
 
   it('posts drop notification for dropped unassigned racer when other drivers remain on first save', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(makeRaceWithEvent() as any)
-    vi.mocked(prisma.team.findMany).mockResolvedValue([
-      { id: 'team-1', name: 'Team One', alias: null },
-    ] as any)
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, makeRaceWithEvent())
+    mockResolvedPartial(prisma.team.findMany, [{ id: 'team-1', name: 'Team One', alias: null }])
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-1',
       mainMessageId: 'team-thread-1',
     })
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.registration.update, {})
 
-    vi.mocked(prisma.registration.findMany)
-      // 1st call: pre-drop lookup in processRegistrationEdits
-      .mockResolvedValueOnce([
-        {
-          id: 'reg-drop',
-          userId: 'user-drop',
-          manualDriverId: null,
-          teamId: null,
-          team: null,
-          user: { name: 'Dropped Driver' },
-          manualDriver: null,
-          carClass: { id: 'class-gt3', name: 'GT3', shortName: 'GT3' },
+    // 1st call: pre-drop lookup in processRegistrationEdits
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      {
+        id: 'reg-drop',
+        userId: 'user-drop',
+        manualDriverId: null,
+        teamId: null,
+        team: null,
+        user: { name: 'Dropped Driver' },
+        manualDriver: null,
+        carClass: { id: 'class-gt3', name: 'GT3', shortName: 'GT3' },
+      },
+    ])
+    // 2nd call: loadRegistrationsByIds for updates in processRegistrationEdits
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      { id: 'reg-keep', userId: 'user-keep', raceId: 'race-1', teamId: null },
+    ])
+    // 3rd call: post-edit registrations in loadRaceAssignmentData
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      {
+        id: 'reg-keep',
+        userId: 'user-keep',
+        manualDriverId: null,
+        carClassId: 'class-gt3',
+        teamId: 'team-1',
+        team: { id: 'team-1', name: 'Team One', alias: null },
+        carClass: { id: 'class-gt3', name: 'GT3', shortName: 'GT3' },
+        user: {
+          name: 'Kept Driver',
+          accounts: [{ providerAccountId: 'discord-keep' }],
+          racerStats: [],
         },
-      ] as any)
-      // 2nd call: loadRegistrationsByIds for updates in processRegistrationEdits
-      .mockResolvedValueOnce([
-        { id: 'reg-keep', userId: 'user-keep', raceId: 'race-1', teamId: null },
-      ] as any)
-      // 3rd call: post-edit registrations in loadRaceAssignmentData
-      .mockResolvedValueOnce([
-        {
-          id: 'reg-keep',
-          userId: 'user-keep',
-          manualDriverId: null,
-          carClassId: 'class-gt3',
-          teamId: 'team-1',
-          team: { id: 'team-1', name: 'Team One', alias: null },
-          carClass: { id: 'class-gt3', name: 'GT3', shortName: 'GT3' },
-          user: {
-            name: 'Kept Driver',
-            accounts: [{ providerAccountId: 'discord-keep' }],
-            racerStats: [],
-          },
-          manualDriver: null,
-        },
-      ] as any)
+        manualDriver: null,
+      },
+    ])
 
     const fd = makeFormData({
       pendingDrops: JSON.stringify(['reg-drop']),
@@ -3918,7 +4094,8 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
   })
 
   it('emits dropped roster change when dropping an unassigned racer who signed up after discordTeamsSnapshot was saved', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(
+    mockResolvedPayload<RaceWithEventPayload | null>(
+      prisma.race.findUnique,
       makeRaceWithEvent({
         teamsAssigned: true,
         event: {
@@ -3932,48 +4109,45 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
             carClassName: 'GT3',
           },
         },
-      }) as any
+      })
     )
-    vi.mocked(prisma.team.findMany).mockResolvedValue([
-      { id: 'team-1', name: 'Team One', alias: null },
-    ] as any)
+    mockResolvedPartial(prisma.team.findMany, [{ id: 'team-1', name: 'Team One', alias: null }])
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-1',
       mainMessageId: 'team-thread-1',
     })
 
-    vi.mocked(prisma.registration.findMany)
-      // 1st call: pre-drop lookup in processRegistrationEdits (new signup not in snapshot)
-      .mockResolvedValueOnce([
-        {
-          id: 'reg-late-signup',
-          userId: 'user-late',
-          manualDriverId: null,
-          teamId: null,
-          team: null,
-          user: { name: 'Late Signup' },
-          manualDriver: null,
-          carClass: { id: 'class-lmp2', name: 'LMP2', shortName: 'LMP2' },
+    // 1st call: pre-drop lookup in processRegistrationEdits (new signup not in snapshot)
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      {
+        id: 'reg-late-signup',
+        userId: 'user-late',
+        manualDriverId: null,
+        teamId: null,
+        team: null,
+        user: { name: 'Late Signup' },
+        manualDriver: null,
+        carClass: { id: 'class-lmp2', name: 'LMP2', shortName: 'LMP2' },
+      },
+    ])
+    // 2nd call: post-drop registrations in loadRaceAssignmentData
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      {
+        id: 'reg-existing',
+        userId: 'user-existing',
+        manualDriverId: null,
+        carClassId: 'class-gt3',
+        teamId: 'team-1',
+        team: { id: 'team-1', name: 'Team One', alias: null },
+        carClass: { id: 'class-gt3', name: 'GT3', shortName: 'GT3' },
+        user: {
+          name: 'Existing Driver',
+          accounts: [{ providerAccountId: 'discord-existing' }],
+          racerStats: [],
         },
-      ] as any)
-      // 2nd call: post-drop registrations in loadRaceAssignmentData
-      .mockResolvedValueOnce([
-        {
-          id: 'reg-existing',
-          userId: 'user-existing',
-          manualDriverId: null,
-          carClassId: 'class-gt3',
-          teamId: 'team-1',
-          team: { id: 'team-1', name: 'Team One', alias: null },
-          carClass: { id: 'class-gt3', name: 'GT3', shortName: 'GT3' },
-          user: {
-            name: 'Existing Driver',
-            accounts: [{ providerAccountId: 'discord-existing' }],
-            racerStats: [],
-          },
-          manualDriver: null,
-        },
-      ] as any)
+        manualDriver: null,
+      },
+    ])
 
     const fd = makeFormData({
       pendingDrops: JSON.stringify(['reg-late-signup']),
@@ -4004,7 +4178,8 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
   })
 
   it('populates stillRegisteredCount across sibling timeslots when dropping a racer in Team Picker (#147 parity)', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue(
+    mockResolvedPayload<RaceWithEventPayload | null>(
+      prisma.race.findUnique,
       makeRaceWithEvent({
         teamsAssigned: true,
         discordTeamsSnapshot: {
@@ -4015,9 +4190,9 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
             carClassName: 'GT3',
           },
         },
-      }) as any
+      })
     )
-    vi.mocked(prisma.race.findMany).mockResolvedValue([
+    mockResolvedPayload<RaceListItemPayload[]>(prisma.race.findMany, [
       {
         id: 'race-2',
         startTime: new Date('2099-03-02T02:00:00Z'),
@@ -4028,26 +4203,28 @@ describe('saveRaceEdits - drop notifications for unassigned racers (issue #160)'
         startTime: new Date('2099-03-02T08:00:00Z'),
         teamsAssigned: false,
       },
-    ] as any)
+    ])
 
-    vi.mocked(prisma.registration.findMany)
-      // 1st call: pre-drop lookup in processRegistrationEdits
-      .mockResolvedValueOnce([
-        {
-          id: 'reg-unassigned-1',
-          userId: 'user-multi',
-          manualDriverId: null,
-          teamId: null,
-          team: null,
-          user: { name: 'Multi-Slot Driver' },
-          manualDriver: null,
-          carClass: { id: 'class-gt3', name: 'GT3', shortName: 'GT3' },
-        },
-      ] as any)
-      // 2nd call: post-drop registrations in loadRaceAssignmentData
-      .mockResolvedValueOnce([] as any)
-      // 3rd call: sibling registrations count for dropped userId
-      .mockResolvedValueOnce([{ userId: 'user-multi' }, { userId: 'user-multi' }] as any)
+    // 1st call: pre-drop lookup in processRegistrationEdits
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      {
+        id: 'reg-unassigned-1',
+        userId: 'user-multi',
+        manualDriverId: null,
+        teamId: null,
+        team: null,
+        user: { name: 'Multi-Slot Driver' },
+        manualDriver: null,
+        carClass: { id: 'class-gt3', name: 'GT3', shortName: 'GT3' },
+      },
+    ])
+    // 2nd call: post-drop registrations in loadRaceAssignmentData
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [])
+    // 3rd call: sibling registrations count for dropped userId
+    mockResolvedPayloadOnce<RegistrationPayload[]>(prisma.registration.findMany, [
+      { userId: 'user-multi' },
+      { userId: 'user-multi' },
+    ])
 
     const fd = makeFormData({
       pendingDrops: JSON.stringify(['reg-unassigned-1']),
@@ -4084,11 +4261,13 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
   })
 
   it('blocks non-admin from changing teamId in saveRaceEdits', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER' },
-      expires: '2099-12-31T23:59:59.999Z',
-    } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2099-12-31T23:59:59.999Z',
+      })
+    )
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4097,10 +4276,10 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
       teamsAssigned: false,
       discordTeamsSnapshot: null,
       event: { carClasses: [{ id: 'class-1' }] },
-    } as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    })
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       { id: 'reg-1', userId: 'user-1', raceId: 'race-1', teamId: null },
-    ] as any)
+    ])
 
     const fd = new FormData()
     fd.set('raceId', 'race-1')
@@ -4116,11 +4295,13 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
   })
 
   it('blocks non-admin from editing a race where teamsAssigned is true in saveRaceEdits', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER' },
-      expires: '2099-12-31T23:59:59.999Z',
-    } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2099-12-31T23:59:59.999Z',
+      })
+    )
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4129,7 +4310,7 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
       teamsAssigned: true,
       discordTeamsSnapshot: null,
       event: { carClasses: [{ id: 'class-1' }] },
-    } as any)
+    })
 
     const fd = new FormData()
     fd.set('raceId', 'race-1')
@@ -4145,11 +4326,13 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
   })
 
   it('blocks non-admin from assigning an out-of-event carClassId in saveRaceEdits', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER' },
-      expires: '2099-12-31T23:59:59.999Z',
-    } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2099-12-31T23:59:59.999Z',
+      })
+    )
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4158,10 +4341,10 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
       teamsAssigned: false,
       discordTeamsSnapshot: null,
       event: { carClasses: [{ id: 'class-1' }] },
-    } as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    })
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       { id: 'reg-1', userId: 'user-1', raceId: 'race-1', teamId: null },
-    ] as any)
+    ])
 
     const fd = new FormData()
     fd.set('raceId', 'race-1')
@@ -4177,11 +4360,13 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
   })
 
   it('blocks moving a registration to a race in a different event in updateRegistrationRaceTime', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER' },
-      expires: '2099-12-31T23:59:59.999Z',
-    } as any)
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2099-12-31T23:59:59.999Z',
+      })
+    )
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-1',
       userId: 'user-1',
       carClassId: 'class-1',
@@ -4191,15 +4376,15 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
         teamsAssigned: false,
         endTime: new Date('2099-03-01T22:00:00Z'),
       },
-    } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2099-03-02T20:00:00Z'),
       endTime: new Date('2099-03-02T22:00:00Z'),
       eventId: 'event-OTHER',
       teamsAssigned: false,
       maxDriversPerTeam: null,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
-    } as any)
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+    })
 
     const fd = new FormData()
     fd.set('registrationId', 'reg-1')
@@ -4212,11 +4397,13 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
   })
 
   it('blocks non-admin from moving into a target race with teamsAssigned = true', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER' },
-      expires: '2099-12-31T23:59:59.999Z',
-    } as any)
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2099-12-31T23:59:59.999Z',
+      })
+    )
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-1',
       userId: 'user-1',
       carClassId: 'class-1',
@@ -4226,15 +4413,15 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
         teamsAssigned: false,
         endTime: new Date('2099-03-01T22:00:00Z'),
       },
-    } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2099-03-01T23:00:00Z'),
       endTime: new Date('2099-03-02T01:00:00Z'),
       eventId: 'event-1',
       teamsAssigned: true,
       maxDriversPerTeam: null,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
-    } as any)
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
+    })
 
     const fd = new FormData()
     fd.set('registrationId', 'reg-1')
@@ -4247,12 +4434,14 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
   })
 
   it('rejects stale ADMIN JWT in saveRaceEdits when admin role was revoked in DB', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'demoted-admin', role: 'ADMIN' },
-      expires: '2099-12-31T23:59:59.999Z',
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'demoted-admin', role: UserRole.ADMIN },
+        expires: '2099-12-31T23:59:59.999Z',
+      })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.USER })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4261,7 +4450,7 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
       teamsAssigned: true,
       discordTeamsSnapshot: null,
       event: { carClasses: [{ id: 'class-1' }] },
-    } as any)
+    })
 
     const fd = new FormData()
     fd.set('raceId', 'race-1')
@@ -4273,29 +4462,29 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
   })
 
   it('blocks registerForRace when user has not linked an iRacing Customer ID', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(makeSession({ user: { id: 'user-1', role: UserRole.USER } }))
+    mockResolvedPayload<UserWithAccountsPayload | null>(prisma.user.findUnique, {
       expectationsVersion: 1,
       iracingCustomerId: null,
       name: 'No Cust ID',
       email: 'real@discord.test',
       image: null,
       accounts: [],
-    } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
       eventId: 'event-1',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
       event: {
         id: 'event-1',
         name: 'Event',
         discordTeamsThreadId: null,
         carClasses: [{ id: 'class-1' }],
       },
-    } as any)
+    })
 
     const fd = new FormData()
     fd.set('raceId', 'race-1')
@@ -4309,29 +4498,29 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
 
   it('rejects carClassId that does not belong to the event in registerForRace, updateRegistrationCarClass, and adminRegisterDriver', async () => {
     // 1. registerForRace
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(makeSession({ user: { id: 'user-1', role: UserRole.USER } }))
+    mockResolvedPayload<UserWithAccountsPayload | null>(prisma.user.findUnique, {
       expectationsVersion: 1,
       iracingCustomerId: 123456,
       name: 'User 1',
       email: 'u1@discord.test',
       image: null,
       accounts: [],
-    } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
       eventId: 'event-1',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
       event: {
         id: 'event-1',
         name: 'Event',
         discordTeamsThreadId: null,
         carClasses: [{ id: 'class-gt3' }],
       },
-    } as any)
+    })
 
     const regFd = new FormData()
     regFd.set('raceId', 'race-1')
@@ -4341,7 +4530,7 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
     })
 
     // 2. updateRegistrationCarClass
-    vi.mocked(prisma.registration.findUnique).mockResolvedValue({
+    mockResolvedPayload<RegistrationPayload | null>(prisma.registration.findUnique, {
       id: 'reg-1',
       userId: 'user-1',
       teamId: null,
@@ -4353,7 +4542,7 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
         eventId: 'event-1',
         event: { carClasses: [{ id: 'class-gt3' }] },
       },
-    } as any)
+    })
     const updateFd = new FormData()
     updateFd.set('registrationId', 'reg-1')
     updateFd.set('carClassId', 'class-foreign')
@@ -4361,14 +4550,16 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
     expect(updateRes.message).toBe('Invalid car class for this event')
 
     // 3. adminRegisterDriver
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
       eventId: 'event-1',
       event: { carClasses: [{ id: 'class-gt3' }] },
-    } as any)
+    })
     const adminFd = new FormData()
     adminFd.set('raceId', 'race-1')
     adminFd.set('userId', 'user-2')
@@ -4378,9 +4569,11 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
   })
 
   it('rejects malformed Zod payloads in saveRaceEdits', async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4389,7 +4582,7 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
       teamsAssigned: false,
       discordTeamsSnapshot: null,
       event: { carClasses: [{ id: 'class-1' }] },
-    } as any)
+    })
 
     const badUpdatesFd = new FormData()
     badUpdatesFd.set('raceId', 'race-1')
@@ -4403,10 +4596,12 @@ describe('authorization hardening (saveRaceEdits & updateRegistrationRaceTime)',
   })
 
   it('redacts raw internal errors in saveRaceEdits instead of leaking them to callers', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER' },
-      expires: '2099-12-31T23:59:59.999Z',
-    } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2099-12-31T23:59:59.999Z',
+      })
+    )
     vi.mocked(prisma.race.findUnique).mockRejectedValue(
       new Error('Invalid prisma.race.findUnique() invocation: internal detail')
     )
@@ -4425,22 +4620,22 @@ describe('registerForRace overlapping registration detection', () => {
     vi.clearAllMocks()
     vi.setSystemTime(FIXED_TIME)
     vi.stubGlobal('fetch', vi.fn())
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'USER' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(makeSession({ user: { id: 'user-1', role: UserRole.USER } }))
+    mockResolvedPayload<UserWithAccountsPayload | null>(prisma.user.findUnique, {
       expectationsVersion: 1,
       iracingCustomerId: 123456,
       name: 'User 1',
       email: 'user1@discord.test',
       image: null,
       accounts: [],
-    } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       startTime: new Date('2026-02-11T12:00:00Z'),
       endTime: new Date('2026-02-11T18:00:00Z'),
       eventId: 'evt-spa',
       maxDriversPerTeam: null,
       teamsAssigned: false,
-      teamAssignmentStrategy: 'BALANCED_IRATING',
+      teamAssignmentStrategy: TeamAssignmentStrategy.BALANCED_IRATING,
       event: {
         id: 'evt-spa',
         name: 'Spa 6hr Endurance',
@@ -4450,8 +4645,8 @@ describe('registerForRace overlapping registration detection', () => {
         precipChance: null,
         carClasses: [{ id: 'class-gt3' }],
       },
-    } as any)
-    vi.mocked(prisma.registration.create).mockResolvedValue({ id: 'reg-spa-1' } as any)
+    })
+    mockResolvedPartial(prisma.registration.create, { id: 'reg-spa-1' })
     vi.mocked(prisma.event.findUnique).mockResolvedValue(null)
     vi.mocked(prisma.race.findMany).mockResolvedValue([])
     vi.mocked(createOrUpdateEventThread).mockResolvedValue({ ok: true, threadId: 't-1' })
@@ -4463,7 +4658,7 @@ describe('registerForRace overlapping registration detection', () => {
   })
 
   it('allows registration (non-blocking) and returns overlappingRaces when user has conflicting registrations', async () => {
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         raceId: 'race-sebring-1',
         race: {
@@ -4482,7 +4677,7 @@ describe('registerForRace overlapping registration detection', () => {
           event: { name: 'Boundary Sprint', track: 'Monza' },
         },
       },
-    ] as any)
+    ])
 
     const fd = new FormData()
     fd.set('raceId', 'race-spa-1')
@@ -4519,7 +4714,7 @@ describe('registerForRace overlapping registration detection', () => {
   })
 
   it('omits overlappingRaces when no other registrations overlap the target race', async () => {
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([] as any)
+    vi.mocked(prisma.registration.findMany).mockResolvedValue([])
 
     const fd = new FormData()
     fd.set('raceId', 'race-spa-1')
@@ -4545,26 +4740,26 @@ describe('registerForRace overlapping registration detection', () => {
 })
 
 describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
-  const adminSession = {
-    user: { id: 'admin-1', role: 'ADMIN' },
+  const adminSession = makeSession({
+    user: { id: 'admin-1', role: UserRole.ADMIN },
     expires: '2099-12-31T23:59:59.999Z',
-  }
+  })
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(auth).mockResolvedValue(adminSession as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.race.update).mockResolvedValue({} as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartial(prisma.race.update, {})
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
-    vi.mocked(prisma.registration.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.registration.updateMany).mockResolvedValue({ count: 0 } as any)
+    mockResolvedPartial(prisma.registration.update, {})
+    vi.mocked(prisma.registration.updateMany).mockResolvedValue({ count: 0 })
     vi.mocked(prisma.team.findMany).mockResolvedValue([])
     vi.mocked(prisma.event.findUnique).mockResolvedValue(null)
-    vi.mocked(prisma.event.update).mockResolvedValue({} as any)
+    mockResolvedPartial(prisma.event.update, {})
   })
 
   it('persists empty pre-allocated RaceTeam slots and enforces canonical carClass across mixed driver updates', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4577,11 +4772,11 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
         discordTeamThreads: null,
         carClasses: [{ id: 'class-gt3' }, { id: 'class-gtp' }],
       },
-    } as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    })
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       { id: 'reg-1', userId: 'user-1', raceId: 'race-1', teamId: null, raceTeamId: null },
       { id: 'reg-2', userId: 'user-2', raceId: 'race-1', teamId: null, raceTeamId: null },
-    ] as any)
+    ])
 
     const fd = new FormData()
     fd.set('raceId', 'race-1')
@@ -4634,7 +4829,7 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
   })
 
   it('rejects renaming a team when RaceTeam.discordThreadId exists even if legacy Event.discordTeamThreads is null', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4647,10 +4842,10 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
         discordTeamThreads: null,
         carClasses: [{ id: 'class-gt3' }],
       },
-    } as any)
-    vi.mocked(prisma.team.findMany).mockResolvedValue([
+    })
+    mockResolvedPartial(prisma.team.findMany, [
       { id: 'team-1', name: 'Original Team', iracingTeamId: -100 },
-    ] as any)
+    ])
 
     const fd = new FormData()
     fd.set('raceId', 'race-1')
@@ -4663,7 +4858,7 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
   })
 
   it('rejects invalid raceTeams JSON or foreign carClassId in saveRaceEdits', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4676,7 +4871,7 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
         discordTeamThreads: null,
         carClasses: [{ id: 'class-gt3' }],
       },
-    } as any)
+    })
 
     const badJsonFd = new FormData()
     badJsonFd.set('raceId', 'race-1')
@@ -4695,7 +4890,7 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
   })
 
   it('does not delete pre-allocated empty RaceTeam slots when legacy/partial caller omits raceTeams FormData', async () => {
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4708,10 +4903,10 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
         discordTeamThreads: null,
         carClasses: [{ id: 'class-gt3' }],
       },
-    } as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    })
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       { id: 'reg-1', userId: 'user-1', raceId: 'race-1', teamId: null, raceTeamId: null },
-    ] as any)
+    ])
 
     const fd = new FormData()
     fd.set('raceId', 'race-1')
@@ -4735,12 +4930,14 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
   })
 
   it('preserves existing raceTeamId on non-admin registration updates', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'user-1', role: 'USER' },
-      expires: '2099-12-31T23:59:59.999Z',
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
-    vi.mocked(prisma.race.findUnique).mockResolvedValue({
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2099-12-31T23:59:59.999Z',
+      })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.USER })
+    mockResolvedPayload<RaceWithEventPayload | null>(prisma.race.findUnique, {
       id: 'race-1',
       startTime: new Date('2099-03-01T20:00:00Z'),
       endTime: new Date('2099-03-01T22:00:00Z'),
@@ -4753,8 +4950,8 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
         discordTeamThreads: null,
         carClasses: [{ id: 'class-gt3' }, { id: 'class-gtp' }],
       },
-    } as any)
-    vi.mocked(prisma.registration.findMany).mockResolvedValue([
+    })
+    mockResolvedPayload<RegistrationPayload[]>(prisma.registration.findMany, [
       {
         id: 'reg-1',
         userId: 'user-1',
@@ -4762,7 +4959,7 @@ describe('saveRaceEdits - canonical RaceTeam model (#118)', () => {
         teamId: 'team-alpha',
         raceTeamId: 'rt-existing-1',
       },
-    ] as any)
+    ])
 
     const fd = new FormData()
     fd.set('raceId', 'race-1')
@@ -4795,7 +4992,7 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
       discordThreadId: string | null
       discordMainMessageId: string | null
     }>
-  ) => ({
+  ): DeepPartial<RaceTeamDetailPayload> => ({
     id: 'rt-alpha-1',
     raceId: 'race-1',
     teamId: 'team-alpha',
@@ -4841,8 +5038,11 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
     vi.clearAllMocks()
     vi.stubEnv('DISCORD_GUILD_ID', 'guild-1')
     vi.stubEnv('NEXTAUTH_URL', 'https://planner.example.com')
-    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValue(makeRaceTeamRecord() as any)
-    vi.mocked(prisma.raceTeam.update).mockResolvedValue({} as any)
+    mockResolvedPayload<RaceTeamDetailPayload | null>(
+      prisma.raceTeam.findUnique,
+      makeRaceTeamRecord()
+    )
+    mockResolvedPartial(prisma.raceTeam.update, {})
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-123',
       mainMessageId: 'team-msg-123',
@@ -4854,7 +5054,7 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
   })
 
   it('rejects unauthenticated callers, non-admins (including assigned team members), invalid IDs, invalid URLs, and completed races', async () => {
-    vi.mocked(auth).mockResolvedValue(null as any)
+    asAuthMock(auth).mockResolvedValue(null)
     expect(
       await updateRaceTeamIRacePlanUrl({
         raceTeamId: 'rt-alpha-1',
@@ -4863,8 +5063,10 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
     ).toEqual({ success: false, error: 'Unauthorized' })
 
     // Non-member, non-admin denied
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'outsider-1', role: 'USER' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'outsider-1', role: UserRole.USER } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.USER })
     expect(
       await updateRaceTeamIRacePlanUrl({
         raceTeamId: 'rt-alpha-1',
@@ -4876,10 +5078,10 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
     })
 
     // Assigned non-admin team member (member-1 on rt-alpha-1) is also denied
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'member-1', name: 'Alice', role: 'USER' },
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'member-1', name: 'Alice', role: UserRole.USER } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.USER })
     expect(
       await updateRaceTeamIRacePlanUrl({
         raceTeamId: 'rt-alpha-1',
@@ -4893,8 +5095,10 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
     expect(prisma.raceTeam.update).not.toHaveBeenCalled()
 
     // Verified admin validation checks
-    vi.mocked(auth).mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
 
     expect(
       await updateRaceTeamIRacePlanUrl({
@@ -4911,8 +5115,9 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
     expect(prisma.raceTeam.update).not.toHaveBeenCalled()
 
     // Completed race denied even for admin
-    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValue(
-      makeRaceTeamRecord({ endTime: new Date('2020-01-01T00:00:00Z') }) as any
+    mockResolvedPayload<RaceTeamDetailPayload | null>(
+      prisma.raceTeam.findUnique,
+      makeRaceTeamRecord({ endTime: new Date('2020-01-01T00:00:00Z') })
     )
     expect(
       await updateRaceTeamIRacePlanUrl({
@@ -4926,10 +5131,10 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
   })
 
   it('allows a verified admin to attach a subdomain iRacePlan URL and syncs the Discord team thread', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', name: 'Race Admin', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
 
     const result = await updateRaceTeamIRacePlanUrl({
       raceTeamId: 'rt-alpha-1',
@@ -4958,12 +5163,13 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
   })
 
   it('persists newly discovered discordMainMessageId when RaceTeam.discordMainMessageId was previously null', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValue(
-      makeRaceTeamRecord({ discordMainMessageId: null }) as any
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', name: 'Race Admin', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPayload<RaceTeamDetailPayload | null>(
+      prisma.raceTeam.findUnique,
+      makeRaceTeamRecord({ discordMainMessageId: null })
     )
     vi.mocked(createOrUpdateTeamThread).mockResolvedValue({
       threadId: 'team-thread-123',
@@ -4986,10 +5192,10 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
   })
 
   it('allows a verified admin to clear the URL and still succeeds if Discord sync throws', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', name: 'Race Admin', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
     vi.mocked(createOrUpdateTeamThread).mockRejectedValue(new Error('Discord 503'))
 
     const result = await updateRaceTeamIRacePlanUrl({
@@ -5011,16 +5217,16 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
   })
 
   it('posts silent team thread notifications for added, updated, and cleared links but skips unchanged saves (#417)', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', name: 'Race Admin', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
 
     // Added (null -> URL)
-    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValueOnce({
+    mockResolvedPayloadOnce<RaceTeamDetailPayload | null>(prisma.raceTeam.findUnique, {
       ...makeRaceTeamRecord(),
       iracePlanUrl: null,
-    } as any)
+    })
     await updateRaceTeamIRacePlanUrl({
       raceTeamId: 'rt-alpha-1',
       iracePlanUrl: 'https://iraceplan.com/plannings/100',
@@ -5034,10 +5240,10 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
     })
 
     // Updated (URL1 -> URL2)
-    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValueOnce({
+    mockResolvedPayloadOnce<RaceTeamDetailPayload | null>(prisma.raceTeam.findUnique, {
       ...makeRaceTeamRecord(),
       iracePlanUrl: 'https://iraceplan.com/plannings/100',
-    } as any)
+    })
     await updateRaceTeamIRacePlanUrl({
       raceTeamId: 'rt-alpha-1',
       iracePlanUrl: 'https://iraceplan.com/plannings/200',
@@ -5051,10 +5257,10 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
     })
 
     // Cleared (URL2 -> null)
-    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValueOnce({
+    mockResolvedPayloadOnce<RaceTeamDetailPayload | null>(prisma.raceTeam.findUnique, {
       ...makeRaceTeamRecord(),
       iracePlanUrl: 'https://iraceplan.com/plannings/200',
-    } as any)
+    })
     await updateRaceTeamIRacePlanUrl({
       raceTeamId: 'rt-alpha-1',
       iracePlanUrl: null,
@@ -5069,10 +5275,10 @@ describe('updateRaceTeamIRacePlanUrl (#16)', () => {
 
     // Unchanged (URL2 -> URL2) -> no notification
     vi.mocked(sendTeamThreadStrategyLinkNotification).mockClear()
-    vi.mocked(prisma.raceTeam.findUnique).mockResolvedValueOnce({
+    mockResolvedPayloadOnce<RaceTeamDetailPayload | null>(prisma.raceTeam.findUnique, {
       ...makeRaceTeamRecord(),
       iracePlanUrl: 'https://iraceplan.com/plannings/200',
-    } as any)
+    })
     await updateRaceTeamIRacePlanUrl({
       raceTeamId: 'rt-alpha-1',
       iracePlanUrl: 'https://iraceplan.com/plannings/200',
@@ -5093,7 +5299,7 @@ describe('refreshEventDiscordThreads', () => {
     vi.unstubAllEnvs()
   })
 
-  const makeMockEvent = () => ({
+  const makeMockEvent = (): DeepPartial<EventWithRacesPayload> => ({
     id: 'evt-123',
     name: 'Daytona 24',
     startTime: new Date('2026-07-11T12:00:00Z'),
@@ -5130,7 +5336,7 @@ describe('refreshEventDiscordThreads', () => {
   })
 
   it('rejects unauthenticated callers without touching the database or Discord', async () => {
-    vi.mocked(auth).mockResolvedValue(null as any)
+    asAuthMock(auth).mockResolvedValue(null)
 
     const result = await refreshEventDiscordThreads('evt-123')
 
@@ -5147,9 +5353,9 @@ describe('refreshEventDiscordThreads', () => {
   })
 
   it('rejects non-ADMIN users and stale JWT admins whose DB role is no longer ADMIN', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'driver-1', name: 'Driver', role: 'USER' },
-    } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'driver-1', name: 'Driver', role: UserRole.USER } })
+    )
 
     const nonAdminResult = await refreshEventDiscordThreads('evt-123')
     expect(nonAdminResult).toMatchObject({
@@ -5159,10 +5365,10 @@ describe('refreshEventDiscordThreads', () => {
     expect(prisma.event.findUnique).not.toHaveBeenCalled()
 
     // Stale ADMIN JWT cookie after role demotion in DB
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'demoted-1', name: 'Former Admin', role: 'ADMIN' },
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'USER' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'demoted-1', name: 'Former Admin', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.USER })
 
     const demotedResult = await refreshEventDiscordThreads('evt-123')
     expect(demotedResult).toMatchObject({
@@ -5173,10 +5379,10 @@ describe('refreshEventDiscordThreads', () => {
   })
 
   it('rejects empty, non-string, or invalid event IDs before querying Prisma', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', name: 'Race Admin', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
 
     const emptyResult = await refreshEventDiscordThreads('   ')
     expect(emptyResult).toMatchObject({ success: false, error: 'Invalid event ID.' })
@@ -5192,11 +5398,11 @@ describe('refreshEventDiscordThreads', () => {
   })
 
   it('trims padded eventId, refreshes all linked Discord threads for a verified ADMIN, and revalidates /events', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.event.findUnique).mockResolvedValueOnce(makeMockEvent() as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', name: 'Race Admin', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPayloadOnce<EventWithRacesPayload | null>(prisma.event.findUnique, makeMockEvent())
     vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
       ok: true,
       threadId: 'evt-thread-1',
@@ -5226,11 +5432,11 @@ describe('refreshEventDiscordThreads', () => {
   })
 
   it('propagates partial failures cleanly (still revalidating), skips revalidatePath when refreshedCount is 0, and returns safe generic error on unexpected Prisma failure', async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: 'admin-1', name: 'Race Admin', role: 'ADMIN' },
-    } as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: 'ADMIN' } as any)
-    vi.mocked(prisma.event.findUnique).mockResolvedValueOnce(makeMockEvent() as any)
+    asAuthMock(auth).mockResolvedValue(
+      makeSession({ user: { id: 'admin-1', name: 'Race Admin', role: UserRole.ADMIN } })
+    )
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPayloadOnce<EventWithRacesPayload | null>(prisma.event.findUnique, makeMockEvent())
     vi.mocked(createOrUpdateEventThread).mockResolvedValueOnce({
       ok: true,
       threadId: 'evt-thread-1',
@@ -5282,21 +5488,21 @@ describe('refreshEventDiscordThreads', () => {
 })
 
 describe('updateRaceTeamSettings', () => {
-  const adminSession = {
+  const adminSession = makeSession({
     user: { id: 'admin-1', role: UserRole.ADMIN },
     expires: '2099-01-01T00:00:00.000Z',
-  }
+  })
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(auth).mockResolvedValue(adminSession as any)
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: UserRole.ADMIN } as any)
-    vi.mocked(prisma.race.update).mockResolvedValue({ eventId: 'evt-1' } as any)
+    asAuthMock(auth).mockResolvedValue(adminSession)
+    mockResolvedPartial(prisma.user.findUnique, { role: UserRole.ADMIN })
+    mockResolvedPartial(prisma.race.update, { eventId: 'evt-1' })
     vi.mocked(prisma.registration.findMany).mockResolvedValue([])
   })
 
   it('returns Unauthorized when unauthenticated without updating the race', async () => {
-    vi.mocked(auth).mockResolvedValueOnce(null as any)
+    asAuthMock(auth).mockResolvedValueOnce(null)
     const formData = new FormData()
     formData.set('raceId', 'race-1')
 
@@ -5308,17 +5514,19 @@ describe('updateRaceTeamSettings', () => {
     const formData = new FormData()
     formData.set('raceId', 'race-1')
 
-    vi.mocked(auth).mockResolvedValueOnce({
-      user: { id: 'user-1', role: UserRole.USER },
-      expires: '2099-01-01T00:00:00.000Z',
-    } as any)
+    asAuthMock(auth).mockResolvedValueOnce(
+      makeSession({
+        user: { id: 'user-1', role: UserRole.USER },
+        expires: '2099-01-01T00:00:00.000Z',
+      })
+    )
     await expect(updateRaceTeamSettings(formData)).resolves.toEqual({
       message: 'Only admins can update max drivers',
     })
     expect(prisma.user.findUnique).not.toHaveBeenCalled()
     expect(prisma.race.update).not.toHaveBeenCalled()
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({ role: UserRole.USER } as any)
+    mockResolvedPartialOnce(prisma.user.findUnique, { role: UserRole.USER })
     await expect(updateRaceTeamSettings(formData)).resolves.toEqual({
       message: 'Only admins can update max drivers',
     })
@@ -5361,10 +5569,12 @@ describe('updateRaceTeamSettings', () => {
   )
 
   it('floors valid decimal maxDriversPerTeam and rebalances each distinct car class', async () => {
-    vi.mocked(prisma.registration.findMany)
-      .mockResolvedValueOnce([{ carClassId: 'class-gt3' }, { carClassId: 'class-gtp' }] as any)
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([])
+    mockResolvedPartialOnce(prisma.registration.findMany, [
+      { carClassId: 'class-gt3' },
+      { carClassId: 'class-gtp' },
+    ])
+    mockResolvedPartialOnce(prisma.registration.findMany, [])
+    mockResolvedPartialOnce(prisma.registration.findMany, [])
 
     const formData = new FormData()
     formData.set('raceId', '  race-1  ')
