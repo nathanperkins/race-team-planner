@@ -23,6 +23,7 @@ Version 1.13 strengthens internal TypeScript safety and runtime reliability acro
 - **Modularized race and team server actions** - Separated race registration, team editing, notification, and strategy link flows into dedicated internal modules for clearer boundaries and easier maintenance ([#561](https://github.com/nathanperkins/race-team-planner/issues/561), [#564](https://github.com/nathanperkins/race-team-planner/issues/564), [#566](https://github.com/nathanperkins/race-team-planner/issues/566) by [Nathan])
 - **Modularized sync and notification logic** - Separated core scheduling, matching, qualification, and Discord planning rules from database and external API calls for safer maintenance and faster verification ([#568](https://github.com/nathanperkins/race-team-planner/issues/568), [#561](https://github.com/nathanperkins/race-team-planner/issues/561) by [Nathan])
 - **Shared typed seed and fixture builders** - Modularized development seeding into reusable typed builders shared across integration and end-to-end checks for more consistent test data ([#569](https://github.com/nathanperkins/race-team-planner/issues/569), [#561](https://github.com/nathanperkins/race-team-planner/issues/561) by [Nathan])
+- **Stricter test type safety** - Eliminated unchecked dynamic types across the automated test suite and enabled permanent linting checks to catch future regressions earlier ([#561](https://github.com/nathanperkins/race-team-planner/issues/561) by [Nathan])
 
 ## Version 1.12 {#version-1.12}
 
