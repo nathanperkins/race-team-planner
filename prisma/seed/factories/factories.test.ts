@@ -215,7 +215,7 @@ describe('prisma/seed/factories pure builders', () => {
       carClassId: 'cc_gt3',
     })
 
-    // Rejects mismatched carClassId when handle already defines one
+    // Rejects mismatched carClassId, teamId, or raceTeamId when handle is supplied
     expect(() =>
       buildRegistrationCreateInput({
         userId: SEED_IDS.users.alice,
@@ -224,6 +224,34 @@ describe('prisma/seed/factories pure builders', () => {
         carClassId: 'cc_lmp2',
       })
     ).toThrow(/disagrees with RaceTeam/)
+
+    expect(() =>
+      buildRegistrationCreateInput({
+        userId: SEED_IDS.users.alice,
+        raceId: SEED_IDS.races.sebring1,
+        raceTeam: handle,
+        teamId: SEED_IDS.teams.blue,
+      })
+    ).toThrow(/teamId.*disagrees with RaceTeam/)
+
+    expect(() =>
+      buildRegistrationCreateInput({
+        userId: SEED_IDS.users.alice,
+        raceId: SEED_IDS.races.sebring1,
+        raceTeam: handle,
+        raceTeamId: 'rt_other',
+      })
+    ).toThrow(/raceTeamId.*disagrees with RaceTeam/)
+
+    // Rejects raw raceTeamId without a RaceTeam handle
+    expect(() =>
+      buildRegistrationCreateInput({
+        userId: SEED_IDS.users.alice,
+        raceId: SEED_IDS.races.sebring1,
+        raceTeamId: 'rt_red_1',
+        carClassId: 'cc_gt3',
+      })
+    ).toThrow(/requires a RaceTeam handle/)
 
     // Rejects unassigned registration missing carClassId
     expect(() =>

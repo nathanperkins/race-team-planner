@@ -325,6 +325,16 @@ function resolveRegistrationAssignment(
   spec: RegistrationAssignmentFields
 ): ResolvedRegistrationAssignment {
   if (spec.raceTeam) {
+    if (spec.raceTeamId !== undefined && spec.raceTeamId !== spec.raceTeam.id) {
+      throw new Error(
+        `Registration raceTeamId (${spec.raceTeamId}) disagrees with RaceTeam ${spec.raceTeam.id}`
+      )
+    }
+    if (spec.teamId !== undefined && spec.teamId !== spec.raceTeam.teamId) {
+      throw new Error(
+        `Registration teamId (${spec.teamId}) disagrees with RaceTeam ${spec.raceTeam.id} teamId (${spec.raceTeam.teamId})`
+      )
+    }
     if (
       spec.raceTeam.carClassId !== null &&
       spec.carClassId !== undefined &&
@@ -347,12 +357,18 @@ function resolveRegistrationAssignment(
     }
   }
 
+  if (spec.raceTeamId !== undefined && spec.raceTeamId !== null) {
+    throw new Error(
+      `Registration with raceTeamId (${spec.raceTeamId}) requires a RaceTeam handle so raceTeamId, teamId, and carClassId stay synchronized`
+    )
+  }
+
   if (!spec.carClassId) {
     throw new Error('Unassigned Registration requires explicit carClassId')
   }
 
   return {
-    raceTeamId: spec.raceTeamId ?? null,
+    raceTeamId: null,
     teamId: spec.teamId ?? null,
     carClassId: spec.carClassId,
   }
