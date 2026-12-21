@@ -1,61 +1,80 @@
 import { describe, it, expect, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+import type { Account, NextAuthConfig, Profile, Session, User } from 'next-auth'
+import type { AdapterUser } from '@auth/core/adapters'
+import type { JWT } from 'next-auth/jwt'
 import { authConfig } from './auth.config'
 import { SESSION_VERSION } from '@/lib/config'
 import { UserRole } from '@/lib/generated/prisma/enums'
+import { makeSession } from '@/lib/test-helpers/auth'
+
+type JwtParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['jwt']>>[0]
+type SessionParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['session']>>[0]
+
+interface PartialJwtInput {
+  token?: Partial<JWT>
+  user?: User | AdapterUser
+  account?: Partial<Account> | null
+  profile?: Profile
+  trigger?: 'signIn' | 'signUp' | 'update'
+  session?: Record<string, unknown>
+}
+
+function callJwt(params: PartialJwtInput) {
+  return authConfig.callbacks.jwt(params as unknown as JwtParams)
+}
+
+function callSession(params: { session: { user: Partial<Session['user']> }; token: Partial<JWT> }) {
+  return authConfig.callbacks.session(params as unknown as SessionParams)
+}
 
 describe('auth.config', () => {
   describe('callbacks', () => {
     describe('authorized', () => {
       it('returns true for public routes even if not logged in', () => {
-        const nextUrl = { pathname: '/login' } as any
-        const result = (authConfig.callbacks as any).authorized({
+        const result = authConfig.callbacks.authorized({
           auth: null,
-          request: { nextUrl },
+          request: new NextRequest('http://localhost/login'),
         })
         expect(result).toBe(true)
       })
 
       it('returns true for api routes', () => {
-        const nextUrl = { pathname: '/api/something' } as any
-        const result = (authConfig.callbacks as any).authorized({
+        const result = authConfig.callbacks.authorized({
           auth: null,
-          request: { nextUrl },
+          request: new NextRequest('http://localhost/api/something'),
         })
         expect(result).toBe(true)
       })
 
       it('returns true for explicit public static assets', () => {
-        const nextUrl = { pathname: '/favicon.ico' } as any
-        const result = (authConfig.callbacks as any).authorized({
+        const result = authConfig.callbacks.authorized({
           auth: null,
-          request: { nextUrl },
+          request: new NextRequest('http://localhost/favicon.ico'),
         })
         expect(result).toBe(true)
       })
 
       it('returns false for protected routes containing a dot when not logged in', () => {
-        const nextUrl = { pathname: '/events/foo.bar' } as any
-        const result = (authConfig.callbacks as any).authorized({
+        const result = authConfig.callbacks.authorized({
           auth: null,
-          request: { nextUrl },
+          request: new NextRequest('http://localhost/events/foo.bar'),
         })
         expect(result).toBe(false)
       })
 
       it('returns false for protected route if not logged in', () => {
-        const nextUrl = { pathname: '/admin' } as any
-        const result = (authConfig.callbacks as any).authorized({
+        const result = authConfig.callbacks.authorized({
           auth: null,
-          request: { nextUrl },
+          request: new NextRequest('http://localhost/admin'),
         })
         expect(result).toBe(false)
       })
 
       it('returns true for protected route if logged in', () => {
-        const nextUrl = { pathname: '/admin' } as any
-        const result = (authConfig.callbacks as any).authorized({
-          auth: { user: { id: '1' } },
-          request: { nextUrl },
+        const result = authConfig.callbacks.authorized({
+          auth: makeSession({ user: { id: '1' } }),
+          request: new NextRequest('http://localhost/admin'),
         })
         expect(result).toBe(true)
       })
@@ -63,67 +82,74 @@ describe('auth.config', () => {
 
     describe('jwt', () => {
       it('copies user fields to token on initial login', async () => {
-        const user = {
+        const user: User = {
           id: 'user-123',
           role: UserRole.ADMIN,
           iracingCustomerId: 456,
           expectationsVersion: 1,
         }
-        const token = {} as any
-        const account = { provider: 'discord', providerAccountId: 'discord-789' }
-        const result = await (authConfig.callbacks as any).jwt({ token, user, account })
+        const token: Partial<JWT> = {}
+        const account: Partial<Account> = {
+          provider: 'discord',
+          providerAccountId: 'discord-789',
+        }
+        const result = await callJwt({ token, user, account })
 
-        expect(result.id).toBe(user.id)
-        expect(result.role).toBe(user.role)
-        expect(result.iracingCustomerId).toBe(user.iracingCustomerId)
-        expect(result.expectationsVersion).toBe(user.expectationsVersion)
-        expect(result.version).toBe(SESSION_VERSION)
-        expect(result.provider).toBe('discord')
-        expect(result.discordId).toBe('discord-789')
-        expect(typeof result.accessVerifiedAt).toBe('number')
+        expect(result?.id).toBe(user.id)
+        expect(result?.role).toBe(user.role)
+        expect(result?.iracingCustomerId).toBe(user.iracingCustomerId)
+        expect(result?.expectationsVersion).toBe(user.expectationsVersion)
+        expect(result?.version).toBe(SESSION_VERSION)
+        expect(result?.provider).toBe('discord')
+        expect(result?.discordId).toBe('discord-789')
+        expect(typeof result?.accessVerifiedAt).toBe('number')
       })
 
       it('falls back to profile.id when account.providerAccountId is absent', async () => {
-        const result = await (authConfig.callbacks as any).jwt({
+        const result = await callJwt({
           token: {},
           user: { id: 'user-123', role: UserRole.USER, expectationsVersion: 1 },
           account: { provider: 'discord' },
           profile: { id: 'discord-from-profile' },
         })
 
-        expect(result.provider).toBe('discord')
-        expect(result.discordId).toBe('discord-from-profile')
+        expect(result?.provider).toBe('discord')
+        expect(result?.discordId).toBe('discord-from-profile')
       })
 
       it('does not set discordId for credentials provider', async () => {
-        const result = await (authConfig.callbacks as any).jwt({
+        const result = await callJwt({
           token: {},
           user: { id: 'mock-1', role: UserRole.ADMIN, expectationsVersion: 1 },
           account: { provider: 'credentials', providerAccountId: 'mock-1' },
         })
 
-        expect(result.provider).toBe('credentials')
-        expect(result.discordId).toBeUndefined()
+        expect(result?.provider).toBe('credentials')
+        expect(result?.discordId).toBeUndefined()
       })
 
       it('ignores client-supplied session payload on update trigger (relies on DB refresh in lib/auth.ts)', async () => {
-        const token = { id: 'user-123', iracingCustomerId: 1, expectationsVersion: 0 } as any
+        const token: Partial<JWT> = {
+          id: 'user-123',
+          iracingCustomerId: 1,
+          expectationsVersion: 0,
+        }
         const session = { iracingCustomerId: 999, expectationsVersion: 2, role: UserRole.ADMIN }
-        const result = await (authConfig.callbacks as any).jwt({
+        const result = await callJwt({
           token,
           trigger: 'update',
           session,
         })
 
-        expect(result.iracingCustomerId).toBe(1)
-        expect(result.expectationsVersion).toBe(0)
-        expect(result.role).toBeUndefined()
+        expect(result?.iracingCustomerId).toBe(1)
+        expect(result?.expectationsVersion).toBe(0)
+        expect(result?.role).toBeUndefined()
       })
     })
 
     describe('session', () => {
       it('transfers fields from token to session and omits needsCookieRefresh when falsy', async () => {
-        const token = {
+        const token: Partial<JWT> = {
           id: 'user-123',
           role: UserRole.ADMIN,
           iracingCustomerId: 456,
@@ -131,8 +157,7 @@ describe('auth.config', () => {
           version: SESSION_VERSION,
           needsCookieRefresh: false,
         }
-        const session = { user: {} } as any
-        const result = await (authConfig.callbacks as any).session({ session, token })
+        const result = (await callSession({ session: { user: {} }, token })) as Session
 
         expect(result.user.id).toBe(token.id)
         expect(result.user.role).toBe(token.role)
@@ -143,15 +168,14 @@ describe('auth.config', () => {
       })
 
       it('propagates needsCookieRefresh when set on token', async () => {
-        const token = {
+        const token: Partial<JWT> = {
           id: 'user-123',
           role: UserRole.USER,
           expectationsVersion: 1,
           version: SESSION_VERSION,
           needsCookieRefresh: true,
         }
-        const session = { user: {} } as any
-        const result = await (authConfig.callbacks as any).session({ session, token })
+        const result = (await callSession({ session: { user: {} }, token })) as Session
 
         expect(result.needsCookieRefresh).toBe(true)
       })
@@ -165,13 +189,9 @@ describe('auth.config', () => {
       process.env.AUTH_DISCORD_ID = 'test-discord-id'
       try {
         const { authConfig: freshConfig } = await import('./auth.config')
-        const discordProvider = freshConfig.providers.find(
-          (p: any) => (typeof p === 'function' ? p().id : p.id) === 'discord'
-        ) as any
-        const providerConfig =
-          typeof discordProvider === 'function' ? discordProvider() : discordProvider
-        expect(providerConfig).toBeDefined()
-        const issuer = providerConfig.issuer ?? providerConfig.options?.issuer
+        const discordProvider = freshConfig.providers.find((p) => p.id === 'discord')
+        expect(discordProvider).toBeDefined()
+        const issuer = discordProvider?.issuer ?? discordProvider?.options?.issuer
         expect(issuer).toBe('https://discord.com')
       } finally {
         if (originalEnv !== undefined) {
@@ -189,20 +209,16 @@ describe('auth.config', () => {
       process.env.AUTH_DISCORD_ID = 'test-discord-id'
       try {
         const { authConfig: freshConfig } = await import('./auth.config')
-        const discordProvider = freshConfig.providers.find(
-          (p: any) => (typeof p === 'function' ? p().id : p.id) === 'discord'
-        ) as any
-        const providerConfig =
-          typeof discordProvider === 'function' ? discordProvider() : discordProvider
-        const accountFn = providerConfig.account ?? providerConfig.options?.account
+        const discordProvider = freshConfig.providers.find((p) => p.id === 'discord')
+        const accountFn = discordProvider?.account ?? discordProvider?.options?.account
         expect(typeof accountFn).toBe('function')
         expect(
-          accountFn({
+          accountFn?.({
             access_token: 'secret-access-token',
             refresh_token: 'secret-refresh-token',
             id_token: 'secret-id-token',
             expires_at: 1_800_000_000,
-            token_type: 'Bearer',
+            token_type: 'bearer',
             scope: 'identify email',
             session_state: 'some-state',
           })

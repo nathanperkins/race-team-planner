@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
+import type { Account, NextAuthConfig, Profile, User } from 'next-auth'
+import type { AdapterAccount } from '@auth/core/adapters'
+import type { JWT } from 'next-auth/jwt'
 import {
   verifyGuildMembership,
   syncDiscordProfile,
@@ -7,12 +10,18 @@ import {
   shouldRefreshUser,
   refreshUserData,
 } from './services/auth-service'
+import { GuildMembershipStatus } from '@/lib/auth-errors'
 import { UserRole } from '@/lib/generated/prisma/enums'
 
-let capturedConfig: any
+type Callbacks = NonNullable<NextAuthConfig['callbacks']>
+type JwtParams = Parameters<NonNullable<Callbacks['jwt']>>[0]
+type SignInParams = Parameters<NonNullable<Callbacks['signIn']>>[0]
+type SignInEventParams = Parameters<NonNullable<NonNullable<NextAuthConfig['events']>['signIn']>>[0]
+
+let capturedConfig: NextAuthConfig | undefined
 
 vi.mock('next-auth', () => ({
-  default: vi.fn((config: any) => {
+  default: vi.fn((config: NextAuthConfig) => {
     capturedConfig = config
     return { handlers: {}, auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }
   }),
@@ -37,13 +46,13 @@ vi.mock('@/lib/config', () => ({
   SESSION_VERSION: 1,
 }))
 
-const mockAuthConfigJwt = vi.fn(({ token }: any) => token)
+const mockAuthConfigJwt = vi.fn(({ token }: JwtParams) => token)
 
 vi.mock('./auth.config', () => ({
   authConfig: {
     providers: [],
     callbacks: {
-      jwt: (params: any) => mockAuthConfigJwt(params),
+      jwt: (params: JwtParams) => mockAuthConfigJwt(params),
     },
   },
 }))
@@ -61,6 +70,60 @@ vi.mock('./services/auth-service', () => ({
   syncDiscordProfile: vi.fn(),
 }))
 
+function getConfig(): NextAuthConfig {
+  if (!capturedConfig) {
+    throw new Error('NextAuth config was not captured')
+  }
+  return capturedConfig
+}
+
+function callLinkAccount(account: AdapterAccount) {
+  const linkAccount = getConfig().adapter?.linkAccount
+  if (!linkAccount) {
+    throw new Error('adapter.linkAccount is not defined')
+  }
+  return linkAccount(account)
+}
+
+function callSignIn(params: {
+  user?: Partial<User>
+  account?: Partial<Account> | null
+  profile?: Profile | null
+}) {
+  const signIn = getConfig().callbacks?.signIn
+  if (!signIn) {
+    throw new Error('callbacks.signIn is not defined')
+  }
+  return signIn(params as unknown as SignInParams)
+}
+
+function callSignInEvent(params: {
+  user: Partial<User>
+  account?: Partial<Account> | null
+  profile?: Profile
+}) {
+  const signInEvent = getConfig().events?.signIn
+  if (!signInEvent) {
+    throw new Error('events.signIn is not defined')
+  }
+  return signInEvent(params as unknown as SignInEventParams)
+}
+
+function callJwt(params: {
+  token: Partial<JWT>
+  user?: User
+  account?: Partial<Account> | null
+  profile?: Profile
+  trigger?: 'signIn' | 'signUp' | 'update'
+  session?: Record<string, unknown>
+}) {
+  const jwt = getConfig().callbacks?.jwt
+  if (!jwt) {
+    throw new Error('callbacks.jwt is not defined')
+  }
+  return jwt(params as unknown as JwtParams)
+}
+
 beforeAll(async () => {
   await import('./auth')
 })
@@ -74,7 +137,7 @@ describe('auth', () => {
 
   describe('session configuration', () => {
     it('configures JWT session strategy with 7-day maxAge', () => {
-      expect(capturedConfig.session).toEqual({
+      expect(getConfig().session).toEqual({
         strategy: 'jwt',
         maxAge: 7 * 24 * 60 * 60,
       })
@@ -85,7 +148,7 @@ describe('auth', () => {
     it('strips all unused OAuth token and metadata fields while preserving required Account fields', async () => {
       mockLinkAccount.mockResolvedValue({ id: 'account-1' })
 
-      const inputAccount = {
+      const inputAccount: AdapterAccount & { session_state: string } = {
         userId: 'user-123',
         type: 'oauth',
         provider: 'discord',
@@ -94,12 +157,12 @@ describe('auth', () => {
         refresh_token: 'secret-refresh-token',
         id_token: 'secret-id-token',
         expires_at: 1_800_000_000,
-        token_type: 'Bearer',
+        token_type: 'bearer',
         scope: 'identify email',
         session_state: 'some-state',
       }
 
-      const result = await capturedConfig.adapter.linkAccount(inputAccount)
+      const result = await callLinkAccount(inputAccount)
 
       expect(result).toEqual({ id: 'account-1' })
       expect(mockLinkAccount).toHaveBeenCalledTimes(1)
@@ -129,7 +192,7 @@ describe('auth', () => {
   describe('signIn callback', () => {
     it('blocks credentials provider when mockAuth is disabled', async () => {
       mockFeatures.mockAuth = false
-      const result = await capturedConfig.callbacks.signIn({
+      const result = await callSignIn({
         account: { provider: 'credentials' },
         profile: null,
       })
@@ -139,7 +202,7 @@ describe('auth', () => {
 
     it('allows credentials provider when mockAuth is enabled', async () => {
       mockFeatures.mockAuth = true
-      const result = await capturedConfig.callbacks.signIn({
+      const result = await callSignIn({
         account: { provider: 'credentials' },
         profile: null,
       })
@@ -148,11 +211,11 @@ describe('auth', () => {
     })
 
     it('fails closed for unexpected or missing providers', async () => {
-      const unknownResult = await capturedConfig.callbacks.signIn({
+      const unknownResult = await callSignIn({
         account: { provider: 'github' },
         profile: { id: 'gh-1' },
       })
-      const missingResult = await capturedConfig.callbacks.signIn({
+      const missingResult = await callSignIn({
         account: null,
         profile: null,
       })
@@ -161,7 +224,7 @@ describe('auth', () => {
     })
 
     it('blocks discord sign-in when profile ID is missing', async () => {
-      const result = await capturedConfig.callbacks.signIn({
+      const result = await callSignIn({
         account: { provider: 'discord' },
         profile: null,
       })
@@ -170,7 +233,7 @@ describe('auth', () => {
     })
 
     it('redirects with email_required when Discord account has no email (phone-only account)', async () => {
-      const result = await capturedConfig.callbacks.signIn({
+      const result = await callSignIn({
         account: { provider: 'discord' },
         profile: { id: 'discord-phone-only', email: null, verified: false },
       })
@@ -179,18 +242,18 @@ describe('auth', () => {
     })
 
     it('redirects with email_required when Discord email is missing, blank, or unverified', async () => {
-      const cases = [
+      const cases: Profile[] = [
         { id: 'discord-null-verified', email: null, verified: true },
         { id: 'discord-undefined-verified', email: undefined, verified: true },
         { id: 'discord-empty', email: '', verified: true },
         { id: 'discord-blank', email: '   ', verified: true },
         { id: 'discord-unverified', email: 'driver@example.com', verified: false },
         { id: 'discord-no-flag', email: 'driver@example.com' },
-        { id: 'discord-truthy-string', email: 'driver@example.com', verified: 'true' as any },
+        { id: 'discord-truthy-string', email: 'driver@example.com', verified: 'true' },
       ]
 
       for (const profile of cases) {
-        const result = await capturedConfig.callbacks.signIn({
+        const result = await callSignIn({
           account: { provider: 'discord' },
           profile,
         })
@@ -206,7 +269,7 @@ describe('auth', () => {
         redirectUrl: '/not-found?error=access_denied_guild_membership',
       })
 
-      const result = await capturedConfig.callbacks.signIn({
+      const result = await callSignIn({
         account: { provider: 'discord' },
         profile: { id: 'discord-denied', email: 'driver@example.com', verified: true },
       })
@@ -217,10 +280,10 @@ describe('auth', () => {
     it('returns true when membership check grants access', async () => {
       vi.mocked(verifyGuildMembership).mockResolvedValue({
         granted: true,
-        data: { status: 'member', roles: [], nick: 'Nick' } as any,
+        data: { status: GuildMembershipStatus.MEMBER, roles: [], nick: 'Nick' },
       })
 
-      const result = await capturedConfig.callbacks.signIn({
+      const result = await callSignIn({
         account: { provider: 'discord' },
         profile: { id: 'discord-granted', email: 'driver@example.com', verified: true },
       })
@@ -234,7 +297,7 @@ describe('auth', () => {
         redirectUrl: '/not-found?error=config_error',
       })
 
-      const result = await capturedConfig.callbacks.signIn({
+      const result = await callSignIn({
         account: { provider: 'discord' },
         profile: { id: 'discord-config-error', email: 'driver@example.com', verified: true },
       })
@@ -245,7 +308,7 @@ describe('auth', () => {
 
   describe('events.signIn', () => {
     it('does not sync profile for non-discord providers', async () => {
-      await capturedConfig.events.signIn({
+      await callSignInEvent({
         user: { id: 'user-123', email: 'a@b.com' },
         account: { provider: 'credentials' },
         profile: {},
@@ -254,17 +317,17 @@ describe('auth', () => {
     })
 
     it('passes membership data from signIn callback to syncDiscordProfile', async () => {
-      const membershipData = { status: 'member', roles: [], nick: 'Nick' }
+      const membershipData = { status: GuildMembershipStatus.MEMBER, roles: [], nick: 'Nick' }
       vi.mocked(verifyGuildMembership).mockResolvedValue({
         granted: true,
-        data: membershipData as any,
+        data: membershipData,
       })
 
-      await capturedConfig.callbacks.signIn({
+      await callSignIn({
         account: { provider: 'discord' },
         profile: { id: 'discord-with-pending', email: 'a@b.com', verified: true },
       })
-      await capturedConfig.events.signIn({
+      await callSignInEvent({
         user: { id: 'user-123', email: 'a@b.com' },
         account: { provider: 'discord' },
         profile: { id: 'discord-with-pending', email: 'a@b.com', verified: true },
@@ -278,7 +341,7 @@ describe('auth', () => {
     })
 
     it('passes undefined to syncDiscordProfile when no pending membership exists', async () => {
-      await capturedConfig.events.signIn({
+      await callSignInEvent({
         user: { id: 'user-123', email: 'a@b.com' },
         account: { provider: 'discord' },
         profile: { id: 'discord-no-pending' },
@@ -292,7 +355,7 @@ describe('auth', () => {
     })
 
     it('does not sync profile when user.id is missing', async () => {
-      await capturedConfig.events.signIn({
+      await callSignInEvent({
         user: { id: undefined, email: 'a@b.com' },
         account: { provider: 'discord' },
         profile: { id: 'discord-no-user-id' },
@@ -304,7 +367,7 @@ describe('auth', () => {
       vi.mocked(syncDiscordProfile).mockRejectedValue(new Error('Discord API down'))
 
       await expect(
-        capturedConfig.events.signIn({
+        callSignInEvent({
           user: { id: 'user-123', email: 'a@b.com' },
           account: { provider: 'discord' },
           profile: { id: 'discord-error' },
@@ -316,15 +379,15 @@ describe('auth', () => {
       vi.useFakeTimers()
       vi.mocked(verifyGuildMembership).mockResolvedValue({
         granted: true,
-        data: { status: 'member', roles: [], nick: 'Nick' } as any,
+        data: { status: GuildMembershipStatus.MEMBER, roles: [], nick: 'Nick' },
       })
 
-      await capturedConfig.callbacks.signIn({
+      await callSignIn({
         account: { provider: 'discord' },
         profile: { id: 'discord-expired', email: 'a@b.com', verified: true },
       })
       vi.advanceTimersByTime(61_000)
-      await capturedConfig.events.signIn({
+      await callSignInEvent({
         user: { id: 'user-123', email: 'a@b.com' },
         account: { provider: 'discord' },
         profile: { id: 'discord-expired', email: 'a@b.com', verified: true },
@@ -340,18 +403,18 @@ describe('auth', () => {
     it('bounds pendingMemberships map size by evicting oldest entries beyond cap', async () => {
       vi.mocked(verifyGuildMembership).mockImplementation(async (discordId) => ({
         granted: true,
-        data: { status: 'member', roles: [], nick: `Nick-${discordId}` } as any,
+        data: { status: GuildMembershipStatus.MEMBER, roles: [], nick: `Nick-${discordId}` },
       }))
 
       // Push 101 entries; the oldest (discord-cap-0) should be evicted
       for (let i = 0; i <= 100; i++) {
-        await capturedConfig.callbacks.signIn({
+        await callSignIn({
           account: { provider: 'discord' },
           profile: { id: `discord-cap-${i}`, email: 'a@b.com', verified: true },
         })
       }
 
-      await capturedConfig.events.signIn({
+      await callSignInEvent({
         user: { id: 'user-0', email: 'a@b.com' },
         account: { provider: 'discord' },
         profile: { id: 'discord-cap-0' },
@@ -362,7 +425,7 @@ describe('auth', () => {
         undefined
       )
 
-      await capturedConfig.events.signIn({
+      await callSignInEvent({
         user: { id: 'user-100', email: 'a@b.com' },
         account: { provider: 'discord' },
         profile: { id: 'discord-cap-100' },
@@ -380,7 +443,7 @@ describe('auth', () => {
       vi.mocked(shouldRevalidateAccess).mockReturnValue(false)
       vi.mocked(shouldRefreshUser).mockReturnValue(false)
 
-      const result = await capturedConfig.callbacks.jwt({
+      const result = await callJwt({
         token: { id: 'user-1', role: UserRole.USER, needsCookieRefresh: true },
         account: { provider: 'discord', providerAccountId: 'discord-99' },
         profile: { id: 'discord-99' },
@@ -399,10 +462,10 @@ describe('auth', () => {
       vi.mocked(shouldRevalidateAccess).mockReturnValue(true)
       vi.mocked(revalidateDiscordAccess).mockResolvedValue({
         status: 'revoked',
-        reason: 'access_denied_guild_membership' as any,
+        reason: GuildMembershipStatus.NOT_MEMBER,
       })
 
-      const result = await capturedConfig.callbacks.jwt({
+      const result = await callJwt({
         token: { id: 'user-1', discordId: 'discord-1', role: UserRole.USER },
       })
 
@@ -415,10 +478,10 @@ describe('auth', () => {
       vi.mocked(shouldRevalidateAccess).mockReturnValue(true)
       vi.mocked(revalidateDiscordAccess).mockResolvedValue({
         status: 'revoked',
-        reason: 'access_denied_guild_membership' as any,
+        reason: GuildMembershipStatus.NOT_MEMBER,
       })
 
-      const result = await capturedConfig.callbacks.jwt({
+      const result = await callJwt({
         token: { sub: 'sub-user-1', role: UserRole.USER },
       })
 
@@ -440,7 +503,7 @@ describe('auth', () => {
         },
       })
 
-      const result = await capturedConfig.callbacks.jwt({
+      const result = await callJwt({
         token: { id: 'user-1', discordId: 'discord-1', role: UserRole.USER, name: 'OldNick' },
       })
 
@@ -471,7 +534,7 @@ describe('auth', () => {
         },
       })
 
-      const result = await capturedConfig.callbacks.jwt({
+      const result = await callJwt({
         token: { id: 'user-1', discordId: 'discord-1', role: UserRole.USER },
         trigger: 'update',
         session: { iracingCustomerId: 999999, expectationsVersion: 2 },
@@ -492,7 +555,7 @@ describe('auth', () => {
         verifiedAt: 1_700_000_000_000,
       })
 
-      const result = await capturedConfig.callbacks.jwt({
+      const result = await callJwt({
         token: { id: 'mock-1', role: UserRole.ADMIN },
       })
 
@@ -513,7 +576,7 @@ describe('auth', () => {
         expectationsVersion: 1,
       })
 
-      const result = await capturedConfig.callbacks.jwt({
+      const result = await callJwt({
         token: { id: 'user-1', role: UserRole.ADMIN, iracingCustomerId: null },
         trigger: 'update',
         session: { iracingCustomerId: 999999, expectationsVersion: 99 },
@@ -533,7 +596,7 @@ describe('auth', () => {
       vi.mocked(shouldRefreshUser).mockReturnValue(true)
       vi.mocked(refreshUserData).mockResolvedValue(null)
 
-      const result = await capturedConfig.callbacks.jwt({
+      const result = await callJwt({
         token: { id: 'deleted-user', role: UserRole.ADMIN },
         trigger: 'update',
       })

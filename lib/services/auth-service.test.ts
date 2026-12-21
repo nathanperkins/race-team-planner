@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { JWT } from 'next-auth/jwt'
 import {
   clearRevalidationCache,
   resolveRoleFromDiscordRoles,
@@ -15,8 +16,10 @@ import {
   SESSION_VERSION,
   features,
 } from '@/lib/config'
+import type { GuildMembershipResult } from '@/lib/discord'
 import prisma from '@/lib/prisma'
 import { UserRole } from '@/lib/generated/prisma/enums'
+import { mockResolvedPartial, mockResolvedPartialOnce } from '@/lib/test-helpers/prisma-mock'
 
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -50,7 +53,7 @@ describe('auth-service', () => {
   })
 
   describe('shouldRefreshUser', () => {
-    const validToken = {
+    const validToken: JWT = {
       role: UserRole.USER,
       version: SESSION_VERSION,
       expectationsVersion: CURRENT_EXPECTATIONS_VERSION,
@@ -68,30 +71,33 @@ describe('auth-service', () => {
     })
 
     it('returns true if version is outdated', () => {
-      const outdatedToken = { ...validToken, version: SESSION_VERSION - 1 }
+      const outdatedToken: JWT = { ...validToken, version: SESSION_VERSION - 1 }
       expect(shouldRefreshUser(outdatedToken)).toBe(true)
     })
 
     it('returns true if expectationsVersion is outdated', () => {
-      const outdatedToken = { ...validToken, expectationsVersion: CURRENT_EXPECTATIONS_VERSION - 1 }
+      const outdatedToken: JWT = {
+        ...validToken,
+        expectationsVersion: CURRENT_EXPECTATIONS_VERSION - 1,
+      }
       expect(shouldRefreshUser(outdatedToken)).toBe(true)
     })
 
     it('returns true if iracingCustomerId is missing', () => {
-      const missingToken = { ...validToken, iracingCustomerId: null }
-      expect(shouldRefreshUser(missingToken as any)).toBe(true)
+      const missingToken: JWT = { ...validToken, iracingCustomerId: null }
+      expect(shouldRefreshUser(missingToken)).toBe(true)
     })
 
     it('returns true if lastChecked is older than 5 minutes', () => {
       const now = Date.now()
-      const oldToken = { ...validToken, lastChecked: now - 6 * 60 * 1000 }
+      const oldToken: JWT = { ...validToken, lastChecked: now - 6 * 60 * 1000 }
       vi.setSystemTime(now)
       expect(shouldRefreshUser(oldToken)).toBe(true)
     })
 
     it('returns false if token is up to date and recently checked', () => {
       const now = Date.now()
-      const freshToken = { ...validToken, lastChecked: now - 2 * 60 * 1000 }
+      const freshToken: JWT = { ...validToken, lastChecked: now - 2 * 60 * 1000 }
       vi.setSystemTime(now)
       expect(shouldRefreshUser(freshToken)).toBe(false)
     })
@@ -104,7 +110,7 @@ describe('auth-service', () => {
         iracingCustomerId: 12345,
         expectationsVersion: 1,
       }
-      vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser as any)
+      mockResolvedPartial(prisma.user.findUnique, mockUser)
 
       const result = await refreshUserData('user-123')
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
@@ -122,13 +128,13 @@ describe('auth-service', () => {
       vi.stubEnv('DISCORD_ADMIN_ROLE_IDS', 'role-admin-1,role-admin-2')
 
       const { GuildMembershipStatus } = await import('@/lib/discord')
-      const membershipData = {
+      const membershipData: GuildMembershipResult = {
         status: GuildMembershipStatus.MEMBER,
         roles: ['role-admin-1'],
         nick: 'DiscordNick',
-      } as any
+      }
 
-      vi.mocked(prisma.user.update).mockResolvedValue({ id: userId } as any)
+      mockResolvedPartial(prisma.user.update, { id: userId })
 
       await syncDiscordProfile(userId, profile, membershipData)
 
@@ -149,11 +155,11 @@ describe('auth-service', () => {
       const profile = { id: 'discord-123', name: 'DiscordName' }
 
       const { GuildMembershipStatus } = await import('@/lib/discord')
-      const membershipData = {
+      const membershipData: GuildMembershipResult = {
         status: GuildMembershipStatus.MEMBER,
         roles: ['some-other-role'],
         nick: null,
-      } as any
+      }
 
       await syncDiscordProfile(userId, profile, membershipData)
 
@@ -171,9 +177,9 @@ describe('auth-service', () => {
       const profile = { id: 'discord-123', name: 'GlobalDisplayName' }
 
       const { GuildMembershipStatus } = await import('@/lib/discord')
-      const membershipData = { status: GuildMembershipStatus.API_ERROR } as any
+      const membershipData: GuildMembershipResult = { status: GuildMembershipStatus.API_ERROR }
 
-      vi.mocked(prisma.user.update).mockResolvedValue({ id: userId } as any)
+      mockResolvedPartial(prisma.user.update, { id: userId })
 
       await syncDiscordProfile(userId, profile, membershipData)
 
@@ -186,9 +192,9 @@ describe('auth-service', () => {
       const profile = { id: 'discord-123', name: 'GlobalDisplayName' }
 
       const { GuildMembershipStatus } = await import('@/lib/discord')
-      const membershipData = { status: GuildMembershipStatus.CONFIG_ERROR } as any
+      const membershipData: GuildMembershipResult = { status: GuildMembershipStatus.CONFIG_ERROR }
 
-      vi.mocked(prisma.user.update).mockResolvedValue({ id: userId } as any)
+      mockResolvedPartial(prisma.user.update, { id: userId })
 
       await syncDiscordProfile(userId, profile, membershipData)
 
@@ -205,8 +211,8 @@ describe('auth-service', () => {
         status: GuildMembershipStatus.MEMBER,
         roles: [],
         nick: 'FetchedNick',
-      } as any)
-      vi.mocked(prisma.user.update).mockResolvedValue({ id: userId } as any)
+      })
+      mockResolvedPartial(prisma.user.update, { id: userId })
 
       await syncDiscordProfile(userId, profile)
 
@@ -222,8 +228,12 @@ describe('auth-service', () => {
   describe('verifyGuildMembership', () => {
     it('returns granted:true with membership data if user is a member', async () => {
       const { checkGuildMembership, GuildMembershipStatus } = await import('@/lib/discord')
-      const mockResult = { status: GuildMembershipStatus.MEMBER, roles: [], nick: 'Nick' }
-      vi.mocked(checkGuildMembership).mockResolvedValue(mockResult as any)
+      const mockResult: GuildMembershipResult = {
+        status: GuildMembershipStatus.MEMBER,
+        roles: [],
+        nick: 'Nick',
+      }
+      vi.mocked(checkGuildMembership).mockResolvedValue(mockResult)
 
       const result = await verifyGuildMembership('discord-123')
       expect(result).toEqual({ granted: true, data: mockResult })
@@ -233,7 +243,7 @@ describe('auth-service', () => {
       const { checkGuildMembership, GuildMembershipStatus } = await import('@/lib/discord')
       vi.mocked(checkGuildMembership).mockResolvedValue({
         status: GuildMembershipStatus.NOT_MEMBER,
-      } as any)
+      })
 
       const result = await verifyGuildMembership('discord-123')
       expect(result).toEqual({
@@ -246,7 +256,7 @@ describe('auth-service', () => {
       const { checkGuildMembership, GuildMembershipStatus } = await import('@/lib/discord')
       vi.mocked(checkGuildMembership).mockResolvedValue({
         status: GuildMembershipStatus.API_ERROR,
-      } as any)
+      })
 
       const result = await verifyGuildMembership('discord-123')
       expect(result).toEqual({
@@ -259,7 +269,7 @@ describe('auth-service', () => {
       const { checkGuildMembership, GuildMembershipStatus } = await import('@/lib/discord')
       vi.mocked(checkGuildMembership).mockResolvedValue({
         status: GuildMembershipStatus.CONFIG_ERROR,
-      } as any)
+      })
 
       const result = await verifyGuildMembership('discord-123')
       expect(result).toEqual({
@@ -284,7 +294,7 @@ describe('auth-service', () => {
   })
 
   describe('shouldRevalidateAccess', () => {
-    const baseToken = {
+    const baseToken: JWT = {
       id: 'user-1',
       role: UserRole.USER,
       version: SESSION_VERSION,
@@ -362,19 +372,19 @@ describe('auth-service', () => {
         status: GuildMembershipStatus.MEMBER,
         roles: ['role-admin-1'],
         nick: 'DriverOne',
-      } as any)
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.user.findUnique, {
         role: UserRole.USER,
         name: 'DriverOne',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
-      vi.mocked(prisma.user.update).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.user.update, {
         role: UserRole.ADMIN,
         name: 'DriverOne',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
+      })
 
       const result = await revalidateDiscordAccess('user-1', 'discord-123')
 
@@ -398,19 +408,19 @@ describe('auth-service', () => {
         status: GuildMembershipStatus.MEMBER,
         roles: ['role-regular'],
         nick: 'DriverOne',
-      } as any)
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.user.findUnique, {
         role: UserRole.ADMIN,
         name: 'DriverOne',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
-      vi.mocked(prisma.user.update).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.user.update, {
         role: UserRole.USER,
         name: 'DriverOne',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
+      })
 
       const result = await revalidateDiscordAccess('user-1', 'discord-123')
 
@@ -431,19 +441,19 @@ describe('auth-service', () => {
         status: GuildMembershipStatus.MEMBER,
         roles: [],
         nick: 'NewNick',
-      } as any)
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.user.findUnique, {
         role: UserRole.USER,
         name: 'OldNick',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
-      vi.mocked(prisma.user.update).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.user.update, {
         role: UserRole.USER,
         name: 'NewNick',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
+      })
 
       const result = await revalidateDiscordAccess('user-nick', 'discord-nick')
 
@@ -465,13 +475,13 @@ describe('auth-service', () => {
         status: GuildMembershipStatus.MEMBER,
         roles: [],
         nick: 'DriverOne',
-      } as any)
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.user.findUnique, {
         role: UserRole.USER,
         name: 'DriverOne',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
+      })
 
       const result = await revalidateDiscordAccess('user-1', 'discord-123')
 
@@ -481,20 +491,20 @@ describe('auth-service', () => {
 
     it('looks up discordId from prisma.account when absent on legacy token', async () => {
       const { checkGuildMembership, GuildMembershipStatus } = await import('@/lib/discord')
-      vi.mocked(prisma.account.findFirst).mockResolvedValue({
+      mockResolvedPartial(prisma.account.findFirst, {
         providerAccountId: 'discord-from-db',
-      } as any)
+      })
       vi.mocked(checkGuildMembership).mockResolvedValue({
         status: GuildMembershipStatus.MEMBER,
         roles: [],
         nick: 'DriverOne',
-      } as any)
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.user.findUnique, {
         role: UserRole.USER,
         name: 'DriverOne',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
+      })
 
       const result = await revalidateDiscordAccess('user-1')
 
@@ -533,7 +543,7 @@ describe('auth-service', () => {
         status: GuildMembershipStatus.MEMBER,
         roles: [],
         nick: 'Ghost',
-      } as any)
+      })
       vi.mocked(prisma.user.findUnique).mockResolvedValue(null)
 
       const result = await revalidateDiscordAccess('deleted-user', 'discord-deleted')
@@ -548,7 +558,7 @@ describe('auth-service', () => {
       const { checkGuildMembership, GuildMembershipStatus } = await import('@/lib/discord')
       vi.mocked(checkGuildMembership).mockResolvedValue({
         status: GuildMembershipStatus.NOT_MEMBER,
-      } as any)
+      })
 
       const revokedNotMember = await revalidateDiscordAccess('user-kicked', 'discord-kicked')
       expect(revokedNotMember).toEqual({
@@ -562,7 +572,7 @@ describe('auth-service', () => {
 
       vi.mocked(checkGuildMembership).mockResolvedValue({
         status: GuildMembershipStatus.API_ERROR,
-      } as any)
+      })
       const revokedApiErr = await revalidateDiscordAccess('user-api-err', 'discord-api-err')
       expect(revokedApiErr).toEqual({
         status: 'revoked',
@@ -576,26 +586,25 @@ describe('auth-service', () => {
         status: GuildMembershipStatus.MEMBER,
         roles: [],
         nick: 'DriverOne',
-      } as any)
-      vi.mocked(prisma.user.findUnique)
-        .mockResolvedValueOnce({
-          role: UserRole.USER,
-          name: 'DriverOne',
-          iracingCustomerId: null,
-          expectationsVersion: 0,
-        } as any)
-        .mockResolvedValueOnce({
-          role: UserRole.USER,
-          name: 'DriverOne',
-          iracingCustomerId: null,
-          expectationsVersion: 0,
-        } as any)
-        .mockResolvedValueOnce({
-          role: UserRole.USER,
-          name: 'DriverOne',
-          iracingCustomerId: 98765,
-          expectationsVersion: 1,
-        } as any)
+      })
+      mockResolvedPartialOnce(prisma.user.findUnique, {
+        role: UserRole.USER,
+        name: 'DriverOne',
+        iracingCustomerId: null,
+        expectationsVersion: 0,
+      })
+      mockResolvedPartialOnce(prisma.user.findUnique, {
+        role: UserRole.USER,
+        name: 'DriverOne',
+        iracingCustomerId: null,
+        expectationsVersion: 0,
+      })
+      mockResolvedPartialOnce(prisma.user.findUnique, {
+        role: UserRole.USER,
+        name: 'DriverOne',
+        iracingCustomerId: 98765,
+        expectationsVersion: 1,
+      })
 
       const [first, second] = await Promise.all([
         revalidateDiscordAccess('user-dedup', 'discord-dedup'),
@@ -622,13 +631,13 @@ describe('auth-service', () => {
         status: GuildMembershipStatus.MEMBER,
         roles: [],
         nick: 'DriverOne',
-      } as any)
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      })
+      mockResolvedPartial(prisma.user.findUnique, {
         role: UserRole.USER,
         name: 'DriverOne',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
+      })
 
       await revalidateDiscordAccess('user-ttl', 'discord-ttl')
       vi.advanceTimersByTime(61_000)
@@ -636,7 +645,7 @@ describe('auth-service', () => {
       expect(checkGuildMembership).toHaveBeenCalledTimes(2)
 
       // Fresh sign-in invalidates the 60s cache immediately
-      vi.mocked(prisma.user.update).mockResolvedValue({ id: 'user-ttl' } as any)
+      mockResolvedPartial(prisma.user.update, { id: 'user-ttl' })
       await syncDiscordProfile(
         'user-ttl',
         { id: 'discord-ttl', name: 'DriverOne' },
@@ -649,20 +658,20 @@ describe('auth-service', () => {
     it('does not cache transient API_ERROR or CONFIG_ERROR revocations and cleans up rejected in-flight calls', async () => {
       const { checkGuildMembership, GuildMembershipStatus } = await import('@/lib/discord')
       vi.mocked(checkGuildMembership)
-        .mockResolvedValueOnce({ status: GuildMembershipStatus.API_ERROR } as any)
-        .mockResolvedValueOnce({ status: GuildMembershipStatus.CONFIG_ERROR } as any)
+        .mockResolvedValueOnce({ status: GuildMembershipStatus.API_ERROR })
+        .mockResolvedValueOnce({ status: GuildMembershipStatus.CONFIG_ERROR })
         .mockRejectedValueOnce(new Error('network blip'))
         .mockResolvedValueOnce({
           status: GuildMembershipStatus.MEMBER,
           roles: [],
           nick: 'DriverOne',
-        } as any)
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+        })
+      mockResolvedPartial(prisma.user.findUnique, {
         role: UserRole.USER,
         name: 'DriverOne',
         iracingCustomerId: 12345,
         expectationsVersion: 1,
-      } as any)
+      })
 
       const first = await revalidateDiscordAccess('user-transient', 'discord-transient')
       const second = await revalidateDiscordAccess('user-transient', 'discord-transient')
