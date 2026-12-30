@@ -1,0 +1,638 @@
+# https://taskfile.dev
+version: '3'
+
+dotenv: ['.env']
+
+vars:
+  APP_URL: '{{.APP_URL | default "http://localhost:3000"}}'
+  LOG_LIMIT: '{{.LOG_LIMIT | default "50"}}'
+
+tasks:
+  default:
+    desc: List available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  # ---------------------------------------------------------------------------
+  # Discovery & Environment Info
+  # ---------------------------------------------------------------------------
+
+  env:list:
+    desc: List available Terraform environments (*.tfvars)
+    cmds:
+      - ./scripts/tfvar.sh list
+
+  env:info:
+    desc: Show local .env status and resolved tfvars targets [ENV=<env>]
+    env:
+      TARGET_ENV: '{{.ENV | default ""}}'
+    cmds:
+      - |
+        echo "Local .env status:"
+        for var in \
+          DATABASE_URL \
+          DIRECT_URL \
+          DATABASE_URL_TEST \
+          AUTH_SECRET \
+          CRON_SECRET \
+          BACKUP_ENCRYPTION_KEY \
+          AUTH_DISCORD_ID \
+          AUTH_DISCORD_SECRET \
+          DISCORD_GUILD_ID \
+          DISCORD_BOT_TOKEN \
+          DISCORD_ADMIN_ROLE_IDS \
+          DISCORD_NOTIFICATIONS_CHANNEL_ID \
+          DISCORD_EVENTS_FORUM_ID \
+          IRACING_CLIENT_ID \
+          IRACING_CLIENT_SECRET \
+          IRACING_USERNAME \
+          IRACING_PASSWORD \
+          IRACEPLAN_API_KEY \
+          OTEL_EXPORTER_OTLP_ENDPOINT; do
+          val="$(printenv "$var" 2>/dev/null || true)"
+          if [ -n "$val" ]; then
+            printf '  %-34s [set]\n' "$var"
+          else
+            printf '  %-34s [unset]\n' "$var"
+          fi
+        done
+        if [ -n "$TARGET_ENV" ]; then
+          echo ""
+          echo "Terraform environment (${TARGET_ENV}):"
+          ./scripts/tfvar.sh info "$TARGET_ENV"
+        else
+          echo ""
+          echo "Tip: Pass ENV=<env> to inspect resolved Terraform targets (e.g. task env:info ENV=staging)."
+        fi
+
+  # ---------------------------------------------------------------------------
+  # Local Development & Setup
+  # ---------------------------------------------------------------------------
+
+  setup:
+    desc: Bootstrap local DB, dependencies, migrations, Prisma client, and seed data
+    cmds:
+      - task: db:up
+      - npm install
+      - npx prisma migrate dev
+      - npx prisma generate
+      - npx prisma db seed
+
+  setup:env:
+    desc: Create or populate local .env with generated secrets
+    cmds:
+      - npm run setup-env
+
+  dev:
+    desc: Start local PostgreSQL and Next.js dev server
+    deps: [db:up]
+    cmds:
+      - npm run dev
+
+  dev:obs:
+    desc: Start local PostgreSQL plus Jaeger, Prometheus, and OTel Collector
+    cmds:
+      - docker compose up -d --wait db
+      - docker compose up -d jaeger prometheus otel-col
+      - |
+        echo "Local observability stack started:"
+        echo "  Jaeger:          http://localhost:16686"
+        echo "  Prometheus:      http://localhost:9090"
+        echo "  OTel Collector:  http://localhost:4318 (HTTP), localhost:4317 (gRPC)"
+
+  dev:down:
+    desc: Stop local Docker Compose services
+    cmds:
+      - docker compose down
+
+  generate-secret:
+    desc: Generate a random base64 secret suitable for AUTH_SECRET or CRON_SECRET
+    cmds:
+      - npm run generate-secret
+
+  # ---------------------------------------------------------------------------
+  # Local Database
+  # ---------------------------------------------------------------------------
+
+  db:up:
+    desc: Start local PostgreSQL container and wait until healthy
+    cmds:
+      - docker compose up -d --wait db
+
+  db:test-up:
+    desc: Start local test PostgreSQL container and wait until healthy
+    cmds:
+      - npm run db:test
+
+  db:generate:
+    desc: Regenerate the Prisma client into lib/generated/prisma
+    cmds:
+      - npx prisma generate
+
+  db:migrate:
+    desc: Create/apply local Prisma dev migrations and regenerate client [NAME=<name>]
+    env:
+      MIGRATION_NAME: '{{.NAME | default ""}}'
+    cmds:
+      - |
+        if [ -n "$MIGRATION_NAME" ]; then
+          npx prisma migrate dev --name "$MIGRATION_NAME"
+        else
+          npx prisma migrate dev
+        fi
+        npx prisma generate
+
+  db:migrate:deploy:
+    desc: Apply pending Prisma migrations and regenerate client
+    cmds:
+      - npx prisma migrate deploy
+      - npx prisma generate
+
+  db:seed:
+    desc: Seed the local database
+    cmds:
+      - npx prisma db seed
+
+  db:reset:
+    desc: Reset local database, re-apply migrations/seeds, and regenerate client
+    cmds:
+      - npx prisma migrate reset
+      - npx prisma generate
+
+  db:studio:
+    desc: Open Prisma Studio for the local database
+    cmds:
+      - npx prisma studio
+
+  db:psql:
+    desc: Open psql against DIRECT_URL (or DATABASE_URL) from .env
+    cmds:
+      - |
+        DB_URL="${DIRECT_URL:-${DATABASE_URL:-}}"
+        if [ -z "$DB_URL" ]; then
+          echo "Error: Neither DIRECT_URL nor DATABASE_URL is set in .env." >&2
+          exit 1
+        fi
+        exec psql "$DB_URL"
+
+  # ---------------------------------------------------------------------------
+  # Formatting, Checks & Testing
+  # ---------------------------------------------------------------------------
+
+  format:
+    desc: Format code and Terraform files
+    cmds:
+      - npm run format
+
+  lint:
+    desc: Run ESLint with zero warnings
+    cmds:
+      - npm run lint
+
+  typecheck:
+    desc: Run TypeScript type checking
+    cmds:
+      - npm run typecheck
+
+  build:
+    desc: Run production Next.js build
+    cmds:
+      - npm run build
+
+  check:
+    desc: Format files and run pre-commit verification without committing
+    cmds:
+      - npm run format
+      - git hook run pre-commit
+
+  test:
+    desc: Run Vitest unit tests once (pass args after --)
+    cmds:
+      - npm test -- --run {{.CLI_ARGS}}
+
+  test:watch:
+    desc: Run Vitest in watch mode (pass args after --)
+    cmds:
+      - npm test -- {{.CLI_ARGS}}
+
+  test:coverage:
+    desc: Run Vitest with coverage report
+    cmds:
+      - npm run test:coverage
+
+  test:integration:
+    desc: Start test database and run PostgreSQL integration tests
+    deps: [db:test-up]
+    cmds:
+      - npm run test:integration -- {{.CLI_ARGS}}
+
+  test:e2e:
+    desc: Generate BDD specs and run Playwright E2E tests
+    cmds:
+      - npm run test:e2e -- {{.CLI_ARGS}}
+
+  test:e2e:ui:
+    desc: Open Playwright E2E interactive UI mode
+    cmds:
+      - npm run test:e2e:ui
+
+  # ---------------------------------------------------------------------------
+  # Local Cron Triggers (uses CRON_SECRET and APP_URL from .env)
+  # ---------------------------------------------------------------------------
+
+  cron:sync:
+    desc: Trigger local /api/cron/sync endpoint using CRON_SECRET from .env
+    env:
+      TARGET_APP_URL: '{{.APP_URL}}'
+    cmds:
+      - |
+        if [ -z "${CRON_SECRET:-}" ]; then
+          echo "Error: CRON_SECRET is not set in .env." >&2
+          exit 1
+        fi
+        case "$CRON_SECRET" in
+          *$'\n'* | *$'\r'*)
+            echo "Error: CRON_SECRET must not contain newline characters." >&2
+            exit 1
+            ;;
+        esac
+        escaped_secret="${CRON_SECRET//\\/\\\\}"
+        escaped_secret="${escaped_secret//\"/\\\"}"
+        body="$(printf 'header = "Authorization: Bearer %s"\n' "$escaped_secret" \
+          | curl -fsS -K - -X GET "${TARGET_APP_URL}/api/cron/sync" -H "Content-Type: application/json")"
+        if command -v jq >/dev/null 2>&1; then
+          printf '%s\n' "$body" | jq .
+        else
+          printf '%s\n' "$body"
+        fi
+
+  cron:sync-results:
+    desc: Trigger local /api/cron/sync-results endpoint using CRON_SECRET from .env
+    env:
+      TARGET_APP_URL: '{{.APP_URL}}'
+    cmds:
+      - |
+        if [ -z "${CRON_SECRET:-}" ]; then
+          echo "Error: CRON_SECRET is not set in .env." >&2
+          exit 1
+        fi
+        case "$CRON_SECRET" in
+          *$'\n'* | *$'\r'*)
+            echo "Error: CRON_SECRET must not contain newline characters." >&2
+            exit 1
+            ;;
+        esac
+        escaped_secret="${CRON_SECRET//\\/\\\\}"
+        escaped_secret="${escaped_secret//\"/\\\"}"
+        body="$(printf 'header = "Authorization: Bearer %s"\n' "$escaped_secret" \
+          | curl -fsS -K - -X GET "${TARGET_APP_URL}/api/cron/sync-results" -H "Content-Type: application/json")"
+        if command -v jq >/dev/null 2>&1; then
+          printf '%s\n' "$body" | jq .
+        else
+          printf '%s\n' "$body"
+        fi
+
+  cron:weekly:
+    desc: Trigger local /api/cron/weekly-notification endpoint using CRON_SECRET from .env
+    env:
+      TARGET_APP_URL: '{{.APP_URL}}'
+    cmds:
+      - |
+        if [ -z "${CRON_SECRET:-}" ]; then
+          echo "Error: CRON_SECRET is not set in .env." >&2
+          exit 1
+        fi
+        case "$CRON_SECRET" in
+          *$'\n'* | *$'\r'*)
+            echo "Error: CRON_SECRET must not contain newline characters." >&2
+            exit 1
+            ;;
+        esac
+        escaped_secret="${CRON_SECRET//\\/\\\\}"
+        escaped_secret="${escaped_secret//\"/\\\"}"
+        body="$(printf 'header = "Authorization: Bearer %s"\n' "$escaped_secret" \
+          | curl -fsS -K - -X GET "${TARGET_APP_URL}/api/cron/weekly-notification" -H "Content-Type: application/json")"
+        if command -v jq >/dev/null 2>&1; then
+          printf '%s\n' "$body" | jq .
+        else
+          printf '%s\n' "$body"
+        fi
+
+  # ---------------------------------------------------------------------------
+  # Terraform (variables resolved from terraform/<ENV>.tfvars)
+  # ---------------------------------------------------------------------------
+
+  tf:fmt:
+    desc: Format Terraform files under terraform/
+    cmds:
+      - terraform fmt -recursive terraform/
+
+  tf:validate:
+    desc: Initialize Terraform without backend and validate configuration
+    cmds:
+      - terraform -chdir=terraform init -backend=false
+      - terraform -chdir=terraform validate
+
+  tf:init:
+    desc: Initialize Terraform remote state for an environment [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - |
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        terraform -chdir=terraform init \
+          -reconfigure \
+          -backend-config="bucket=${PROJECT_ID}-tf-state" \
+          -backend-config="prefix=terraform/state/${TARGET_ENV}"
+
+  tf:plan:
+    desc: Run Terraform plan for an environment [ENV=<env>]
+    requires:
+      vars: [ENV]
+    deps:
+      - task: tf:init
+        vars:
+          ENV: '{{.ENV}}'
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - terraform -chdir=terraform plan -var-file="${TARGET_ENV}.tfvars" {{.CLI_ARGS}}
+
+  tf:apply:
+    desc: Apply Terraform changes for an environment [ENV=<env>]
+    requires:
+      vars: [ENV]
+    deps:
+      - task: tf:init
+        vars:
+          ENV: '{{.ENV}}'
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - terraform -chdir=terraform apply -var-file="${TARGET_ENV}.tfvars" {{.CLI_ARGS}}
+
+  tf:output:
+    desc: Show Terraform outputs for an environment [ENV=<env>]
+    requires:
+      vars: [ENV]
+    deps:
+      - task: tf:init
+        vars:
+          ENV: '{{.ENV}}'
+    cmds:
+      - terraform -chdir=terraform output {{.CLI_ARGS}}
+
+  # ---------------------------------------------------------------------------
+  # Deployment
+  # ---------------------------------------------------------------------------
+
+  deploy:
+    desc: Full deploy (Terraform, Docker images, migrations, Cloud Run) [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - ./scripts/deploy.sh "$TARGET_ENV" {{.CLI_ARGS}}
+
+  deploy:staging:
+    desc: Deploy to staging (pass -- --app-only to skip Terraform/migrations/jobs)
+    cmds:
+      - task: deploy
+        vars:
+          ENV: staging
+          CLI_ARGS: '{{.CLI_ARGS}}'
+
+  deploy:prod:
+    desc: Deploy tagged release to prod (pass -- --app-only to skip Terraform/migrations/jobs)
+    cmds:
+      - task: deploy
+        vars:
+          ENV: prod
+          CLI_ARGS: '{{.CLI_ARGS}}'
+
+  deploy:app:
+    desc: App-only deploy (skip Terraform, migrate/dbtools images, and Cloud Run jobs) [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - ./scripts/deploy.sh "$TARGET_ENV" --app-only
+
+  deploy:setup-gcp:
+    desc: Bootstrap GCP project and Terraform state bucket [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - ./scripts/setup-gcp.sh "$TARGET_ENV"
+
+  # ---------------------------------------------------------------------------
+  # GCP Environment Lifecycle
+  # ---------------------------------------------------------------------------
+
+  env:status:
+    desc: Show Cloud Run and Cloud Scheduler status [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - ./scripts/toggle-env.sh "$TARGET_ENV" status {{.CLI_ARGS}}
+
+  env:pause:
+    desc: Pause Cloud Scheduler jobs and restrict Cloud Run ingress [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - ./scripts/toggle-env.sh "$TARGET_ENV" pause {{.CLI_ARGS}}
+
+  env:resume:
+    desc: Resume Cloud Scheduler jobs and restore Cloud Run public ingress [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - ./scripts/toggle-env.sh "$TARGET_ENV" resume {{.CLI_ARGS}}
+
+  # ---------------------------------------------------------------------------
+  # Cloud Run Operations (variables resolved from terraform/<ENV>.tfvars)
+  # ---------------------------------------------------------------------------
+
+  cloud:logs:
+    desc: Read recent Cloud Run service logs [ENV=<env>] [LOG_LIMIT=50]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+      TARGET_LOG_LIMIT: '{{.LOG_LIMIT}}'
+    cmds:
+      - |
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        REGION="$(./scripts/tfvar.sh get "$TARGET_ENV" region)"
+        APP_NAME="$(./scripts/tfvar.sh get "$TARGET_ENV" app_name race-team-planner)"
+        gcloud run services logs read "$APP_NAME" \
+          --region="$REGION" \
+          --project="$PROJECT_ID" \
+          --limit="$TARGET_LOG_LIMIT" \
+          {{.CLI_ARGS}}
+
+  cloud:migrate:
+    desc: Execute the Cloud Run database migration job [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - |
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        REGION="$(./scripts/tfvar.sh get "$TARGET_ENV" region)"
+        APP_NAME="$(./scripts/tfvar.sh get "$TARGET_ENV" app_name race-team-planner)"
+        gcloud run jobs execute "${APP_NAME}-migrate" \
+          --region="$REGION" \
+          --project="$PROJECT_ID" \
+          --wait
+
+  cloud:backup:
+    desc: Execute the Cloud Run database backup job [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - |
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        REGION="$(./scripts/tfvar.sh get "$TARGET_ENV" region)"
+        APP_NAME="$(./scripts/tfvar.sh get "$TARGET_ENV" app_name race-team-planner)"
+        gcloud run jobs execute "${APP_NAME}-db-backup" \
+          --region="$REGION" \
+          --project="$PROJECT_ID" \
+          --wait
+
+  cloud:backups:
+    desc: List hourly and weekly database backups in GCS [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - |
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        BUCKET="gs://${PROJECT_ID}-db-backups"
+        echo "Hourly backups (${BUCKET}/hourly/):"
+        gcloud storage ls "${BUCKET}/hourly/" 2>/dev/null || echo "  (none found)"
+        echo ""
+        echo "Weekly backups (${BUCKET}/weekly/):"
+        gcloud storage ls "${BUCKET}/weekly/" 2>/dev/null || echo "  (none found)"
+
+  cloud:restore:
+    desc: Restore database from a GCS backup [ENV=<env>] [BACKUP_PATH=gs://...]
+    requires:
+      vars: [ENV, BACKUP_PATH]
+    prompt: 'This will restore {{.BACKUP_PATH}} into {{.ENV}}. Continue?'
+    env:
+      TARGET_ENV: '{{.ENV}}'
+      TARGET_BACKUP_PATH: '{{.BACKUP_PATH}}'
+    cmds:
+      - |
+        case "$TARGET_BACKUP_PATH" in
+          gs://*) ;;
+          *)
+            echo "Error: BACKUP_PATH must start with gs:// (got '${TARGET_BACKUP_PATH}')." >&2
+            exit 1
+            ;;
+        esac
+        case "$TARGET_BACKUP_PATH" in
+          *[[:space:],]*)
+            echo "Error: BACKUP_PATH must not contain whitespace or commas." >&2
+            exit 1
+            ;;
+        esac
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        REGION="$(./scripts/tfvar.sh get "$TARGET_ENV" region)"
+        APP_NAME="$(./scripts/tfvar.sh get "$TARGET_ENV" app_name race-team-planner)"
+        gcloud run jobs execute "${APP_NAME}-db-restore" \
+          --region="$REGION" \
+          --project="$PROJECT_ID" \
+          --update-env-vars "BACKUP_PATH=${TARGET_BACKUP_PATH}" \
+          --wait
+
+  cloud:restore-test:
+    desc: Execute the isolated Cloud Run backup restore test job [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - |
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        REGION="$(./scripts/tfvar.sh get "$TARGET_ENV" region)"
+        APP_NAME="$(./scripts/tfvar.sh get "$TARGET_ENV" app_name race-team-planner)"
+        gcloud run jobs execute "${APP_NAME}-db-restore-test" \
+          --region="$REGION" \
+          --project="$PROJECT_ID" \
+          --wait
+
+  cloud:wipe:
+    desc: Wipe non-production database public schema [ENV=<env>]
+    requires:
+      vars: [ENV]
+    prompt: 'This will DESTRUCTIVELY WIPE the public schema in {{.ENV}}. Continue?'
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - |
+        RAW_ENV="$(./scripts/tfvar.sh get "$TARGET_ENV" environment "$TARGET_ENV")"
+        RESOLVED_ENV="$(printf '%s' "$RAW_ENV" | tr '[:upper:]' '[:lower:]')"
+        if [ "$RESOLVED_ENV" = "prod" ] || [ "$RESOLVED_ENV" = "production" ]; then
+          echo "Error: Refusing to wipe production environment '${TARGET_ENV}' (environment=${RESOLVED_ENV})." >&2
+          exit 1
+        fi
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        REGION="$(./scripts/tfvar.sh get "$TARGET_ENV" region)"
+        APP_NAME="$(./scripts/tfvar.sh get "$TARGET_ENV" app_name race-team-planner)"
+        gcloud run jobs execute "${APP_NAME}-db-wipe" \
+          --region="$REGION" \
+          --project="$PROJECT_ID" \
+          --update-env-vars "CONFIRM_WIPE_PROJECT=${PROJECT_ID}" \
+          --wait
+
+  cloud:maintenance:bypass-on:
+    desc: Set MAINTENANCE_BYPASS=true on the Cloud Run service [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - |
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        REGION="$(./scripts/tfvar.sh get "$TARGET_ENV" region)"
+        APP_NAME="$(./scripts/tfvar.sh get "$TARGET_ENV" app_name race-team-planner)"
+        gcloud run services update "$APP_NAME" \
+          --region="$REGION" \
+          --project="$PROJECT_ID" \
+          --update-env-vars=MAINTENANCE_BYPASS=true
+
+  cloud:maintenance:bypass-off:
+    desc: Remove MAINTENANCE_BYPASS from the Cloud Run service [ENV=<env>]
+    requires:
+      vars: [ENV]
+    env:
+      TARGET_ENV: '{{.ENV}}'
+    cmds:
+      - |
+        PROJECT_ID="$(./scripts/tfvar.sh get "$TARGET_ENV" project_id)"
+        REGION="$(./scripts/tfvar.sh get "$TARGET_ENV" region)"
+        APP_NAME="$(./scripts/tfvar.sh get "$TARGET_ENV" app_name race-team-planner)"
+        gcloud run services update "$APP_NAME" \
+          --region="$REGION" \
+          --project="$PROJECT_ID" \
+          --remove-env-vars=MAINTENANCE_BYPASS
