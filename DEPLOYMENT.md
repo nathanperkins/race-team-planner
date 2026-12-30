@@ -65,6 +65,19 @@ We have a script that handles the entire pipeline (Terraform, Docker build, Migr
 
 # Deploys to production
 ./scripts/deploy.sh prod
+
+# Faster app-only deploy (skips Terraform, migrate/dbtools images, and Cloud Run jobs)
+./scripts/deploy.sh staging --app-only
+```
+
+With [Task](https://taskfile.dev/) installed, you can also run:
+
+```bash
+task env:info ENV=staging             # Preview resolved non-sensitive tfvars & GCP targets
+task deploy:staging                   # Full deploy to staging
+task deploy:staging -- --app-only     # App-only deploy to staging (or: task deploy:app ENV=staging)
+task deploy:prod                      # Full deploy of tagged release to prod
+task tf:plan ENV=staging              # Initialize backend and run terraform plan
 ```
 
 ### What `deploy.sh` does:
@@ -93,6 +106,8 @@ To minimize GCP billing when a non-production environment (like `staging`) is no
 # Resume staging when you need it again (takes a few seconds, no rebuild needed)
 ./scripts/toggle-env.sh staging resume
 ```
+
+Taskfile equivalents: `task env:status ENV=staging`, `task env:pause ENV=staging`, and `task env:resume ENV=staging` (append `-- --dry-run` to preview).
 
 ### What `pause` stops vs. preserves
 
@@ -133,6 +148,7 @@ If the activating admin is unavailable and another operator needs to disable Mai
      --project=<project_id> \
      --update-env-vars=MAINTENANCE_BYPASS=true
    ```
+   With Taskfile: `task cloud:maintenance:bypass-on ENV=prod` (and `task cloud:maintenance:bypass-off ENV=prod` to remove it).
    Remember to remove `MAINTENANCE_BYPASS` (`--remove-env-vars=MAINTENANCE_BYPASS`) once Maintenance Mode has been disabled in the database.
 
 ## Troubleshooting

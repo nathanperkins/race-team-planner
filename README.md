@@ -47,6 +47,18 @@ Before running the project, ensure you have the following installed:
    ```
    Open [http://localhost:3000](http://localhost:3000) with your browser.
 
+### Taskfile (Optional)
+
+If you have [Task](https://taskfile.dev/) installed, a root `Taskfile.yml` wraps the most common local dev, database, Terraform, deployment, and Cloud Run commands using your local `.env` and `terraform/<env>.tfvars`:
+
+```bash
+task                         # List all available tasks
+task dev                     # Start PostgreSQL and Next.js dev server
+task db:migrate              # Apply local migrations and regenerate Prisma client
+task env:info ENV=staging    # Check .env presence and resolved tfvars targets (no secrets)
+task deploy:staging          # Full deploy to staging (add -- --app-only to skip infra/jobs)
+```
+
 ## Configuration
 
 ### Third-Party Services

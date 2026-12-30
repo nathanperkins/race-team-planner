@@ -4,9 +4,9 @@ The most notable changes to this project are documented here.
 
 ## Version 1.13 {#version-1.13}
 
-**Released on <time datetime="2026-12-20">December 20, 2026</time>**
+**Released on <time datetime="2026-12-30">December 30, 2026</time>**
 
-[5 issues completed][Milestone 26] by **[Nathan]**.
+[6 issues completed][Milestone 26] by **[Nathan]**.
 
 ### Highlights
 
@@ -22,6 +22,7 @@ Version 1.13 strengthens internal TypeScript safety and runtime reliability acro
 
 ### Code Quality & Reliability
 
+- **Taskfile for common dev and deploy workflows** - Added an optional task runner configuration that resolves local environment and deployment settings automatically, plus a faster app-only deployment option ([#615](https://github.com/nathanperkins/race-team-planner/issues/615) by [Nathan])
 - **Hardened Discord and iRacing API boundaries** - Split external API integrations into focused modules with runtime response validation so malformed upstream responses fail safely with clearer diagnostics ([#567](https://github.com/nathanperkins/race-team-planner/issues/567), [#561](https://github.com/nathanperkins/race-team-planner/issues/561) by [Nathan])
 - **Faster, more resilient iRacePlan strategy syncs** - Scheduled iRacePlan syncs and historical backfills now skip external API calls and heavy database queries when every team slot is already linked, and historical backfills retry transient rate limits automatically before aborting ([#570](https://github.com/nathanperkins/race-team-planner/issues/570) by [Nathan])
 - **Removed unchecked non-null assertions and double type casts** - Replaced unchecked assumptions with explicit runtime guards and typed database adapters across application code and maintenance scripts, preventing silent crashes when optional records are missing ([#561](https://github.com/nathanperkins/race-team-planner/issues/561) by [Nathan])

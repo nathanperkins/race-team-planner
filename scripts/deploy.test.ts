@@ -1,6 +1,14 @@
 // @vitest-environment node
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -11,11 +19,13 @@ interface RunResult {
   status: number | null
   stdout: string
   stderr: string
+  calls: string[]
 }
 
-describe('scripts/deploy.sh prod release tag guard', () => {
+describe('scripts/deploy.sh prod release tag guard and --app-only mode', () => {
   let repoDir: string
   let fakeBinDir: string
+  let callLogPath: string
 
   function git(args: string[]) {
     return execFileSync('git', args, {
@@ -31,25 +41,34 @@ describe('scripts/deploy.sh prod release tag guard', () => {
     }).trim()
   }
 
-  function runDeploy(envName: string): RunResult {
-    const res = spawnSync('bash', [path.join(repoDir, 'scripts', 'deploy.sh'), envName], {
+  function runDeploy(...args: string[]): RunResult {
+    writeFileSync(callLogPath, '')
+    const res = spawnSync('bash', [path.join(repoDir, 'scripts', 'deploy.sh'), ...args], {
       cwd: repoDir,
       encoding: 'utf8',
       env: {
         ...process.env,
         PATH: `${fakeBinDir}:${process.env.PATH ?? ''}`,
+        CALL_LOG_PATH: callLogPath,
       },
     })
+    const rawLog = readFileSync(callLogPath, 'utf8')
+    const calls = rawLog
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
     return {
       status: res.status,
       stdout: res.stdout ?? '',
       stderr: res.stderr ?? '',
+      calls,
     }
   }
 
   beforeEach(() => {
     repoDir = mkdtempSync(path.join(tmpdir(), 'deploy-sh-test-'))
     fakeBinDir = path.join(repoDir, 'fake-bin')
+    callLogPath = path.join(repoDir, 'tool-calls.log')
     mkdirSync(path.join(repoDir, 'scripts'), { recursive: true })
     mkdirSync(path.join(repoDir, 'terraform'), { recursive: true })
     mkdirSync(fakeBinDir, { recursive: true })
@@ -60,7 +79,10 @@ describe('scripts/deploy.sh prod release tag guard', () => {
     // Stub external tools so deploy.sh completes cleanly once validation passes
     for (const tool of ['terraform', 'gcloud', 'docker']) {
       const stubPath = path.join(fakeBinDir, tool)
-      writeFileSync(stubPath, '#!/bin/bash\nexit 0\n')
+      writeFileSync(
+        stubPath,
+        `#!/bin/bash\nif [ -n "$CALL_LOG_PATH" ]; then echo "${tool} $*" >> "$CALL_LOG_PATH"; fi\nexit 0\n`
+      )
       chmodSync(stubPath, 0o755)
     }
 
@@ -86,7 +108,7 @@ describe('scripts/deploy.sh prod release tag guard', () => {
         'app_name    = "race-team-planner"',
       ].join('\n') + '\n'
     )
-    writeFileSync(path.join(repoDir, '.gitignore'), 'fake-bin/\n')
+    writeFileSync(path.join(repoDir, '.gitignore'), 'fake-bin/\ntool-calls.log\n')
 
     git(['init'])
     git(['add', '.'])
@@ -150,6 +172,11 @@ describe('scripts/deploy.sh prod release tag guard', () => {
     expect(res.status).toBe(0)
     expect(res.stdout).toContain(`Image Tag: v1.7.0-${shortSha}`)
     expect(res.stdout).toContain('Deployment to prod complete')
+    expect(res.calls.some((c) => c.startsWith('terraform apply'))).toBe(true)
+    expect(res.calls.some((c) => c.includes('Dockerfile.migrate'))).toBe(true)
+    expect(res.calls.some((c) => c.includes('Dockerfile.dbtools'))).toBe(true)
+    expect(res.calls.some((c) => c.startsWith('gcloud run jobs execute'))).toBe(true)
+    expect(res.calls.some((c) => c.startsWith('gcloud run services update'))).toBe(true)
   })
 
   it('allows staging deploy without a git tag', () => {
@@ -159,5 +186,45 @@ describe('scripts/deploy.sh prod release tag guard', () => {
     expect(res.status).toBe(0)
     expect(res.stdout).toContain(`Image Tag: ${shortSha}`)
     expect(res.stdout).toContain('Deployment to staging complete')
+    expect(res.calls.some((c) => c.startsWith('terraform init'))).toBe(true)
+    expect(
+      res.calls.some((c) => c.startsWith('gcloud run jobs update race-team-planner-db-wipe'))
+    ).toBe(true)
+  })
+
+  it('still enforces prod release tag guard with --app-only', () => {
+    const res = runDeploy('prod', '--app-only')
+    expect(res.status).toBe(1)
+    expect(res.stderr).toContain("Production deploys require HEAD to be tagged with 'v1.7.0'")
+    expect(res.calls).toEqual([])
+  })
+
+  it('skips Terraform, migrate/dbtools images, and Cloud Run jobs in --app-only mode', () => {
+    const shortSha = git(['rev-parse', '--short=7', 'HEAD'])
+
+    const res = runDeploy('staging', '--app-only')
+    expect(res.status).toBe(0)
+    expect(res.stdout).toContain(`Image Tag: ${shortSha}`)
+    expect(res.stdout).toContain('Mode: app-only')
+    expect(res.stdout).toContain('App-only deployment to staging complete')
+
+    expect(res.calls.some((c) => c.startsWith('terraform '))).toBe(false)
+    expect(res.calls.some((c) => c.includes('Dockerfile.migrate'))).toBe(false)
+    expect(res.calls.some((c) => c.includes('Dockerfile.dbtools'))).toBe(false)
+    expect(res.calls.some((c) => c.startsWith('gcloud run jobs '))).toBe(false)
+
+    expect(res.calls.some((c) => c.startsWith('gcloud auth configure-docker'))).toBe(true)
+    expect(res.calls.filter((c) => c.startsWith('docker build ')).length).toBe(1)
+    expect(res.calls.filter((c) => c.startsWith('docker push ')).length).toBe(2)
+    expect(
+      res.calls.some((c) => c.startsWith('gcloud run services update race-team-planner'))
+    ).toBe(true)
+  })
+
+  it('rejects unknown CLI flags with exit 1', () => {
+    const res = runDeploy('staging', '--bogus')
+    expect(res.status).toBe(1)
+    expect(res.stderr).toContain("Error: Unknown option '--bogus'")
+    expect(res.calls).toEqual([])
   })
 })
