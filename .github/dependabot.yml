@@ -8,6 +8,13 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - 'chore'
+    ignore:
+      # Prisma 8 is a ground-up ORM rewrite (tracked in #618).
+      # Keep receiving Prisma 7.x updates (supported through June 2028) until migrated.
+      - dependency-name: 'prisma'
+        versions: ['>= 8']
+      - dependency-name: '@prisma/*'
+        versions: ['>= 8']
     groups:
       prisma:
         patterns:
